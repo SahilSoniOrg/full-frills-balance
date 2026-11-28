@@ -7,6 +7,11 @@ import { PeopleListScreen } from '../screens/PeopleListScreen';
 import { PersonCreationScreen } from '../screens/PersonCreationScreen';
 import { PersonDetailsScreen } from '../screens/PersonDetailsScreen';
 
+jest.mock('@shopify/flash-list', () => {
+  const { FlatList } = jest.requireActual<typeof import('react-native')>('react-native');
+  return { FlashList: FlatList };
+});
+
 const mockWorkplaceId = 'wp-1' as WorkplaceId;
 const mockBack = jest.fn();
 const mockToPersonDetails = jest.fn();
