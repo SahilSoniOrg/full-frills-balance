@@ -1,8 +1,7 @@
-import { AppConfig, Size, Spacing } from '@/src/constants';
-import { PrivacyToggleButton } from '@/src/components/shared/PrivacyToggleButton';
+import { AppConfig, Size } from '@/src/constants';
 import { ShowArchivedButton } from '@/src/components/accounts/ShowArchivedButton';
-import { Icon, IconButton, InlineSearchField } from '@/src/components/core';
-import { StyleSheet, View } from 'react-native';
+import { Icon, IconButton } from '@/src/components/core';
+import { SearchableTabHeaderActions } from '@/src/components/shared/SearchableTabHeaderActions';
 
 type ArchiveAccountRef = { archivedAt?: Date | number | null };
 
@@ -28,39 +27,24 @@ export function AccountsListHeaderActions({
   covered = false,
 }: AccountsListHeaderActionsProps) {
   return (
-    <View style={[styles.headerActions, isSearching && styles.headerActionsSearchActive]}>
-      {!isSearching ? (
-        <>
-          <IconButton
-            name={Icon.Hierarchy}
-            size={Size.iconSm}
-            variant="surface"
-            onPress={onManageHierarchy}
-            accessibilityLabel={AppConfig.strings.accounts.manageHierarchy}
-          />
-        </>
-      ) : null}
-      <ShowArchivedButton accounts={accountsForArchiveToggle} />
-      <InlineSearchField
-        value={searchQuery}
-        onChangeText={onSearchChange}
-        onExpandChange={setIsSearching}
-        placeholder="Search accounts..."
-        autoFocus={isActive && !covered}
-        editable={!covered}
-      />
-      {!isSearching ? <PrivacyToggleButton /> : null}
-    </View>
+    <SearchableTabHeaderActions
+      isSearching={isSearching}
+      searchQuery={searchQuery}
+      onSearchChange={onSearchChange}
+      onSearchExpandChange={setIsSearching}
+      searchPlaceholder="Search accounts..."
+      autoFocusSearch={isActive && !covered}
+      searchEditable={!covered}
+      leading={
+        <IconButton
+          name={Icon.Hierarchy}
+          size={Size.iconSm}
+          variant="surface"
+          onPress={onManageHierarchy}
+          accessibilityLabel={AppConfig.strings.accounts.manageHierarchy}
+        />
+      }
+      archive={<ShowArchivedButton accounts={accountsForArchiveToggle} />}
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-  },
-  headerActionsSearchActive: {
-    flex: 1,
-  },
-});
