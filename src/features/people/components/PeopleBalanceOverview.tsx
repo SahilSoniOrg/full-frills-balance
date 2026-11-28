@@ -49,13 +49,13 @@ export function PeopleBalanceOverview({ currencyCode, owedToYou, youOwe, childre
         dotColor: theme.income,
         label: peopleStrings.owedToYou,
         amount: owedToYou,
-        moneyColor: owedToYou > 0 ? 'income' : 'secondary',
+        moneyColor: 'income',
       }}
       right={{
         dotColor: theme.expense,
         label: peopleStrings.youOwe,
         amount: youOwe,
-        moneyColor: youOwe > 0 ? 'expense' : 'secondary',
+        moneyColor: 'expense',
       }}
       footer={
         children ? (
