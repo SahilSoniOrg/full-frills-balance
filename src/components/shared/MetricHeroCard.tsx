@@ -1,11 +1,11 @@
 import { MoneyText } from '@/src/components/shared/MoneyText';
 import { AppCard, AppText } from '@/src/components/core';
 import { Spacing } from '@/src/constants';
-import { Separator } from '@/src/design-system';
+import { Inline, Separator, Stack } from '@/src/design-system';
 import { useTheme } from '@/src/hooks/use-theme';
 import type { ComponentVariant } from '@/src/design-system/variants';
 import { type ReactNode } from 'react';
-import { StyleSheet, View, type StyleProp, type TextStyle } from 'react-native';
+import { StyleSheet, type StyleProp, type TextStyle } from 'react-native';
 import { MetricBreakdownRow } from './MetricBreakdownRow';
 
 export type MetricHeroBreakdown = {
@@ -49,29 +49,28 @@ export function MetricHeroCard({
   return (
     <AppCard
       elevation="md"
-      padding="xl"
+      padding="lg"
       radius="xxxl"
       style={[styles.container, { backgroundColor: theme.surface }]}
     >
-      <View style={styles.header}>
+      <Stack gap="xs" style={styles.heroMain}>
         <AppText variant="subheading" color="secondary">
           {title}
         </AppText>
-      </View>
-
-      <MoneyText
-        amount={amount}
-        currencyCode={currencyCode}
-        formatStyle="compact"
-        prefix={prefix}
-        loading={isLoading}
-        variant="title"
-        style={[styles.amount, amountStyle, amountColor ? { color: amountColor } : null]}
-      />
+        <MoneyText
+          amount={amount}
+          currencyCode={currencyCode}
+          formatStyle="compact"
+          prefix={prefix}
+          loading={isLoading}
+          variant="title"
+          style={[styles.amount, amountStyle, amountColor ? { color: amountColor } : null]}
+        />
+      </Stack>
 
       {middle}
 
-      <View style={styles.breakdownContainer}>
+      <Inline align="flex-start" justifyContent="space-between" style={styles.breakdownContainer}>
         <MetricBreakdownRow
           dotColor={left.dotColor}
           label={left.label}
@@ -91,7 +90,7 @@ export function MetricHeroCard({
           isLoading={isLoading}
           moneyColor={right.moneyColor}
         />
-      </View>
+      </Inline>
 
       {footer}
     </AppCard>
@@ -100,21 +99,16 @@ export function MetricHeroCard({
 
 const styles = StyleSheet.create({
   container: {
-    marginBottom: Spacing.lg,
+    marginBottom: Spacing.md,
   },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: Spacing.xs,
+  heroMain: {
+    width: '100%',
   },
   amount: {
-    marginBottom: Spacing.xl,
+    marginBottom: Spacing.md,
   },
   breakdownContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    width: '100%',
   },
   divider: {
     marginHorizontal: Spacing.md,

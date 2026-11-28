@@ -100,9 +100,6 @@ export function AccountsListView({
 
   const renderSectionHeader = useCallback(
     ({ section }: { section: AccountSectionViewModel }) => {
-      const isStartOfGroup =
-        section.type === 'EXPENSE' || section.type === 'LIABILITY' || section.type === 'EQUITY';
-
       const sectionAccountIds = section.accountIds;
       const isAllSectionSelected =
         sectionAccountIds.length > 0 && sectionAccountIds.every(id => selectedAccountIds.has(id));
@@ -139,7 +136,7 @@ export function AccountsListView({
           }}
           delayLongPress={LIST_SELECTION_LONG_PRESS_MS}
           accessibilityHint={section.isCollapsed ? 'Expand section' : 'Collapse section'}
-          style={[styles.sectionHeaderContainer, isStartOfGroup && { marginTop: Spacing.xl }]}
+          style={styles.sectionHeaderContainer}
           testID={`section-control-${section.title.toLowerCase()}`}
           trailing={selectionTrailing}
           amount={
@@ -279,12 +276,12 @@ const styles = StyleSheet.create({
     paddingBottom: Layout.listBottomInset.tab,
   },
   header: {
-    paddingTop: Spacing.lg,
-    paddingBottom: Spacing.lg,
+    paddingTop: Spacing.md,
+    paddingBottom: 0,
   },
   sectionHeaderContainer: {
-    marginTop: Spacing.xl,
-    marginBottom: Spacing.sm,
+    marginTop: Spacing.md,
+    marginBottom: Spacing.xs,
   },
   sectionSelectButton: {
     minWidth: Size.touchTarget,

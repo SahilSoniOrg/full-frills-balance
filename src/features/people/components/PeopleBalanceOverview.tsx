@@ -36,7 +36,7 @@ export function PeopleBalanceOverview({ currencyCode, owedToYou, youOwe, childre
             height={Spacing.xs}
             borderRadius="full"
             overflow="hidden"
-            marginBottom="lg"
+            marginBottom="md"
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
           >
@@ -91,9 +91,9 @@ export function PeopleBalanceOverviewSecondary({ entries }: { entries: readonly 
 
 const styles = StyleSheet.create({
   amount: {
-    marginBottom: Spacing.sm,
+    marginBottom: Spacing.md,
   },
   separator: {
-    marginBottom: Spacing.lg,
+    marginBottom: Spacing.md,
   },
 });

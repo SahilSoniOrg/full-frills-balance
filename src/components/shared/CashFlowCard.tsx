@@ -85,7 +85,7 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.sm,
   },
   periodToggleContainer: {
-    marginBottom: Spacing.lg,
+    marginBottom: Spacing.md,
   },
   warning: {
     marginTop: Spacing.md,
