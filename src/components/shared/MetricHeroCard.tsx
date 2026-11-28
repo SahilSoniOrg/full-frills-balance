@@ -1,8 +1,7 @@
 import { MoneyText } from '@/src/components/shared/MoneyText';
-import { AppCard, AppText } from '@/src/components/core';
+import { AppText } from '@/src/components/core';
 import { Spacing } from '@/src/constants';
-import { Inline, Separator, Stack } from '@/src/design-system';
-import { useTheme } from '@/src/hooks/use-theme';
+import { Inline, Stack } from '@/src/design-system';
 import type { ComponentVariant } from '@/src/design-system/variants';
 import { type ReactNode } from 'react';
 import { StyleSheet, type StyleProp, type TextStyle } from 'react-native';
@@ -23,14 +22,16 @@ type MetricHeroCardProps = {
   amountColor?: string;
   amountStyle?: StyleProp<TextStyle>;
   prefix?: string;
-  /** Content between the hero amount and the breakdown (e.g. period control). */
+  /** Right of the title + amount (e.g. compact period control). */
+  trailing?: ReactNode;
+  /** Between the hero row and metric chips (e.g. people ratio bar). */
   middle?: ReactNode;
   left: MetricHeroBreakdown;
   right: MetricHeroBreakdown;
   footer?: ReactNode;
 };
 
-/** Shared shell for dashboard metric summaries (net worth, cash flow). */
+/** Dense strip summary for Accounts / Categories / People list headers. */
 export function MetricHeroCard({
   title,
   amount,
@@ -39,39 +40,37 @@ export function MetricHeroCard({
   amountColor,
   amountStyle,
   prefix,
+  trailing,
   middle,
   left,
   right,
   footer,
 }: MetricHeroCardProps) {
-  const { theme } = useTheme();
-
   return (
-    <AppCard
-      elevation="md"
-      padding="lg"
-      radius="xxxl"
-      style={[styles.container, { backgroundColor: theme.surface }]}
-    >
-      <Stack gap="xs" style={styles.heroMain}>
-        <AppText variant="subheading" color="secondary">
-          {title}
-        </AppText>
-        <MoneyText
-          amount={amount}
-          currencyCode={currencyCode}
-          formatStyle="compact"
-          prefix={prefix}
-          loading={isLoading}
-          variant="title"
-          style={[styles.amount, amountStyle, amountColor ? { color: amountColor } : null]}
-        />
-      </Stack>
+    <Stack gap="sm" style={styles.container}>
+      <Inline align="center" gap="md" style={styles.heroRow}>
+        <Stack gap="xs" style={styles.heroMain}>
+          <AppText variant="caption" color="secondary" numberOfLines={1}>
+            {title}
+          </AppText>
+          <MoneyText
+            amount={amount}
+            currencyCode={currencyCode}
+            formatStyle="compact"
+            prefix={prefix}
+            loading={isLoading}
+            variant="heading"
+            style={[amountStyle, amountColor ? { color: amountColor } : null]}
+          />
+        </Stack>
+        {trailing ? <Stack style={styles.trailing}>{trailing}</Stack> : null}
+      </Inline>
 
       {middle}
 
-      <Inline align="flex-start" justifyContent="space-between" style={styles.breakdownContainer}>
+      <Inline gap="md" align="stretch" style={styles.chips}>
         <MetricBreakdownRow
+          density="chip"
           dotColor={left.dotColor}
           label={left.label}
           amount={left.amount}
@@ -79,10 +78,8 @@ export function MetricHeroCard({
           isLoading={isLoading}
           moneyColor={left.moneyColor}
         />
-
-        <Separator vertical background="divider" style={styles.divider} />
-
         <MetricBreakdownRow
+          density="chip"
           dotColor={right.dotColor}
           label={right.label}
           amount={right.amount}
@@ -93,24 +90,26 @@ export function MetricHeroCard({
       </Inline>
 
       {footer}
-    </AppCard>
+    </Stack>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     marginBottom: Spacing.md,
+    width: '100%',
+  },
+  heroRow: {
+    width: '100%',
   },
   heroMain: {
+    flex: 1,
+    minWidth: 0,
+  },
+  trailing: {
+    flexShrink: 0,
+  },
+  chips: {
     width: '100%',
-  },
-  amount: {
-    marginBottom: Spacing.md,
-  },
-  breakdownContainer: {
-    width: '100%',
-  },
-  divider: {
-    marginHorizontal: Spacing.md,
   },
 });

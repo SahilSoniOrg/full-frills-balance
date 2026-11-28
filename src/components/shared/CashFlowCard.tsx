@@ -37,31 +37,28 @@ export const CashFlowCard = ({
       currencyCode={currencyCode}
       isLoading={isLoading}
       amountColor={theme[signColorKey(netCashFlow > 0 ? 1 : netCashFlow < 0 ? -1 : 0)]}
-      amountStyle={styles.netAmount}
-      middle={
-        <View style={styles.periodToggleContainer}>
-          <AppSegmentedControl<'overall' | 'month' | '30days'>
-            size="sm"
-            flex
-            options={[
-              { id: 'overall', label: 'All Time' },
-              { id: 'month', label: 'This Month' },
-              { id: '30days', label: '30 Days' },
-            ]}
-            value={inflowPeriod}
-            onChange={onChangePeriod}
-          />
-        </View>
+      trailing={
+        <AppSegmentedControl<'overall' | 'month' | '30days'>
+          size="sm"
+          options={[
+            { id: 'overall', label: 'All' },
+            { id: 'month', label: 'Month' },
+            { id: '30days', label: '30d' },
+          ]}
+          value={inflowPeriod}
+          onChange={onChangePeriod}
+          testID="cash-flow-period"
+        />
       }
       left={{
         dotColor: theme.income,
-        label: 'Total Income',
+        label: 'Income',
         amount: totalIncome,
         moneyColor: 'income',
       }}
       right={{
         dotColor: theme.expense,
-        label: 'Total Expenses',
+        label: 'Expenses',
         amount: totalExpense,
         moneyColor: 'expense',
       }}
@@ -81,13 +78,7 @@ export const CashFlowCard = ({
 };
 
 const styles = StyleSheet.create({
-  netAmount: {
-    marginBottom: Spacing.sm,
-  },
-  periodToggleContainer: {
-    marginBottom: Spacing.md,
-  },
   warning: {
-    marginTop: Spacing.md,
+    marginTop: Spacing.sm,
   },
 });

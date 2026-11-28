@@ -7,7 +7,6 @@ import { Box, Inline, Separator, Stack } from '@/src/design-system';
 import { flowSignForAmount, signPrefix } from '@/src/domain/accounting/presentationPolicy';
 import { useTheme } from '@/src/hooks/use-theme';
 import type { ReactNode } from 'react';
-import { StyleSheet } from 'react-native';
 
 type Props = {
   currencyCode: string;
@@ -29,14 +28,13 @@ export function PeopleBalanceOverview({ currencyCode, owedToYou, youOwe, childre
       amount={Math.abs(net)}
       currencyCode={currencyCode}
       prefix={signPrefix(flowSignForAmount(net))}
-      amountStyle={styles.amount}
       middle={
         showRatioBar ? (
           <Inline
             height={Spacing.xs}
             borderRadius="full"
             overflow="hidden"
-            marginBottom="md"
+            marginTop="sm"
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
           >
@@ -45,9 +43,7 @@ export function PeopleBalanceOverview({ currencyCode, owedToYou, youOwe, childre
             ) : null}
             {youOwe > 0 ? <Box flex={1} background="expense" /> : null}
           </Inline>
-        ) : (
-          <Separator background="divider" style={styles.separator} />
-        )
+        ) : null
       }
       left={{
         dotColor: theme.income,
@@ -63,7 +59,7 @@ export function PeopleBalanceOverview({ currencyCode, owedToYou, youOwe, childre
       }}
       footer={
         children ? (
-          <Stack gap="sm" marginTop="md">
+          <Stack gap="sm" marginTop="sm">
             <Separator background="divider" />
             {children}
           </Stack>
@@ -88,12 +84,3 @@ export function PeopleBalanceOverviewSecondary({ entries }: { entries: readonly 
     </Stack>
   );
 }
-
-const styles = StyleSheet.create({
-  amount: {
-    marginBottom: Spacing.md,
-  },
-  separator: {
-    marginBottom: Spacing.md,
-  },
-});
