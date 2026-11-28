@@ -1,18 +1,21 @@
-import { AppButton, AppText, EmptyStateView, ErrorStateView, Icon } from '@/src/components/core';
+import { EmptyStateView, ErrorStateView, Icon } from '@/src/components/core';
 import {
   MetricListBody,
   metricListEmptyContentStyle,
+  metricListSectionHeaderStyles,
 } from '@/src/components/shared/MetricListBody';
 import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
-import { Spacing } from '@/src/constants/design-tokens';
-import { Inline } from '@/src/design-system';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { useCallback, useMemo } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator } from 'react-native';
 import { useTheme } from '@/src/hooks/use-theme';
 import type { PeopleListEntry } from '../hooks/usePeopleListViewModel';
 import { PeopleBalanceOverview, PeopleBalanceOverviewSecondary } from './PeopleBalanceOverview';
 import { PersonCard } from './PersonCard';
+
+type PeopleListRow =
+  | { kind: 'section'; key: 'section'; count: number }
+  | { kind: 'person'; key: string; row: PeopleListEntry };
 
 export type PeopleListViewProps = {
   people: readonly PeopleListEntry[];
@@ -55,75 +58,50 @@ export function PeopleListView({
   const archivedOnlyHidden = !hasFilters && people.length === 0 && hasArchivedPeople;
   const showHero = !isSearching && !query.trim();
 
-  const keyExtractor = useCallback((item: PeopleListEntry) => item.person.id, []);
+  const rows = useMemo((): PeopleListRow[] => {
+    if (people.length === 0) return [];
+    return [
+      { kind: 'section', key: 'section', count: people.length },
+      ...people.map((row): PeopleListRow => ({ kind: 'person', key: row.person.id, row })),
+    ];
+  }, [people]);
+
+  const keyExtractor = useCallback((item: PeopleListRow) => item.key, []);
+  const getItemType = useCallback((item: PeopleListRow) => item.kind, []);
+
   const renderItem = useCallback(
-    ({ item }: { item: PeopleListEntry }) => (
-      <PersonCard
-        row={item}
-        fallbackCurrencyCode={defaultCurrencyCode}
-        onPress={() => onPersonPress(item.person.id)}
-      />
-    ),
+    ({ item }: { item: PeopleListRow }) => {
+      if (item.kind === 'section') {
+        return (
+          <ListSectionHeader
+            title="People"
+            count={item.count}
+            style={[metricListSectionHeaderStyles.container, metricListSectionHeaderStyles.first]}
+          />
+        );
+      }
+      return (
+        <PersonCard
+          row={item.row}
+          fallbackCurrencyCode={defaultCurrencyCode}
+          onPress={() => onPersonPress(item.row.person.id)}
+        />
+      );
+    },
     [defaultCurrencyCode, onPersonPress],
   );
 
-  const listHeader = useMemo(() => {
-    const hero = showHero ? (
-      <PeopleBalanceOverview
-        currencyCode={balanceOverview.currencyCode}
-        owedToYou={balanceOverview.owedToYou}
-        youOwe={balanceOverview.youOwe}
-      >
-        {balanceOverview.secondaryCurrencyLines.length > 0 ? (
-          <PeopleBalanceOverviewSecondary entries={balanceOverview.secondaryCurrencyLines} />
-        ) : null}
-      </PeopleBalanceOverview>
-    ) : null;
-
-    const filterBanner =
-      hasFilters && people.length > 0 ? (
-        <Inline
-          justifyContent="space-between"
-          alignItems="center"
-          paddingHorizontal="xs"
-          marginBottom="sm"
-        >
-          <AppText variant="caption" color="secondary">
-            {[
-              query.trim() ? `Filtered by "${query.trim()}"` : null,
-              includeArchived ? 'Including archived' : null,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </AppText>
-          <AppButton variant="ghost" size="sm" onPress={onResetFilters}>
-            Reset
-          </AppButton>
-        </Inline>
-      ) : null;
-
-    const section =
-      people.length > 0 ? (
-        <ListSectionHeader title="People" count={people.length} style={styles.sectionHeader} />
-      ) : null;
-
-    if (!hero && !filterBanner && !section) return null;
-    return (
-      <View>
-        {hero}
-        {filterBanner}
-        {section}
-      </View>
-    );
-  }, [
-    balanceOverview,
-    hasFilters,
-    includeArchived,
-    onResetFilters,
-    people.length,
-    query,
-    showHero,
-  ]);
+  const listHeader = showHero ? (
+    <PeopleBalanceOverview
+      currencyCode={balanceOverview.currencyCode}
+      owedToYou={balanceOverview.owedToYou}
+      youOwe={balanceOverview.youOwe}
+    >
+      {balanceOverview.secondaryCurrencyLines.length > 0 ? (
+        <PeopleBalanceOverviewSecondary entries={balanceOverview.secondaryCurrencyLines} />
+      ) : null}
+    </PeopleBalanceOverview>
+  ) : null;
 
   const listEmpty = isLoading ? (
     <ActivityIndicator size="small" color={theme.primary} />
@@ -164,19 +142,13 @@ export function PeopleListView({
 
   return (
     <MetricListBody
-      data={people}
+      data={rows}
       keyExtractor={keyExtractor}
       renderItem={renderItem}
+      getItemType={getItemType}
       listHeader={listHeader}
       listEmpty={listEmpty}
       extraData={{ hasFilters, includeArchived, query }}
     />
   );
 }
-
-const styles = StyleSheet.create({
-  sectionHeader: {
-    marginBottom: Spacing.sm,
-    paddingHorizontal: Spacing.xs,
-  },
-});

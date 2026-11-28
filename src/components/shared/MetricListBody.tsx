@@ -1,4 +1,4 @@
-import { Layout, Spacing } from '@/src/constants';
+import { Layout, Size, Spacing } from '@/src/constants';
 import { FlashList, type FlashListProps } from '@shopify/flash-list';
 import type { ReactElement, ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -74,3 +74,15 @@ export const metricListEmptyContentStyle = StyleSheet.create({
     alignItems: 'center',
   },
 }).content;
+
+/** Section title rhythm under the hero — first section has no extra top gap. */
+export const metricListSectionHeaderStyles = StyleSheet.create({
+  container: {
+    minHeight: Size.touchTarget,
+    marginTop: Spacing.lg,
+    marginBottom: Spacing.xs,
+  },
+  first: {
+    marginTop: 0,
+  },
+});

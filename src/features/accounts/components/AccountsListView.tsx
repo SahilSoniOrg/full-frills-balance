@@ -4,6 +4,7 @@ import { CashFlowCard } from '@/src/components/shared/CashFlowCard';
 import {
   MetricListBody,
   metricListEmptyContentStyle,
+  metricListSectionHeaderStyles,
 } from '@/src/components/shared/MetricListBody';
 import { NetWorthCard } from '@/src/components/shared/NetWorthCard';
 import { EmptyStateView, ErrorStateView, Icon, PressScaleTouchable } from '@/src/components/core';
@@ -102,7 +103,7 @@ export function AccountsListView({
   );
 
   const renderSectionHeader = useCallback(
-    ({ section }: { section: AccountSectionViewModel }) => {
+    ({ section, isFirst }: { section: AccountSectionViewModel; isFirst: boolean }) => {
       const sectionAccountIds = section.accountIds;
       const isAllSectionSelected =
         sectionAccountIds.length > 0 && sectionAccountIds.every(id => selectedAccountIds.has(id));
@@ -139,7 +140,10 @@ export function AccountsListView({
           }}
           delayLongPress={LIST_SELECTION_LONG_PRESS_MS}
           accessibilityHint={section.isCollapsed ? 'Expand section' : 'Collapse section'}
-          style={styles.sectionHeaderContainer}
+          style={[
+            metricListSectionHeaderStyles.container,
+            isFirst && metricListSectionHeaderStyles.first,
+          ]}
           testID={`section-control-${section.title.toLowerCase()}`}
           trailing={selectionTrailing}
           amount={
@@ -165,9 +169,9 @@ export function AccountsListView({
   );
 
   const renderRow = useCallback(
-    ({ item }: { item: AccountListRow }) =>
+    ({ item, index }: { item: AccountListRow; index: number }) =>
       item.kind === 'section'
-        ? renderSectionHeader({ section: item.section })
+        ? renderSectionHeader({ section: item.section, isFirst: index === 0 })
         : renderItem({ item: item.account, section: item.section }),
     [renderItem, renderSectionHeader],
   );
@@ -264,10 +268,6 @@ export function AccountsListView({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-  },
-  sectionHeaderContainer: {
-    marginTop: Spacing.lg,
-    marginBottom: Spacing.xs,
   },
   sectionSelectButton: {
     minWidth: Size.touchTarget,
