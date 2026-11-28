@@ -1,9 +1,13 @@
 import { LIST_SELECTION_LONG_PRESS_MS } from '@/src/constants/gesture-constants';
 import { MoneyText } from '@/src/components/shared/MoneyText';
 import { CashFlowCard } from '@/src/components/shared/CashFlowCard';
+import {
+  MetricListBody,
+  metricListEmptyContentStyle,
+} from '@/src/components/shared/MetricListBody';
 import { NetWorthCard } from '@/src/components/shared/NetWorthCard';
-import { EmptyStateView, ErrorStateView, PressScaleTouchable } from '@/src/components/core';
-import { AppConfig, Layout, Size, Spacing } from '@/src/constants';
+import { EmptyStateView, ErrorStateView, Icon, PressScaleTouchable } from '@/src/components/core';
+import { AppConfig, Size, Spacing } from '@/src/constants';
 import { AccountCard } from '@/src/features/accounts/components/AccountCard';
 import { AccountsListModals } from '@/src/features/accounts/components/AccountsListModals';
 import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
@@ -13,7 +17,6 @@ import {
   AccountCardViewModel,
   AccountSectionViewModel,
 } from '@/src/features/accounts/utils/transformAccounts';
-import { FlashList } from '@shopify/flash-list';
 import {
   buildAccountListRows,
   type AccountListRow,
@@ -177,86 +180,77 @@ export function AccountsListView({
     [selectedAccountIds, isSelectionModeActive],
   );
 
+  const listHeader =
+    activeTab === 'accounts' ? (
+      <NetWorthCard
+        netWorth={netWorth}
+        totalAssets={totalAssets}
+        totalLiabilities={totalLiabilities}
+        currencyCode={currencyCode}
+        isLoading={isLoading}
+      />
+    ) : (
+      <CashFlowCard
+        totalIncome={inflowIncome}
+        totalExpense={inflowExpense}
+        inflowPeriod={inflowPeriod}
+        onChangePeriod={setInflowPeriod}
+        currencyCode={currencyCode}
+        isLoading={isLoading || isPeriodLoading}
+        warning={
+          inflowPeriod === '30days' && hasUnvaluedEntries
+            ? AppConfig.strings.reports.incompleteFxWarning
+            : undefined
+        }
+        onWarningPress={
+          inflowPeriod === '30days' && hasUnvaluedEntries
+            ? () =>
+                showIncompleteFxDetails({
+                  context: 'cash-flow',
+                  currencyCode,
+                })
+            : undefined
+        }
+      />
+    );
+
+  const listEmpty = isLoading ? (
+    <ActivityIndicator size="small" color={theme.primary} />
+  ) : (
+    <EmptyStateView
+      title={
+        activeTab === 'categories'
+          ? AppConfig.strings.accounts.emptyCategoriesTitle
+          : AppConfig.strings.accounts.emptyTitle
+      }
+      subtitle={
+        activeTab === 'categories'
+          ? AppConfig.strings.accounts.emptyCategoriesSubtitle
+          : AppConfig.strings.accounts.emptySubtitle
+      }
+      icon={activeTab === 'categories' ? Icon.Tag : Icon.Wallet}
+      primaryActionLabel={
+        activeTab === 'categories'
+          ? AppConfig.strings.accounts.categoryForm.createCategory
+          : AppConfig.strings.accounts.picker.createAccount
+      }
+      onPrimaryAction={onCreateAccount}
+      style={metricListEmptyContentStyle}
+    />
+  );
+
   const body = (
     <View style={styles.container}>
-      <FlashList
-        keyboardShouldPersistTaps="handled"
+      <MetricListBody
         data={rows}
         keyExtractor={keyExtractor}
         renderItem={renderRow}
         getItemType={item => item.kind}
         maintainVisibleContentPosition={{ disabled: true }}
         extraData={extraData}
-        ListHeaderComponent={
-          <View>
-            {activeTab === 'accounts' ? (
-              <View style={styles.header}>
-                <NetWorthCard
-                  netWorth={netWorth}
-                  totalAssets={totalAssets}
-                  totalLiabilities={totalLiabilities}
-                  currencyCode={currencyCode}
-                  isLoading={isLoading}
-                />
-              </View>
-            ) : (
-              <View style={styles.header}>
-                <CashFlowCard
-                  totalIncome={inflowIncome}
-                  totalExpense={inflowExpense}
-                  inflowPeriod={inflowPeriod}
-                  onChangePeriod={setInflowPeriod}
-                  currencyCode={currencyCode}
-                  isLoading={isLoading || isPeriodLoading}
-                  warning={
-                    inflowPeriod === '30days' && hasUnvaluedEntries
-                      ? AppConfig.strings.reports.incompleteFxWarning
-                      : undefined
-                  }
-                  onWarningPress={
-                    inflowPeriod === '30days' && hasUnvaluedEntries
-                      ? () =>
-                          showIncompleteFxDetails({
-                            context: 'cash-flow',
-                            currencyCode,
-                          })
-                      : undefined
-                  }
-                />
-              </View>
-            )}
-          </View>
-        }
-        ListEmptyComponent={
-          <View style={styles.emptyState}>
-            {isLoading ? (
-              <ActivityIndicator size="small" color={theme.primary} />
-            ) : (
-              <EmptyStateView
-                title={
-                  activeTab === 'categories'
-                    ? AppConfig.strings.accounts.emptyCategoriesTitle
-                    : AppConfig.strings.accounts.emptyTitle
-                }
-                subtitle={
-                  activeTab === 'categories'
-                    ? AppConfig.strings.accounts.emptyCategoriesSubtitle
-                    : AppConfig.strings.accounts.emptySubtitle
-                }
-                primaryActionLabel={
-                  activeTab === 'categories'
-                    ? AppConfig.strings.accounts.categoryForm.createCategory
-                    : AppConfig.strings.accounts.picker.createAccount
-                }
-                onPrimaryAction={onCreateAccount}
-                style={styles.emptyStateContent}
-              />
-            )}
-          </View>
-        }
-        contentContainerStyle={styles.listContainer}
+        listHeader={listHeader}
+        listEmpty={listEmpty}
       />
-
       <AccountsListModals {...modals} />
     </View>
   );
@@ -271,29 +265,14 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  listContainer: {
-    paddingHorizontal: Spacing.lg,
-    paddingBottom: Layout.listBottomInset.tab,
-  },
-  header: {
-    paddingTop: Spacing.md,
-    paddingBottom: 0,
-  },
   sectionHeaderContainer: {
-    marginTop: Spacing.md,
+    marginTop: Spacing.lg,
     marginBottom: Spacing.xs,
   },
   sectionSelectButton: {
     minWidth: Size.touchTarget,
     minHeight: Size.touchTarget,
     justifyContent: 'center',
-    alignItems: 'center',
-  },
-  emptyState: {
-    marginTop: Spacing.xxl,
-    alignItems: 'center',
-  },
-  emptyStateContent: {
     alignItems: 'center',
   },
 });
