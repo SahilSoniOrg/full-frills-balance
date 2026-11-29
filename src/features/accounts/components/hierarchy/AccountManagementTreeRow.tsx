@@ -1,5 +1,6 @@
 import { ArchivedAccountIndicator } from '@/src/components/accounts/ArchivedAccountIndicator';
 import { Icon, AppIcon, AppText, IvyIcon } from '@/src/components/core';
+import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
 import { Opacity, Shape, Size, Spacing, Typography } from '@/src/constants';
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion';
 import { useTheme } from '@/src/hooks/use-theme';
@@ -262,21 +263,13 @@ export function AccountManagementTreeRow({
   return (
     <View onLayout={recordLayout}>
       {row.sectionLabel && row.accountType && (
-        <Pressable
-          onPress={() => onToggleTypeSection(row.accountType!)}
-          accessibilityRole="button"
-          accessibilityState={{ expanded: !row.isSectionCollapsed }}
+        <ListSectionHeader
+          variant="compact"
+          title={row.sectionLabel}
+          expanded={!row.isSectionCollapsed}
+          onToggle={() => onToggleTypeSection(row.accountType!)}
           style={[styles.sectionHeader, { backgroundColor: theme.background }]}
-        >
-          <AppText variant="caption" color="secondary" weight="bold">
-            {row.sectionLabel}
-          </AppText>
-          <AppIcon
-            name={row.isSectionCollapsed ? Icon.ChevronRight : Icon.ChevronDown}
-            size={Size.iconXs}
-            color={theme.textTertiary}
-          />
-        </Pressable>
+        />
       )}
       {!row.isSectionCollapsed && (
         <View>
@@ -454,9 +447,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.lg,
     paddingBottom: Spacing.sm,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
   },
   insertionLine: {
     position: 'absolute',

@@ -1,11 +1,13 @@
-import { AppText, Icon, IconButton, PressScaleTouchable } from '@/src/components/core';
+import { AppText, IconButton, PressScaleTouchable } from '@/src/components/core';
+import { DisclosureChevron, disclosureChevronIcon } from '@/src/components/core/DisclosureChevron';
 import { Shape, Size, Spacing } from '@/src/constants';
 import { Inline } from '@/src/design-system';
 import { useTheme } from '@/src/hooks/use-theme';
 import type { ReactNode } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
-export type ListSectionHeaderProps = {
+type StandardListSectionHeaderProps = {
+  variant?: 'standard';
   title: string;
   /** Pill count beside the title. */
   count?: number | string;
@@ -29,27 +31,60 @@ export type ListSectionHeaderProps = {
   style?: StyleProp<ViewStyle>;
 };
 
+type CompactListSectionHeaderProps = Pick<
+  StandardListSectionHeaderProps,
+  'title' | 'accessibilityLabel' | 'accessibilityHint' | 'testID' | 'style'
+> & {
+  variant: 'compact';
+  expanded: boolean;
+  onToggle: () => void;
+};
+
+export type ListSectionHeaderProps = StandardListSectionHeaderProps | CompactListSectionHeaderProps;
+
 /**
  * Collapsible list section heading: bold title, count pill, optional amount, chevron on the right.
  */
-export function ListSectionHeader({
-  title,
-  count,
-  leading,
-  amount,
-  expanded = true,
-  onToggle,
-  onLongPress,
-  delayLongPress,
-  actions,
-  trailing,
-  showChevron,
-  accessibilityLabel,
-  accessibilityHint,
-  testID,
-  style,
-}: ListSectionHeaderProps) {
+export function ListSectionHeader(props: ListSectionHeaderProps) {
   const { theme } = useTheme();
+  if (props.variant === 'compact') {
+    return (
+      <PressScaleTouchable
+        onPress={props.onToggle}
+        pressScale="none"
+        activeOpacity={1}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: props.expanded }}
+        accessibilityLabel={props.accessibilityLabel}
+        accessibilityHint={props.accessibilityHint}
+        testID={props.testID}
+        style={[styles.compact, props.style]}
+      >
+        <AppText variant="caption" color="secondary" weight="bold">
+          {props.title}
+        </AppText>
+        <DisclosureChevron expanded={props.expanded} direction="list" color={theme.textTertiary} />
+      </PressScaleTouchable>
+    );
+  }
+
+  const {
+    title,
+    count,
+    leading,
+    amount,
+    expanded = true,
+    onToggle,
+    onLongPress,
+    delayLongPress,
+    actions,
+    trailing,
+    showChevron,
+    accessibilityLabel,
+    accessibilityHint,
+    testID,
+    style,
+  } = props;
   const isCollapsible = typeof onToggle === 'function';
   const isPressable = isCollapsible || typeof onLongPress === 'function';
   const resolvedShowChevron = showChevron ?? (isCollapsible && trailing == null);
@@ -117,7 +152,7 @@ export function ListSectionHeader({
         trailing
       ) : resolvedShowChevron ? (
         <IconButton
-          name={expanded ? Icon.ChevronDown : Icon.ChevronRight}
+          name={disclosureChevronIcon(expanded, 'list')}
           size={Size.iconSm}
           style={styles.chevronButton}
           variant="clear"
@@ -135,6 +170,7 @@ export function ListSectionHeader({
 }
 
 const styles = StyleSheet.create({
+  compact: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   pressable: {
     flex: 1,
     minWidth: 0,
