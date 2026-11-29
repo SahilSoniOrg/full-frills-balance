@@ -3,12 +3,12 @@ import {
   Icon,
   AppButton,
   AppInput,
-  AppText,
   IconButton,
   IconName,
   PressScaleTouchable,
 } from '@/src/components/core';
 import { WorkplaceIconAdornment } from '@/src/components/workplace/WorkplaceIconAdornment';
+import { CenteredHeading } from '@/src/components/shared/CenteredHeading';
 import { Typography } from '@/src/constants';
 import { Box, Stack } from '@/src/design-system';
 import { useTheme } from '@/src/hooks/use-theme';
@@ -57,12 +57,7 @@ export function WorkplaceBasicInfoStep({
       >
         <Stack gap="xl" flex={1} justifyContent="space-between">
           <Stack gap="md" align="center" paddingTop="xl">
-            <AppText variant="title" style={styles.title}>
-              {title}
-            </AppText>
-            <AppText variant="body" color="secondary" style={{ textAlign: 'center' }}>
-              {subtitle}
-            </AppText>
+            <CenteredHeading title={title} subtitle={subtitle} titleStyle={styles.title} />
           </Stack>
 
           <Stack gap="xl" paddingHorizontal="md">
@@ -146,7 +141,6 @@ const styles = StyleSheet.create({
   title: {
     maxWidth: 350,
     lineHeight: Typography.sizes.xxxl * Typography.lineHeights.tight,
-    textAlign: 'center',
   },
   refreshButton: {
     marginBottom: 1,

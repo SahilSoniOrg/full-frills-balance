@@ -2,7 +2,7 @@ import { KeyboardAwareScrollView } from '@/src/design-system/KeyboardAwareScroll
 import { AppButton, AppInput, AppText } from '@/src/components/core';
 import { PrivacyAcknowledgementSheet } from '@/src/components/legal/PrivacyAcknowledgementSheet';
 import { Spacing } from '@/src/constants';
-import { WelcomeHeroCopy } from '@/src/features/setup/components/WelcomeHeroCopy';
+import { CenteredHeading } from '@/src/components/shared/CenteredHeading';
 import { ONBOARDING_STRINGS as copy } from '@/src/constants/copy/domains/onboardingStrings';
 import { PRIVACY_NOTICE_STRINGS } from '@/src/constants/copy/domains/privacyNoticeStrings';
 import { Box, Stack } from '@/src/design-system';
@@ -95,7 +95,8 @@ export function WelcomeScene({
             <OnboardingFadePanel>
               <Stack gap="xxxl" align="center">
                 <Stack gap="md" align="center" paddingHorizontal="md">
-                  <WelcomeHeroCopy
+                  <CenteredHeading
+                    variant="hero"
                     eyebrow={welcome.eyebrow}
                     title={welcome.title}
                     subtitle={welcome.subtitle}

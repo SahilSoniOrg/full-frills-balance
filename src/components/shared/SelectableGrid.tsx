@@ -1,4 +1,5 @@
 import { AppButton, AppIcon, AppText, PressScaleTouchable } from '@/src/components/core';
+import { CenteredHeading } from '@/src/components/shared/CenteredHeading';
 import { SelectionCheckmark } from '@/src/components/shared/SelectionIndicator';
 import { Layout, Opacity, Size, Spacing } from '@/src/constants';
 import { Box, Inline, Stack } from '@/src/design-system';
@@ -185,12 +186,7 @@ export function SelectableGrid({
   const listHeader = (
     <Stack paddingTop="xl" paddingBottom="xxl" gap="lg">
       <Stack align="center" gap="xs">
-        <AppText variant="title" style={styles.headerTitle}>
-          {title}
-        </AppText>
-        <AppText variant="body" color="secondary" style={styles.headerSubtitle}>
-          {subtitle}
-        </AppText>
+        <CenteredHeading title={title} subtitle={subtitle} subtitleStyle={styles.headerSubtitle} />
       </Stack>
       {headerContent}
     </Stack>
@@ -307,11 +303,7 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.lg,
     paddingHorizontal: Spacing.xs,
   },
-  headerTitle: {
-    textAlign: 'center',
-  },
   headerSubtitle: {
-    textAlign: 'center',
     paddingHorizontal: Spacing.xl,
   },
   emptyMessage: {

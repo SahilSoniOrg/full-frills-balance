@@ -1,7 +1,7 @@
 import { KeyboardAwareScrollView } from '@/src/design-system/KeyboardAwareScrollView';
 import { AppButton, AppInput, AppText } from '@/src/components/core';
 import { Spacing } from '@/src/constants';
-import { WelcomeHeroCopy } from '@/src/features/setup/components/WelcomeHeroCopy';
+import { CenteredHeading } from '@/src/components/shared/CenteredHeading';
 import { ONBOARDING_STRINGS as copy } from '@/src/constants/copy/domains/onboardingStrings';
 import { Keyboard, StyleSheet } from 'react-native';
 import { Box, Stack } from '@/src/design-system';
@@ -74,7 +74,8 @@ export function DeviceNameStep({
           <Stack gap="xxxl" flex={1} justify="center">
             <Stack gap={Spacing.xxxxl + Spacing.xxl}>
               <Stack gap="md" paddingTop="xl" align="center">
-                <WelcomeHeroCopy
+                <CenteredHeading
+                  variant="hero"
                   eyebrow={copy.welcome.eyebrow}
                   title={copy.welcome.title}
                   subtitle={copy.welcome.subtitle}
