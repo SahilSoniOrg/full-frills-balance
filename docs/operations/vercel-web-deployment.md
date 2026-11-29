@@ -112,12 +112,9 @@ vercel env add <VARIABLE_NAME> production
 
 ## 5. Deployment Procedures
 
-### Automated Git Deployments
+### Git connection
 
-The Vercel project is linked to the GitHub repository:
-
-- `main` branch pushes automatically trigger a production build and deployment to `https://fullfrillsapp.sahilsoni.in`.
-- Feature branches create preview deployments on unique preview URLs.
+The Vercel project is not connected to a Git repository. Its dashboard shows **Connect Git Repository**, so Git pushes do not trigger deployments. Use the manual CLI flow below or `bun run release --web` to deploy the site.
 
 ### Manual CLI Deployment
 
@@ -134,7 +131,7 @@ vercel build --prod
 vercel deploy --prebuilt --prod
 ```
 
-For a coordinated release, `bun run release --web` runs this production build and deploy flow. Add `--ios` or `--android` to include mobile targets. The command requires a clean committed checkout and asks for confirmation after all selected builds succeed. A `main` push already triggers a Vercel production deployment, so manually deploying the same commit can create a duplicate.
+For a coordinated release, `bun run release --web` runs this production build and deploy flow. Add `--ios` or `--android` to include mobile targets. The command requires a clean committed checkout and asks for confirmation after all selected builds succeed.
 
 ---
 

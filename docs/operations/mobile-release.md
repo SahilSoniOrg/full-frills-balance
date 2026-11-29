@@ -46,8 +46,8 @@ Select any combination of `--ios`, `--android`, and `--web`; at least one is req
 - Mobile builds use the EAS `production` profile. The command submits the exact build IDs it just built, so it does not depend on `--latest`.
 - iOS uploads to App Store Connect. Apple processing and App Store review remain separate steps.
 - Android uploads to the configured Play **internal** track. Promote it to production in Play Console when ready.
-- Web builds and deploys from a temporary Git worktree pinned to the selected commit. The `main` Git integration also deploys automatically, so using `--web` for a commit already deployed from `main` can create a duplicate production deployment.
-- Mobile requires EAS CLI and EAS sign-in. Web requires Vercel CLI, Vercel sign-in, and this checkout linked to the Vercel project.
+- Web builds and deploys from a temporary Git worktree pinned to the selected commit. The Vercel project is not connected to Git, so Git pushes do not deploy the site.
+- Mobile requires EAS CLI and EAS sign-in. Web requires Vercel CLI, Vercel sign-in, and this checkout locally linked to the Vercel project with `vercel link`.
 
 ---
 
