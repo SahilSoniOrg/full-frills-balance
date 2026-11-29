@@ -5,7 +5,7 @@ import { ShowArchivedButton } from '@/src/components/accounts/ShowArchivedButton
 import {
   AppButton,
   AppIcon,
-  AppInput,
+  SearchField,
   AppText,
   Icon,
   IconButton,
@@ -360,16 +360,12 @@ export function AccountPickerList(props: AccountPickerListProps) {
       <View style={styles.header}>
         <View style={styles.searchRow}>
           <View style={styles.searchInput}>
-            <AppInput
+            <SearchField
               value={searchQuery}
               onChangeText={setSearchQuery}
               placeholder={AppConfig.strings.accounts.picker.searchPlaceholder}
               testID="account-picker-search-input"
-              leftIcon={Icon.Search}
-              variant="default"
-              background="surfaceSecondary"
-              borderColor="transparent"
-              borderRadius="full"
+              variant="pill"
             />
           </View>
           <ShowArchivedButton accounts={accounts} />

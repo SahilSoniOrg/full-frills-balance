@@ -1,6 +1,7 @@
 import {
   AppButton,
   AppInputField,
+  SearchField,
   AppText,
   EmptyStateView,
   Icon,
@@ -86,7 +87,8 @@ function SettleUpScreenContent() {
           </Inline>
 
           <ListGroup header="COMPATIBLE EXISTING JOURNALS">
-            <AppInputField
+            <SearchField
+              variant="plain"
               accessibilityLabel="Search existing transactions"
               value={vm.query}
               onChangeText={vm.setQuery}

@@ -1,5 +1,5 @@
 import { SelectableGrid, type SelectableItem } from '@/src/components/shared/SelectableGrid';
-import { AppInput, AppText } from '@/src/components/core';
+import { SearchField, AppText } from '@/src/components/core';
 import { AppConfig, Opacity } from '@/src/constants';
 import { ONBOARDING_STRINGS as copy } from '@/src/constants/copy/domains/onboardingStrings';
 import { withOpacity } from '@/src/design-system/colorMath';
@@ -50,11 +50,12 @@ export function WorkplaceCurrencyStep({
       onBack={onBack}
       isCompleting={isCompleting}
       headerContent={
-        <AppInput
+        <SearchField
           placeholder={AppConfig.strings.common.currencySearchPlaceholder}
           value={searchQuery}
           onChangeText={setSearchQuery}
           accessibilityLabel={AppConfig.strings.common.currencySearchPlaceholder}
+          variant="plain"
           returnKeyType="search"
         />
       }

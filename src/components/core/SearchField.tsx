@@ -3,7 +3,7 @@ import { Size, Spacing } from '@/src/constants/design-tokens';
 import { useTheme } from '@/src/hooks/use-theme';
 import { Icon } from '@/src/types/domainIcons';
 import { forwardRef, useImperativeHandle, useRef } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 import { AppIcon } from './AppIcon';
 import { AppInput } from './AppInput';
 import { PressScaleTouchable } from './PressScaleTouchable';
@@ -17,6 +17,8 @@ export interface SearchFieldProps {
   autoFocus?: boolean;
   testID?: string;
   clearTestID?: string;
+  variant?: 'default' | 'pill' | 'plain';
+  returnKeyType?: TextInputProps['returnKeyType'];
 }
 
 /** Search input with a leading search icon and an inline clear control that keeps focus. */
@@ -31,12 +33,34 @@ export const SearchField = forwardRef<TextInput, SearchFieldProps>(
       autoFocus,
       testID,
       clearTestID,
+      variant = 'default',
+      returnKeyType = variant === 'default' ? 'search' : undefined,
     },
     ref,
   ) => {
     const { theme } = useTheme();
     const inputRef = useRef<TextInput>(null);
     useImperativeHandle(ref, () => inputRef.current as TextInput);
+
+    if (variant !== 'default') {
+      const pill = variant === 'pill';
+      return (
+        <AppInput
+          ref={inputRef}
+          value={value}
+          onChangeText={onChangeText}
+          placeholder={placeholder}
+          accessibilityLabel={accessibilityLabel}
+          autoFocus={autoFocus}
+          testID={testID}
+          returnKeyType={returnKeyType}
+          leftIcon={pill ? Icon.Search : undefined}
+          background={pill ? 'surfaceSecondary' : undefined}
+          borderColor={pill ? 'transparent' : undefined}
+          borderRadius={pill ? 'full' : undefined}
+        />
+      );
+    }
 
     return (
       <View>
@@ -49,7 +73,7 @@ export const SearchField = forwardRef<TextInput, SearchFieldProps>(
           inputStyle={[styles.input, value ? styles.inputWithClear : null]}
           autoCorrect={false}
           autoFocus={autoFocus}
-          returnKeyType="search"
+          returnKeyType={returnKeyType}
           accessibilityLabel={accessibilityLabel}
           testID={testID}
         />
