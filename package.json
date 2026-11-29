@@ -1,7 +1,7 @@
 {
   "name": "full-frills-balance",
   "main": "index.js",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "scripts": {
     "start": "expo start",
     "android": "node scripts/run-android.mjs development",
@@ -31,6 +31,9 @@
     "check:feature-boundaries": "node scripts/check-feature-boundaries.mjs",
     "check:dependency-cycles": "node scripts/check-dependency-cycles.mjs",
     "check:privacy-policy": "node scripts/check-privacy-policy-version.mjs",
+    "version:set": "node scripts/app-version.mjs set",
+    "version:sync": "node scripts/app-version.mjs sync",
+    "version:check": "node scripts/app-version.mjs check",
     "check:route-registry": "node scripts/check-route-registry-agreement.mjs",
     "check:query-ordering": "node scripts/check-query-ordering-parity.mjs",
     "check:architecture-ratchets": "node scripts/check-architecture-ratchets.mjs",

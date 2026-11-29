@@ -12,13 +12,26 @@ Release builds always go through EAS (`eas build`, cloud or `--local`). Uploadin
 | --- | --- | --- |
 | Android upload keystore | EAS credentials | Play App Signing re-signs uploads. A plain Gradle release build is signed with the debug key and Play rejects it. |
 | iOS certificates and profiles | EAS credentials | |
-| Version and build numbers | EAS (`appVersionSource: remote`, `autoIncrement`) | |
+| App version (semver) | `app-version.json` | Canonical source. Change it with `bun run version:set` (see below); native/package mirrors sync from here. |
+| Build numbers (`versionCode`, `CFBundleVersion`) | EAS (`appVersionSource: remote`, `autoIncrement`) | EAS increments build numbers on each production build. It never changes the app version. |
 | Production env (`EXPO_PUBLIC_*`) | EAS environment variables, per environment | `.env.local` is for local dev only. Release builds don't read it. |
 | Play service account key (EAS upload) | EAS credentials | `full-frills-balance@bright-raceway-268915.iam.gserviceaccount.com`. Used by `eas submit`. |
 | Play service account key (direct upload) | Local file, gitignored | `google-services.json` in the repo root, or `PLAY_SERVICE_ACCOUNT_KEY_PATH`. EAS can't hand this back, so share it privately (for example, a password manager) or create a new key for the same service account in Google Cloud. |
 | App Store Connect API key (direct upload) | Local file | `AuthKey_<id>.p8` |
 
 Never commit key files.
+
+### Changing the app version
+
+```bash
+bun run version:set 1.2.3   # writes app-version.json and syncs every mirror
+bun run version:check       # fails if any mirror disagrees with app-version.json
+```
+
+- `app.config.ts` and `AppConfig.appVersion` read `app-version.json` directly.
+- [`scripts/app-version.mjs`](../../scripts/app-version.mjs) keeps the mirrors in step: `package.json` `version`, Android `versionName`, iOS `MARKETING_VERSION` for the app and the widget, and the app's `Info.plist` `CFBundleShortVersionString`. `Info.plist` holds the literal version because `expo prebuild` writes the app version there, so prebuild leaves it unchanged.
+- `bun run version:sync` rewrites the mirrors from `app-version.json` without changing it.
+- All three commands are safe to rerun. They never touch `runtimeVersion` or build numbers.
 
 ---
 

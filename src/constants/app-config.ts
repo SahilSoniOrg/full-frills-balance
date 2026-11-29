@@ -4,6 +4,7 @@ import {
 } from '@/src/domain/money/currencyPrecision';
 import { SMS_REDELIVERY_WINDOW_MS } from '@/src/domain/transaction-intelligence/smsDeliveryIdentity';
 import { Icon, type IconName } from '@/src/types/domainIcons';
+import appVersion from '../../app-version.json';
 import { UI_STRINGS } from './copy/ui-strings';
 
 const isDevelopmentBuild =
@@ -24,7 +25,7 @@ export const AppConfig = {
   privacyMask: '\u2022\u2022\u2022\u2022',
 
   // Versioning
-  appVersion: '1.0.0',
+  appVersion: appVersion.version,
   migrations: {
     historicalSmsMerchantRepair: 1,
   },

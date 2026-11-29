@@ -1,6 +1,7 @@
 import { execSync } from 'child_process';
 import { ConfigContext, ExpoConfig } from 'expo/config';
 import appVariants from './app-variants.json';
+import appVersion from './app-version.json';
 
 // Automatically generate PNG assets from the SVG if they don't exist, are out of date, or during prebuild
 try {
@@ -115,7 +116,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: appConfig.name,
   slug: 'full-frills-balance',
-  version: '1.0.0',
+  version: appVersion.version,
   // expo-updates is currently embedded-only (no updates.url and no EAS Update channel);
   // runtimeVersion is therefore inert until EAS Update is configured.
   // When enabling OTA, use `eas update:configure` rather than hand-editing this value.
