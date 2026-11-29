@@ -1,13 +1,11 @@
 import { MoneyText } from '@/src/components/shared/MoneyText';
+import { SegmentedProportionalBar } from '@/src/components/shared/SegmentedProportionalBar';
 import { AppText } from '@/src/components/core';
-import { AppConfig, Shape, Spacing } from '@/src/constants';
+import { AppConfig, Spacing } from '@/src/constants';
 import { ReportChartCard } from '@/src/components/charts/ReportChartCard';
 import { useTheme } from '@/src/hooks/use-theme';
 import { StyleSheet, View } from 'react-native';
 import { signColorKey } from '@/src/domain/accounting/presentationPolicy';
-
-const BAR_SPACER_WIDTH = Spacing.xs;
-const BALANCE_BAR_HEIGHT = Spacing.sm;
 
 export interface IncomeExpenseBalanceWidgetProps {
   incomeBarFlex: number;
@@ -53,11 +51,13 @@ export function IncomeExpenseBalanceWidget({
           />
         </View>
       </View>
-      <View style={styles.barContainer}>
-        <View style={[styles.bar, { flex: incomeBarFlex, backgroundColor: theme.income }]} />
-        <View style={{ width: BAR_SPACER_WIDTH }} />
-        <View style={[styles.bar, { flex: expenseBarFlex, backgroundColor: theme.expense }]} />
-      </View>
+      <SegmentedProportionalBar
+        variant="separated"
+        segments={[
+          { key: 'income', weight: incomeBarFlex, color: theme.income },
+          { key: 'expense', weight: expenseBarFlex, color: theme.expense },
+        ]}
+      />
     </ReportChartCard>
   );
 }
@@ -74,15 +74,5 @@ const styles = StyleSheet.create({
   divider: {
     width: StyleSheet.hairlineWidth,
     marginHorizontal: Spacing.md,
-  },
-  barContainer: {
-    flexDirection: 'row',
-    height: BALANCE_BAR_HEIGHT,
-    borderRadius: Shape.radius.xs,
-    overflow: 'hidden',
-  },
-  bar: {
-    height: '100%',
-    borderRadius: Shape.radius.xs,
   },
 });

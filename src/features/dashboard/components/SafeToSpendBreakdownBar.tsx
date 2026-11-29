@@ -1,5 +1,6 @@
 import { ChromeMotion } from '@/src/constants';
-import { Box } from '@/src/design-system';
+import { SegmentedProportionalBar } from '@/src/components/shared/SegmentedProportionalBar';
+import { resolveThemeColor } from '@/src/design-system/utils';
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion';
 import { useTheme } from '@/src/hooks/use-theme';
 import { MotiView } from 'moti';
@@ -26,34 +27,21 @@ export const SafeToSpendBreakdownBar = ({
   }
 
   const segments = [
-    { key: 'committed', share: committedTotal, color: theme.warning },
-    { key: 'liabilities', share: committedLiabilities, color: theme.error },
-    { key: 'safe', share: safeToSpend, color: theme.primary },
-  ].filter(segment => segment.share > 0);
+    { key: 'committed', weight: committedTotal, color: theme.warning },
+    { key: 'liabilities', weight: committedLiabilities, color: theme.error },
+    { key: 'safe', weight: safeToSpend, color: theme.primary },
+  ].filter(segment => segment.weight > 0);
 
   if (segments.length === 0) {
     return null;
   }
 
   const bar = (
-    <Box
+    <SegmentedProportionalBar
+      segments={segments}
       testID="safe-to-spend-breakdown-bar"
-      background="pureInverse"
-      backgroundOpacity="active"
-      height={10}
-      borderRadius="full"
-      flexDirection="row"
-      overflow="hidden"
-    >
-      {segments.map(segment => (
-        <Box
-          key={segment.key}
-          height="100%"
-          flex={segment.share}
-          unsafe_backgroundRaw={segment.color}
-        />
-      ))}
-    </Box>
+      style={{ height: 10, backgroundColor: resolveThemeColor(theme, 'pureInverse', 'active') }}
+    />
   );
 
   if (reduceMotion) {

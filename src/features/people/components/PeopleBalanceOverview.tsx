@@ -3,10 +3,12 @@ import { MetricHeroCard } from '@/src/components/shared/MetricHeroCard';
 import { peopleStrings } from '@/src/constants/copy/domains/peopleStrings';
 import { Spacing } from '@/src/constants/design-tokens';
 import { useEffectivePrivacyMode } from '@/src/contexts/PrivacyScope';
-import { Box, Inline, Separator, Stack } from '@/src/design-system';
+import { Separator, Stack } from '@/src/design-system';
 import { flowSignForAmount, signPrefix } from '@/src/domain/accounting/presentationPolicy';
 import { useTheme } from '@/src/hooks/use-theme';
 import type { ReactNode } from 'react';
+import { StyleSheet } from 'react-native';
+import { SegmentedProportionalBar } from '@/src/components/shared/SegmentedProportionalBar';
 
 type Props = {
   currencyCode: string;
@@ -21,6 +23,7 @@ export function PeopleBalanceOverview({ currencyCode, owedToYou, youOwe, childre
   const net = owedToYou - youOwe;
   const total = owedToYou + youOwe;
   const showRatioBar = !isPrivacyMode && total > 0;
+  const owedToYouShare = total > 0 ? Math.min(1, Math.max(0, owedToYou / total)) : 0;
 
   return (
     <MetricHeroCard
@@ -30,19 +33,15 @@ export function PeopleBalanceOverview({ currencyCode, owedToYou, youOwe, childre
       prefix={signPrefix(flowSignForAmount(net))}
       middle={
         showRatioBar ? (
-          <Inline
-            height={Spacing.xs}
-            borderRadius="full"
-            overflow="hidden"
-            marginTop="sm"
+          <SegmentedProportionalBar
+            segments={[
+              { key: 'owed-to-you', weight: owedToYouShare, color: theme.income },
+              { key: 'you-owe', weight: 1 - owedToYouShare, color: theme.expense },
+            ].filter(segment => segment.weight > 0)}
+            style={styles.balanceBar}
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
-          >
-            {owedToYou > 0 ? (
-              <Box width={`${(owedToYou / total) * 100}%`} background="income" />
-            ) : null}
-            {youOwe > 0 ? <Box flex={1} background="expense" /> : null}
-          </Inline>
+          />
         ) : null
       }
       left={{
@@ -84,3 +83,5 @@ export function PeopleBalanceOverviewSecondary({ entries }: { entries: readonly 
     </Stack>
   );
 }
+
+const styles = StyleSheet.create({ balanceBar: { marginTop: Spacing.sm } });
