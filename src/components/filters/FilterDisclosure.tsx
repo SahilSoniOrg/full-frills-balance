@@ -1,3 +1,4 @@
+import { SectionLabel } from '@/src/components/shared/SectionLabel';
 import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
 import {
   AppCard,
@@ -45,18 +46,10 @@ export interface FilterDisclosureProps {
   testID?: string;
 }
 
-function FilterLabel({ children }: { children: string }) {
-  return (
-    <AppText variant="caption" color="secondary" weight="bold" style={styles.filterLabel}>
-      {children.toUpperCase()}
-    </AppText>
-  );
-}
-
 function FilterGroupView({ group }: { group: FilterGroup }) {
   return (
     <View style={styles.filterGroup}>
-      <FilterLabel>{group.label}</FilterLabel>
+      <SectionLabel label={group.label} marginTop="none" style={styles.filterLabel} />
       {'options' in group ? (
         <Inline gap="sm" wrap>
           {group.options.map(option => (
@@ -154,5 +147,5 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
   },
   filterGroup: { gap: Spacing.xs },
-  filterLabel: { letterSpacing: 0.8 },
+  filterLabel: { letterSpacing: 0.8, marginBottom: Spacing.none },
 });

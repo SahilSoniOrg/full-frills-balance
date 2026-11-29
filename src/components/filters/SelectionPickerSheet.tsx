@@ -1,3 +1,4 @@
+import { SectionLabel } from '@/src/components/shared/SectionLabel';
 import { AppIcon, AppText, Icon, ListRow, SearchField, type IconName } from '@/src/components/core';
 import { ListVariantContext } from '@/src/components/core/ListRow';
 import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
@@ -208,9 +209,11 @@ export function SelectionPickerSheet<T extends string | number>({
             renderSectionHeader={({ section }) =>
               section.title ? (
                 <View style={styles.sectionHeader}>
-                  <AppText variant="caption" color="secondary" weight="bold">
-                    {section.title.toUpperCase()}
-                  </AppText>
+                  <SectionLabel
+                    label={section.title}
+                    marginTop="none"
+                    style={styles.sectionLabel}
+                  />
                 </View>
               ) : null
             }
@@ -279,6 +282,7 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.sm,
     paddingHorizontal: Spacing.md,
   },
+  sectionLabel: { marginBottom: Spacing.none, letterSpacing: 0 },
   action: {
     flexDirection: 'row',
     alignItems: 'center',
