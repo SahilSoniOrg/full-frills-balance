@@ -7,6 +7,7 @@ import {
   PersonAvatar,
   PressScaleTouchable,
 } from '@/src/components/core';
+import { NoticeBanner } from '@/src/components/shared/NoticeBanner';
 import { Opacity, Shape, Size, Spacing } from '@/src/constants/design-tokens';
 import { Inline, Stack } from '@/src/design-system';
 import { withOpacity } from '@/src/design-system/colorMath';
@@ -182,32 +183,31 @@ export function SplitPeopleParticipantsBar(props: SplitPeopleParticipantsBarProp
       ) : null}
 
       {props.hasParticipants && !isMatched ? (
-        <Inline justifyContent="space-between" alignItems="center" gap="sm" flexWrap="wrap">
-          <Inline gap="xs" alignItems="center">
-            <AppIcon name={Icon.Info} size={Size.xs} color={theme.warning} />
-            <AppText variant="caption" weight="medium" color="secondary">
-              {`Remaining to assign: ${props.remainingAmountText}`}
-            </AppText>
-          </Inline>
-          {props.canAddRemainingToYours ? (
-            <PressScaleTouchable
-              testID="split-add-remaining"
-              accessibilityRole="button"
-              onPress={props.onAddRemainingToYours}
-              surfaceStyle={[
-                styles.addRemainingPill,
-                {
-                  backgroundColor: withOpacity(theme.primary, Opacity.soft),
-                  borderColor: withOpacity(theme.primary, Opacity.heavy),
-                },
-              ]}
-            >
-              <AppText variant="caption" weight="semibold" color="primary">
-                Add remaining to yours
-              </AppText>
-            </PressScaleTouchable>
-          ) : null}
-        </Inline>
+        <NoticeBanner
+          tone="warning"
+          icon={Icon.Info}
+          message={`Remaining to assign: ${props.remainingAmountText}`}
+          action={
+            props.canAddRemainingToYours ? (
+              <PressScaleTouchable
+                testID="split-add-remaining"
+                accessibilityRole="button"
+                onPress={props.onAddRemainingToYours}
+                surfaceStyle={[
+                  styles.addRemainingPill,
+                  {
+                    backgroundColor: withOpacity(theme.primary, Opacity.soft),
+                    borderColor: withOpacity(theme.primary, Opacity.heavy),
+                  },
+                ]}
+              >
+                <AppText variant="caption" weight="semibold" color="primary">
+                  Add remaining to yours
+                </AppText>
+              </PressScaleTouchable>
+            ) : undefined
+          }
+        />
       ) : null}
     </Stack>
   );

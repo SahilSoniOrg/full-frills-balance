@@ -22,6 +22,8 @@ export interface NoticeBannerProps {
   message: string;
   tone?: NoticeBannerTone;
   icon?: IconName;
+  /** Custom mark before the copy (e.g. a Badge) when `icon` is not enough. */
+  leading?: ReactNode;
   /** Trailing control, e.g. a Retry button or spinner. */
   action?: ReactNode;
   style?: StyleProp<ViewStyle>;
@@ -33,6 +35,7 @@ export function NoticeBanner({
   message,
   tone = 'neutral',
   icon,
+  leading,
   action,
   style,
   testID,
@@ -52,7 +55,7 @@ export function NoticeBanner({
       style={style}
       accessibilityRole="alert"
     >
-      {icon ? <AppIcon name={icon} size={16} color={color} /> : null}
+      {leading ?? (icon ? <AppIcon name={icon} size={16} color={color} /> : null)}
       {title ? (
         <Stack gap="xs" flex={1}>
           <AppText variant="caption" weight="semibold" style={{ color }}>
