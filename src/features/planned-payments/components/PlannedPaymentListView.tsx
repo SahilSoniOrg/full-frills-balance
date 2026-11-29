@@ -1,13 +1,13 @@
 import {
   AppText,
   AppIcon,
-  DisclosureToggle,
   EmptyStateView,
   ErrorStateView,
   Icon,
   LoadingView,
   PressScaleTouchable,
 } from '@/src/components/core';
+import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
 import { MoneyText } from '@/src/components/shared/MoneyText';
 import { useMoneyFormat } from '@/src/components/shared/moneyFormat';
 import { AppConfig, Layout, Size, Spacing } from '@/src/constants';
@@ -169,68 +169,63 @@ export function PlannedPaymentListView({
           const isPausedEnded = group.key === 'pausedEnded';
           if (isPausedEnded) {
             return (
-              <DisclosureToggle
-                label={title}
+              <ListSectionHeader
+                title={title}
                 expanded={showPausedEnded}
                 onToggle={() => setShowPausedEnded(value => !value)}
                 accessibilityLabel={
                   showPausedEnded ? strings.collapsePausedEnded : strings.expandPausedEnded
                 }
                 style={styles.disclosure}
-                surfaceStyle={styles.sectionHeading}
-                chevronSize={Size.iconSm}
-                labelContent={
-                  <View style={styles.sectionTitle}>
-                    <AppText variant="bodySmall" weight="medium" color="secondary">
-                      {title}
-                    </AppText>
-                  </View>
-                }
               />
             );
           }
           return (
-            <View style={styles.sectionHeading}>
-              <View style={styles.sectionTitle}>
-                {group.key === 'overdue' && (
+            <ListSectionHeader
+              title={title}
+              style={styles.sectionHeading}
+              showChevron={false}
+              leading={
+                group.key === 'overdue' ? (
                   <AppIcon name={Icon.Alert} size={Size.iconXs} color="textSecondary" />
-                )}
-                <AppText variant="bodySmall" weight="medium" color="secondary">
-                  {title}
-                </AppText>
-              </View>
-              <View style={styles.subtotal}>
-                {group.outgoing.mainCurrency.count > 0 && (
-                  <MoneyText
-                    amount={group.outgoing.mainCurrency.amount}
-                    currencyCode={group.outgoing.mainCurrency.currencyCode}
-                    formatStyle="compact"
-                    variant="bodySmall"
-                    weight="semibold"
-                    color="secondary"
-                  />
-                )}
-                {group.outgoing.otherCurrencyCount > 0 &&
-                  group.outgoing.perCurrency
-                    .filter(
-                      total => total.currencyCode !== group.outgoing.mainCurrency.currencyCode,
-                    )
-                    .map(total => (
-                      <View key={total.currencyCode} style={styles.currencySubtotal}>
-                        <AppText variant="caption" color="secondary">
-                          {total.currencyCode}
-                        </AppText>
-                        <MoneyText
-                          amount={total.amount}
-                          currencyCode={total.currencyCode}
-                          formatStyle="compact"
-                          variant="caption"
-                          color="secondary"
-                        />
-                      </View>
-                    ))}
-              </View>
-            </View>
+                ) : undefined
+              }
+              amount={
+                group.outgoing.mainCurrency.count > 0 || group.outgoing.otherCurrencyCount > 0 ? (
+                  <View style={styles.subtotal}>
+                    {group.outgoing.mainCurrency.count > 0 && (
+                      <MoneyText
+                        amount={group.outgoing.mainCurrency.amount}
+                        currencyCode={group.outgoing.mainCurrency.currencyCode}
+                        formatStyle="compact"
+                        variant="bodySmall"
+                        weight="semibold"
+                        color="secondary"
+                      />
+                    )}
+                    {group.outgoing.otherCurrencyCount > 0 &&
+                      group.outgoing.perCurrency
+                        .filter(
+                          total => total.currencyCode !== group.outgoing.mainCurrency.currencyCode,
+                        )
+                        .map(total => (
+                          <View key={total.currencyCode} style={styles.currencySubtotal}>
+                            <AppText variant="caption" color="secondary">
+                              {total.currencyCode}
+                            </AppText>
+                            <MoneyText
+                              amount={total.amount}
+                              currencyCode={total.currencyCode}
+                              formatStyle="compact"
+                              variant="caption"
+                              color="secondary"
+                            />
+                          </View>
+                        ))}
+                  </View>
+                ) : undefined
+              }
+            />
           );
         }
 
@@ -322,11 +317,6 @@ const styles = StyleSheet.create({
     minHeight: 28,
     marginTop: Spacing.xs,
     marginBottom: Spacing.xs,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: Spacing.sm,
   },
   subtotal: { alignItems: 'flex-end', flexShrink: 1, flexWrap: 'wrap' },
   currencySubtotal: {
@@ -336,13 +326,6 @@ const styles = StyleSheet.create({
     gap: Spacing.xs,
   },
   disclosure: { minHeight: 44, marginTop: Spacing.xs, marginBottom: Spacing.xs },
-  sectionTitle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    flexShrink: 1,
-    minWidth: 0,
-  },
   scheduleCadence: {
     flexDirection: 'row',
     alignItems: 'center',

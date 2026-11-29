@@ -1,3 +1,4 @@
+import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
 import { ScreenSectionHeader } from '@/src/components/shared/ScreenSectionHeader';
 import type { AccountMatcherSnapshot, AccountMatcherProposal } from '@/src/types/accountMatcher';
 import {
@@ -187,14 +188,13 @@ export function AccountMatchersSectionView({
         </PressScaleTouchable>
       ) : proposals.length ? (
         <View style={styles.suggestions}>
-          <View style={styles.subheader} testID="account-matcher-proposals-title">
-            <AppText variant="bodySmall" weight="medium" color="secondary">
-              {copy.pendingProposals}
-            </AppText>
-            <AppText variant="caption" color="secondary" tabular>
-              {proposals.length}
-            </AppText>
-          </View>
+          <ListSectionHeader
+            title={copy.pendingProposals}
+            count={proposals.length}
+            showChevron={false}
+            style={styles.subheader}
+            testID="account-matcher-proposals-title"
+          />
           <ListGroup dividerInset={0}>
             {visibleProposals.map((proposal, index) => (
               <AccountMatcherProposalRow
@@ -293,10 +293,6 @@ const styles = StyleSheet.create({
   },
   suggestions: { gap: Spacing.sm },
   subheader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: Spacing.sm,
     marginTop: Spacing.sm,
   },
   disclosure: {

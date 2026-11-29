@@ -1,11 +1,6 @@
 import { MoneyText } from '@/src/components/shared/MoneyText';
-import {
-  Icon,
-  AppIcon,
-  AppText,
-  DisclosureToggle,
-  PressScaleTouchable,
-} from '@/src/components/core';
+import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
+import { Icon, AppIcon, AppText, PressScaleTouchable } from '@/src/components/core';
 import { AppConfig, Size, Spacing } from '@/src/constants';
 import type { PlannedOccurrenceViewModel } from '@/src/features/planned-payments';
 import { useEaseInLayoutAnimation } from '@/src/hooks/useEaseInLayoutAnimation';
@@ -16,6 +11,7 @@ import {
   signColorKey,
   signPrefix,
 } from '@/src/domain/accounting/presentationPolicy';
+import { Inline } from '@/src/design-system';
 import { JournalDisplayType } from '@/src/types/enums';
 import { getNow } from '@/src/utils/dateFormatting';
 import { useCallback, useMemo, useState } from 'react';
@@ -64,35 +60,24 @@ export function PlannedPaymentsSection({ items, onItemPress }: PlannedPaymentsSe
 
   return (
     <View style={styles.container}>
-      <DisclosureToggle
-        label={AppConfig.strings.journal.upcoming}
+      <ListSectionHeader
+        title={AppConfig.strings.journal.upcoming}
         expanded={isExpanded}
         onToggle={handleToggle}
         style={styles.headerMargin}
-        surfaceStyle={styles.headerRow}
-        chevronSize={Size.iconSm}
         accessibilityHint={isExpanded ? 'Collapse upcoming' : 'Expand upcoming'}
-        labelContent={
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.xs }}>
-            <AppText
-              variant="subheading"
-              color={hasOverdue ? 'error' : 'secondary'}
-              style={styles.title}
-            >
-              {AppConfig.strings.journal.upcoming}
-            </AppText>
-            {hasOverdue && !isExpanded && (
-              <View
-                style={{
-                  backgroundColor: theme.error,
-                  width: OVERDUE_DOT_SIZE,
-                  height: OVERDUE_DOT_SIZE,
-                  borderRadius: OVERDUE_DOT_SIZE / 2,
-                  marginTop: Spacing.xs / 2,
-                }}
-              />
-            )}
-          </View>
+        leading={
+          hasOverdue && !isExpanded ? (
+            <View
+              style={{
+                backgroundColor: theme.error,
+                width: OVERDUE_DOT_SIZE,
+                height: OVERDUE_DOT_SIZE,
+                borderRadius: OVERDUE_DOT_SIZE / 2,
+                marginTop: Spacing.xs / 2,
+              }}
+            />
+          ) : null
         }
       />
 
@@ -149,7 +134,7 @@ export function PlannedPaymentsSection({ items, onItemPress }: PlannedPaymentsSe
                 accessibilityLabel={`${item.title}, ${displayDate}`}
               >
                 <View style={styles.left}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.xs }}>
+                  <Inline align="center" gap="xs">
                     <AppIcon
                       name={isSimulated ? Icon.CreditCard : Icon.Calendar}
                       size={Size.xxs}
@@ -158,7 +143,7 @@ export function PlannedPaymentsSection({ items, onItemPress }: PlannedPaymentsSe
                     <AppText variant="body" style={{ color: dateColor, flex: 1 }} numberOfLines={1}>
                       {displayDate} — {item.title}
                     </AppText>
-                  </View>
+                  </Inline>
                 </View>
                 <MoneyText
                   amount={item.amount}
@@ -184,14 +169,6 @@ const styles = StyleSheet.create({
   },
   headerMargin: {
     marginBottom: Spacing.sm,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  title: {
-    marginBottom: 0,
   },
   list: {
     gap: Spacing.sm,

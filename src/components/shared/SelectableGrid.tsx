@@ -1,5 +1,6 @@
 import { AppButton, AppIcon, AppText, PressScaleTouchable } from '@/src/components/core';
 import { CenteredHeading } from '@/src/components/shared/CenteredHeading';
+import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
 import { SelectionCheckmark } from '@/src/components/shared/SelectionIndicator';
 import { Layout, Opacity, Size, Spacing } from '@/src/constants';
 import { Box, Inline, Stack } from '@/src/design-system';
@@ -237,9 +238,7 @@ export function SelectableGrid({
       keyExtractor={(row: SelectableItem[]) => row.map(item => item.id).join('-')}
       renderSectionHeader={({ section }) => (
         <Box paddingTop="md" paddingBottom="xs" background="background">
-          <AppText variant="subheading" weight="semibold">
-            {section.title}
-          </AppText>
+          <ListSectionHeader title={section.title} showChevron={false} />
         </Box>
       )}
     />
