@@ -139,12 +139,12 @@ describe('PlannedPaymentListView disclosure and privacy', () => {
     );
   });
 
-  it('uses compact secondary group labels and whole units throughout the list', () => {
+  it('uses section headers and whole units throughout the list', () => {
     const { getByRole, getByText, queryByText } = renderList([
       payment(PlannedPaymentStatus.ACTIVE),
     ]);
     const overdue = getByText('Overdue');
-    expect(StyleSheet.flatten(overdue.props.style)?.fontSize).toBe(Typography.sizes.sm);
+    expect(StyleSheet.flatten(overdue.props.style)?.fontSize).toBe(Typography.sizes.lg);
     expect(queryByText(/\.25/)).toBeNull();
     expect(getByRole('button', { name: /^Record Rent/ }).props.accessibilityLabel).not.toMatch(
       /\.25/,

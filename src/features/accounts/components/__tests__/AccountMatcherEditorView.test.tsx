@@ -28,6 +28,22 @@ jest.mock('@/src/components/core', () => {
         ReactModule.createElement(Text, null, children),
       ),
     AppIcon: () => ReactModule.createElement(View),
+    DisclosureToggle: ({
+      label,
+      onToggle,
+      accessibilityLabel,
+      testID,
+    }: {
+      label: string;
+      onToggle: () => void;
+      accessibilityLabel?: string;
+      testID?: string;
+    }) =>
+      ReactModule.createElement(
+        Pressable,
+        { onPress: onToggle, accessibilityLabel, accessibilityRole: 'button', testID },
+        ReactModule.createElement(Text, null, label),
+      ),
     PressScaleTouchable: ({ children, ...props }: { children: React.ReactNode }) =>
       ReactModule.createElement(Pressable, props, children),
     AppCard: ({ children }: { children: React.ReactNode }) =>
@@ -82,6 +98,8 @@ jest.mock('@/src/design-system', () => {
   const { View } = jest.requireActual<typeof import('react-native')>('react-native');
   return {
     Stack: ({ children }: { children: React.ReactNode }) =>
+      ReactModule.createElement(View, null, children),
+    Inline: ({ children }: { children: React.ReactNode }) =>
       ReactModule.createElement(View, null, children),
   };
 });

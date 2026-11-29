@@ -13,6 +13,7 @@ exports[`settings screens keep their e2e testIDs and search focus targets about 
   "testIDs": [
     "nav-back-button",
     "settings-release-notes",
+    "settings-scroll",
   ],
 }
 `;
@@ -32,6 +33,7 @@ exports[`settings screens keep their e2e testIDs and search focus targets appear
   "testIDs": [
     "nav-back-button",
     "settings-reduce-motion-toggle",
+    "settings-scroll",
     "settings-sts-chart-toggle",
   ],
 }
@@ -50,6 +52,7 @@ exports[`settings screens keep their e2e testIDs and search focus targets automa
   ],
   "testIDs": [
     "nav-back-button",
+    "settings-scroll",
     "settings-sms-settings",
     "transaction-capture-gmail",
     "transaction-capture-review-queue",
@@ -69,6 +72,7 @@ exports[`settings screens keep their e2e testIDs and search focus targets device
   "testIDs": [
     "device-other-devices-placeholder",
     "nav-back-button",
+    "settings-scroll",
   ],
 }
 `;
@@ -96,6 +100,7 @@ exports[`settings screens keep their e2e testIDs and search focus targets hub 1`
     "settings-maintenance",
     "settings-privacy-security",
     "settings-profile",
+    "settings-scroll",
     "settings-search-input",
     "settings-spending-reminders",
   ],
@@ -112,6 +117,7 @@ exports[`settings screens keep their e2e testIDs and search focus targets privac
   "testIDs": [
     "nav-back-button",
     "settings-app-lock-toggle",
+    "settings-scroll",
   ],
 }
 `;
@@ -127,6 +133,7 @@ exports[`settings screens keep their e2e testIDs and search focus targets profil
     "nav-back-button",
     "profile-devices-sessions",
     "settings-privacy-notice",
+    "settings-scroll",
   ],
 }
 `;
@@ -143,6 +150,7 @@ exports[`settings screens keep their e2e testIDs and search focus targets sms 1`
     "automation-sms-import-toggle",
     "automation-sms-review-notifications-toggle",
     "nav-back-button",
+    "settings-scroll",
     "settings-sms-inbox",
     "sms-notification-details-toggle",
   ],
@@ -162,6 +170,7 @@ exports[`settings screens keep their e2e testIDs and search focus targets workpl
     "auto-settle-people-toggle",
     "nav-back-button",
     "safe-to-spend-horizon",
+    "settings-scroll",
     "workplace-delete-home",
     "workplace-edit-home",
   ],

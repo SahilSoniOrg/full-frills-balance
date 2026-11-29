@@ -69,9 +69,32 @@ function minimalImport(overrides?: {
   return { accounts, journals, transactions };
 }
 
+function peopleImport(): BatchImportData {
+  const data = minimalImport();
+  data.transactions[0].transactionType = 'CREDIT';
+  data.transactions[1].transactionType = 'DEBIT';
+  const settlementId = 'j-2' as JournalId;
+  data.journals.push({ ...data.journals[0], id: settlementId });
+  data.transactions.push(
+    {
+      ...data.transactions[0],
+      id: 't-3' as TransactionId,
+      journalId: settlementId,
+      transactionType: 'DEBIT',
+    },
+    {
+      ...data.transactions[1],
+      id: 't-4' as TransactionId,
+      journalId: settlementId,
+      transactionType: 'CREDIT',
+    },
+  );
+  return data;
+}
+
 describe('validateImportedData', () => {
   it('validates People links and active account uniqueness', () => {
-    const data = minimalImport();
+    const data = peopleImport();
     data.accounts[0] = { ...data.accounts[0], accountSubtype: 'RECEIVABLE' };
     data.people = [{ id: 'person-1', name: 'Alex' }];
     data.personAccounts = [{ id: 'pa-1', personId: 'person-1', accountId: 'acc-1' as AccountId }];
@@ -91,7 +114,7 @@ describe('validateImportedData', () => {
         id: 'sa-1',
         personId: 'person-1',
         openItemId: 'oi-1',
-        settlementJournalId: 'j-1',
+        settlementJournalId: 'j-2',
         accountId: 'acc-1' as AccountId,
         allocationKind: 'repayment',
         amount: 2,
@@ -101,15 +124,15 @@ describe('validateImportedData', () => {
     expect(() => validateImportedData(data)).not.toThrow();
     data.accounts[0].parentAccountId = 'acc-2' as AccountId;
     expect(() => validateImportedData(data)).not.toThrow();
-    data.transactions[1].amount = 1;
+    data.transactions[3].amount = 1;
     expect(() => validateImportedData(data)).toThrow(/allocations exceed journal posting/);
-    data.transactions[1].amount = 10;
+    data.transactions[3].amount = 10;
     data.personAccounts.push({ id: 'pa-2', personId: 'person-1', accountId: 'acc-1' as AccountId });
     expect(() => validateImportedData(data)).toThrow(/multiple active people/);
   });
 
   it('rejects active repayment allocations beyond an open item in minor units', () => {
-    const data = minimalImport();
+    const data = peopleImport();
     data.accounts[0] = { ...data.accounts[0], accountSubtype: 'RECEIVABLE' };
     data.people = [{ id: 'person-1', name: 'Alex' }];
     data.personAccounts = [{ id: 'pa-1', personId: 'person-1', accountId: 'acc-1' as AccountId }];
@@ -129,7 +152,7 @@ describe('validateImportedData', () => {
         id: 'sa-1',
         personId: 'person-1',
         openItemId: 'oi-1',
-        settlementJournalId: 'j-1',
+        settlementJournalId: 'j-2',
         accountId: 'acc-1' as AccountId,
         allocationKind: 'repayment',
         amount: 10.01,
