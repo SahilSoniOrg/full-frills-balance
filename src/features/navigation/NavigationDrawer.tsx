@@ -9,11 +9,12 @@ import {
   PressScaleTouchable,
 } from '@/src/components/core';
 import { DisclosureChevron } from '@/src/components/core/DisclosureChevron';
+import { ModalBackdrop } from '@/src/components/overlays/ModalBackdrop';
+import { coveredInteractionProps } from '@/src/components/shared/coveredInteractionProps';
 import { AppConfig, Shape, Size, Spacing } from '@/src/constants';
 import { transactionCaptureStrings } from '@/src/constants/copy/domains/transactionCaptureStrings';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { useObservable } from '@/src/hooks/useObservable';
-import { useReducedMotion } from '@/src/hooks/use-reduced-motion';
 import { useTheme } from '@/src/hooks/use-theme';
 import {
   MultipleWorkplacesProvider,
@@ -26,18 +27,9 @@ import { getReadableColor } from '@/src/design-system/colorMath';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { useGlobalSearchParams, usePathname, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Drawer } from 'react-native-drawer-layout';
-import {
-  AccessibilityInfo,
-  BackHandler,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { AccessibilityInfo, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { NavigationDrawerFrame } from './primaryNavigationPresentation';
 
 export interface NavigationWorkplace {
   id: WorkplaceId;
@@ -168,7 +160,6 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
   };
   const isSwitching = workplace.isSwitchingWorkplace;
   const canSwipeOpen =
-    Platform.OS !== 'web' &&
     primaryNav.activeRouteName === 'index' &&
     !primaryNav.selectionModeActive &&
     primaryNav.drawerSwipePermission === true;
@@ -180,7 +171,6 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const reduceMotion = useReducedMotion();
   const [selectorOpen, setSelectorOpen] = useState(false);
   const [selectorPosition, setSelectorPosition] = useState<{
     top: number;
@@ -216,15 +206,6 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
     if (selectorOpen) setSelectorOpen(false);
     else closeDrawer();
   }, [closeDrawer, selectorOpen]);
-
-  useEffect(() => {
-    if (!drawerVisible) return;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      dismiss();
-      return true;
-    });
-    return () => subscription.remove();
-  }, [dismiss, drawerVisible]);
 
   useEffect(() => {
     if (!drawerVisible) {
@@ -278,7 +259,7 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
     </AppText>
   ) : null;
 
-  const renderDrawerContent = () => (
+  const drawerContent = (
     <View
       ref={surfaceRef}
       testID="navigation-drawer-surface"
@@ -288,17 +269,13 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
       importantForAccessibility={isSwitching ? 'no-hide-descendants' : 'auto'}
     >
       {selectorOpen ? (
-        <Pressable
+        <ModalBackdrop
           style={[styles.selectorBackdrop, { backgroundColor: theme.overlay }]}
           onPress={() => setSelectorOpen(false)}
-          accessible={false}
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
         />
       ) : null}
       <View
-        accessibilityElementsHidden={selectorOpen}
-        importantForAccessibility={selectorOpen ? 'no-hide-descendants' : 'auto'}
+        {...coveredInteractionProps(selectorOpen)}
         style={[
           styles.header,
           {
@@ -419,11 +396,7 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
             ) : null}
           </View>
 
-          <View
-            accessibilityElementsHidden={selectorOpen}
-            importantForAccessibility={selectorOpen ? 'no-hide-descendants' : 'auto'}
-            style={styles.navSections}
-          >
+          <View {...coveredInteractionProps(selectorOpen)} style={styles.navSections}>
             {NAV_SECTIONS.map(section => (
               <ListGroup
                 key={section.label}
@@ -456,8 +429,7 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
               paddingBottom: insets.bottom + Spacing.md,
             },
           ]}
-          accessibilityElementsHidden={selectorOpen}
-          importantForAccessibility={selectorOpen ? 'no-hide-descendants' : 'auto'}
+          {...coveredInteractionProps(selectorOpen)}
         >
           <ListGroup variant="plain" dividerInset="none">
             <ListRow
@@ -582,7 +554,7 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
 
   return (
     <MultipleWorkplacesProvider value={workplaceRows.length > 1}>
-      <Drawer
+      <NavigationDrawerFrame
         open={drawerVisible}
         onOpen={() => {
           if (!drawerVisible) openDrawer();
@@ -590,34 +562,18 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
         onClose={() => {
           if (drawerVisible) closeDrawer();
         }}
-        drawerType="front"
+        onRequestClose={dismiss}
         // Closing remains available whenever the drawer itself can accept gestures;
         // pager blockers apply only to opening from the underlying page.
-        swipeEnabled={
-          Platform.OS !== 'web' && (drawerVisible || canSwipeOpen) && !selectorOpen && !isSwitching
-        }
+        swipeEnabled={(drawerVisible || canSwipeOpen) && !selectorOpen && !isSwitching}
         // Opening is Dashboard-only; its right swipe can start anywhere.
         // The native pager yields to this pan until its direction is resolved.
         swipeEdgeWidth={width}
-        configureGestureHandler={gesture => {
-          // These native config fields work with the drawer's builder gesture
-          // and its public callback type, without deprecated gesture aliases.
-          Object.assign(gesture.config, {
-            activeOffsetXStart: drawerVisible ? -20 : undefined,
-            activeOffsetXEnd: drawerVisible ? undefined : 20,
-            failOffsetXStart: drawerVisible ? undefined : -20,
-            failOffsetXEnd: drawerVisible ? 20 : undefined,
-          });
-          return gesture;
-        }}
-        reduceMotion={reduceMotion}
-        drawerStyle={[styles.drawer, { width: drawerWidth, backgroundColor: theme.surface }]}
-        overlayStyle={{ backgroundColor: theme.overlay }}
-        overlayAccessibilityLabel={copy.closeDrawer}
-        renderDrawerContent={renderDrawerContent}
+        drawerStyle={{ ...styles.drawer, width: drawerWidth, backgroundColor: theme.surface }}
+        drawerContent={drawerContent}
       >
         {children}
-      </Drawer>
+      </NavigationDrawerFrame>
     </MultipleWorkplacesProvider>
   );
 }
@@ -631,7 +587,6 @@ const styles = StyleSheet.create({
     elevation: Shape.elevation.selection.elevation,
   },
   selectorBackdrop: {
-    ...StyleSheet.absoluteFill,
     zIndex: 10,
     elevation: Shape.elevation.lg.elevation,
   },

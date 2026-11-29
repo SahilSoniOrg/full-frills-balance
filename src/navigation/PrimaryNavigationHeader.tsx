@@ -31,6 +31,7 @@ export function PrimaryNavigationHeader() {
       accessibilityLabel={`Open navigation drawer. ${identity}. Active workplace: ${fullName}`}
       accessibilityHint="Shows workplace, personal, and device navigation"
       accessibilityState={{ expanded, disabled }}
+      aria-expanded={expanded}
       style={[styles.trigger, disabled && styles.disabled]}
     >
       <View style={styles.avatar}>

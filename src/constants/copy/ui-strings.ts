@@ -1443,6 +1443,8 @@ export const UI_STRINGS = {
           : 'Using your privacy preference.'
       } Tap to change visibility on this page only.`,
     allSettings: 'All settings',
+    drawerTitle: 'Navigation drawer',
+    choosePage: 'Choose page',
     closeDrawer: 'Close navigation drawer',
     workplacesGroup: 'Workplaces',
     activeWorkplace: (name: string) => `Active workplace: ${name}`,
@@ -1450,7 +1452,6 @@ export const UI_STRINGS = {
     workplaceNowActive: (name: string) => `${name} is now active.`,
     currentWorkplaceHint: 'Current workplace',
     switchToWorkplaceHint: (name: string) => `Switch to ${name}`,
-    dismissAddMenu: 'Dismiss Add menu',
     addTransactionHeading: 'Add a transaction',
     addToTab: (tabLabel: string) => `Add to ${tabLabel}`,
     inWorkplace: (name: string) => `In ${name}`,

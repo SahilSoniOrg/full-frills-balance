@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform } from 'react-native';
 import { PRIMARY_PAGES, primaryPageFromRouteName } from '@/src/navigation/primaryPages';
+import { primaryNavigationPresentation } from './primaryNavigationPresentation';
 
 type PrimaryPageTransitionsOptions = {
   activeRouteName: string;
@@ -47,7 +47,7 @@ export function usePrimaryPageTransitions({
       }
       if (routeName === activeRouteName) return;
       // Native taps use the same transition coordinator as finger navigation.
-      if (Platform.OS !== 'web') {
+      if (primaryNavigationPresentation.supportsPageSwipe) {
         reportTransitioning(true);
       }
       actions.navigate(routeName);

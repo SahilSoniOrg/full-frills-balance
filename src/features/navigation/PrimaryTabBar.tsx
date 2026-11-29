@@ -1,4 +1,4 @@
-import { AppIcon, AppText, PressScaleTouchable } from '@/src/components/core';
+import { AppIcon, AppText } from '@/src/components/core';
 import { coveredInteractionProps } from '@/src/components/shared/coveredInteractionProps';
 import { AppConfig, Opacity, Shape, Size, Spacing } from '@/src/constants';
 import { useKeyboard } from '@/src/design-system/Keyboard';
@@ -15,6 +15,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { ContextualAddMenu, type ContextualAddAction } from './ContextualAddMenu';
+import { PrimaryDestination, primaryNavigationPresentation } from './primaryNavigationPresentation';
 
 const TAB_BAR_ROW_HEIGHT = Size.fab;
 /** How far Add sits above the flat bar (Instagram / Path overlap pattern). */
@@ -57,38 +58,36 @@ export function PrimaryTabBar({
   if (isKeyboardVisible) return null;
 
   const renderTab = (copy: (typeof PRIMARY_TABS)[number]) => {
-    const targetRouteName = primaryRouteForGroup(copy.tab);
-    const targetRoute = routes.find(route => route.name === targetRouteName);
     const selected = activeTab === copy.tab;
+    const targetRouteName = selected ? activeRouteName : primaryRouteForGroup(copy.tab);
+    const targetRoute = routes.find(route => route.name === targetRouteName);
     const disabled = covered || isSwitching || !targetRoute;
+    const onPress = () => {
+      if (!targetRoute) return;
+      const prevented = emitTabPress(targetRoute.key);
+      if ((!selected || isTransitioning) && !prevented) onNavigateToPage(targetRouteName);
+    };
     return (
-      <PressScaleTouchable
+      <PrimaryDestination
         key={copy.tab}
+        kind="tab"
+        routeName={targetRouteName}
+        current={selected}
         disabled={disabled}
-        onPress={() => {
-          if (!targetRoute) return;
-          const prevented = emitTabPress(targetRoute.key);
-          if ((!selected || isTransitioning) && !prevented) onNavigateToPage(targetRouteName);
-        }}
+        onPress={onPress}
         onLongPress={() => {
           if (targetRoute) emitTabLongPress(targetRoute.key);
           toast.info(AppConfig.strings.navigation.tabDescriptions[copy.tab], {
             key: 'navigation-help',
           });
         }}
-        accessibilityRole="tab"
-        accessibilityState={{
-          selected,
-          disabled,
-        }}
         accessibilityLabel={copy.label}
         accessibilityHint={AppConfig.strings.navigation.tabDescriptions[copy.tab]}
         testID={`tab-${copy.tab}`}
         style={styles.tabItem}
-        pressScale="subtle"
       >
         <TabVisual copy={copy} pageProgress={pageProgress} />
-      </PressScaleTouchable>
+      </PrimaryDestination>
     );
   };
 
@@ -109,13 +108,14 @@ export function PrimaryTabBar({
           paddingRight: insets.right + Spacing.xs,
         },
       ]}
-      accessibilityRole="tablist"
+      {...primaryNavigationPresentation.tabListProps}
     >
       <View style={styles.tabRow}>
         {PRIMARY_TABS.slice(0, 2).map(renderTab)}
         <View style={styles.addItem}>
           <View style={[styles.addHalo, { backgroundColor: barColor }]} />
           <ContextualAddMenu
+            key={activeRouteName}
             primaryTab={activeTab}
             disabled={covered || isSwitching || isTransitioning}
             bottomOffset={(TAB_BAR_ROW_HEIGHT - ADD_SLOT_SIZE) / 2 + ADD_RAISE}

@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@/src/testing/render';
 import { NavigationDrawer } from '@/src/features/navigation/NavigationDrawer';
+import { NavigationDrawerFrame as WebDrawerFrame } from '../primaryNavigationPresentation.web';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { PrimaryNavigationProvider } from '@/src/navigation/primaryNavigation';
 import type { ComponentProps } from 'react';
@@ -208,17 +209,26 @@ describe('NavigationDrawer shell', () => {
     expect(mockDrawerProps?.swipeEnabled).toBe(true);
   });
 
-  it('keeps both opening and closing swipes disabled on web', () => {
-    const previousOS = Platform.OS;
-    Object.defineProperty(Platform, 'OS', { configurable: true, get: () => 'web' });
-    try {
-      renderDrawer({ visible: false });
-      expect(mockDrawerProps?.swipeEnabled).toBe(false);
-      renderDrawer({ visible: true });
-      expect(mockDrawerProps?.swipeEnabled).toBe(false);
-    } finally {
-      Object.defineProperty(Platform, 'OS', { configurable: true, get: () => previousOS });
-    }
+  it('presents the web drawer without mounting the native gesture drawer', () => {
+    const props: ComponentProps<typeof WebDrawerFrame> = {
+      open: false,
+      onOpen: jest.fn(),
+      onClose: jest.fn(),
+      onRequestClose: jest.fn(),
+      swipeEnabled: true,
+      swipeEdgeWidth: 320,
+      drawerStyle: { width: 280 },
+      drawerContent: <View testID="browser-drawer-content" />,
+      children: null,
+    };
+    mockDrawerProps = undefined;
+    const { rerender } = render(<WebDrawerFrame {...props} />);
+
+    expect(screen.queryByTestId('browser-drawer-content')).toBeNull();
+    rerender(<WebDrawerFrame {...props} open />);
+
+    expect(screen.getByTestId('browser-drawer-content')).toBeTruthy();
+    expect(mockDrawerProps).toBeUndefined();
   });
 
   it('accepts left swipes to close from any primary page', () => {

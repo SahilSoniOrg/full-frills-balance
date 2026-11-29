@@ -4,6 +4,7 @@ import { useProfilePrefs } from '@/src/hooks/useProfilePrefs';
 import {
   NavigationDrawer,
   PrimaryPager,
+  primaryNavigationPresentation,
   type ContextualAddAction,
 } from '@/src/features/navigation';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
@@ -91,7 +92,10 @@ export function TabsLayout() {
     <PrimaryNavigationProvider value={navigationContextValue}>
       <NavigationDrawer>
         <View style={styles.shell}>
-          <PrimaryPager onAddAction={onAddAction} backBehavior="none">
+          <PrimaryPager
+            onAddAction={onAddAction}
+            backBehavior={primaryNavigationPresentation.backBehavior}
+          >
             {PRIMARY_PAGES.map(page => (
               <PrimaryPager.Screen
                 key={page.routeName}

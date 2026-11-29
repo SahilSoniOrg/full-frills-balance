@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { AppIcon, AppText, Icon, type IconName } from '@/src/components/core';
-import { Shape, Size, Spacing } from '@/src/constants';
+import { AppConfig, Shape, Size, Spacing } from '@/src/constants';
+import { ModalBackdrop } from '@/src/components/overlays/ModalBackdrop';
+import { ModalHost } from '@/src/components/overlays/ModalHost';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion';
 import { useTheme } from '@/src/hooks/use-theme';
@@ -10,6 +12,7 @@ import { PRIMARY_PAGES, primaryPageFromRouteName } from '@/src/navigation/primar
 import { usePrimaryPageSwipeReservation } from '@/src/navigation/primaryPageNavigation';
 import { useHasMultipleWorkplaces } from '@/src/navigation/primaryNavigation';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { PrimaryDestination, primaryNavigationPresentation } from './primaryNavigationPresentation';
 
 const pageDetails: Partial<Record<string, { icon: IconName; description: string }>> = {
   accounts: { icon: Icon.Wallet, description: 'Balances and account structure' },
@@ -37,6 +40,8 @@ export function HomeV2PagePicker({
   const { width, height, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
+  const { pagePickerProps, supportsPageSwipe } = primaryNavigationPresentation;
+  const title = AppConfig.strings.navigation.choosePage;
   const focused = useIsFocused();
   const workplace = useWorkplace();
   const hasMultipleWorkplaces = useHasMultipleWorkplaces();
@@ -92,7 +97,7 @@ export function HomeV2PagePicker({
   const estimatedHeight = Math.min(
     maxMenuHeight,
     menuSiblings.length * (Size.touchTarget + Spacing.lg) * Math.max(1, fontScale) +
-      Size.touchTarget +
+      (supportsPageSwipe ? Size.touchTarget : 0) +
       Spacing.lg * 2,
   );
   const left = Math.max(
@@ -134,25 +139,26 @@ export function HomeV2PagePicker({
           }
           accessibilityHint={paired ? 'Opens the page selector' : undefined}
           accessibilityState={paired ? { expanded: open, disabled: unavailable } : undefined}
+          aria-expanded={paired ? open : undefined}
           style={styles.trigger}
           testID="home-v2-page-title"
         >
           {children}
         </Pressable>
       </View>
-      <Modal
+      <ModalHost
         visible={open}
         transparent
         animationType={reduceMotion ? 'none' : 'fade'}
+        dialogTitle={title}
         onRequestClose={close}
         statusBarTranslucent
         navigationBarTranslucent
       >
         <View style={styles.modal} accessibilityViewIsModal>
-          <Pressable
-            style={[StyleSheet.absoluteFill, { backgroundColor: theme.overlay }]}
+          <ModalBackdrop
+            style={{ backgroundColor: theme.overlay }}
             onPress={close}
-            accessible={false}
             testID="home-v2-page-menu-backdrop"
           />
           <View
@@ -167,8 +173,8 @@ export function HomeV2PagePicker({
                 backgroundColor: theme.surface,
               },
             ]}
-            accessibilityRole="menu"
-            accessibilityLabel="Choose page"
+            {...pagePickerProps}
+            accessibilityLabel={title}
             testID="home-v2-page-menu"
             onAccessibilityEscape={close}
           >
@@ -176,27 +182,21 @@ export function HomeV2PagePicker({
               {menuSiblings.map(item => {
                 const selected = item.routeName === anchor?.routeName;
                 const details = pageDetails[item.routeName];
+                const backgroundColor = selected ? theme.primaryLight : theme.surface;
                 return (
-                  <Pressable
+                  <PrimaryDestination
                     key={item.id}
-                    accessibilityRole="menuitem"
-                    accessibilityState={{ selected }}
+                    kind="page"
+                    routeName={item.routeName}
+                    current={selected}
                     accessibilityLabel={`${item.title}. ${details?.description ?? ''}`}
                     testID={`home-v2-page-option-${item.routeName}`}
                     onPress={() => {
                       close();
                       onNavigate(item.routeName);
                     }}
-                    style={({ pressed }) => [
-                      styles.option,
-                      {
-                        backgroundColor: pressed
-                          ? theme.surfaceSecondary
-                          : selected
-                            ? theme.primaryLight
-                            : theme.surface,
-                      },
-                    ]}
+                    style={[styles.option, { backgroundColor }]}
+                    pressedColor={theme.surfaceSecondary}
                   >
                     <AppIcon
                       name={details?.icon ?? Icon.Calendar}
@@ -221,23 +221,25 @@ export function HomeV2PagePicker({
                     {selected ? (
                       <AppIcon name={Icon.Check} size={Size.iconSm} color={theme.text} />
                     ) : null}
-                  </Pressable>
+                  </PrimaryDestination>
                 );
               })}
-              <View style={styles.menuHint}>
-                <AppIcon
-                  name={Icon.SwapHorizontal}
-                  size={Size.iconSm}
-                  color={theme.textSecondary}
-                />
-                <AppText variant="caption" color="secondary" style={styles.optionLabel}>
-                  You can also swipe between these pages
-                </AppText>
-              </View>
+              {supportsPageSwipe ? (
+                <View style={styles.menuHint}>
+                  <AppIcon
+                    name={Icon.SwapHorizontal}
+                    size={Size.iconSm}
+                    color={theme.textSecondary}
+                  />
+                  <AppText variant="caption" color="secondary" style={styles.optionLabel}>
+                    You can also swipe between these pages
+                  </AppText>
+                </View>
+              ) : null}
             </ScrollView>
           </View>
         </View>
-      </Modal>
+      </ModalHost>
     </>
   );
 }

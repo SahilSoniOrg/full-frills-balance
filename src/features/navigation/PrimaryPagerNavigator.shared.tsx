@@ -27,15 +27,7 @@ import { useTheme } from '@/src/hooks/use-theme';
 import type { NavigatorContentProps } from 'expo-router';
 import { unstable_useReconcileTabHistory, useIsFocused } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import {
-  AccessibilityInfo,
-  AppState,
-  BackHandler,
-  KeyboardAvoidingView,
-  Platform,
-  StyleSheet,
-  View,
-} from 'react-native';
+import { AccessibilityInfo, AppState, StyleSheet, View } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
 import type { ComponentType, ReactNode } from 'react';
 import {
@@ -53,6 +45,11 @@ import {
   useWindowSafeAreaLayout,
 } from '@/src/design-system/SafeArea';
 import { HomeV2Header } from './HomeV2Header';
+import {
+  PrimaryPagerFooter,
+  primaryNavigationPresentation,
+  useNavigationBack,
+} from './primaryNavigationPresentation';
 import { usePrimaryPageTransitions } from './usePrimaryPageTransitions';
 
 type PrimaryPageOptions = { title?: string };
@@ -231,7 +228,7 @@ export function createPrimaryPagerContent(
     );
 
     const scrollEnabled =
-      Platform.OS !== 'web' &&
+      primaryNavigationPresentation.supportsPageSwipe &&
       isFocused &&
       isAppActive &&
       !isKeyboardVisible &&
@@ -328,21 +325,18 @@ function PrimaryPagerFrame({
     reportSelectionMode?.(selectionModeActive);
   }, [reportSelectionMode, selection, selectionModeActive]);
 
-  useEffect(() => {
-    if (Platform.OS === 'web' || !isFocused) return;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (drawerVisible) return false;
-      const currentSelection = selectionRef.current;
-      if (currentSelection) {
-        currentSelection.exitSelectionMode();
-        return true;
-      }
-      if (primaryPageIndex(activeRouteName) <= 0) return false;
-      onNavigateToPage('index');
+  const onBack = useCallback(() => {
+    if (drawerVisible) return false;
+    const currentSelection = selectionRef.current;
+    if (currentSelection) {
+      currentSelection.exitSelectionMode();
       return true;
-    });
-    return () => subscription.remove();
-  }, [activeRouteName, drawerVisible, isFocused, onNavigateToPage]);
+    }
+    if (primaryPageIndex(activeRouteName) <= 0) return false;
+    onNavigateToPage('index');
+    return true;
+  }, [activeRouteName, drawerVisible, onNavigateToPage]);
+  useNavigationBack(isFocused, onBack);
 
   return (
     <View style={styles.container}>
@@ -362,11 +356,11 @@ function PrimaryPagerFrame({
           {children}
         </SafeAreaScope>
       </SafeAreaFrame>
-      <PrivacyScopeProvider key={`footer-${activeRouteName}`} scopeKey={page?.group}>
-        <KeyboardAvoidingView
-          enabled={Platform.OS !== 'web'}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
+      <PrivacyScopeProvider
+        key={primaryNavigationPresentation.footerKey(activeRouteName)}
+        scopeKey={page?.group}
+      >
+        <PrimaryPagerFooter>
           <SelectionFooterHost
             selection={selection}
             backgroundColor={theme.background}
@@ -378,7 +372,7 @@ function PrimaryPagerFrame({
           >
             <PrimaryTabBar {...tabBarProps} covered={Boolean(selection)} />
           </SelectionFooterHost>
-        </KeyboardAvoidingView>
+        </PrimaryPagerFooter>
       </PrivacyScopeProvider>
     </View>
   );
