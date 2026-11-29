@@ -236,7 +236,7 @@ index 79c37f1..1ebc4e8 100644
 -  return PHPhotoLibrary.authorizationStatus() == .authorized
 -}
 diff --git a/ios/Legacy/FileSystemLegacyModule.swift b/ios/Legacy/FileSystemLegacyModule.swift
-index 0db6a3f..dca8271 100644
+index 0c24907..3f2688c 100644
 --- a/ios/Legacy/FileSystemLegacyModule.swift
 +++ b/ios/Legacy/FileSystemLegacyModule.swift
 @@ -1,7 +1,6 @@
@@ -253,9 +253,9 @@ index 0db6a3f..dca8271 100644
    private lazy var taskHandlersManager = EXTaskHandlersManager()
 -  private lazy var resourceManager = PHAssetResourceManager()
  
-   private lazy var backgroundSession = createUrlSession(type: .background, delegate: sessionTaskDispatcher)
-   private lazy var foregroundSession = createUrlSession(type: .foreground, delegate: sessionTaskDispatcher)
-@@ -57,13 +55,6 @@ public final class FileSystemLegacyModule: Module {
+   private lazy var backgroundSession: URLSession = {
+     let session = createUrlSession(type: .background, delegate: sessionTaskDispatcher)
+@@ -64,13 +62,6 @@ public final class FileSystemLegacyModule: Module {
            resolver: promise.legacyResolver,
            rejecter: promise.legacyRejecter
          )
@@ -269,7 +269,7 @@ index 0db6a3f..dca8271 100644
        default:
          throw UnsupportedSchemeException(url.scheme)
        }
-@@ -144,31 +135,22 @@ public final class FileSystemLegacyModule: Module {
+@@ -151,31 +142,22 @@ public final class FileSystemLegacyModule: Module {
      AsyncFunction("copyAsync") { (options: RelocatingOptions, promise: Promise) in
        let (fromUrl, toUrl) = try options.asTuple()
  

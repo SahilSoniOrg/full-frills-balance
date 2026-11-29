@@ -62,7 +62,7 @@ through `patchedDependencies`. A native iOS rebuild is required.
 
 ## File system / iOS photo library
 
-`expo-file-system@58.0.13.patch` removes the unused iOS PhotoKit asset handlers.
+`expo-file-system@58.0.15.patch` removes the unused iOS PhotoKit asset handlers.
 They reference photo-library APIs and caused App Store upload warning ITMS-90683
 when the app had no photo-library usage description. The app uses ordinary file
 operations and does not request photo-library access. Recheck this patch when
