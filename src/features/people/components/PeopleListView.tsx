@@ -1,4 +1,4 @@
-import { EmptyStateView, ErrorStateView, Icon } from '@/src/components/core';
+import { EmptyStateView, ErrorStateView, Icon, LoadingView } from '@/src/components/core';
 import {
   MetricListBody,
   metricListEmptyContentStyle,
@@ -7,8 +7,6 @@ import {
 import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { useCallback, useMemo } from 'react';
-import { ActivityIndicator } from 'react-native';
-import { useTheme } from '@/src/hooks/use-theme';
 import type { PeopleListEntry } from '../hooks/usePeopleListViewModel';
 import { PeopleBalanceOverview, PeopleBalanceOverviewSecondary } from './PeopleBalanceOverview';
 import { PersonCard } from './PersonCard';
@@ -53,7 +51,6 @@ export function PeopleListView({
   onRetry,
   onPersonPress,
 }: PeopleListViewProps) {
-  const { theme } = useTheme();
   const hasFilters = Boolean(query.trim()) || includeArchived;
   const archivedOnlyHidden = !hasFilters && people.length === 0 && hasArchivedPeople;
   const showHero = !isSearching && !query.trim();
@@ -104,7 +101,7 @@ export function PeopleListView({
   ) : null;
 
   const listEmpty = isLoading ? (
-    <ActivityIndicator size="small" color={theme.primary} />
+    <LoadingView loading variant="inline" />
   ) : (
     <EmptyStateView
       title={

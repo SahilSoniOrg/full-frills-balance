@@ -7,7 +7,13 @@ import {
   metricListSectionHeaderStyles,
 } from '@/src/components/shared/MetricListBody';
 import { NetWorthCard } from '@/src/components/shared/NetWorthCard';
-import { EmptyStateView, ErrorStateView, Icon, PressScaleTouchable } from '@/src/components/core';
+import {
+  EmptyStateView,
+  ErrorStateView,
+  Icon,
+  LoadingView,
+  PressScaleTouchable,
+} from '@/src/components/core';
 import { AppConfig, Size, Spacing } from '@/src/constants';
 import { AccountCard } from '@/src/features/accounts/components/AccountCard';
 import { AccountsListModals } from '@/src/features/accounts/components/AccountsListModals';
@@ -22,9 +28,8 @@ import {
   buildAccountListRows,
   type AccountListRow,
 } from '@/src/features/accounts/helpers/accountListRows';
-import { useTheme } from '@/src/hooks/use-theme';
 import { useCallback, useMemo } from 'react';
-import { ActivityIndicator, Keyboard, StyleSheet, View } from 'react-native';
+import { Keyboard, StyleSheet, View } from 'react-native';
 import { showIncompleteFxDetails } from '@/src/services/currency/incompleteFxDetails';
 
 const SECTION_SELECT_HIT_SLOP = {
@@ -61,7 +66,6 @@ export function AccountsListView({
   currencyCode,
   activeTab,
 }: AccountsListViewProps) {
-  const { theme } = useTheme();
   const rows = useMemo(() => buildAccountListRows(sections), [sections]);
   const keyExtractor = useCallback((item: AccountListRow) => item.key, []);
 
@@ -219,7 +223,7 @@ export function AccountsListView({
     );
 
   const listEmpty = isLoading ? (
-    <ActivityIndicator size="small" color={theme.primary} />
+    <LoadingView loading variant="inline" />
   ) : (
     <EmptyStateView
       title={
