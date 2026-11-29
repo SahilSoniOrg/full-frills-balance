@@ -8,7 +8,7 @@ import { flowSignForAmount, signPrefix } from '@/src/domain/accounting/presentat
 import { useTheme } from '@/src/hooks/use-theme';
 import type { ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
-import { SegmentedProportionalBar } from '@/src/components/shared/SegmentedProportionalBar';
+import { ProportionalBar } from '@/src/components/shared/ProportionalBar';
 
 type Props = {
   currencyCode: string;
@@ -33,7 +33,7 @@ export function PeopleBalanceOverview({ currencyCode, owedToYou, youOwe, childre
       prefix={signPrefix(flowSignForAmount(net))}
       middle={
         showRatioBar ? (
-          <SegmentedProportionalBar
+          <ProportionalBar
             segments={[
               { key: 'owed-to-you', weight: owedToYouShare, color: theme.income },
               { key: 'you-owe', weight: 1 - owedToYouShare, color: theme.expense },

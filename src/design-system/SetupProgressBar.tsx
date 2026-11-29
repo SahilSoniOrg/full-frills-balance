@@ -1,9 +1,10 @@
 import { AppText } from '@/src/components/core/AppText';
-import { Spacing } from '@/src/constants';
+import { ProportionalBar } from '@/src/components/shared/ProportionalBar';
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion';
+import { useTheme } from '@/src/hooks/use-theme';
 import { Box } from './Box';
 import { MotiView } from 'moti';
-import type { ViewProps } from 'react-native';
+import { StyleSheet, type ViewProps } from 'react-native';
 
 export interface SetupProgressBarProps {
   readonly label: string;
@@ -51,26 +52,36 @@ type SetupProgressTrackProps = Pick<
 
 export function SetupProgressTrack({ ratio, animated, ...accessibility }: SetupProgressTrackProps) {
   const reduceMotion = useReducedMotion();
+  const { theme } = useTheme();
   const width = `${ratio * 100}%` as const;
+  const shouldAnimate = Boolean(animated && !reduceMotion);
+
   return (
-    <Box
+    <ProportionalBar
       {...accessibility}
-      height={Spacing.xs}
-      borderRadius="full"
-      background="border"
-      overflow="hidden"
+      width={shouldAnimate ? 0 : width}
+      trackColor={theme.border}
+      fillColor={theme.primary}
+      fillStyle={shouldAnimate ? styles.hiddenFill : undefined}
     >
-      {animated && !reduceMotion ? (
+      {shouldAnimate ? (
         <MotiView
           animate={{ width }}
           transition={{ type: 'timing', duration: 320 }}
-          style={{ height: '100%', borderRadius: 999, overflow: 'hidden' }}
-        >
-          <Box height="100%" width="100%" borderRadius="full" background="primary" />
-        </MotiView>
-      ) : (
-        <Box height="100%" width={width} borderRadius="full" background="primary" />
-      )}
-    </Box>
+          style={[styles.animatedFill, { backgroundColor: theme.primary }]}
+        />
+      ) : null}
+    </ProportionalBar>
   );
 }
+
+const styles = StyleSheet.create({
+  hiddenFill: { width: 0, opacity: 0 },
+  animatedFill: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    borderRadius: 999,
+  },
+});

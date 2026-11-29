@@ -1,5 +1,5 @@
 import { MoneyText } from '@/src/components/shared/MoneyText';
-import { SegmentedProportionalBar } from '@/src/components/shared/SegmentedProportionalBar';
+import { ProportionalBar } from '@/src/components/shared/ProportionalBar';
 import { AppText } from '@/src/components/core';
 import { AppConfig, Spacing } from '@/src/constants';
 import { ReportChartCard } from '@/src/components/charts/ReportChartCard';
@@ -51,8 +51,8 @@ export function IncomeExpenseBalanceWidget({
           />
         </View>
       </View>
-      <SegmentedProportionalBar
-        variant="separated"
+      <ProportionalBar
+        layout="separated"
         segments={[
           { key: 'income', weight: incomeBarFlex, color: theme.income },
           { key: 'expense', weight: expenseBarFlex, color: theme.expense },
