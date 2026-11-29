@@ -128,7 +128,7 @@ export function PersonCreationScreen() {
                       color={vm.color || undefined}
                       size={76}
                     />
-                    <AppearanceEditBadge size="person" />
+                    <AppearanceEditBadge variant="ring" size="md" />
                   </View>
                 </PressScaleTouchable>
 

@@ -4,34 +4,52 @@ import { Box } from '@/src/design-system';
 import { Icon } from '@/src/types/domainIcons';
 
 const geometry = {
-  account: { icon: Size.xxs, diameter: Size.iconSm, offset: Spacing.xs },
-  person: { icon: Size.xs, diameter: Size.iconMd, offset: 2 },
-  compact: { icon: Size.xs, offset: Spacing.xs },
-  large: { icon: 14, offset: Spacing.xs },
+  ring: {
+    sm: {
+      icon: Size.xxs,
+      diameter: Size.iconSm,
+      offset: Spacing.xs,
+      color: 'textSecondary' as const,
+    },
+    md: { icon: Size.xs, diameter: Size.iconMd, offset: 2, color: 'primary' as const },
+  },
+  solid: {
+    sm: { icon: Size.xs, offset: Spacing.xs },
+    md: { icon: 14, offset: Spacing.xs },
+  },
 } as const;
 
-export function AppearanceEditBadge({ size }: { size: keyof typeof geometry }) {
-  const dimensions = geometry[size];
-  const diameter = 'diameter' in dimensions ? dimensions.diameter : undefined;
+export type AppearanceEditBadgeVariant = keyof typeof geometry;
+export type AppearanceEditBadgeSize = 'sm' | 'md';
+
+export function AppearanceEditBadge({
+  variant,
+  size,
+}: {
+  variant: AppearanceEditBadgeVariant;
+  size: AppearanceEditBadgeSize;
+}) {
+  const dimensions = geometry[variant][size];
+  const isRing = 'diameter' in dimensions;
   return (
     <Box
       position="absolute"
       bottom={-dimensions.offset}
       right={-dimensions.offset}
-      width={diameter}
-      height={diameter}
-      background={diameter ? 'surface' : 'primary'}
-      borderColor={diameter ? 'border' : undefined}
-      borderWidth={diameter ? 1 : undefined}
+      width={isRing ? dimensions.diameter : undefined}
+      height={isRing ? dimensions.diameter : undefined}
+      background={isRing ? 'surface' : 'primary'}
+      borderColor={isRing ? 'border' : undefined}
+      borderWidth={isRing ? 1 : undefined}
       borderRadius="full"
-      padding={diameter ? undefined : 'xs'}
+      padding={isRing ? undefined : 'xs'}
       alignItems="center"
       justifyContent="center"
     >
       <AppIcon
         name={Icon.Edit}
         size={dimensions.icon}
-        color={size === 'account' ? 'textSecondary' : diameter ? 'primary' : 'surface'}
+        color={isRing ? dimensions.color : 'surface'}
       />
     </Box>
   );

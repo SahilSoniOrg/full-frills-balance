@@ -5,8 +5,8 @@ import { useTheme } from '@/src/hooks/use-theme';
 import type { IconName } from '@/src/types/domainIcons';
 
 const geometry = {
-  large: 48,
-  compact: Size.xl,
+  large: { icon: 48, badgeSize: 'md' as const },
+  compact: { icon: Size.xl, badgeSize: 'sm' as const },
 } as const;
 
 export function WorkplaceIconAdornment({
@@ -17,11 +17,12 @@ export function WorkplaceIconAdornment({
   size: keyof typeof geometry;
 }) {
   const { theme } = useTheme();
+  const dimensions = geometry[size];
 
   return (
     <>
-      <AppIcon name={icon} size={geometry[size]} color={theme.primary} />
-      <AppearanceEditBadge size={size} />
+      <AppIcon name={icon} size={dimensions.icon} color={theme.primary} />
+      <AppearanceEditBadge variant="solid" size={dimensions.badgeSize} />
     </>
   );
 }

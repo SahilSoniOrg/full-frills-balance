@@ -1,4 +1,5 @@
-import { AppIcon, AppText, Icon, PressScaleTouchable } from '@/src/components/core';
+import { AppText, PressScaleTouchable } from '@/src/components/core';
+import { AppearanceEditBadge } from '@/src/components/shared/AppearanceEditBadge';
 import { Shape, Size, Spacing, Typography } from '@/src/constants';
 import { useTheme } from '@/src/hooks/use-theme';
 import { StyleSheet, View } from 'react-native';
@@ -51,13 +52,7 @@ export function CurrencySideControl({
           {code}
         </AppText>
       </View>
-      {!locked ? (
-        <View
-          style={[styles.editBadge, { backgroundColor: theme.surface, borderColor: theme.border }]}
-        >
-          <AppIcon name={Icon.Edit} size={Size.xxs} color={theme.textSecondary} />
-        </View>
-      ) : null}
+      {!locked ? <AppearanceEditBadge variant="ring" size="sm" /> : null}
     </PressScaleTouchable>
   );
 }
@@ -76,16 +71,5 @@ const styles = StyleSheet.create({
   symbol: {
     fontSize: Typography.sizes.xxl,
     lineHeight: Typography.sizes.xxl * Typography.lineHeights.tight,
-  },
-  editBadge: {
-    position: 'absolute',
-    right: -Spacing.xs,
-    bottom: -Spacing.xs,
-    width: Size.iconSm,
-    height: Size.iconSm,
-    borderRadius: Shape.radius.full,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });

@@ -93,7 +93,7 @@ export function AccountFormView(vm: AccountFormViewModel & { chrome: ScreenNavCh
             testID={`${entity}-appearance`}
           >
             <AppIcon name={vm.selectedIcon} size={Size.iconMd} color={accentColor} />
-            <AppearanceEditBadge size="account" />
+            <AppearanceEditBadge variant="ring" size="sm" />
           </PressScaleTouchable>
           <View style={styles.nameInput}>
             <UnderlineNameField
