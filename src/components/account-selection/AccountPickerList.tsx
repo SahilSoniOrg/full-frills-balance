@@ -11,11 +11,16 @@ import {
   IconButton,
   PressScaleTouchable,
 } from '@/src/components/core';
+import { ColoredDot } from '@/src/components/core/ColoredDot';
 import { AppConfig, Opacity, Shape, Size, Spacing } from '@/src/constants';
-import { AccountPickerSectionHeader } from './AccountPickerSectionHeader';
+import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
 import { SelectionCheckmark, SelectionIndicator } from '@/src/components/shared/SelectionIndicator';
 import { useTheme } from '@/src/hooks/use-theme';
-import { resolveAccountAppearance, AccountSection } from '@/src/design-system/accountPresentation';
+import {
+  accountSectionDotColor,
+  resolveAccountAppearance,
+  AccountSection,
+} from '@/src/design-system/accountPresentation';
 import { useAccountDisplayPrefs } from '@/src/hooks/useAccountDisplayPrefs';
 import { AccountType } from '@/src/types/enums';
 import { AccountId } from '@/src/types/ids';
@@ -290,13 +295,16 @@ export function AccountPickerList(props: AccountPickerListProps) {
         ) : undefined;
 
       return (
-        <AccountPickerSectionHeader
-          section={section}
+        <ListSectionHeader
+          title={title}
           count={accountCount}
-          collapsed={isCollapsed}
+          expanded={!isCollapsed}
           onToggle={() => toggleSection(key)}
+          leading={<ColoredDot color={accountSectionDotColor(section, theme)} rounded={false} />}
           showChevron={!isSearchMode}
           actions={createAction}
+          accessibilityLabel={`${title}, ${accountCount} accounts`}
+          accessibilityHint={isCollapsed ? 'Expand section' : 'Collapse section'}
           style={[styles.sectionHeader, { backgroundColor: theme.background }]}
         />
       );

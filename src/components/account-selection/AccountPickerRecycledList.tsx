@@ -1,5 +1,6 @@
 import { AccountPickerPill } from './AccountPickerList';
-import { AccountPickerSectionHeader } from './AccountPickerSectionHeader';
+import { ColoredDot } from '@/src/components/core/ColoredDot';
+import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
 import { NewPersonActionPill } from './NewPersonActionPill';
 import {
   formatPersonPickerLabel,
@@ -7,6 +8,7 @@ import {
   type PersonPickerGroup,
 } from './personAccountGrouping';
 import { Opacity } from '@/src/constants/design-tokens';
+import { accountSectionDotColor } from '@/src/design-system/accountPresentation';
 import { useTheme } from '@/src/hooks/use-theme';
 import { EMPTY_ACCOUNT_ID, type AccountId } from '@/src/types/ids';
 import type { AccountFields } from '@/src/types/plainDtos';
@@ -47,13 +49,15 @@ export function AccountPickerSection({
         ],
       ]}
     >
-      <AccountPickerSectionHeader
-        section={section}
+      <ListSectionHeader
+        title={section.title}
         count={section.data.length}
-        collapsed={collapsed}
+        expanded={!collapsed}
         onToggle={() => toggleSection(section.key)}
+        leading={<ColoredDot color={accountSectionDotColor(section, theme)} rounded={false} />}
         style={styles.sectionTouchable}
         accessibilityLabel={`${section.title}, ${section.data.length} accounts, ${collapsed ? 'collapsed' : 'expanded'}`}
+        accessibilityHint={collapsed ? 'Expand section' : 'Collapse section'}
       />
       {children}
     </View>

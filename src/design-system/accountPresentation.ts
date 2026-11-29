@@ -105,6 +105,16 @@ export function getSectionColor(title: string | AccountType, theme: Theme): stri
   return theme[getAccountTypeColorKey(title)];
 }
 
+/** Dot color for account-picker section headers (people → transfer, else type/title). */
+export function accountSectionDotColor(
+  section: Pick<AccountSection, 'key' | 'title' | 'type'>,
+  theme: Theme,
+): string {
+  return section.key === 'people'
+    ? theme.transfer
+    : getSectionColor(section.type ?? section.title, theme);
+}
+
 export function getAccountAccentColor(accountType: string | AccountType, theme: Theme): string {
   const key = getAccountTypeColorKey(accountType);
   return theme[key] ?? theme.text;
