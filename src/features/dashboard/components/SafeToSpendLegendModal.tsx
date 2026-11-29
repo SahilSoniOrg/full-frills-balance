@@ -1,5 +1,6 @@
 import { InfoSheet } from '@/src/components/overlays/InfoSheet';
 import { useStsMoneyFormat } from '@/src/components/shared/moneyFormat';
+import { SectionLabel } from '@/src/components/shared/SectionLabel';
 import { AppButton, AppText } from '@/src/components/core';
 import { AppConfig, Opacity, Spacing, Typography } from '@/src/constants';
 import { useDashboardFeatureActions } from '@/src/features/dashboard/hooks/useDashboardFeatureActions';
@@ -83,9 +84,7 @@ export const SafeToSpendLegendModal = (props: SafeToSpendLegendModalProps) => {
 
           {incomeBreakdown.length > 0 ? (
             <View style={{ marginBottom: Spacing.lg }}>
-              <AppText variant="overline" color="secondary" style={{ marginBottom: Spacing.md }}>
-                {labels.upcomingIncome}
-              </AppText>
+              <SectionLabel label={labels.upcomingIncome} marginTop="none" />
               <IncomeStepBreakdown
                 income={incomeBreakdown}
                 labels={labels}
@@ -228,9 +227,11 @@ export const SafeToSpendLegendModal = (props: SafeToSpendLegendModalProps) => {
             </View>
             <Separator marginVertical="md" opacity={Opacity.muted} />
             <View style={styles.breakdownRow}>
-              <AppText variant="overline" color="secondary">
-                {labels.totalBalanceInfo}
-              </AppText>
+              <SectionLabel
+                label={labels.totalBalanceInfo}
+                marginTop="none"
+                style={styles.inlineSectionLabel}
+              />
               <AppText variant="body" color="secondary" weight="bold">
                 {formatSts(totalLiabilities, currencyCode)}
               </AppText>
@@ -251,5 +252,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+  },
+  inlineSectionLabel: {
+    marginBottom: 0,
+    flex: 1,
   },
 });

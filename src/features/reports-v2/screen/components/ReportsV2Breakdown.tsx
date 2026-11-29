@@ -6,9 +6,11 @@ import {
   ListGroup,
   ListRow,
 } from '@/src/components/core';
-import { ProportionalBar } from '@/src/components/shared/ProportionalBar';
 import { ContextualExplanation } from '@/src/components/shared/ContextualExplanation';
+import { ProportionalBar } from '@/src/components/shared/ProportionalBar';
+import { ScreenSectionHeader } from '@/src/components/shared/ScreenSectionHeader';
 import { Size, Spacing } from '@/src/constants/design-tokens';
+import { Inline } from '@/src/design-system';
 import { useTheme } from '@/src/hooks/use-theme';
 import type { ReportSection } from '@/src/services/reports-v2/types/result';
 import { useState } from 'react';
@@ -59,12 +61,16 @@ export function ReportsV2Breakdown({
     section.id === 'budgets' ? explanationForBudgetUtilization() : undefined;
   return (
     <AppCard padding="none">
-      <View style={styles.breakdownHeader}>
-        <View style={styles.headerCopy}>
-          <View style={styles.headingRow}>
-            <AppText variant="heading" weight="semibold">
-              Details
-            </AppText>
+      <ScreenSectionHeader
+        title="Details"
+        subtitle={
+          interactive
+            ? 'Tap a row to inspect its journals'
+            : 'Details will be available when the update finishes'
+        }
+        style={styles.breakdownHeader}
+        action={
+          <Inline align="center" gap="sm">
             {budgetUtilization ? (
               <ContextualExplanation
                 title={budgetUtilization.title}
@@ -76,17 +82,12 @@ export function ReportsV2Breakdown({
                 testID="reports-v2-explain-budget-utilization"
               />
             ) : null}
-          </View>
-          <AppText variant="caption" color="secondary">
-            {interactive
-              ? 'Tap a row to inspect its journals'
-              : 'Details will be available when the update finishes'}
-          </AppText>
-        </View>
-        <AppText variant="caption" color="secondary">
-          {section.rows.length} items
-        </AppText>
-      </View>
+            <AppText variant="caption" color="secondary">
+              {section.rows.length} items
+            </AppText>
+          </Inline>
+        }
+      />
       <ListGroup variant="plain">
         {(expanded ? section.rows : section.rows.slice(0, COLLAPSED_ROW_LIMIT)).map(item => {
           const value = measureNumber(item.value);
@@ -157,13 +158,7 @@ const styles = StyleSheet.create({
   breakdownHeader: {
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.lg,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: Spacing.md,
   },
-  headerCopy: { flex: 1, gap: Spacing.xs },
-  headingRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
   rowTrack: {
     marginTop: Spacing.sm,
   },

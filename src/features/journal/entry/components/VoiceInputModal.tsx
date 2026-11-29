@@ -1,6 +1,7 @@
 import { Icon, AppIcon, AppInput, AppText, PressScaleTouchable } from '@/src/components/core';
 import { ModalActions } from '@/src/components/overlays/ModalActions';
 import { ModalSurface } from '@/src/components/overlays/ModalSurface';
+import { SectionLabel } from '@/src/components/shared/SectionLabel';
 import { Shape, Size, Spacing } from '@/src/constants';
 import { Separator } from '@/src/design-system';
 import {
@@ -120,9 +121,7 @@ export function VoiceInputModal({ visible, onClose, onApply, workplaceId }: Voic
       <Separator style={styles.divider} />
 
       <View style={styles.section}>
-        <AppText variant="overline" color="secondary" style={styles.sectionLabel}>
-          Voice Transcript
-        </AppText>
+        <SectionLabel label="Voice Transcript" marginTop="none" style={styles.sectionLabel} />
         <View style={styles.inputContainer}>
           <AppInput
             value={transcription}
@@ -155,9 +154,7 @@ export function VoiceInputModal({ visible, onClose, onApply, workplaceId }: Voic
           </View>
         </View>
 
-        <AppText variant="overline" color="secondary" style={styles.sectionLabel}>
-          Try These Templates
-        </AppText>
+        <SectionLabel label="Try These Templates" marginTop="none" style={styles.sectionLabel} />
         <View style={styles.templateList}>
           {PREDEFINED_TEMPLATES.map((item, idx) => (
             <PressScaleTouchable

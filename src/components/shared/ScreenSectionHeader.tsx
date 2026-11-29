@@ -5,6 +5,7 @@ import { StyleProp, ViewStyle } from 'react-native';
 
 interface ScreenSectionHeaderProps {
   title?: string;
+  subtitle?: string;
   action?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
 }
@@ -12,7 +13,7 @@ interface ScreenSectionHeaderProps {
 /**
  * Screen-level section title (Phase 2.3 heading role). Optional trailing action.
  */
-export function ScreenSectionHeader({ title, action, style }: ScreenSectionHeaderProps) {
+export function ScreenSectionHeader({ title, subtitle, action, style }: ScreenSectionHeaderProps) {
   return (
     <Box
       flexDirection="row"
@@ -25,6 +26,11 @@ export function ScreenSectionHeader({ title, action, style }: ScreenSectionHeade
         {title ? (
           <AppText variant="subheading" accessibilityRole="header">
             {title}
+          </AppText>
+        ) : null}
+        {subtitle ? (
+          <AppText variant="caption" color="secondary">
+            {subtitle}
           </AppText>
         ) : null}
       </Stack>
