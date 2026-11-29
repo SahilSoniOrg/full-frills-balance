@@ -12,6 +12,7 @@ export interface SelectionActionDefinition<TCount extends number = number> {
 export interface UseListSelectionInput<TItem extends { id: TId }, TId extends string | number> {
   items: TItem[];
   selection: Pick<UseSelectionResult<TId>, 'selectedIds' | 'exitSelectionMode'>;
+  scope?: string;
   onCloseModal?: () => void;
 }
 
@@ -73,17 +74,28 @@ export function useListSelection<
 >({
   items,
   selection,
+  scope: scopeKey,
   onCloseModal,
 }: UseListSelectionInput<TItem, TId>): UseListSelectionResult<TItem, TId, TModal> {
-  const [activeModal, setActiveModal] = useState<TModal>(null as TModal);
+  const [storedModal, setModal] = useState(() => ({
+    scope: { key: scopeKey },
+    value: null as TModal,
+  }));
+  let modal = storedModal;
+  if (modal.scope.key !== scopeKey) {
+    modal = { scope: { key: scopeKey }, value: null as TModal };
+    setModal(modal);
+  }
+  const { scope, value: activeModal } = modal;
   const { itemsById, selectedItems } = useSelectedItemMap(items, selection);
   const closeModal = useCallback(() => {
-    setActiveModal(null as TModal);
+    setModal(current => (current.scope === scope ? { scope, value: null as TModal } : current));
     onCloseModal?.();
-  }, [onCloseModal]);
+  }, [onCloseModal, scope]);
   const openModal = useCallback(
-    (modal: Exclude<TModal, null>) => setActiveModal(modal as TModal),
-    [],
+    (modal: Exclude<TModal, null>) =>
+      setModal(current => (current.scope === scope ? { scope, value: modal } : current)),
+    [scope],
   );
   const runUndoableAction = useUndoableAction(selection.exitSelectionMode, closeModal);
   const buildActions = useCallback(

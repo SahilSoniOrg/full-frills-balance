@@ -11,8 +11,10 @@
  */
 import { useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Observable } from 'rxjs';
+import type { WorkplaceId } from '@/src/types/ids';
 
 export interface UsePaginatedObservableOptions<T, E = T, F = unknown> {
+  workplaceId: WorkplaceId;
   /** Pause live reads while retaining rows and pagination. */
   enabled?: boolean;
   /** Number of items per page */
@@ -44,10 +46,37 @@ export interface UsePaginatedObservableResult<E> {
   retry: () => void;
 }
 
+type Page<E> = Omit<UsePaginatedObservableResult<E>, 'loadMore' | 'retry'> & {
+  scope: { workplaceId: WorkplaceId };
+  currentLimit: number;
+  retryKey: number;
+};
+
+function createPage<E>(
+  workplaceId: WorkplaceId,
+  pageSize: number,
+  initialItems: E[] | (() => E[]) | undefined,
+  version: number,
+): Page<E> {
+  const items = typeof initialItems === 'function' ? initialItems() : (initialItems ?? []);
+  return {
+    scope: { workplaceId },
+    items,
+    isLoading: items.length === 0,
+    isLoadingMore: false,
+    hasMore: true,
+    currentLimit: pageSize,
+    version,
+    error: null,
+    retryKey: 0,
+  };
+}
+
 export function usePaginatedObservable<T, E = T, F = unknown>(
   options: UsePaginatedObservableOptions<T, E, F>,
 ): UsePaginatedObservableResult<E> {
   const {
+    workplaceId,
     pageSize,
     enabled = true,
     filter,
@@ -59,19 +88,35 @@ export function usePaginatedObservable<T, E = T, F = unknown>(
     initialItems,
   } = options;
 
-  const [resolvedInitialItems] = useState<E[]>(() => {
-    if (!initialItems) return [];
-    return typeof initialItems === 'function' ? (initialItems as () => E[])() : initialItems;
-  });
+  const [storedPage, setPage] = useState(() => createPage(workplaceId, pageSize, initialItems, 0));
+  let page = storedPage;
+  if (page.scope.workplaceId !== workplaceId) {
+    // Reset before children can render with the new Workplace and the old rows.
+    page = createPage(workplaceId, pageSize, initialItems, page.version + 1);
+    setPage(page);
+  }
 
-  const [items, setItems] = useState<E[]>(resolvedInitialItems);
-  const [isLoading, setIsLoading] = useState(resolvedInitialItems.length === 0);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [hasMore, setHasMore] = useState(true);
-  const [currentLimit, setCurrentLimit] = useState(pageSize);
-  const [version, setVersion] = useState(0);
-  const [error, setError] = useState<Error | null>(null);
-  const [retryKey, setRetryKey] = useState(0);
+  const {
+    scope,
+    items,
+    isLoading,
+    isLoadingMore,
+    hasMore,
+    currentLimit,
+    version,
+    error,
+    retryKey,
+  } = page;
+  const updatePage = useCallback(
+    (update: (current: Page<E>) => Partial<Omit<Page<E>, 'scope'>> | null) => {
+      setPage(current => {
+        if (current.scope !== scope) return current;
+        const patch = update(current);
+        return patch ? { ...current, ...patch } : current;
+      });
+    },
+    [scope],
+  );
 
   // We rely on callers to either memoize `filter` or provide `getFilterKey`.
   // If neither is strictly followed, we fall back to object reference which might churn if inline,
@@ -91,14 +136,13 @@ export function usePaginatedObservable<T, E = T, F = unknown>(
     suppressResetOnSearch,
     pageSize,
   });
-  const itemsRef = useRef(items);
   useLayoutEffect(() => {
     propsRef.current = { observe, enrich, filter, searchQuery, suppressResetOnSearch, pageSize };
-    itemsRef.current = items;
   });
 
   // Track previous filter inputs to detect filter changes vs pagination
   const prevFilterRef = useRef({
+    scope,
     structuralKey,
     observe,
     enrich,
@@ -109,16 +153,17 @@ export function usePaginatedObservable<T, E = T, F = unknown>(
     if (!enabled) return;
     // A replacement subscription must not display the previous stream's failure.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setError(null);
+    updatePage(() => ({ error: null }));
     let isActive = true;
     let sequence = 0;
 
     const prev = prevFilterRef.current;
     const isStructuralChange =
-      prev.structuralKey !== structuralKey ||
-      prev.observe !== observe ||
-      prev.enrich !== enrich ||
-      prev.pageSize !== pageSize;
+      prev.scope === scope &&
+      (prev.structuralKey !== structuralKey ||
+        prev.observe !== observe ||
+        prev.enrich !== enrich ||
+        prev.pageSize !== pageSize);
 
     const {
       observe: currentObserve,
@@ -126,43 +171,21 @@ export function usePaginatedObservable<T, E = T, F = unknown>(
       filter: currentFilter,
       searchQuery: currentQuery,
       suppressResetOnSearch: currentSuppress,
-      pageSize: AppPageSize,
+      pageSize: currentPageSize,
     } = propsRef.current;
 
-    if (isStructuralChange) {
-      const shouldSuppressReset = currentSuppress && prev.structuralKey !== structuralKey;
-
-      // Only show loading if it's a structural change or the list is currently empty.
-      if (!shouldSuppressReset && (isStructuralChange || itemsRef.current.length === 0)) {
-        setIsLoading(true);
-      }
-
-      setHasMore(true);
-      prevFilterRef.current = {
-        structuralKey,
-        observe: currentObserve,
-        enrich: currentEnrich,
-        pageSize: AppPageSize,
-      };
-
-      if (isStructuralChange) {
-        if (!shouldSuppressReset) {
-          // If we have initialItems and this is the VERY FIRST run, we preserve them
-          if (
-            sequence === 0 &&
-            itemsRef.current.length > 0 &&
-            itemsRef.current === resolvedInitialItems
-          ) {
-            // Keep initial items
-          } else {
-            setItems([]); // Clear items ONLY on structural changes
-          }
-        }
-        if (currentLimit !== AppPageSize) {
-          setCurrentLimit(AppPageSize); // Reset pagination
-          return;
-        }
-      }
+    prevFilterRef.current = { scope, structuralKey, observe, enrich, pageSize };
+    const shouldResetLimit =
+      currentLimit !== currentPageSize && (prev.scope !== scope || isStructuralChange);
+    if (isStructuralChange || shouldResetLimit) {
+      const clearRows =
+        isStructuralChange && !(currentSuppress && prev.structuralKey !== structuralKey);
+      updatePage(() => ({
+        hasMore: true,
+        currentLimit: currentPageSize,
+        ...(clearRows ? { items: [], isLoading: true, isLoadingMore: false } : {}),
+      }));
+      if (shouldResetLimit) return;
     }
 
     const observable = currentObserve(currentLimit, currentFilter, currentQuery);
@@ -170,28 +193,25 @@ export function usePaginatedObservable<T, E = T, F = unknown>(
     const settleError = (err: unknown) => {
       if (!isActive) return;
       const normalizedError = err instanceof Error ? err : new Error(String(err));
-      setError(normalizedError);
-      setIsLoading(false);
-      setIsLoadingMore(false);
+      updatePage(() => ({ error: normalizedError, isLoading: false, isLoadingMore: false }));
     };
 
     const subscription = observable.subscribe({
       next: async loaded => {
         const current = ++sequence;
         try {
-          if (currentEnrich) {
-            const enriched = await currentEnrich(loaded, currentLimit, currentFilter, currentQuery);
-            if (!isActive || current !== sequence) return;
-            setItems([...enriched] as E[]);
-          } else {
-            if (!isActive || current !== sequence) return;
-            setItems([...loaded] as unknown as E[]);
-          }
-          setHasMore(loaded.length >= currentLimit);
-          setError(null);
-          setVersion(v => v + 1);
-          setIsLoading(false);
-          setIsLoadingMore(false);
+          const rows = currentEnrich
+            ? await currentEnrich(loaded, currentLimit, currentFilter, currentQuery)
+            : (loaded as unknown as E[]);
+          if (!isActive || current !== sequence) return;
+          updatePage(page => ({
+            items: [...rows],
+            hasMore: loaded.length >= currentLimit,
+            error: null,
+            version: page.version + 1,
+            isLoading: false,
+            isLoadingMore: false,
+          }));
         } catch (err) {
           if (!isActive || current !== sequence) return;
           settleError(err);
@@ -216,23 +236,31 @@ export function usePaginatedObservable<T, E = T, F = unknown>(
     observe,
     enrich,
     pageSize,
-    resolvedInitialItems,
+    scope,
+    updatePage,
   ]);
 
   const loadMore = useCallback(() => {
-    if (!enabled || isLoadingMore || !hasMore) return;
-    setIsLoadingMore(true);
-    setCurrentLimit(prev => prev + pageSize);
-  }, [enabled, isLoadingMore, hasMore, pageSize]);
+    if (!enabled) return;
+    updatePage(page =>
+      page.isLoadingMore || !page.hasMore
+        ? null
+        : { isLoadingMore: true, currentLimit: page.currentLimit + pageSize },
+    );
+  }, [enabled, pageSize, updatePage]);
 
   const retry = useCallback(() => {
-    setError(null);
-    setIsLoading(items.length === 0);
-    setIsLoadingMore(items.length > 0);
-    // Retain loaded rows and their limit; restart at page one only for an empty list.
-    if (items.length === 0) setCurrentLimit(pageSize);
-    setRetryKey(v => v + 1);
-  }, [items.length, pageSize]);
+    updatePage(page => {
+      const hasRows = page.items.length > 0;
+      return {
+        error: null,
+        isLoading: !hasRows,
+        isLoadingMore: hasRows,
+        currentLimit: hasRows ? page.currentLimit : pageSize,
+        retryKey: page.retryKey + 1,
+      };
+    });
+  }, [pageSize, updatePage]);
 
   return {
     items,

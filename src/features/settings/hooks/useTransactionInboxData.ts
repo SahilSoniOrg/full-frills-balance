@@ -5,12 +5,11 @@ import { smsService, type SmsInboxFilterStatus } from '@/src/services/sms-servic
 import {
   recognitionRefreshState,
   refreshSmsRecognitionBestEffort,
-  type RecognitionRefreshState,
 } from '@/src/services/sms/refreshSmsRecognition';
 import { InboxProcessingStatus } from '@/src/types/enums';
 import { PlainInboxRecord } from '@/src/types/plainDtos';
 import { TransactionInboxItem } from '@/src/types/domainJournal';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 export type { SmsInboxFilterStatus };
 
@@ -19,16 +18,24 @@ const PAGE_SIZE = 25;
 export function useTransactionInboxData() {
   const { workplaceId, defaultCurrencyCode } = useWorkplace();
   const [filter, setFilter] = useState<SmsInboxFilterStatus>('pending');
-  const [recognitionState, setRecognitionState] = useState<RecognitionRefreshState>(
-    () => recognitionRefreshState(workplaceId).value,
+  const recognition = recognitionRefreshState(workplaceId);
+  const subscribeRecognition = useCallback(
+    (onChange: () => void) => {
+      const subscription = recognition.subscribe(onChange);
+      return () => subscription.unsubscribe();
+    },
+    [recognition],
+  );
+  const getRecognition = useCallback(() => recognition.value, [recognition]);
+  const recognitionState = useSyncExternalStore(
+    subscribeRecognition,
+    getRecognition,
+    getRecognition,
   );
 
   useEffect(() => {
-    const state = recognitionRefreshState(workplaceId);
-    const subscription = state.subscribe(setRecognitionState);
-    if (state.value === 'failed') void refreshSmsRecognitionBestEffort(workplaceId);
-    return () => subscription.unsubscribe();
-  }, [workplaceId]);
+    if (recognition.value === 'failed') void refreshSmsRecognitionBestEffort(workplaceId);
+  }, [recognition, workplaceId]);
 
   const observe = useCallback(
     (limit: number) => smsService.observeInbox(workplaceId, limit, { status: filter }),
@@ -42,6 +49,7 @@ export function useTransactionInboxData() {
 
   const { items, isLoading, isLoadingMore, hasMore, loadMore, error, retry } =
     usePaginatedObservable<PlainInboxRecord, TransactionInboxItem>({
+      workplaceId,
       pageSize: PAGE_SIZE,
       observe,
       enrich,

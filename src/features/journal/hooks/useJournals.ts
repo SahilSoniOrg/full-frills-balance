@@ -184,6 +184,7 @@ export function useJournals(
       EnrichedJournal | JournalTimelineRow,
       JournalFilterRange
     >({
+      workplaceId,
       enabled,
       pageSize,
       filter: effectiveRange,

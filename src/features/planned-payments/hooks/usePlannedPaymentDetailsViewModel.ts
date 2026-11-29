@@ -466,7 +466,7 @@ export function usePlannedPaymentDetailsViewModel(id: string): PlannedPaymentDet
   // Build a preview-based skeleton if DB record is still loading
   const isLoadingVisible = isLoading && !pDesc;
 
-  const selectionControl = useSelection<JournalId>();
+  const selectionControl = useSelection<JournalId>(workplaceId);
   const {
     selectedIds,
     isSelectionModeActive,

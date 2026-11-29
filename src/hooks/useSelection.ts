@@ -18,46 +18,83 @@ export interface UseSelectionResult<T> {
 /**
  * useSelection - Standardized multi-selection hook with explicit mode and haptics
  */
-export function useSelection<T>(): UseSelectionResult<T> {
-  const [selectedIds, setSelectedIds] = useState<Set<T>>(new Set());
-  const [isSelectionModeActive, setSelectionModeActive] = useState(false);
+export function useSelection<T>(scopeKey?: string): UseSelectionResult<T> {
+  const [storedSelection, setSelection] = useState(() => ({
+    scope: { key: scopeKey },
+    selectedIds: new Set<T>(),
+    isSelectionModeActive: false,
+  }));
+  let selection = storedSelection;
+  if (selection.scope.key !== scopeKey) {
+    selection = { scope: { key: scopeKey }, selectedIds: new Set(), isSelectionModeActive: false };
+    setSelection(selection);
+  }
+  const { scope, selectedIds, isSelectionModeActive } = selection;
 
-  const toggleSelection = useCallback((id: T) => {
-    setSelectedIds(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
+  const setSelectedIds = useCallback<UseSelectionResult<T>['setSelectedIds']>(
+    update => {
+      setSelection(current =>
+        current.scope === scope
+          ? {
+              ...current,
+              selectedIds: typeof update === 'function' ? update(current.selectedIds) : update,
+            }
+          : current,
+      );
+    },
+    [scope],
+  );
+  const setSelectionModeActive = useCallback(
+    (active: boolean) => {
+      setSelection(current =>
+        current.scope === scope ? { ...current, isSelectionModeActive: active } : current,
+      );
+    },
+    [scope],
+  );
 
-      return next;
-    });
-  }, []);
-
-  const toggleMultiple = useCallback((ids: T[]) => {
-    if (ids.length === 0) return;
-    triggerPressHaptic('selection');
-
-    setSelectedIds(prev => {
-      const next = new Set(prev);
-      const allSelected = ids.every(id => prev.has(id));
-
-      if (allSelected) {
-        for (const id of ids) {
+  const toggleSelection = useCallback(
+    (id: T) => {
+      setSelectedIds(prev => {
+        const next = new Set(prev);
+        if (next.has(id)) {
           next.delete(id);
-        }
-      } else {
-        for (const id of ids) {
+        } else {
           next.add(id);
         }
-      }
 
-      return next;
-    });
+        return next;
+      });
+    },
+    [setSelectedIds],
+  );
 
-    setSelectionModeActive(true);
-  }, []);
+  const toggleMultiple = useCallback(
+    (ids: T[]) => {
+      if (ids.length === 0) return;
+      triggerPressHaptic('selection');
+
+      setSelectedIds(prev => {
+        const next = new Set(prev);
+        const allSelected = ids.every(id => prev.has(id));
+
+        if (allSelected) {
+          for (const id of ids) {
+            next.delete(id);
+          }
+        } else {
+          for (const id of ids) {
+            next.add(id);
+          }
+        }
+
+        return next;
+      });
+
+      setSelectionModeActive(true);
+    },
+    [setSelectedIds, setSelectionModeActive],
+  );
 
   const onLongPressItem = useCallback(
     (id: T) => {
@@ -66,24 +103,27 @@ export function useSelection<T>(): UseSelectionResult<T> {
 
       setSelectionModeActive(true);
     },
-    [toggleSelection],
+    [setSelectionModeActive, toggleSelection],
   );
 
-  const selectAll = useCallback((allIds: T[]) => {
-    const next = new Set(allIds);
-    setSelectedIds(next);
-    setSelectionModeActive(true);
-  }, []);
+  const selectAll = useCallback(
+    (allIds: T[]) => {
+      const next = new Set(allIds);
+      setSelectedIds(next);
+      setSelectionModeActive(true);
+    },
+    [setSelectedIds, setSelectionModeActive],
+  );
 
   const clearItems = useCallback(() => {
     const next = new Set<T>();
     setSelectedIds(next);
-  }, []);
+  }, [setSelectedIds]);
 
   const exitSelectionMode = useCallback(() => {
     setSelectedIds(new Set());
     setSelectionModeActive(false);
-  }, []);
+  }, [setSelectedIds, setSelectionModeActive]);
 
   const navigation = useNavigation();
 

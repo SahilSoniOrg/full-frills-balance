@@ -1,8 +1,67 @@
 import { usePaginatedObservable } from '@/src/hooks/usePaginatedObservable';
+import { asWorkplaceId, type WorkplaceId } from '@/src/types/ids';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
+import { useLayoutEffect } from 'react';
 import { of, Subject, throwError } from 'rxjs';
 
+const workplaceId = asWorkplaceId('workplace-a');
+
 describe('usePaginatedObservable', () => {
+  it('commits only the new Workplace seed and resumes at page one after a paused switch', async () => {
+    const otherWorkplaceId = asWorkplaceId('workplace-b');
+    const oldStream = new Subject<string[]>();
+    const newStream = new Subject<string[]>();
+    const observeA = jest.fn(() => oldStream);
+    const observeB = jest.fn(() => newStream);
+    let resolveOldRows!: (rows: string[]) => void;
+    const pendingOldRows = new Promise<string[]>(resolve => {
+      resolveOldRows = resolve;
+    });
+    const enrich = (rows: string[]) =>
+      rows.includes('pending-a') ? pendingOldRows : Promise.resolve(rows);
+    const visible: { id: string; items: string[] }[] = [];
+    const { result, rerender } = renderHook(
+      ({ id, enabled }: { id: WorkplaceId; enabled: boolean }) => {
+        const page = usePaginatedObservable({
+          workplaceId: id,
+          enabled,
+          pageSize: 2,
+          observe: id === workplaceId ? observeA : observeB,
+          initialItems: () => [`cache-${id}`],
+          enrich,
+          suppressResetOnSearch: true,
+        });
+        useLayoutEffect(() => {
+          visible.push({ id, items: page.items });
+        }, [id, page.items]);
+        return page;
+      },
+      { initialProps: { id: workplaceId, enabled: true } },
+    );
+
+    await act(async () => oldStream.next(['a1', 'a2']));
+    act(() => result.current.loadMore());
+    expect(observeA).toHaveBeenLastCalledWith(4, undefined, undefined);
+    act(() => oldStream.next(['pending-a']));
+
+    rerender({ id: otherWorkplaceId, enabled: false });
+    expect(observeB).not.toHaveBeenCalled();
+    expect(result.current.items).toEqual(['cache-workplace-b']);
+    expect(result.current.isLoadingMore).toBe(false);
+
+    rerender({ id: otherWorkplaceId, enabled: true });
+    expect(observeB).toHaveBeenLastCalledWith(2, undefined, undefined);
+    await act(async () => {
+      resolveOldRows(['late-a']);
+      newStream.next(['b1']);
+    });
+    expect(result.current.items).toEqual(['b1']);
+    expect(visible.filter(entry => entry.id === otherWorkplaceId)).toEqual([
+      { id: otherWorkplaceId, items: ['cache-workplace-b'] },
+      { id: otherWorkplaceId, items: ['b1'] },
+    ]);
+  });
+
   it('settles a failed stream and retries without losing existing rows', async () => {
     const failure = new Error('Read failed');
     const observe = jest
@@ -10,7 +69,9 @@ describe('usePaginatedObservable', () => {
       .mockReturnValueOnce(of(['a', 'b']))
       .mockReturnValueOnce(throwError(() => failure))
       .mockReturnValueOnce(of(['a', 'b', 'c']));
-    const { result } = renderHook(() => usePaginatedObservable({ pageSize: 2, observe }));
+    const { result } = renderHook(() =>
+      usePaginatedObservable({ workplaceId, pageSize: 2, observe }),
+    );
 
     act(() => result.current.loadMore());
     await waitFor(() => expect(result.current.error).toBe(failure));
@@ -33,7 +94,9 @@ describe('usePaginatedObservable', () => {
     const observe = () => stream;
     const enrich = () => pending;
     const failure = new Error('Stream failed');
-    const { result } = renderHook(() => usePaginatedObservable({ pageSize: 2, observe, enrich }));
+    const { result } = renderHook(() =>
+      usePaginatedObservable({ workplaceId, pageSize: 2, observe, enrich }),
+    );
 
     act(() => {
       stream.next(['raw']);
@@ -53,6 +116,7 @@ describe('usePaginatedObservable', () => {
     const observe = jest.fn().mockReturnValue(of(['a', 'b']));
     const { result } = renderHook(() =>
       usePaginatedObservable({
+        workplaceId,
         pageSize: 2,
         observe,
       }),
@@ -73,6 +137,7 @@ describe('usePaginatedObservable', () => {
     });
     const { result } = renderHook(() =>
       usePaginatedObservable({
+        workplaceId,
         observe,
         pageSize: 10,
       }),
@@ -99,6 +164,7 @@ describe('usePaginatedObservable', () => {
     const observe = jest.fn().mockReturnValue(of([1, 2, 3, 4, 5]));
     const { result } = renderHook(() =>
       usePaginatedObservable({
+        workplaceId,
         pageSize: 10,
         observe,
       }),
@@ -117,6 +183,7 @@ describe('usePaginatedObservable', () => {
     const { result, rerender } = renderHook(
       (props: any) =>
         usePaginatedObservable({
+          workplaceId,
           observe,
           pageSize: 10,
           filter: props.range,
@@ -150,6 +217,7 @@ describe('usePaginatedObservable', () => {
 
     const { result } = renderHook(() =>
       usePaginatedObservable({
+        workplaceId,
         pageSize: 10,
         observe,
         enrich,
@@ -165,6 +233,7 @@ describe('usePaginatedObservable', () => {
     const observe = jest.fn().mockReturnValue(of([]));
     renderHook(() =>
       usePaginatedObservable({
+        workplaceId,
         pageSize: 10,
         observe,
         searchQuery: 'test-query',

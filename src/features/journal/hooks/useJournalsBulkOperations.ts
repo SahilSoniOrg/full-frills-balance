@@ -57,6 +57,7 @@ export function useJournalsBulkOperations({
   } = useListSelection<EnrichedJournal, JournalId, JournalActiveModal>({
     items: journals,
     selection,
+    scope: workplaceId,
   });
 
   // 1. Bulk Rename

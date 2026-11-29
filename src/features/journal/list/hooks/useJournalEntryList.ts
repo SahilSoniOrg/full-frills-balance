@@ -165,7 +165,7 @@ export function useJournalEntryList({
   const { journals, timelineRows, isLoading, isLoadingMore, hasMore, loadMore, error, retry } =
     useJournals(workplaceId, pageSize, dateRange, searchQuery, statuses, undefined, journalOptions);
 
-  const selectionControl = useSelection<JournalId>();
+  const selectionControl = useSelection<JournalId>(workplaceId);
   const csvQuery = useMemo(
     () => ({
       workplaceId,
