@@ -65,7 +65,6 @@ async function play(token, method, url, body) {
   return text ? JSON.parse(text) : {};
 }
 
-// Google recommends resumable uploads for anything larger than a few megabytes.
 async function uploadBundle(token, url, bundle) {
   const session = await request(token, 'POST', `${url}?uploadType=resumable`, {
     headers: {

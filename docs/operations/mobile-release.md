@@ -33,6 +33,22 @@ bun run version:check       # fails if any mirror disagrees with app-version.jso
 - `bun run version:sync` rewrites the mirrors from `app-version.json` without changing it.
 - All three commands are safe to rerun. They never touch `runtimeVersion` or build numbers.
 
+### Coordinated release
+
+Set and commit the app version before starting a release. The release command requires a clean committed checkout and does not change the version.
+
+```bash
+bun run release --ios --android --web
+```
+
+Select any combination of `--ios`, `--android`, and `--web`; at least one is required. Use `bun run release --help` for the options. The command checks version mirrors and CLI sign-in, prepares all selected targets in parallel, then asks you to type `publish` before it submits or deploys anything. If any selected build fails, it publishes none. Once confirmed, selected uploads and deployment run concurrently. A publish can partially succeed if another target fails.
+
+- Mobile builds use the EAS `production` profile. The command submits the exact build IDs it just built, so it does not depend on `--latest`.
+- iOS uploads to App Store Connect. Apple processing and App Store review remain separate steps.
+- Android uploads to the configured Play **internal** track. Promote it to production in Play Console when ready.
+- Web builds and deploys from a temporary Git worktree pinned to the selected commit. The `main` Git integration also deploys automatically, so using `--web` for a commit already deployed from `main` can create a duplicate production deployment.
+- Mobile requires EAS CLI and EAS sign-in. Web requires Vercel CLI, Vercel sign-in, and this checkout linked to the Vercel project.
+
 ---
 
 ## 2. One-time setup on a new machine
@@ -59,11 +75,11 @@ Every path below uploads to the **internal** track (`eas.json` → `submit.produ
 | EAS | Direct to Play | `bun run android:publish --build cloud --submit direct` | Play key file |
 | Local | Direct to Play | `bun run android:publish --submit direct` | Android toolchain, Play key file |
 
-- The bundle is written to `./build-android.aab`. The script refuses to upload a bundle without the embedded R8 mapping.
-- To upload an existing `./build-android.aab` again without rebuilding: `bun run android:submit:local` (override the paths with `ANDROID_AAB_PATH` and `PLAY_SERVICE_ACCOUNT_KEY_PATH`).
-- Direct upload ([`scripts/submit-android-local.mjs`](../../scripts/submit-android-local.mjs)) uses Google's edits flow, like fastlane `supply`: create an edit, upload the bundle (resumable upload), set the track, then commit.
+- The bundle is written to `./build-android.aab`. Local AAB submission paths check for the embedded R8 mapping before upload. EAS auto-submit uses the production build configuration.
+- To upload an existing `./build-android.aab` again without rebuilding: `bun run android:submit:direct` (override the paths with `ANDROID_AAB_PATH` and `PLAY_SERVICE_ACCOUNT_KEY_PATH`).
+- Direct upload ([`scripts/submit-android-local.mjs`](../../scripts/submit-android-local.mjs)) creates a Google Play edit, uploads the bundle in one request, sets the track, then commits. A failed transfer is not resumed automatically.
 - Direct upload stops with an error if other changes are still in Google review, rather than cancelling that review. Wait for the review to finish, or upload through EAS.
-- `bun run android:release` only installs the production variant on a device for testing. It is not a Play build.
+- `bun run android:install:production` only installs the production variant on a device for testing. It is not a Play build.
 
 ---
 
@@ -71,8 +87,8 @@ Every path below uploads to the **internal** track (`eas.json` → `submit.produ
 
 | Build | Upload | Commands |
 | --- | --- | --- |
-| EAS | EAS | `bun run ios:build:eas`, then `bun run ios:submit:eas` |
-| Local | Direct to App Store Connect | `bun run ios:build:local`, then `bun run ios:submit:local` |
+| EAS | App Store Connect | `bun run release --ios` |
+| Local | Direct to App Store Connect | `bun run ios:build:local`, then `bun run ios:submit:direct` |
 
 - A local build writes `./build-ios.ipa` and `./build-ios.ipa.sha256`.
 - Direct upload ([`scripts/submit-ios-local.mjs`](../../scripts/submit-ios-local.mjs)) needs `ASC_API_KEY_ID`, `ASC_API_ISSUER_ID`, and the `.p8` key. Set the key's path in `ASC_API_KEY_PATH`, or put the key in `API_PRIVATE_KEYS_DIR` or altool's default key folder.

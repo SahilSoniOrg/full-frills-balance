@@ -134,6 +134,8 @@ vercel build --prod
 vercel deploy --prebuilt --prod
 ```
 
+For a coordinated release, `bun run release --web` runs this production build and deploy flow. Add `--ios` or `--android` to include mobile targets. The command requires a clean committed checkout and asks for confirmation after all selected builds succeed. A `main` push already triggers a Vercel production deployment, so manually deploying the same commit can create a duplicate.
+
 ---
 
 ## 6. Verifying Deployment Health

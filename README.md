@@ -108,9 +108,10 @@ bun run ios                  # or: bun run android
 |---------|---------|
 | `bun run ios` / `android` | Native development |
 | `bun run android:preview` | Preview variant |
-| `bun run android:release` | Production variant on a device (not a store build) |
-| `bun run android:publish` | Build and upload to Google Play. See [docs/operations/mobile-release.md](docs/operations/mobile-release.md) |
-| `npx expo start --web` | Web (limited; mobile is primary) |
+| `bun run android:install:production` | Install the production variant on a device |
+| `bun run release --ios --android --web` | Coordinated production release to selected targets |
+| `bun run android:publish` | Android-only build and upload options. See [docs/operations/mobile-release.md](docs/operations/mobile-release.md) |
+| `bun run web` | Web development server (limited; mobile is primary) |
 | `bun run verify` | CI gate: architecture + typecheck + tests + lint |
 
 Optional env (analytics, Gmail OAuth): [`.env.example`](.env.example). Architecture map: [docs/architecture/REPOSITORY_MAP.md](docs/architecture/REPOSITORY_MAP.md). Mobile E2E: [docs/architecture/MOBILE_E2E.md](docs/architecture/MOBILE_E2E.md). Domain language: [CONTEXT.md](CONTEXT.md).
