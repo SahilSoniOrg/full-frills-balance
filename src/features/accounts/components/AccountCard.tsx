@@ -12,6 +12,7 @@ import {
   PressScaleTouchable,
   AppText,
 } from '@/src/components/core';
+import { disclosureChevronIcon } from '@/src/components/core/DisclosureChevron';
 import { ArchivedAccountIndicator } from '@/src/components/accounts/ArchivedAccountIndicator';
 import { BorderWidth, Opacity, Shape, Size, Spacing, Typography } from '@/src/constants';
 import { Box, Stack, Inline } from '@/src/design-system';
@@ -242,7 +243,7 @@ function AccountCardBase({
                   )}
                   {account.hasChildren && (
                     <IconButton
-                      name={account.isExpanded ? Icon.ChevronUp : Icon.Hierarchy}
+                      name={disclosureChevronIcon(account.isExpanded, 'vertical', Icon.Hierarchy)}
                       size={Size.iconSm}
                       style={styles.actionButton}
                       variant="clear"

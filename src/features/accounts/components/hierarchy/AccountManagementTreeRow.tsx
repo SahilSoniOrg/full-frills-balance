@@ -1,5 +1,6 @@
 import { ArchivedAccountIndicator } from '@/src/components/accounts/ArchivedAccountIndicator';
 import { Icon, AppIcon, AppText, IvyIcon } from '@/src/components/core';
+import { DisclosureChevron } from '@/src/components/core/DisclosureChevron';
 import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
 import { Opacity, Shape, Size, Spacing, Typography } from '@/src/constants';
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion';
@@ -371,9 +372,9 @@ export function AccountManagementTreeRow({
                   )}
                 </View>
                 {row.childCount > 0 && (
-                  <AppIcon
-                    name={row.isExpanded ? Icon.ChevronDown : Icon.ChevronRight}
-                    size={Size.iconXs}
+                  <DisclosureChevron
+                    expanded={row.isExpanded}
+                    direction="list"
                     color={theme.textTertiary}
                   />
                 )}

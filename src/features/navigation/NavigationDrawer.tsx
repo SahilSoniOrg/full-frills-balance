@@ -8,6 +8,7 @@ import {
   PersonAvatar,
   PressScaleTouchable,
 } from '@/src/components/core';
+import { DisclosureChevron } from '@/src/components/core/DisclosureChevron';
 import { AppConfig, Shape, Size, Spacing } from '@/src/constants';
 import { transactionCaptureStrings } from '@/src/constants/copy/domains/transactionCaptureStrings';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
@@ -395,8 +396,8 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
                 >
                   {activeWorkplace.name}
                 </AppText>
-                <AppIcon
-                  name={selectorOpen ? Icon.ChevronUp : Icon.ChevronDown}
+                <DisclosureChevron
+                  expanded={selectorOpen}
                   size={Size.sm}
                   color={theme.textSecondary}
                 />

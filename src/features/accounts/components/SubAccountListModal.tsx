@@ -1,7 +1,8 @@
 import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
 import { MoneyText } from '@/src/components/shared/MoneyText';
 import { ProportionalBar } from '@/src/components/shared/ProportionalBar';
-import { AppText, Icon, IconButton, IvyIcon, type IconName } from '@/src/components/core';
+import { AppText, IconButton, IvyIcon, LoadingView, type IconName } from '@/src/components/core';
+import { disclosureChevronIcon } from '@/src/components/core/DisclosureChevron';
 import { BorderWidth, Opacity, Shape, Size, Spacing, Typography } from '@/src/constants';
 import { ModalSurface } from '@/src/components/overlays/ModalSurface';
 import { usePrivacyScope } from '@/src/contexts/PrivacyScope';
@@ -11,7 +12,7 @@ import { getReadableColor, withOpacity } from '@/src/design-system/colorMath';
 import { SubAccountViewModel } from '@/src/features/accounts/hooks/useAccountDetailsViewModel';
 import { useTheme } from '@/src/hooks/use-theme';
 import { memo, useCallback, useState } from 'react';
-import { ActivityIndicator, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 // Balances shrink at most to ~0.75x (the old 0.85 floor could still truncate crore amounts).
 const BODY_BALANCE_FIT = {
@@ -263,7 +264,7 @@ const SubAccountTreeRow = memo(function SubAccountTreeRow({
           </View>
           {isGroup ? (
             <IconButton
-              name={isExpanded ? Icon.ChevronUp : Icon.ChevronDown}
+              name={disclosureChevronIcon(isExpanded, 'vertical')}
               size={Size.iconSm}
               variant="clear"
               iconColor={toggleColor}
@@ -390,12 +391,12 @@ export function SubAccountListModal({
           </View>
         </View>
         {isLoading ? (
-          <View style={styles.emptyContainer}>
-            <ActivityIndicator color={theme.textSecondary} />
-            <AppText variant="body" color="secondary">
-              Loading sub-accounts...
-            </AppText>
-          </View>
+          <LoadingView
+            loading
+            variant="inline"
+            text="Loading sub-accounts..."
+            style={styles.emptyContainer}
+          />
         ) : tree.length === 0 ? (
           <View style={styles.emptyContainer}>
             <AppText variant="body" color="secondary">
