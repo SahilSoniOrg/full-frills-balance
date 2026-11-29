@@ -1,12 +1,13 @@
 import { Size, Spacing } from '@/src/constants/design-tokens';
-import { Icon } from '@/src/types/domainIcons';
+import type { ReactNode } from 'react';
 import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import { AppIcon } from './AppIcon';
 import { AppText } from './AppText';
+import { DisclosureChevron } from './DisclosureChevron';
 import { PressScaleTouchable } from './PressScaleTouchable';
 
 export interface DisclosureToggleProps {
   label: string;
+  labelContent?: ReactNode;
   /** Secondary text before the chevron, e.g. a count or "Show chart". */
   meta?: string | number;
   expanded: boolean;
@@ -17,11 +18,14 @@ export interface DisclosureToggleProps {
   accessibilityHint?: string;
   testID?: string;
   style?: StyleProp<ViewStyle>;
+  surfaceStyle?: StyleProp<ViewStyle>;
+  chevronSize?: number;
 }
 
 /** In-section row that shows or hides the content below it. */
 export function DisclosureToggle({
   label,
+  labelContent,
   meta,
   expanded,
   onToggle,
@@ -31,6 +35,8 @@ export function DisclosureToggle({
   accessibilityHint,
   testID,
   style,
+  surfaceStyle,
+  chevronSize,
 }: DisclosureToggleProps) {
   return (
     <PressScaleTouchable
@@ -38,26 +44,25 @@ export function DisclosureToggle({
       onLongPress={onLongPress}
       delayLongPress={delayLongPress}
       pressScale="subtle"
-      style={[styles.row, style]}
+      style={surfaceStyle ? style : [styles.row, style]}
+      surfaceStyle={surfaceStyle}
       accessibilityRole="button"
       accessibilityState={{ expanded }}
       accessibilityLabel={accessibilityLabel ?? (meta === undefined ? label : `${label}, ${meta}`)}
       accessibilityHint={accessibilityHint}
       testID={testID}
     >
-      <AppText variant="bodySmall" weight="medium" style={styles.label}>
-        {label}
-      </AppText>
+      {labelContent ?? (
+        <AppText variant="bodySmall" weight="medium" style={styles.label}>
+          {label}
+        </AppText>
+      )}
       {meta !== undefined ? (
         <AppText variant="caption" color="secondary" tabular>
           {meta}
         </AppText>
       ) : null}
-      <AppIcon
-        name={expanded ? Icon.ChevronUp : Icon.ChevronDown}
-        size={Size.iconXs}
-        color="textSecondary"
-      />
+      <DisclosureChevron expanded={expanded} size={chevronSize} />
     </PressScaleTouchable>
   );
 }

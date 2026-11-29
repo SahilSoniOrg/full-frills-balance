@@ -1,7 +1,7 @@
-import { AppIcon, Badge } from '@/src/components/core';
+import { DisclosureChevron } from '@/src/components/core/DisclosureChevron';
+import { Badge } from '@/src/components/core';
 import { MoneyText } from '@/src/components/shared/MoneyText';
 import { useTheme } from '@/src/hooks/use-theme';
-import { Icon } from '@/src/types/domainIcons';
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -42,11 +42,7 @@ export function SuggestionAmount({
           Open
         </Badge>
       ) : null}
-      <AppIcon
-        name={expanded ? Icon.ChevronDown : Icon.ChevronRight}
-        size={16}
-        color="textSecondary"
-      />
+      <DisclosureChevron expanded={expanded} direction="list" size={16} color="textSecondary" />
     </View>
   );
 }

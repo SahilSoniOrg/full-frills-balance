@@ -1,3 +1,4 @@
+import { DisclosureChevron } from '@/src/components/core/DisclosureChevron';
 import {
   AppIcon,
   AppText,
@@ -120,11 +121,7 @@ export function JournalEntryInboxSource({
             {items.length}
           </Badge>
 
-          <AppIcon
-            name={isExpanded ? Icon.ChevronUp : Icon.ChevronDown}
-            size={Size.iconXs}
-            color="textSecondary"
-          />
+          <DisclosureChevron expanded={isExpanded} size={Size.iconXs} color="textSecondary" />
         </Inline>
       </PressScaleTouchable>
 

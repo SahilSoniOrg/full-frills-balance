@@ -1,4 +1,5 @@
 import { SectionLabel } from '@/src/components/shared/SectionLabel';
+import { DisclosureChevron } from '@/src/components/core/DisclosureChevron';
 import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
 import {
   AppCard,
@@ -108,11 +109,7 @@ export function FilterDisclosure({
             </AppText>
           ) : null}
         </View>
-        <AppIcon
-          name={isExpanded ? Icon.ChevronUp : Icon.ChevronDown}
-          size={18}
-          color="textSecondary"
-        />
+        <DisclosureChevron expanded={isExpanded} size={18} />
       </PressScaleTouchable>
 
       {isExpanded ? (

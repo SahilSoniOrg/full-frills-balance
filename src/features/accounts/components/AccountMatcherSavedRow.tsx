@@ -1,3 +1,4 @@
+import { DisclosureChevron } from '@/src/components/core/DisclosureChevron';
 import { AppIcon, AppText, AppToggle, Icon, PressScaleTouchable } from '@/src/components/core';
 import { Size, Spacing } from '@/src/constants/design-tokens';
 import { accountMatcherStrings as copy } from '@/src/constants/copy/domains/accountMatcherStrings';
@@ -114,11 +115,7 @@ export function AccountMatcherSavedRow({
             </AppText>
           </View>
         )}
-        <AppIcon
-          name={expanded ? Icon.ChevronUp : Icon.ChevronDown}
-          size={Size.iconXs}
-          color={theme.textSecondary}
-        />
+        <DisclosureChevron expanded={expanded} size={Size.iconXs} color={theme.textSecondary} />
       </PressScaleTouchable>
       {expanded ? (
         <View testID={`account-matcher-match-details-${matcher.id}`}>

@@ -1,12 +1,11 @@
+import { DisclosureChevron } from '@/src/components/core/DisclosureChevron';
 import { useHourCyclePrefs } from '@/src/hooks/useHourCyclePrefs';
 import {
   AppButton,
-  AppIcon,
   AppInput,
   AppSegmentedControl,
   AppText,
   DisclosureToggle,
-  Icon,
   PressScaleTouchable,
 } from '@/src/components/core';
 import { EntityFormScreen } from '@/src/components/forms/EntityFormScreen';
@@ -132,8 +131,8 @@ export function AccountMatcherEditorView({
                     ? copy.changeExample
                     : copy.chooseSms}
               </AppText>
-              <AppIcon
-                name={isPickerVisible ? Icon.ChevronUp : Icon.ChevronDown}
+              <DisclosureChevron
+                expanded={isPickerVisible}
                 size={Size.iconXs}
                 color={theme.primary}
               />

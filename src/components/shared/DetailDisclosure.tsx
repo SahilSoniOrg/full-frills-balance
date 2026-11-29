@@ -1,6 +1,6 @@
+import { DisclosureChevron } from '@/src/components/core/DisclosureChevron';
 import { AppButton, AppIcon, AppText } from '@/src/components/core';
 import type { IconName } from '@/src/types/domainIcons';
-import { Icon } from '@/src/types/domainIcons';
 import { Size } from '@/src/constants';
 import { Stack, Inline } from '@/src/design-system';
 import { useState, type ReactNode } from 'react';
@@ -32,11 +32,7 @@ export function DetailDisclosure({ title, icon, children }: Props) {
                 {title}
               </AppText>
             </Stack>
-            <AppIcon
-              name={expanded ? Icon.ChevronUp : Icon.ChevronDown}
-              size={Size.iconSm}
-              color="textSecondary"
-            />
+            <DisclosureChevron expanded={expanded} size={Size.iconSm} color="textSecondary" />
           </Inline>
         </AppButton>
       </Inline>

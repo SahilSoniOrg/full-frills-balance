@@ -1,5 +1,11 @@
 import { MoneyText } from '@/src/components/shared/MoneyText';
-import { Icon, AppIcon, AppText, PressScaleTouchable } from '@/src/components/core';
+import {
+  Icon,
+  AppIcon,
+  AppText,
+  DisclosureToggle,
+  PressScaleTouchable,
+} from '@/src/components/core';
 import { AppConfig, Size, Spacing } from '@/src/constants';
 import type { PlannedOccurrenceViewModel } from '@/src/features/planned-payments';
 import { useEaseInLayoutAnimation } from '@/src/hooks/useEaseInLayoutAnimation';
@@ -58,41 +64,37 @@ export function PlannedPaymentsSection({ items, onItemPress }: PlannedPaymentsSe
 
   return (
     <View style={styles.container}>
-      <PressScaleTouchable
+      <DisclosureToggle
+        label={AppConfig.strings.journal.upcoming}
+        expanded={isExpanded}
+        onToggle={handleToggle}
         style={styles.headerMargin}
         surfaceStyle={styles.headerRow}
-        onPress={handleToggle}
-        accessibilityRole="button"
-        accessibilityLabel={AppConfig.strings.journal.upcoming}
+        chevronSize={Size.iconSm}
         accessibilityHint={isExpanded ? 'Collapse upcoming' : 'Expand upcoming'}
-        accessibilityState={{ expanded: isExpanded }}
-      >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.xs }}>
-          <AppText
-            variant="subheading"
-            color={hasOverdue ? 'error' : 'secondary'}
-            style={styles.title}
-          >
-            {AppConfig.strings.journal.upcoming}
-          </AppText>
-          {hasOverdue && !isExpanded && (
-            <View
-              style={{
-                backgroundColor: theme.error,
-                width: OVERDUE_DOT_SIZE,
-                height: OVERDUE_DOT_SIZE,
-                borderRadius: OVERDUE_DOT_SIZE / 2,
-                marginTop: Spacing.xs / 2,
-              }}
-            />
-          )}
-        </View>
-        <AppIcon
-          name={isExpanded ? Icon.ChevronUp : Icon.ChevronDown}
-          size={Size.iconSm}
-          color={theme.textSecondary}
-        />
-      </PressScaleTouchable>
+        labelContent={
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.xs }}>
+            <AppText
+              variant="subheading"
+              color={hasOverdue ? 'error' : 'secondary'}
+              style={styles.title}
+            >
+              {AppConfig.strings.journal.upcoming}
+            </AppText>
+            {hasOverdue && !isExpanded && (
+              <View
+                style={{
+                  backgroundColor: theme.error,
+                  width: OVERDUE_DOT_SIZE,
+                  height: OVERDUE_DOT_SIZE,
+                  borderRadius: OVERDUE_DOT_SIZE / 2,
+                  marginTop: Spacing.xs / 2,
+                }}
+              />
+            )}
+          </View>
+        }
+      />
 
       {isExpanded && (
         <View style={styles.list}>

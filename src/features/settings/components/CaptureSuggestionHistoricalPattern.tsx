@@ -1,3 +1,4 @@
+import { DisclosureChevron } from '@/src/components/core/DisclosureChevron';
 import {
   AppButton,
   AppIcon,
@@ -120,11 +121,7 @@ export function HistoricalPatternRow({
                 {strings.historicalNoDefaultBadge}
               </Badge>
             ) : null}
-            <AppIcon
-              name={expanded ? Icon.ChevronUp : Icon.ChevronDown}
-              size={Size.iconXs}
-              color={theme.textSecondary}
-            />
+            <DisclosureChevron expanded={expanded} size={Size.iconXs} color={theme.textSecondary} />
           </Inline>
         }
         accessibilityLabel={`${pattern.merchant}. ${mixed ? 'No default. ' : 'Suggested category: '}${breakdown}. ${metaText}`}

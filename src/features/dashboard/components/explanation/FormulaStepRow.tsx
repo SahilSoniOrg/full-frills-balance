@@ -1,4 +1,5 @@
-import { Icon, AppIcon, AppText, PressScaleTouchable } from '@/src/components/core';
+import { DisclosureChevron } from '@/src/components/core/DisclosureChevron';
+import { AppText, PressScaleTouchable } from '@/src/components/core';
 import { Size, Spacing } from '@/src/constants';
 import { useTheme } from '@/src/hooks/use-theme';
 import { StyleSheet, View } from 'react-native';
@@ -41,11 +42,7 @@ export const FormulaStepRow = ({
         <AppText variant="subheading" color={amountColor} tabular>
           {amountText}
         </AppText>
-        <AppIcon
-          name={isExpanded ? Icon.ChevronUp : Icon.ChevronDown}
-          size={Size.sm}
-          color={theme.textSecondary}
-        />
+        <DisclosureChevron expanded={isExpanded} size={Size.sm} color={theme.textSecondary} />
       </View>
     </PressScaleTouchable>
   );

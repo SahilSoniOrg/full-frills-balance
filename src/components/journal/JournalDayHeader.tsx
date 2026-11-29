@@ -1,5 +1,6 @@
+import { DisclosureChevron } from '@/src/components/core/DisclosureChevron';
 import { MoneyText } from '@/src/components/shared/MoneyText';
-import { Icon, AppIcon, AppText, Badge, PressScaleTouchable } from '@/src/components/core';
+import { Icon, AppText, Badge, PressScaleTouchable } from '@/src/components/core';
 import { AppConfig, Size, Spacing, Typography } from '@/src/constants';
 import { useEaseInLayoutAnimation } from '@/src/hooks/useEaseInLayoutAnimation';
 import { useHourCyclePrefs } from '@/src/hooks/useHourCyclePrefs';
@@ -88,8 +89,9 @@ export function JournalDayHeader({
               ]}
             />
           )}
-          <AppIcon
-            name={isCollapsed ? Icon.ChevronRight : Icon.ChevronDown}
+          <DisclosureChevron
+            expanded={!isCollapsed}
+            direction="list"
             size={Size.xs}
             color={theme.textSecondary}
           />

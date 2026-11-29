@@ -1,6 +1,7 @@
 import {
   AppText,
   AppIcon,
+  DisclosureToggle,
   EmptyStateView,
   ErrorStateView,
   Icon,
@@ -164,30 +165,28 @@ export function PlannedPaymentListView({
       renderItem={({ item: row }) => {
         if (row.kind === 'header') {
           const group = row.group;
+          const title = groupTitle(group, listData.monthStart, listData.nextMonthStart);
           const isPausedEnded = group.key === 'pausedEnded';
           if (isPausedEnded) {
             return (
-              <PressScaleTouchable
-                onPress={() => setShowPausedEnded(value => !value)}
-                accessibilityRole="button"
+              <DisclosureToggle
+                label={title}
+                expanded={showPausedEnded}
+                onToggle={() => setShowPausedEnded(value => !value)}
                 accessibilityLabel={
                   showPausedEnded ? strings.collapsePausedEnded : strings.expandPausedEnded
                 }
-                accessibilityState={{ expanded: showPausedEnded }}
                 style={styles.disclosure}
                 surfaceStyle={styles.sectionHeading}
-              >
-                <View style={styles.sectionTitle}>
-                  <AppText variant="bodySmall" weight="medium" color="secondary">
-                    {groupTitle(group, listData.monthStart, listData.nextMonthStart)}
-                  </AppText>
-                </View>
-                <AppIcon
-                  name={showPausedEnded ? Icon.ChevronUp : Icon.ChevronDown}
-                  size={Size.iconSm}
-                  color="textSecondary"
-                />
-              </PressScaleTouchable>
+                chevronSize={Size.iconSm}
+                labelContent={
+                  <View style={styles.sectionTitle}>
+                    <AppText variant="bodySmall" weight="medium" color="secondary">
+                      {title}
+                    </AppText>
+                  </View>
+                }
+              />
             );
           }
           return (
@@ -197,7 +196,7 @@ export function PlannedPaymentListView({
                   <AppIcon name={Icon.Alert} size={Size.iconXs} color="textSecondary" />
                 )}
                 <AppText variant="bodySmall" weight="medium" color="secondary">
-                  {groupTitle(group, listData.monthStart, listData.nextMonthStart)}
+                  {title}
                 </AppText>
               </View>
               <View style={styles.subtotal}>

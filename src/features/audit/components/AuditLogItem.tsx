@@ -1,3 +1,4 @@
+import { DisclosureChevron } from '@/src/components/core/DisclosureChevron';
 import {
   Icon,
   AppCard,
@@ -102,11 +103,7 @@ export const AuditLogItem = ({
               {entityIdLabel}
             </AppText>
           </Stack>
-          <AppIcon
-            name={isExpanded ? Icon.ChevronUp : Icon.ChevronDown}
-            size={Size.sm}
-            color={theme.textSecondary}
-          />
+          <DisclosureChevron expanded={isExpanded} size={Size.sm} color={theme.textSecondary} />
         </Inline>
       </PressScaleTouchable>
 
