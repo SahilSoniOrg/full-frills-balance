@@ -12,8 +12,7 @@ import {
   PressScaleTouchable,
 } from '@/src/components/core';
 import { AppConfig, Opacity, Shape, Size, Spacing } from '@/src/constants';
-import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
-import { AccountPickerSectionDot } from './AccountPickerSectionDot';
+import { AccountPickerSectionHeader } from './AccountPickerSectionHeader';
 import { SelectionCheckmark, SelectionIndicator } from '@/src/components/shared/SelectionIndicator';
 import { useTheme } from '@/src/hooks/use-theme';
 import { resolveAccountAppearance, AccountSection } from '@/src/design-system/accountPresentation';
@@ -291,17 +290,14 @@ export function AccountPickerList(props: AccountPickerListProps) {
         ) : undefined;
 
       return (
-        <ListSectionHeader
-          title={title}
+        <AccountPickerSectionHeader
+          section={section}
           count={accountCount}
-          expanded={!isCollapsed}
+          collapsed={isCollapsed}
           onToggle={() => toggleSection(key)}
           showChevron={!isSearchMode}
-          leading={<AccountPickerSectionDot section={section} />}
           actions={createAction}
           style={[styles.sectionHeader, { backgroundColor: theme.background }]}
-          accessibilityLabel={`${title}, ${accountCount} accounts`}
-          accessibilityHint={isCollapsed ? 'Expand section' : 'Collapse section'}
         />
       );
     },

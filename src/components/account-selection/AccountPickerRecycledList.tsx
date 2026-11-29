@@ -1,12 +1,11 @@
 import { AccountPickerPill } from './AccountPickerList';
-import { AccountPickerSectionDot } from './AccountPickerSectionDot';
+import { AccountPickerSectionHeader } from './AccountPickerSectionHeader';
 import { NewPersonActionPill } from './NewPersonActionPill';
 import {
   formatPersonPickerLabel,
   isPersonPickerSelection,
   type PersonPickerGroup,
 } from './personAccountGrouping';
-import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
 import { Opacity } from '@/src/constants/design-tokens';
 import { useTheme } from '@/src/hooks/use-theme';
 import { EMPTY_ACCOUNT_ID, type AccountId } from '@/src/types/ids';
@@ -48,15 +47,13 @@ export function AccountPickerSection({
         ],
       ]}
     >
-      <ListSectionHeader
-        title={section.title}
+      <AccountPickerSectionHeader
+        section={section}
         count={section.data.length}
-        expanded={!collapsed}
+        collapsed={collapsed}
         onToggle={() => toggleSection(section.key)}
-        leading={<AccountPickerSectionDot section={section} />}
         style={styles.sectionTouchable}
         accessibilityLabel={`${section.title}, ${section.data.length} accounts, ${collapsed ? 'collapsed' : 'expanded'}`}
-        accessibilityHint={collapsed ? 'Expand section' : 'Collapse section'}
       />
       {children}
     </View>
