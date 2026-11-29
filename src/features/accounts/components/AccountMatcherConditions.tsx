@@ -1,9 +1,9 @@
-import { AppText, PressScaleTouchable } from '@/src/components/core';
+import { AppText, DisclosureToggle } from '@/src/components/core';
 import { accountMatcherStrings as copy } from '@/src/constants/copy/domains/accountMatcherStrings';
-import { Size, Spacing } from '@/src/constants/design-tokens';
 import type { AccountMatcherDefinitionV1 } from '@/src/types/accountMatcher';
+import { Stack } from '@/src/design-system';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { SmsPhraseList } from './SelectableSmsText';
 
 export function AccountMatcherConditions({
@@ -18,8 +18,15 @@ export function AccountMatcherConditions({
   const [expanded, setExpanded] = useState(false);
   if (!definition) return null;
   const body = definition.body;
+  const summaryLabel =
+    body?.kind === 'fragments'
+      ? copy.requiredPhrasesInOrder(body.fragments.length)
+      : body
+        ? copy.regexCondition
+        : copy.anyMessageContent;
+  const trailingLabel = expanded ? copy.hideConditions : copy.viewConditions;
   return (
-    <View style={styles.conditions}>
+    <Stack gap="sm">
       <AppText variant="bodySmall" weight="medium" testID={`account-matcher-flow-${matcherId}`}>
         {definition.flow === 'incoming'
           ? copy.flowIncomingSummary
@@ -29,23 +36,21 @@ export function AccountMatcherConditions({
       </AppText>
       {body ? (
         <>
-          <PressScaleTouchable
-            onPress={() => setExpanded(value => !value)}
-            style={styles.disclosure}
-            accessibilityRole="button"
-            accessibilityState={{ expanded }}
-            accessibilityLabel={expanded ? copy.hideConditions : copy.viewConditions}
+          <DisclosureToggle
+            label={summaryLabel}
+            expanded={expanded}
+            onToggle={() => setExpanded(value => !value)}
+            accessibilityLabel={trailingLabel}
             testID={`account-matcher-conditions-${matcherId}`}
-          >
-            <AppText variant="bodySmall" color="secondary" style={styles.summary}>
-              {body.kind === 'fragments'
-                ? copy.requiredPhrasesInOrder(body.fragments.length)
-                : copy.regexCondition}
-            </AppText>
-            <AppText variant="caption" color="primary">
-              {expanded ? copy.hideConditions : copy.viewConditions}
-            </AppText>
-          </PressScaleTouchable>
+            showChevron={false}
+            style={styles.disclosure}
+            labelContent={
+              <AppText variant="bodySmall" color="secondary" style={styles.summary}>
+                {summaryLabel}
+              </AppText>
+            }
+            meta={trailingLabel}
+          />
           {expanded ? (
             body.kind === 'fragments' ? (
               <SmsPhraseList phrases={body.fragments} privateMode={privateMode} />
@@ -61,19 +66,13 @@ export function AccountMatcherConditions({
           {copy.anyMessageContent}
         </AppText>
       )}
-    </View>
+    </Stack>
   );
 }
 
 const styles = StyleSheet.create({
-  conditions: { gap: Spacing.sm },
   disclosure: {
-    minHeight: Size.touchTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
     flexWrap: 'wrap',
-    columnGap: Spacing.md,
-    rowGap: Spacing.xs,
   },
   summary: { flexGrow: 1, flexShrink: 1 },
 });

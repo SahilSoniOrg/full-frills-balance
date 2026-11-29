@@ -10,6 +10,8 @@ export interface DisclosureToggleProps {
   labelContent?: ReactNode;
   /** Secondary text before the chevron, e.g. a count or "Show chart". */
   meta?: string | number;
+  /** Trailing value before the chevron (e.g. MoneyText / amount). */
+  amount?: ReactNode;
   expanded: boolean;
   onToggle: () => void;
   onLongPress?: () => void;
@@ -20,6 +22,10 @@ export interface DisclosureToggleProps {
   style?: StyleProp<ViewStyle>;
   surfaceStyle?: StyleProp<ViewStyle>;
   chevronSize?: number;
+  /** Theme token or raw color for the chevron. Defaults to textSecondary. */
+  chevronColor?: string;
+  /** When false, omit the chevron (e.g. text-trailing disclosures). Default true. */
+  showChevron?: boolean;
 }
 
 /** In-section row that shows or hides the content below it. */
@@ -27,6 +33,7 @@ export function DisclosureToggle({
   label,
   labelContent,
   meta,
+  amount,
   expanded,
   onToggle,
   onLongPress,
@@ -37,6 +44,8 @@ export function DisclosureToggle({
   style,
   surfaceStyle,
   chevronSize,
+  chevronColor,
+  showChevron = true,
 }: DisclosureToggleProps) {
   return (
     <PressScaleTouchable
@@ -62,7 +71,10 @@ export function DisclosureToggle({
           {meta}
         </AppText>
       ) : null}
-      <DisclosureChevron expanded={expanded} size={chevronSize} />
+      {amount != null ? amount : null}
+      {showChevron ? (
+        <DisclosureChevron expanded={expanded} size={chevronSize} color={chevronColor} />
+      ) : null}
     </PressScaleTouchable>
   );
 }

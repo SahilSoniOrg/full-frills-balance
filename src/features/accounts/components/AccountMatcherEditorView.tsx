@@ -1,4 +1,3 @@
-import { DisclosureChevron } from '@/src/components/core/DisclosureChevron';
 import { useHourCyclePrefs } from '@/src/hooks/useHourCyclePrefs';
 import {
   AppButton,
@@ -15,6 +14,7 @@ import type { ScreenNavChrome } from '@/src/components/layout';
 import { accountMatcherStrings as copy } from '@/src/constants/copy/domains/accountMatcherStrings';
 import { AppConfig } from '@/src/constants/app-config';
 import { BorderWidth, Shape, Size, Spacing } from '@/src/constants/design-tokens';
+import { Inline } from '@/src/design-system';
 import { formatDate } from '@/src/utils/dateFormatting';
 import { useTheme } from '@/src/hooks/use-theme';
 import { confirm } from '@/src/services/feedback/alerts';
@@ -111,33 +111,35 @@ export function AccountMatcherEditorView({
         ) : null}
 
         <View style={styles.section}>
-          <View style={styles.patternHeader}>
+          <Inline align="center" gap="md" style={styles.patternHeader}>
             <AppText variant="subheading" style={styles.flex}>
               {copy.messagePattern}
             </AppText>
-            <PressScaleTouchable
-              onPress={togglePicker}
-              pressScale="subtle"
-              style={styles.messageAction}
-              accessibilityRole="button"
-              accessibilityState={{ expanded: isPickerVisible }}
-              accessibilityLabel={isPickerVisible ? copy.hideMessages : copy.chooseSms}
-              testID="choose-account-matcher-sms"
-            >
-              <AppText variant="bodySmall" color="primary" weight="medium">
-                {isPickerVisible
+            <DisclosureToggle
+              label={
+                isPickerVisible
                   ? copy.hideMessages
                   : vm.selectedExample
                     ? copy.changeExample
-                    : copy.chooseSms}
-              </AppText>
-              <DisclosureChevron
-                expanded={isPickerVisible}
-                size={Size.iconXs}
-                color={theme.primary}
-              />
-            </PressScaleTouchable>
-          </View>
+                    : copy.chooseSms
+              }
+              expanded={isPickerVisible}
+              onToggle={togglePicker}
+              accessibilityLabel={isPickerVisible ? copy.hideMessages : copy.chooseSms}
+              testID="choose-account-matcher-sms"
+              chevronSize={Size.iconXs}
+              chevronColor="primary"
+              labelContent={
+                <AppText variant="bodySmall" color="primary" weight="medium">
+                  {isPickerVisible
+                    ? copy.hideMessages
+                    : vm.selectedExample
+                      ? copy.changeExample
+                      : copy.chooseSms}
+                </AppText>
+              }
+            />
+          </Inline>
           {!vm.selectedExample && !isPickerVisible ? (
             <AppText variant="caption" color="secondary">
               {copy.exampleHint}
@@ -458,13 +460,7 @@ const styles = StyleSheet.create({
   field: { gap: Spacing.xs },
   inputLine: { borderBottomWidth: BorderWidth.thin },
   fragmentsInput: { minHeight: Size.textareaHeight, textAlignVertical: 'top' },
-  patternHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
-  messageAction: {
-    minHeight: Size.touchTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-  },
+  patternHeader: { flex: 1 },
   flex: { flex: 1, minWidth: 0 },
   picker: { gap: Spacing.lg },
   selectedExample: { padding: Spacing.lg, borderRadius: Shape.radius.md, gap: Spacing.xs },

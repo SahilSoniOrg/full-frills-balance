@@ -1,9 +1,9 @@
-import { DisclosureChevron } from '@/src/components/core/DisclosureChevron';
 import {
   Icon,
   AppCard,
   AppIcon,
   AppText,
+  DisclosureToggle,
   IconTile,
   PressScaleTouchable,
 } from '@/src/components/core';
@@ -62,50 +62,50 @@ export const AuditLogItem = ({
 
   return (
     <AppCard padding="lg" elevation="sm" radius="xxl" style={styles.card}>
-      <PressScaleTouchable
-        pressScale="subtle"
-        onPress={onToggle}
+      <DisclosureToggle
+        label={`${entityLabel}${entityDisplayName ? `: ${entityDisplayName}` : ''}`}
+        expanded={isExpanded}
+        onToggle={onToggle}
         accessibilityLabel={isExpanded ? 'Hide audit details' : AppConfig.strings.audit.viewDetails}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: isExpanded }}
-        activeOpacity={Opacity.heavy}
-      >
-        <Inline gap="md" align="center">
-          <IconTile icon={actionIcon} tint={actionColor} size="lg" shape="circle" />
-          <Stack flex={1} gap="xs">
-            <Inline justify="space-between" align="baseline" gap="sm">
-              <AppText variant="body" weight="semibold">
-                {entityLabel}
-                {entityDisplayName ? `: ${entityDisplayName}` : ''}
-              </AppText>
-              <AppText variant="caption" style={{ color: theme[actionColor] }}>
-                {eventLabel}
-              </AppText>
-            </Inline>
-            <AppText variant="caption" color="secondary">
-              {timestampLabel}
-            </AppText>
-            {(sourceLabel || actorLabel || revertsLabel || item.correlationId) && (
+        chevronSize={Size.sm}
+        surfaceStyle={styles.toggleSurface}
+        labelContent={
+          <Inline gap="md" align="center" flex={1} style={styles.toggleLabel}>
+            <IconTile icon={actionIcon} tint={actionColor} size="lg" shape="circle" />
+            <Stack flex={1} gap="xs">
+              <Inline justify="space-between" align="baseline" gap="sm">
+                <AppText variant="body" weight="semibold">
+                  {entityLabel}
+                  {entityDisplayName ? `: ${entityDisplayName}` : ''}
+                </AppText>
+                <AppText variant="caption" style={{ color: theme[actionColor] }}>
+                  {eventLabel}
+                </AppText>
+              </Inline>
               <AppText variant="caption" color="secondary">
-                {[
-                  sourceLabel,
-                  actorLabel,
-                  revertsLabel,
-                  item.correlationId
-                    ? AppConfig.strings.audit.correlationLabel(item.correlationId)
-                    : undefined,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
+                {timestampLabel}
               </AppText>
-            )}
-            <AppText variant="caption" color="secondary" numberOfLines={1}>
-              {entityIdLabel}
-            </AppText>
-          </Stack>
-          <DisclosureChevron expanded={isExpanded} size={Size.sm} color={theme.textSecondary} />
-        </Inline>
-      </PressScaleTouchable>
+              {(sourceLabel || actorLabel || revertsLabel || item.correlationId) && (
+                <AppText variant="caption" color="secondary">
+                  {[
+                    sourceLabel,
+                    actorLabel,
+                    revertsLabel,
+                    item.correlationId
+                      ? AppConfig.strings.audit.correlationLabel(item.correlationId)
+                      : undefined,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </AppText>
+              )}
+              <AppText variant="caption" color="secondary" numberOfLines={1}>
+                {entityIdLabel}
+              </AppText>
+            </Stack>
+          </Inline>
+        }
+      />
 
       {isExpanded && parsedChanges && (
         <Stack gap="md" style={styles.expandedContent}>
@@ -173,6 +173,15 @@ export const AuditLogItem = ({
 const styles = StyleSheet.create({
   card: {
     marginBottom: Spacing.md,
+  },
+  toggleSurface: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  toggleLabel: {
+    flex: 1,
+    minWidth: 0,
   },
   expandedContent: {
     marginTop: Spacing.sm,

@@ -1,16 +1,15 @@
-import { DisclosureChevron } from '@/src/components/core/DisclosureChevron';
 import {
   AppIcon,
   AppText,
   Badge,
+  DisclosureToggle,
   Icon,
   IconTile,
-  PressScaleTouchable,
   type IconName,
 } from '@/src/components/core';
 import { AppConfig } from '@/src/constants/app-config';
 import { transactionCaptureStrings } from '@/src/constants/copy/domains/transactionCaptureStrings';
-import { BorderWidth, Opacity, Size, Typography } from '@/src/constants/design-tokens';
+import { BorderWidth, Opacity, Size, Spacing, Typography } from '@/src/constants/design-tokens';
 import { useEffectivePrivacyMode } from '@/src/contexts/PrivacyScope';
 import { Box, Inline, Separator, Stack } from '@/src/design-system';
 import { withOpacity } from '@/src/design-system/colorMath';
@@ -91,39 +90,34 @@ export function JournalEntryInboxSource({
       style={softBorderStyle}
       testID="journal-entry-inbox-source"
     >
-      <PressScaleTouchable
-        onPress={() => setIsExpanded(value => !value)}
-        pressScale="subtle"
-        accessibilityRole="button"
-        accessibilityState={{ expanded: isExpanded }}
+      <DisclosureToggle
+        label={label}
+        expanded={isExpanded}
+        onToggle={() => setIsExpanded(value => !value)}
         accessibilityLabel={strings.accessibilitySummary(label, items.length)}
         testID="journal-entry-inbox-source-toggle"
-      >
-        <Inline
-          align="center"
-          gap="sm"
-          paddingHorizontal="md"
-          paddingVertical="sm"
-          minHeight={Size.touchTargetLg}
-        >
-          <IconTile icon={headerIcon} tint="primary" size="md" />
-
-          <Stack flex={1} justify="center" gap="xs">
-            <AppText variant="caption" color="primary" weight="semibold">
-              {label}
-            </AppText>
-            <AppText variant="caption" color="tertiary" numberOfLines={1}>
-              {previewSubtitle}
-            </AppText>
-          </Stack>
-
+        chevronSize={Size.iconXs}
+        style={styles.toggle}
+        surfaceStyle={styles.toggleSurface}
+        labelContent={
+          <Inline align="center" gap="sm" flex={1} style={styles.toggleLabel}>
+            <IconTile icon={headerIcon} tint="primary" size="md" />
+            <Stack flex={1} justify="center" gap="xs" style={styles.toggleCopy}>
+              <AppText variant="caption" color="primary" weight="semibold">
+                {label}
+              </AppText>
+              <AppText variant="caption" color="tertiary" numberOfLines={1}>
+                {previewSubtitle}
+              </AppText>
+            </Stack>
+          </Inline>
+        }
+        amount={
           <Badge size="sm" variant="default">
             {items.length}
           </Badge>
-
-          <DisclosureChevron expanded={isExpanded} size={Size.iconXs} color="textSecondary" />
-        </Inline>
-      </PressScaleTouchable>
+        }
+      />
 
       {isExpanded ? (
         <Stack width="100%">
@@ -206,6 +200,24 @@ const messageLineHeight =
   Platform.OS === 'android' ? Math.round(caption.lineHeight) : caption.lineHeight;
 
 const styles = StyleSheet.create({
+  toggle: {
+    minHeight: Size.touchTargetLg,
+  },
+  toggleSurface: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    minHeight: Size.touchTargetLg,
+  },
+  toggleLabel: {
+    flex: 1,
+    minWidth: 0,
+  },
+  toggleCopy: {
+    minWidth: 0,
+  },
   senderText: {
     flexShrink: 1,
   },

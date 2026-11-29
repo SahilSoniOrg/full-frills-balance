@@ -1,4 +1,4 @@
-import { DisclosureToggle } from '@/src/components/core/DisclosureToggle';
+import { AppText, DisclosureToggle } from '@/src/components/core';
 import { fireEvent, render, screen } from '@/src/testing/render';
 
 describe('DisclosureToggle', () => {
@@ -22,5 +22,21 @@ describe('DisclosureToggle', () => {
     expect(onToggle).toHaveBeenCalled();
     fireEvent(screen.getByTestId('disclosure'), 'longPress');
     expect(onLongPress).toHaveBeenCalled();
+  });
+
+  it('renders amount and can hide the chevron', () => {
+    render(
+      <DisclosureToggle
+        label="Step"
+        expanded={false}
+        onToggle={() => undefined}
+        showChevron={false}
+        amount={<AppText>₹12</AppText>}
+        testID="disclosure-amount"
+      />,
+    );
+
+    expect(screen.getByText('₹12')).toBeTruthy();
+    expect(screen.queryByLabelText(/chevron/i)).toBeNull();
   });
 });

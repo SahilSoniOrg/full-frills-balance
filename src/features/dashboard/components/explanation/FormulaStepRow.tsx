@@ -1,8 +1,7 @@
-import { DisclosureChevron } from '@/src/components/core/DisclosureChevron';
-import { AppText, PressScaleTouchable } from '@/src/components/core';
+import { AppText, DisclosureToggle } from '@/src/components/core';
 import { Size, Spacing } from '@/src/constants';
-import { useTheme } from '@/src/hooks/use-theme';
-import { StyleSheet, View } from 'react-native';
+import { Stack } from '@/src/design-system';
+import { StyleSheet } from 'react-native';
 
 interface FormulaStepRowProps {
   title: string;
@@ -21,42 +20,38 @@ export const FormulaStepRow = ({
   isExpanded,
   onToggle,
 }: FormulaStepRowProps) => {
-  const { theme } = useTheme();
-
   return (
-    <PressScaleTouchable
-      pressScale="subtle"
-      onPress={onToggle}
-      accessibilityRole="button"
-      accessibilityState={{ expanded: isExpanded }}
-    >
-      <View style={styles.container}>
-        <View style={styles.textContainer}>
+    <DisclosureToggle
+      label={title}
+      expanded={isExpanded}
+      onToggle={onToggle}
+      style={styles.row}
+      chevronSize={Size.sm}
+      labelContent={
+        <Stack gap="none" flex={1} style={styles.textContainer}>
           <AppText variant="body" weight="medium">
             {title}
           </AppText>
           <AppText variant="caption" color="secondary">
             {detail}
           </AppText>
-        </View>
+        </Stack>
+      }
+      amount={
         <AppText variant="subheading" color={amountColor} tabular>
           {amountText}
         </AppText>
-        <DisclosureChevron expanded={isExpanded} size={Size.sm} color={theme.textSecondary} />
-      </View>
-    </PressScaleTouchable>
+      }
+    />
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  row: {
     padding: Spacing.lg,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: Spacing.sm,
   },
   textContainer: {
     flex: 1,
+    minWidth: 0,
   },
 });

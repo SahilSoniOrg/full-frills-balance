@@ -1,8 +1,15 @@
-import { DisclosureChevron } from '@/src/components/core/DisclosureChevron';
-import { AppIcon, AppText, AppToggle, Icon, PressScaleTouchable } from '@/src/components/core';
+import {
+  AppIcon,
+  AppText,
+  AppToggle,
+  DisclosureToggle,
+  Icon,
+  PressScaleTouchable,
+} from '@/src/components/core';
 import { Size, Spacing } from '@/src/constants/design-tokens';
 import { accountMatcherStrings as copy } from '@/src/constants/copy/domains/accountMatcherStrings';
 import type { AccountMatcherSnapshot, AccountMatcherMatches } from '@/src/types/accountMatcher';
+import { Stack } from '@/src/design-system';
 import { useTheme } from '@/src/hooks/use-theme';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -92,31 +99,31 @@ export function AccountMatcherSavedRow({
           {warning}
         </AppText>
       ) : null}
-      <PressScaleTouchable
-        onPress={() => setExpanded(value => !value)}
+      <DisclosureToggle
+        label={summary}
+        expanded={expanded}
+        onToggle={() => setExpanded(value => !value)}
         style={[styles.disclosure, { borderTopColor: theme.border }]}
-        pressScale="subtle"
-        accessibilityRole="button"
-        accessibilityState={{ expanded }}
         accessibilityLabel={summary}
         testID={`account-matcher-matches-${matcher.id}`}
-      >
-        {isLoading || error ? (
-          <AppText variant="bodySmall" color="secondary" style={styles.flex}>
-            {summary}
-          </AppText>
-        ) : (
-          <View style={[styles.flex, styles.coverage]}>
-            <AppText variant="bodySmall" weight="medium">
-              {copy.matchingSmsCount(matches?.messages.length ?? 0)}
+        chevronSize={Size.iconXs}
+        labelContent={
+          isLoading || error ? (
+            <AppText variant="bodySmall" color="secondary" style={styles.flex}>
+              {summary}
             </AppText>
-            <AppText variant="caption" color="secondary">
-              {copy.linkedJournalsCount(matches?.journals.length ?? 0)}
-            </AppText>
-          </View>
-        )}
-        <DisclosureChevron expanded={expanded} size={Size.iconXs} color={theme.textSecondary} />
-      </PressScaleTouchable>
+          ) : (
+            <Stack gap="xs" flex={1} style={styles.flex}>
+              <AppText variant="bodySmall" weight="medium">
+                {copy.matchingSmsCount(matches?.messages.length ?? 0)}
+              </AppText>
+              <AppText variant="caption" color="secondary">
+                {copy.linkedJournalsCount(matches?.journals.length ?? 0)}
+              </AppText>
+            </Stack>
+          )
+        }
+      />
       {expanded ? (
         <View testID={`account-matcher-match-details-${matcher.id}`}>
           {!matcher.isEnabled ? (
@@ -174,13 +181,8 @@ const styles = StyleSheet.create({
   warning: { marginTop: Spacing.sm },
   disclosure: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    minHeight: Size.touchTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
     marginTop: Spacing.lg,
     paddingVertical: Spacing.md,
   },
-  coverage: { gap: Spacing.xs },
   note: { paddingBottom: Spacing.md },
 });
