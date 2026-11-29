@@ -1,6 +1,6 @@
 import { AreaChart } from '@/src/components/charts/AreaChart';
 import { BarChart } from '@/src/components/charts/BarChart';
-import { AppText, ColoredDot } from '@/src/components/core';
+import { ChartLegendItem } from '@/src/components/charts/ChartLegendItem';
 import { ContextualExplanation } from '@/src/components/shared/ContextualExplanation';
 import { AppConfig, REPORT_CHART_LAYOUT, Spacing } from '@/src/constants';
 import { ReportChartCard } from '@/src/components/charts/ReportChartCard';
@@ -128,18 +128,16 @@ export function ReportWealthSection({
           <ReportChartEmptyState variant="centered" />
         )}
         <View style={styles.legendContainer}>
-          <View style={styles.legendItem}>
-            <ColoredDot color={theme.success} />
-            <AppText variant="caption" color="secondary">
-              {AppConfig.strings.reports.assets}
-            </AppText>
-          </View>
-          <View style={styles.legendItem}>
-            <ColoredDot color={theme.error} />
-            <AppText variant="caption" color="secondary">
-              {AppConfig.strings.reports.liabilities}
-            </AppText>
-          </View>
+          <ChartLegendItem
+            swatch="dot"
+            color={theme.success}
+            label={AppConfig.strings.reports.assets}
+          />
+          <ChartLegendItem
+            swatch="dot"
+            color={theme.error}
+            label={AppConfig.strings.reports.liabilities}
+          />
         </View>
       </ReportChartCard>
 
@@ -187,10 +185,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: Spacing.xl,
     marginTop: Spacing.md,
-  },
-  legendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
   },
 });
