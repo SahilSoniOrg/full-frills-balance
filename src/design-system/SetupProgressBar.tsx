@@ -3,6 +3,7 @@ import { Spacing } from '@/src/constants';
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion';
 import { Box } from './Box';
 import { MotiView } from 'moti';
+import type { ViewProps } from 'react-native';
 
 export interface SetupProgressBarProps {
   readonly label: string;
@@ -11,7 +12,6 @@ export interface SetupProgressBarProps {
 }
 
 export function SetupProgressBar({ label, current, total }: SetupProgressBarProps) {
-  const reduceMotion = useReducedMotion();
   const safeTotal = Math.max(1, total);
   const boundedCurrent = Math.max(1, Math.min(current, safeTotal));
   const ratio = boundedCurrent / safeTotal;
@@ -36,19 +36,41 @@ export function SetupProgressBar({ label, current, total }: SetupProgressBarProp
           {label}
         </AppText>
       </Box>
-      <Box height={Spacing.xs} borderRadius="full" background="border" overflow="hidden">
-        {reduceMotion ? (
-          <Box height="100%" width={`${ratio * 100}%`} borderRadius="full" background="primary" />
-        ) : (
-          <MotiView
-            animate={{ width: `${ratio * 100}%` }}
-            transition={{ type: 'timing', duration: 320 }}
-            style={{ height: '100%', borderRadius: 999, overflow: 'hidden' }}
-          >
-            <Box height="100%" width="100%" borderRadius="full" background="primary" />
-          </MotiView>
-        )}
-      </Box>
+      <SetupProgressTrack ratio={ratio} animated />
+    </Box>
+  );
+}
+
+type SetupProgressTrackProps = Pick<
+  ViewProps,
+  'accessibilityRole' | 'accessibilityLabel' | 'accessibilityValue'
+> & {
+  ratio: number;
+  animated?: boolean;
+};
+
+export function SetupProgressTrack({ ratio, animated, ...accessibility }: SetupProgressTrackProps) {
+  const reduceMotion = useReducedMotion();
+  const width = `${ratio * 100}%` as const;
+  return (
+    <Box
+      {...accessibility}
+      height={Spacing.xs}
+      borderRadius="full"
+      background="border"
+      overflow="hidden"
+    >
+      {animated && !reduceMotion ? (
+        <MotiView
+          animate={{ width }}
+          transition={{ type: 'timing', duration: 320 }}
+          style={{ height: '100%', borderRadius: 999, overflow: 'hidden' }}
+        >
+          <Box height="100%" width="100%" borderRadius="full" background="primary" />
+        </MotiView>
+      ) : (
+        <Box height="100%" width={width} borderRadius="full" background="primary" />
+      )}
     </Box>
   );
 }

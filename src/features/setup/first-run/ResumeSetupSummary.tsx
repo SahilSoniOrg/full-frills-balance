@@ -1,8 +1,8 @@
 import { AppText } from '@/src/components/core';
 import { MoneyText } from '@/src/components/shared/MoneyText';
-import { Spacing } from '@/src/constants';
 import { ONBOARDING_STRINGS as copy } from '@/src/constants/copy/domains/onboardingStrings';
 import { Box, Stack } from '@/src/design-system';
+import { SetupProgressTrack } from '@/src/design-system/SetupProgressBar';
 import type { CashClaritySetupDraft } from '../setupTypes';
 import { onboardingStage, onboardingStepLabel } from './chrome';
 import { ONBOARDING_PROGRESS_FLOW } from './flow';
@@ -70,22 +70,12 @@ export function ResumeSetupSummary({
           </AppText>
         </Stack>
         {stage ? (
-          <Box
+          <SetupProgressTrack
+            ratio={stage.current / stage.total}
             accessibilityRole="progressbar"
             accessibilityLabel={stage.label}
             accessibilityValue={{ min: 1, max: stage.total, now: stage.current }}
-            height={Spacing.xs}
-            background="border"
-            borderRadius="full"
-            overflow="hidden"
-          >
-            <Box
-              height="100%"
-              width={`${(stage.current / stage.total) * 100}%`}
-              background="primary"
-              borderRadius="full"
-            />
-          </Box>
+          />
         ) : null}
 
         <Box height={1} background="border" />
