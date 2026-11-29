@@ -3,6 +3,7 @@ import {
   AppIcon,
   AppText,
   Badge,
+  DisclosureToggle,
   ListRow,
   PressScaleTouchable,
 } from '@/src/components/core';
@@ -680,23 +681,13 @@ function HistoricalPatternDetail({
 
         <View style={styles.entriesSection}>
           <View style={styles.disclosure}>
-            <PressScaleTouchable
-              onPress={() => setEntriesOpen(open => !open)}
-              accessibilityRole="button"
-              accessibilityState={{ expanded: entriesOpen }}
+            <DisclosureToggle
+              label={disclosureLabel}
+              expanded={entriesOpen}
+              onToggle={() => setEntriesOpen(open => !open)}
               testID={`historical-entries-disclosure-${pattern.key}`}
-              pressScale="subtle"
               style={styles.disclosureToggle}
-            >
-              <AppText variant="bodySmall" weight="semibold" style={styles.disclosureLabel}>
-                {disclosureLabel}
-              </AppText>
-              <AppIcon
-                name={entriesOpen ? Icon.ChevronUp : Icon.ChevronDown}
-                size={Size.iconXs}
-                color={theme.textSecondary}
-              />
-            </PressScaleTouchable>
+            />
             <PressScaleTouchable
               onPress={() =>
                 openMatchingJournalEntries(filteredPattern.journalIds, activeCategoryId)
@@ -893,14 +884,8 @@ const styles = StyleSheet.create({
   },
   disclosureToggle: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-    minHeight: Size.touchTarget,
     minWidth: 0,
   },
-  disclosureLabel: { flexShrink: 1 },
   disclosureOpen: {
     flexShrink: 0,
     minHeight: Size.touchTarget,

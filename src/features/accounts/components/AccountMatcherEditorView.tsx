@@ -5,6 +5,7 @@ import {
   AppInput,
   AppSegmentedControl,
   AppText,
+  DisclosureToggle,
   Icon,
   PressScaleTouchable,
 } from '@/src/components/core';
@@ -300,22 +301,13 @@ export function AccountMatcherEditorView({
             ) : null}
           </View>
           {!vm.regexMode ? (
-            <PressScaleTouchable
-              onPress={() => setShowAdvanced(value => !value)}
+            <DisclosureToggle
+              label={showAdvanced ? copy.hideAdvancedConditions : copy.advancedConditions}
+              expanded={showAdvanced}
+              onToggle={() => setShowAdvanced(value => !value)}
               style={styles.tertiaryAction}
-              accessibilityRole="button"
-              accessibilityState={{ expanded: showAdvanced }}
               testID="account-matcher-advanced-toggle"
-            >
-              <AppText variant="bodySmall" color="secondary">
-                {showAdvanced ? copy.hideAdvancedConditions : copy.advancedConditions}
-              </AppText>
-              <AppIcon
-                name={showAdvanced ? Icon.ChevronUp : Icon.ChevronDown}
-                size={Size.iconXs}
-                color="textSecondary"
-              />
-            </PressScaleTouchable>
+            />
           ) : null}
           {showAdvanced || vm.regexMode ? (
             <View style={styles.section}>
