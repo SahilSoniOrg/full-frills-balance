@@ -1,6 +1,6 @@
 import { DonutChart } from '@/src/components/charts/DonutChart';
-import { MoneyText } from '@/src/components/shared/MoneyText';
-import { AppText, ColoredDot, PressScaleTouchable } from '@/src/components/core';
+import { MetricBreakdownRow } from '@/src/components/shared/MetricBreakdownRow';
+import { AppText, PressScaleTouchable } from '@/src/components/core';
 import { Spacing } from '@/src/constants';
 import { AppConfig } from '@/src/constants/app-config';
 import { REPORT_CHART_LAYOUT } from '@/src/constants/report-constants';
@@ -47,31 +47,17 @@ export function BreakdownDonutCard({
       <DonutChart data={donutData} size={donutSize} strokeWidth={donutStrokeWidth} />
       <View style={styles.legend}>
         {legendRows.map(row => (
-          <PressScaleTouchable
+          <MetricBreakdownRow
             key={row.id}
-            style={styles.legendItem}
+            density="legend"
+            dotColor={resolveThemeColor(theme, row.color) || theme.border}
+            label={row.accountName}
+            amount={row.amount}
+            currencyCode={currencyCode}
+            moneyColor="primary"
+            percentage={row.percentage}
             onPress={() => onLegendRowPress(row.accountIds, row.accountName, drillDownKind)}
-            activeOpacity={REPORT_CHART_LAYOUT.donutLegendRowActiveOpacity}
-          >
-            <ColoredDot color={resolveThemeColor(theme, row.color) || theme.border} />
-            <View style={styles.legendNameWrap}>
-              <AppText variant="caption" numberOfLines={1}>
-                {row.accountName}
-              </AppText>
-            </View>
-            <View style={styles.legendValueWrap}>
-              <AppText variant="body" weight="bold">
-                {row.percentage}%
-              </AppText>
-              <MoneyText
-                amount={row.amount}
-                currencyCode={currencyCode}
-                variant="caption"
-                color="secondary"
-                style={styles.amountText}
-              />
-            </View>
-          </PressScaleTouchable>
+          />
         ))}
         {showExpansionButton && (
           <PressScaleTouchable onPress={onToggleExpansion} style={styles.showMoreButton}>
@@ -96,21 +82,6 @@ const styles = StyleSheet.create({
   legend: {
     flex: 1,
     marginLeft: Spacing.lg,
-  },
-  legendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: Spacing.xs,
-  },
-  legendNameWrap: {
-    flex: 1,
-    marginRight: Spacing.sm,
-  },
-  legendValueWrap: {
-    alignItems: 'flex-end',
-  },
-  amountText: {
-    fontSize: REPORT_CHART_LAYOUT.donutLegendRowAmountFontSize,
   },
   showMoreButton: {
     alignItems: 'center',
