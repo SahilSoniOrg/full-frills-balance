@@ -35,15 +35,7 @@ export function AccountMatcherProposalRow({
   const presentation = accountMatcherPresentation(proposal.definition);
   const title = displayPrivate(privateMode, presentation.title);
   return (
-    <View
-      style={[
-        styles.suggestionRow,
-        index > 0 && {
-          borderTopWidth: StyleSheet.hairlineWidth,
-          borderColor: theme.border,
-        },
-      ]}
-    >
+    <View style={styles.suggestionRow}>
       <ListRow
         style={styles.proposalContent}
         title={

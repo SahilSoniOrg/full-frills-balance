@@ -5,6 +5,7 @@ import {
   AppText,
   DisclosureToggle,
   Icon,
+  ListGroup,
   PressScaleTouchable,
 } from '@/src/components/core';
 import { Shape, Size, Spacing } from '@/src/constants/design-tokens';
@@ -105,8 +106,8 @@ export function AccountMatchersSectionView({
       ) : null}
 
       {matchers.length ? (
-        <View style={[styles.group, { backgroundColor: theme.surface }]}>
-          {matchers.map((matcher: AccountMatcherSnapshot, index: number) => {
+        <ListGroup dividerInset={0}>
+          {matchers.map((matcher: AccountMatcherSnapshot) => {
             const attention = accountMatcherNeedsAttention(matcher, recognitions);
             const warning =
               attention === 'invalid'
@@ -115,30 +116,21 @@ export function AccountMatchersSectionView({
                   ? copy.indeterminateWarning
                   : null;
             return (
-              <View
+              <AccountMatcherSavedRow
                 key={matcher.id}
-                style={[
-                  index > 0 && {
-                    borderTopWidth: StyleSheet.hairlineWidth,
-                    borderColor: theme.border,
-                  },
-                ]}
-              >
-                <AccountMatcherSavedRow
-                  matcher={matcher}
-                  eligible={eligible}
-                  privateMode={privateMode}
-                  warning={warning}
-                  matches={matchedMessages.byMatcherId.get(matcher.id)}
-                  isLoading={matchedMessages.isLoading}
-                  error={matchedMessages.error}
-                  onEdit={() => AppNavigation.toAccountMatcherEditor(accountId, matcher.id)}
-                  onToggle={value => changeEnabled(matcher.id, value)}
-                />
-              </View>
+                matcher={matcher}
+                eligible={eligible}
+                privateMode={privateMode}
+                warning={warning}
+                matches={matchedMessages.byMatcherId.get(matcher.id)}
+                isLoading={matchedMessages.isLoading}
+                error={matchedMessages.error}
+                onEdit={() => AppNavigation.toAccountMatcherEditor(accountId, matcher.id)}
+                onToggle={value => changeEnabled(matcher.id, value)}
+              />
             );
           })}
-        </View>
+        </ListGroup>
       ) : null}
 
       {matchers.length && !matchedMessages.isLoading ? (
@@ -203,7 +195,7 @@ export function AccountMatchersSectionView({
               {proposals.length}
             </AppText>
           </View>
-          <View style={[styles.group, { backgroundColor: theme.surface }]}>
+          <ListGroup dividerInset={0}>
             {visibleProposals.map((proposal, index) => (
               <AccountMatcherProposalRow
                 key={proposal.proposalKey}
@@ -214,7 +206,7 @@ export function AccountMatchersSectionView({
                 onActions={() => setActionProposal(proposal)}
               />
             ))}
-          </View>
+          </ListGroup>
           {proposals.length > initialSuggestions ? (
             <PressScaleTouchable
               style={styles.disclosure}
@@ -299,7 +291,6 @@ const styles = StyleSheet.create({
     gap: Spacing.xs,
     paddingLeft: Spacing.md,
   },
-  group: { borderRadius: Shape.radius.md, overflow: 'hidden' },
   suggestions: { gap: Spacing.sm },
   subheader: {
     flexDirection: 'row',
