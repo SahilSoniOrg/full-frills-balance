@@ -22,7 +22,7 @@ import { confirm } from '@/src/services/feedback/alerts';
 import { useMemo, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { SelectableSmsText, SmsBodyPreview } from './SelectableSmsText';
-import { MatcherMessageChoice } from './AccountMatcherMessageViews';
+import { MatcherMessageChoices } from './AccountMatcherMessageViews';
 import { AccountMatcherEvidencePreview } from './AccountMatcherEvidencePreview';
 import { displayPrivate } from '../helpers/displayPrivate';
 import { canChooseOlderAccountMatcherMessages } from './accountMatcherPickerPlatform';
@@ -148,17 +148,11 @@ export function AccountMatcherEditorView({
             <View style={styles.picker}>
               <View testID="account-matcher-sms-picker">
                 {vm.messages.length ? (
-                  vm.messages
-                    .slice(0, messagePager.visibleCount)
-                    .map(message => (
-                      <MatcherMessageChoice
-                        key={message.id}
-                        message={message}
-                        privateMode={vm.privateMode}
-                        onPress={() => chooseMessage(message)}
-                        testID={`account-matcher-sms-${message.id}`}
-                      />
-                    ))
+                  <MatcherMessageChoices
+                    messages={vm.messages.slice(0, messagePager.visibleCount)}
+                    privateMode={vm.privateMode}
+                    onChoose={chooseMessage}
+                  />
                 ) : (
                   <AppText variant="bodySmall" color="secondary">
                     {copy.noMessages}
@@ -184,15 +178,12 @@ export function AccountMatcherEditorView({
                       {copy.noOlderMessages}
                     </AppText>
                   ) : null}
-                  {vm.olderMessages.map(message => (
-                    <MatcherMessageChoice
-                      key={message.id}
-                      message={message}
-                      privateMode={vm.privateMode}
-                      onPress={() => chooseMessage(message)}
-                      testID={`account-matcher-older-sms-${message.deviceSourceId}`}
-                    />
-                  ))}
+                  <MatcherMessageChoices
+                    source="older"
+                    messages={vm.olderMessages}
+                    privateMode={vm.privateMode}
+                    onChoose={chooseMessage}
+                  />
                   {vm.isLoadingOlderMessages ? (
                     <AppText variant="caption" color="secondary">
                       {copy.loadingOlderMessages}

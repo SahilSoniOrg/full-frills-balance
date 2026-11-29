@@ -10,7 +10,37 @@ import { StyleSheet, View } from 'react-native';
 import { displayPrivate } from '../helpers/displayPrivate';
 import { SmsBodyPreview } from './SelectableSmsText';
 
-export function MatcherMessageChoice({
+export function MatcherMessageChoices({
+  messages,
+  privateMode,
+  onChoose,
+  source = 'recent',
+}: {
+  messages: readonly AccountMatcherPreviewMessage[];
+  privateMode: boolean;
+  onChoose: (message: AccountMatcherPreviewMessage) => void;
+  source?: 'recent' | 'older';
+}) {
+  return (
+    <>
+      {messages.map(message => (
+        <MatcherMessageChoice
+          key={message.id}
+          message={message}
+          privateMode={privateMode}
+          onPress={() => onChoose(message)}
+          testID={
+            source === 'older'
+              ? `account-matcher-older-sms-${message.deviceSourceId}`
+              : `account-matcher-sms-${message.id}`
+          }
+        />
+      ))}
+    </>
+  );
+}
+
+function MatcherMessageChoice({
   message,
   privateMode,
   onPress,
