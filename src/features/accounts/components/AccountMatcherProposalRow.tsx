@@ -92,20 +92,19 @@ export function AccountMatcherSuppressedRow({
 }) {
   const title = displayPrivate(privateMode, accountMatcherPresentation(proposal.definition).title);
   return (
-    <PressScaleTouchable
-      style={styles.restoreRow}
+    <ListRow
+      title={title}
+      trailing={
+        <AppText variant="bodySmall" color="primary">
+          {copy.restoreProposal}
+        </AppText>
+      }
+      chevron={false}
       onPress={onRestore}
-      accessibilityRole="button"
       accessibilityLabel={`${copy.restoreProposal}: ${title}`}
       testID={`account-matcher-suppressed-proposal-${index}`}
-    >
-      <AppText variant="bodySmall" numberOfLines={1} style={styles.flex}>
-        {title}
-      </AppText>
-      <AppText variant="bodySmall" color="primary">
-        {copy.restoreProposal}
-      </AppText>
-    </PressScaleTouchable>
+      style={styles.restoreRow}
+    />
   );
 }
 
@@ -161,7 +160,6 @@ export function AccountMatcherProposalActions({
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1, minWidth: 0 },
   suggestionRow: { flexDirection: 'row', alignItems: 'center' },
   proposalContent: { flex: 1, minWidth: 0 },
   proposalText: { gap: Spacing.xs },
@@ -181,9 +179,6 @@ const styles = StyleSheet.create({
   },
   restoreRow: {
     minHeight: Size.touchTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
     paddingHorizontal: Spacing.md,
   },
 });

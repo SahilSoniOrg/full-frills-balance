@@ -1,14 +1,12 @@
 import { DisclosureChevron } from '@/src/components/core/DisclosureChevron';
 import {
   AppButton,
-  AppIcon,
   AppText,
   Badge,
   DisclosureToggle,
   ListRow,
   PressScaleTouchable,
 } from '@/src/components/core';
-import { Icon } from '@/src/types/domainIcons';
 import { MoneyText } from '@/src/components/shared/MoneyText';
 import {
   HistoricalEvidenceChart,
@@ -48,7 +46,6 @@ const MARKER_DIAMOND_SIZE = 7;
 const LEGEND_UNDERLINE_OFFSET = 7;
 const LEGEND_DOT_RADIUS = 5;
 const LEGEND_SQUARE_RADIUS = 2;
-const DAY_BOX_ITEM_BASIS = 120;
 
 function smsCount(count: number) {
   return `${count} ${count === 1 ? strings.smsSingular : strings.smsPlural}`;
@@ -772,9 +769,13 @@ function HistoricalEvidenceRow({
   ].filter(Boolean);
   const meta = metaParts.join(' · ');
   return (
-    <PressScaleTouchable
+    <ListRow
+      title={description}
+      subtitle={meta || undefined}
+      trailing={
+        <MoneyText amount={entry.totalAmount} currencyCode={entry.currencyCode} variant="caption" />
+      }
       onPress={() => AppNavigation.toJournalDetails(entry.journalId)}
-      accessibilityRole="button"
       accessibilityLabel={`${description}, ${time}${meta ? `, ${meta}` : ''}, ${formatMoney(entry.totalAmount, entry.currencyCode)}`}
       accessibilityHint={strings.historicalEntryOpen}
       testID={`historical-evidence-${entry.journalId}`}
@@ -782,23 +783,7 @@ function HistoricalEvidenceRow({
         styles.timelineRow,
         highlight ? [styles.timelineRowHighlighted, { backgroundColor: theme.primaryLight }] : null,
       ]}
-      pressScale="subtle"
-    >
-      <View style={styles.entryText}>
-        <AppText variant="caption" weight="medium" numberOfLines={1}>
-          {description}
-        </AppText>
-        {meta ? (
-          <AppText variant="caption" color="secondary" numberOfLines={1}>
-            {meta}
-          </AppText>
-        ) : null}
-      </View>
-      <View style={styles.entryAmount}>
-        <MoneyText amount={entry.totalAmount} currencyCode={entry.currencyCode} variant="caption" />
-        <AppIcon name={Icon.ChevronRight} size={Size.xxs} color={theme.textSecondary} />
-      </View>
-    </PressScaleTouchable>
+    />
   );
 }
 
@@ -898,26 +883,11 @@ const styles = StyleSheet.create({
   dateGroup: { gap: Spacing.xs },
   dateGroupLabel: { paddingHorizontal: Spacing.xs },
   timelineRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
     paddingVertical: Spacing.xs,
+    paddingHorizontal: 0,
     minHeight: Size.touchTarget,
   },
   timelineRowHighlighted: {
     borderRadius: Shape.radius.sm,
-  },
-  entryText: {
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: DAY_BOX_ITEM_BASIS,
-    gap: Spacing.none,
-    minWidth: 0,
-  },
-  entryAmount: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    flexShrink: 0,
   },
 });

@@ -20,7 +20,6 @@ const ALLOWED = new Set([
   'features/dashboard/components/SafeToSpendLedger.tsx',
   'features/hub/components/HubWidget.tsx',
   'features/reports-v2/screen/components/ReportsV2QualityBanner.tsx',
-  'features/settings/components/CaptureSuggestionHistoricalPattern.tsx',
 ]);
 
 const SRC = path.resolve(__dirname, '../../..');
