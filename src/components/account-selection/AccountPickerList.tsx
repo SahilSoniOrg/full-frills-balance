@@ -13,13 +13,10 @@ import {
 } from '@/src/components/core';
 import { AppConfig, Opacity, Shape, Size, Spacing } from '@/src/constants';
 import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
+import { AccountPickerSectionDot } from './AccountPickerSectionDot';
 import { SelectionCheckmark, SelectionIndicator } from '@/src/components/shared/SelectionIndicator';
 import { useTheme } from '@/src/hooks/use-theme';
-import {
-  resolveAccountAppearance,
-  AccountSection,
-  getSectionColor,
-} from '@/src/design-system/accountPresentation';
+import { resolveAccountAppearance, AccountSection } from '@/src/design-system/accountPresentation';
 import { useAccountDisplayPrefs } from '@/src/hooks/useAccountDisplayPrefs';
 import { AccountType } from '@/src/types/enums';
 import { AccountId } from '@/src/types/ids';
@@ -300,17 +297,7 @@ export function AccountPickerList(props: AccountPickerListProps) {
           expanded={!isCollapsed}
           onToggle={() => toggleSection(key)}
           showChevron={!isSearchMode}
-          leading={
-            <View
-              style={[
-                styles.sectionDot,
-                {
-                  backgroundColor:
-                    key === 'people' ? theme.transfer : getSectionColor(title, theme),
-                },
-              ]}
-            />
-          }
+          leading={<AccountPickerSectionDot section={section} />}
           actions={createAction}
           style={[styles.sectionHeader, { backgroundColor: theme.background }]}
           accessibilityLabel={`${title}, ${accountCount} accounts`}
@@ -479,7 +466,6 @@ const styles = StyleSheet.create({
   list: { flex: 1, minHeight: 0, width: '100%' },
   listContent: { flexGrow: 1, paddingBottom: Spacing.xl },
   sectionHeader: { paddingVertical: Spacing.sm, paddingHorizontal: Spacing.lg },
-  sectionDot: { width: Spacing.sm, height: Spacing.sm, borderRadius: Shape.radius.xs },
   footer: {
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.md,

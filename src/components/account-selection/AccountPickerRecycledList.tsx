@@ -1,4 +1,5 @@
 import { AccountPickerPill } from './AccountPickerList';
+import { AccountPickerSectionDot } from './AccountPickerSectionDot';
 import { NewPersonActionPill } from './NewPersonActionPill';
 import {
   formatPersonPickerLabel,
@@ -10,7 +11,6 @@ import { Opacity } from '@/src/constants/design-tokens';
 import { useTheme } from '@/src/hooks/use-theme';
 import { EMPTY_ACCOUNT_ID, type AccountId } from '@/src/types/ids';
 import type { AccountFields } from '@/src/types/plainDtos';
-import { getSectionColor } from '@/src/design-system/accountPresentation';
 import { withOpacity } from '@/src/design-system/colorMath';
 import { FlashList } from '@shopify/flash-list';
 import { useCallback, useMemo, type ReactNode } from 'react';
@@ -38,10 +38,6 @@ export function AccountPickerSection({
   children?: ReactNode;
 }) {
   const { theme } = useTheme();
-  const dotColor =
-    section.key === 'people'
-      ? theme.transfer
-      : getSectionColor(section.type ?? section.title, theme);
   return (
     <View
       style={[
@@ -57,7 +53,7 @@ export function AccountPickerSection({
         count={section.data.length}
         expanded={!collapsed}
         onToggle={() => toggleSection(section.key)}
-        leading={<View style={[styles.sectionDot, { backgroundColor: dotColor }]} />}
+        leading={<AccountPickerSectionDot section={section} />}
         style={styles.sectionTouchable}
         accessibilityLabel={`${section.title}, ${section.data.length} accounts, ${collapsed ? 'collapsed' : 'expanded'}`}
         accessibilityHint={collapsed ? 'Expand section' : 'Collapse section'}

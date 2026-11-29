@@ -126,7 +126,6 @@ export const accountPickerStyles = StyleSheet.create({
     marginTop: Spacing.none,
   },
   sectionTouchable: { alignSelf: 'stretch' },
-  sectionDot: { width: Spacing.sm, height: Spacing.sm, borderRadius: Shape.radius.xs },
   compactPillGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
