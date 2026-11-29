@@ -26,7 +26,6 @@ type ReportHeatmapCardProps = {
   explanationStyle?: StyleProp<ViewStyle>;
   subtitle?: string;
   subtitleStyle?: StyleProp<TextStyle>;
-  emptyVariant?: 'compact' | 'centered';
   onCellPress?: (point: HeatmapPoint) => void;
 };
 
@@ -39,7 +38,6 @@ export function ReportHeatmapCard({
   explanationStyle,
   subtitle = kind === 'spending' ? AppConfig.strings.reports.heatmapSubtitle : undefined,
   subtitleStyle,
-  emptyVariant = 'compact',
   onCellPress,
 }: ReportHeatmapCardProps) {
   const presentation = reportHeatmapPresentation[kind];
@@ -69,7 +67,7 @@ export function ReportHeatmapCard({
           ) : null}
         </>
       ) : (
-        <ReportChartEmptyState variant={emptyVariant} />
+        <ReportChartEmptyState variant="compact" />
       )}
     </ReportChartCard>
   );

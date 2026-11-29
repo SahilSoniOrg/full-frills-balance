@@ -1,7 +1,6 @@
 import { MoneyText } from '@/src/components/shared/MoneyText';
-import { AppText } from '@/src/components/core';
+import { ReportChartEmptyState } from '@/src/components/reports/ReportChartEmptyState';
 import { Spacing } from '@/src/constants';
-import { AppConfig } from '@/src/constants/app-config';
 import { REPORT_CHART_LAYOUT } from '@/src/constants/report-constants';
 import { useTheme } from '@/src/hooks/use-theme';
 import { InteractionState, useChartInteraction } from '@/src/hooks/useChartInteraction';
@@ -294,7 +293,7 @@ export const BarChart = ({
   if (data.length === 0) {
     return (
       <View style={[styles.container, { height, borderColor: theme.border }]}>
-        <AppText color="secondary">{AppConfig.strings.reports.chartNoData}</AppText>
+        <ReportChartEmptyState />
       </View>
     );
   }

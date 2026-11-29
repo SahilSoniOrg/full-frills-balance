@@ -1,6 +1,5 @@
-import { AppText } from '@/src/components/core';
+import { ReportChartEmptyState } from '@/src/components/reports/ReportChartEmptyState';
 import { Layout } from '@/src/constants';
-import { AppConfig } from '@/src/constants/app-config';
 import { REPORT_CHART_LAYOUT } from '@/src/constants/report-constants';
 import { resolveThemeColor } from '@/src/design-system/utils';
 import { useTheme } from '@/src/hooks/use-theme';
@@ -89,7 +88,7 @@ export const DonutChart = ({
           },
         ]}
       >
-        <AppText color="secondary">{AppConfig.strings.reports.chartNoData}</AppText>
+        <ReportChartEmptyState />
       </View>
     );
   }

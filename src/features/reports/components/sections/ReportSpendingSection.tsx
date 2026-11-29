@@ -123,7 +123,6 @@ export function ReportSpendingSection({
         }}
         explanationStyle={styles.explanationHeader}
         subtitleStyle={styles.chartSubtitle}
-        emptyVariant="centered"
         onCellPress={vm.onHeatmapCellPress}
       />
 
@@ -139,7 +138,6 @@ export function ReportSpendingSection({
           testID: 'report-activity-calendar-explanation',
         }}
         explanationStyle={styles.explanationHeader}
-        emptyVariant="centered"
         onCellPress={point => {
           if (point.timestamp === undefined) return;
           const periodEnd = point.periodEndTimestamp;

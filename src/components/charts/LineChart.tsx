@@ -1,7 +1,6 @@
-import { AppText } from '@/src/components/core';
 import { Spacing } from '@/src/constants';
-import { AppConfig } from '@/src/constants/app-config';
 import { REPORT_CHART_LAYOUT } from '@/src/constants/report-constants';
+import { ReportChartEmptyState } from '@/src/components/reports/ReportChartEmptyState';
 import { resolveThemeColor } from '@/src/design-system/utils';
 import { useTheme } from '@/src/hooks/use-theme';
 import { InteractionState, useChartInteraction } from '@/src/hooks/useChartInteraction';
@@ -194,7 +193,7 @@ export const LineChart = <T extends DataPoint>({
           },
         ]}
       >
-        <AppText color="secondary">{AppConfig.strings.reports.chartNoData}</AppText>
+        <ReportChartEmptyState />
       </View>
     );
   }
