@@ -1,9 +1,9 @@
 import { Icon, IconTile, ListRow } from '@/src/components/core';
 import { OpenItemAmount } from '@/src/components/shared/OpenItemAmount';
-import { Shape, Spacing } from '@/src/constants/design-tokens';
+import { ProportionalBar } from '@/src/components/shared/ProportionalBar';
 import { useTheme } from '@/src/hooks/use-theme';
 import type { ReactNode } from 'react';
-import { StyleSheet, View, type AccessibilityRole, type AccessibilityState } from 'react-native';
+import { StyleSheet, type AccessibilityRole, type AccessibilityState } from 'react-native';
 
 type Props = {
   remainder: number;
@@ -61,29 +61,17 @@ export function PersonOpenItemRow({
       testID={testID}
     >
       {settledRatio > 0 ? (
-        <View style={[styles.progressTrack, { backgroundColor: theme.border }]}>
-          <View
-            style={[
-              styles.progressFill,
-              {
-                width: `${settledRatio}%`,
-                backgroundColor: theme.income,
-              },
-            ]}
-          />
-        </View>
+        <ProportionalBar
+          width={`${settledRatio}%`}
+          trackColor={theme.border}
+          fillColor={theme.income}
+          fillStyle={styles.progressFill}
+        />
       ) : null}
     </ListRow>
   );
 }
 
 const styles = StyleSheet.create({
-  progressTrack: {
-    height: Spacing.xs,
-    borderRadius: Shape.radius.full,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: Spacing.xs,
-  },
+  progressFill: { borderRadius: 0 },
 });

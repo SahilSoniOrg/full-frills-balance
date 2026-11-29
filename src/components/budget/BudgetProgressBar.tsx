@@ -1,6 +1,6 @@
 import { AppText } from '@/src/components/core';
 import { AppConfig, ColorKey, Opacity, Spacing } from '@/src/constants';
-import { Box } from '@/src/design-system';
+import { ProportionalBar } from '@/src/components/shared/ProportionalBar';
 import { useTheme } from '@/src/hooks/use-theme';
 import { useEffectivePrivacyMode } from '@/src/contexts/PrivacyScope';
 import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
@@ -61,13 +61,12 @@ export function BudgetProgressBar({
           ) : null}
         </View>
       )}
-      <Box height={height} background="surfaceSecondary" borderRadius="full" overflow="hidden">
-        <Box
-          height="100%"
-          width={`${clampedProgress}%`}
-          background={statusColor}
-          borderRadius="full"
-        />
+      <ProportionalBar
+        width={`${clampedProgress}%`}
+        trackColor={theme.surfaceSecondary}
+        fillColor={theme[statusColor]}
+        trackStyle={{ height }}
+      >
         {stripeShare > 0 && (
           <View
             testID="budget-over-segment"
@@ -84,7 +83,7 @@ export function BudgetProgressBar({
             ))}
           </View>
         )}
-      </Box>
+      </ProportionalBar>
       {elapsedShare !== undefined && (
         <View
           testID="budget-today-marker"

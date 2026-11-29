@@ -1,4 +1,5 @@
 import { Shape, Spacing } from '@/src/constants';
+import type { ReactNode } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 
 interface ProportionalBarProps extends Pick<
@@ -10,6 +11,8 @@ interface ProportionalBarProps extends Pick<
   fillColor: string;
   testID?: string;
   trackStyle?: StyleProp<ViewStyle>;
+  fillStyle?: StyleProp<ViewStyle>;
+  children?: ReactNode;
 }
 
 export function ProportionalBar({
@@ -18,6 +21,8 @@ export function ProportionalBar({
   fillColor,
   testID,
   trackStyle,
+  fillStyle,
+  children,
   accessibilityElementsHidden,
   importantForAccessibility,
 }: ProportionalBarProps) {
@@ -27,7 +32,11 @@ export function ProportionalBar({
       importantForAccessibility={importantForAccessibility}
       style={[styles.track, { backgroundColor: trackColor }, trackStyle]}
     >
-      <View testID={testID} style={[styles.fill, { width, backgroundColor: fillColor }]} />
+      <View
+        testID={testID}
+        style={[styles.fill, { width, backgroundColor: fillColor }, fillStyle]}
+      />
+      {children}
     </View>
   );
 }
