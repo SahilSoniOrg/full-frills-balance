@@ -1,6 +1,7 @@
 import { KeyboardAwareScrollView } from '@/src/design-system/KeyboardAwareScrollView';
 import { AppButton, AppInput, AppText } from '@/src/components/core';
-import { Spacing, Typography } from '@/src/constants';
+import { Spacing } from '@/src/constants';
+import { WelcomeHeroCopy } from '@/src/features/setup/components/WelcomeHeroCopy';
 import { ONBOARDING_STRINGS as copy } from '@/src/constants/copy/domains/onboardingStrings';
 import { Keyboard, StyleSheet } from 'react-native';
 import { Box, Stack } from '@/src/design-system';
@@ -73,15 +74,11 @@ export function DeviceNameStep({
           <Stack gap="xxxl" flex={1} justify="center">
             <Stack gap={Spacing.xxxxl + Spacing.xxl}>
               <Stack gap="md" paddingTop="xl" align="center">
-                <AppText variant="caption" color="primary" weight="semibold" style={styles.eyebrow}>
-                  {copy.welcome.eyebrow}
-                </AppText>
-                <AppText variant="hero" style={styles.title}>
-                  {copy.welcome.title}
-                </AppText>
-                <AppText variant="body" color="secondary" style={styles.subtitle}>
-                  {copy.welcome.subtitle}
-                </AppText>
+                <WelcomeHeroCopy
+                  eyebrow={copy.welcome.eyebrow}
+                  title={copy.welcome.title}
+                  subtitle={copy.welcome.subtitle}
+                />
               </Stack>
 
               <Stack gap="lg" marginHorizontal="md">
@@ -163,21 +160,5 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     paddingTop: Spacing.lg,
     paddingBottom: Spacing.lg,
-  },
-  eyebrow: {
-    letterSpacing: Typography.letterSpacing.wide,
-    textAlign: 'center',
-  },
-  title: {
-    maxWidth: 350,
-    fontSize: Typography.sizes.jumbo,
-    lineHeight: Typography.sizes.jumbo * 1.04,
-    letterSpacing: Typography.letterSpacing.tight,
-    textAlign: 'center',
-  },
-  subtitle: {
-    maxWidth: 330,
-    lineHeight: Typography.sizes.base * Typography.lineHeights.normal,
-    textAlign: 'center',
   },
 });

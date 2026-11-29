@@ -1,7 +1,8 @@
 import { KeyboardAwareScrollView } from '@/src/design-system/KeyboardAwareScrollView';
 import { AppButton, AppInput, AppText } from '@/src/components/core';
 import { PrivacyAcknowledgementSheet } from '@/src/components/legal/PrivacyAcknowledgementSheet';
-import { Spacing, Typography } from '@/src/constants';
+import { Spacing } from '@/src/constants';
+import { WelcomeHeroCopy } from '@/src/features/setup/components/WelcomeHeroCopy';
 import { ONBOARDING_STRINGS as copy } from '@/src/constants/copy/domains/onboardingStrings';
 import { PRIVACY_NOTICE_STRINGS } from '@/src/constants/copy/domains/privacyNoticeStrings';
 import { Box, Stack } from '@/src/design-system';
@@ -94,21 +95,12 @@ export function WelcomeScene({
             <OnboardingFadePanel>
               <Stack gap="xxxl" align="center">
                 <Stack gap="md" align="center" paddingHorizontal="md">
-                  <AppText
-                    testID="onboarding-welcome-hero"
-                    variant="caption"
-                    color="primary"
-                    weight="semibold"
-                    style={styles.eyebrow}
-                  >
-                    {welcome.eyebrow}
-                  </AppText>
-                  <AppText variant="hero" style={styles.title}>
-                    {welcome.title}
-                  </AppText>
-                  <AppText variant="body" color="secondary" style={styles.subtitle}>
-                    {welcome.subtitle}
-                  </AppText>
+                  <WelcomeHeroCopy
+                    eyebrow={welcome.eyebrow}
+                    title={welcome.title}
+                    subtitle={welcome.subtitle}
+                    eyebrowTestID="onboarding-welcome-hero"
+                  />
                 </Stack>
 
                 <Stack gap="lg" width="100%" paddingHorizontal="md">
@@ -171,21 +163,5 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     paddingTop: Spacing.lg,
     paddingBottom: Spacing.md,
-  },
-  eyebrow: {
-    letterSpacing: Typography.letterSpacing.wide,
-    textAlign: 'center',
-  },
-  title: {
-    maxWidth: 350,
-    fontSize: Typography.sizes.jumbo,
-    lineHeight: Typography.sizes.jumbo * 1.04,
-    letterSpacing: Typography.letterSpacing.tight,
-    textAlign: 'center',
-  },
-  subtitle: {
-    maxWidth: 330,
-    lineHeight: Typography.sizes.base * Typography.lineHeights.normal,
-    textAlign: 'center',
   },
 });
