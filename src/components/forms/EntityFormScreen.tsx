@@ -36,6 +36,7 @@ export function EntityFormScreen({
       edges={['top', 'left', 'right']}
       scrollable
       keyboardAvoiding
+      bodyWidth="form"
       footer={
         <View style={styles.footerStack}>
           <SubmitFooter

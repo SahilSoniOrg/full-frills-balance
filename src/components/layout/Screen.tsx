@@ -6,7 +6,7 @@ import {
 import type { SelectionOverlayProps } from '@/src/components/shared/SelectionOverlay';
 import { Spacing } from '@/src/constants';
 import { useTheme } from '@/src/hooks/use-theme';
-import { Page } from '@/src/design-system';
+import { Page, type PageProps } from '@/src/design-system';
 import React from 'react';
 import { ScrollViewProps, StyleSheet, View, type ViewProps } from 'react-native';
 import type { ScrollView } from 'react-native-gesture-handler';
@@ -14,25 +14,26 @@ import { type Edge } from 'react-native-safe-area-context';
 
 export type { NavigationBarLeft };
 
-export type ScreenProps = ViewProps & {
-  children: React.ReactNode;
-  // Navigation
-  title?: string;
-  subtitle?: string;
-  /** Explicit left header slot: back or leading (e.g. drawer). Omit for neither. */
-  left?: NavigationBarLeft;
-  headerActions?: React.ReactNode;
-  isSearchActive?: boolean;
-  // Layout
-  selection?: SelectionOverlayProps;
-  scrollable?: boolean;
-  withPadding?: boolean;
-  edges?: Edge[];
-  keyboardAvoiding?: boolean;
-  footer?: React.ReactNode;
-  scrollViewProps?: ScrollViewProps;
-  scrollViewRef?: React.Ref<ScrollView>;
-};
+export type ScreenProps = ViewProps &
+  Pick<PageProps, 'bodyWidth'> & {
+    children: React.ReactNode;
+    // Navigation
+    title?: string;
+    subtitle?: string;
+    /** Explicit left header slot: back or leading (e.g. drawer). Omit for neither. */
+    left?: NavigationBarLeft;
+    headerActions?: React.ReactNode;
+    isSearchActive?: boolean;
+    // Layout
+    selection?: SelectionOverlayProps;
+    scrollable?: boolean;
+    withPadding?: boolean;
+    edges?: Edge[];
+    keyboardAvoiding?: boolean;
+    footer?: React.ReactNode;
+    scrollViewProps?: ScrollViewProps;
+    scrollViewRef?: React.Ref<ScrollView>;
+  };
 
 export function Screen({
   children,

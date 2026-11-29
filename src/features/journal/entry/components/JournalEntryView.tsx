@@ -290,6 +290,7 @@ export function JournalEntryView(props: JournalEntryShell) {
       testID="journal-entry-screen"
       onTouchStart={dismissDescriptionOnOutsideTouch}
       keyboardAvoiding
+      bodyWidth="form"
       scrollable={!isBatchMode && activeMode !== 'basic'}
       scrollViewProps={
         activeMode !== 'basic'

@@ -1,5 +1,5 @@
 import { SafeAreaFrame, useAvailableSafeAreaEdges } from './SafeArea';
-import { Spacing, SpacingKey, Theme } from '@/src/constants/design-tokens';
+import { Layout, Spacing, SpacingKey, Theme } from '@/src/constants/design-tokens';
 import { useTheme } from '@/src/hooks/use-theme';
 import { StatusBar } from 'expo-status-bar';
 import React from 'react';
@@ -9,12 +9,22 @@ import {
   ScrollViewProps,
   StyleSheet,
   ViewProps,
+  type KeyboardAvoidingViewProps,
 } from 'react-native';
 import type { ScrollView } from 'react-native-gesture-handler';
 import { KeyboardAwareScrollView } from './KeyboardAwareScrollView';
 import type { Edge } from 'react-native-safe-area-context';
 import { Box } from './Box';
 import { useKeyboard } from './Keyboard';
+
+const pageLayout = Platform.select<{
+  formMaxWidth?: number;
+  keyboardBehavior?: KeyboardAvoidingViewProps['behavior'];
+}>({
+  web: { formMaxWidth: Layout.form.maxWidth },
+  ios: { keyboardBehavior: 'padding' },
+  default: {},
+});
 
 export type PageProps = ViewProps & {
   children: React.ReactNode;
@@ -28,6 +38,7 @@ export type PageProps = ViewProps & {
   paddingY?: SpacingKey;
   header?: React.ReactNode;
   footer?: React.ReactNode;
+  bodyWidth?: 'form';
   scrollViewProps?: ScrollViewProps;
   scrollViewRef?: React.Ref<ScrollView>;
   statusBar?: 'light' | 'dark' | 'auto';
@@ -51,6 +62,7 @@ export const Page = ({
   paddingY,
   header,
   footer,
+  bodyWidth,
   scrollViewProps,
   scrollViewRef,
   statusBar = 'auto',
@@ -87,6 +99,7 @@ export const Page = ({
       keyboardAware={keyboardAvoiding}
       ref={scrollViewRef}
       keyboardShouldPersistTaps="handled"
+      testID="page-scroll"
       {...scrollViewProps}
       style={[styles.scrollView, scrollViewProps?.style]}
       contentContainerStyle={[
@@ -107,11 +120,20 @@ export const Page = ({
       {footer}
     </>
   );
+  const maxBodyWidth = bodyWidth === 'form' ? pageLayout.formMaxWidth : undefined;
+  const body =
+    maxBodyWidth === undefined ? (
+      pageBody
+    ) : (
+      <Box flex={1} width="100%" maxWidth={maxBodyWidth} alignSelf="center">
+        {pageBody}
+      </Box>
+    );
 
   // Android already resizes the activity via windowSoftInputMode="adjustResize".
   // Applying KeyboardAvoidingView's height behavior on top of that double-compensates
   // the keyboard and lifts footers too far from the bottom edge.
-  const useKeyboardAvoidingView = keyboardAvoiding && Platform.OS === 'ios';
+  const keyboardBehavior = keyboardAvoiding ? pageLayout.keyboardBehavior : undefined;
   const availableEdges = useAvailableSafeAreaEdges(edges);
   const containerEdges =
     keyboardAvoiding && isKeyboardVisible
@@ -127,16 +149,16 @@ export const Page = ({
       >
         <StatusBar style={resolvedStatusBar as 'light' | 'dark' | 'auto'} />
         {header}
-        {useKeyboardAvoidingView ? (
+        {keyboardBehavior ? (
           <KeyboardAvoidingView
-            behavior="padding"
+            behavior={keyboardBehavior}
             keyboardVerticalOffset={keyboardVerticalOffset}
             style={styles.keyboardContainer}
           >
-            {pageBody}
+            {body}
           </KeyboardAvoidingView>
         ) : (
-          pageBody
+          body
         )}
       </SafeAreaFrame>
     </PageKeyboardContext.Provider>
