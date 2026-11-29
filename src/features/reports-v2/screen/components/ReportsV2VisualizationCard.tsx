@@ -5,6 +5,11 @@ import { AppText } from '@/src/components/core';
 import { ContextualExplanation } from '@/src/components/shared/ContextualExplanation';
 import { MoneyFlowWidget } from '@/src/components/reports/MoneyFlowWidget';
 import { reportChartWidth } from '@/src/components/reports/reportChartWidth';
+import {
+  hasCalendarHeatmapData,
+  hasSpendingHeatmapData,
+  reportHeatmapPresentation,
+} from '@/src/components/reports/heatmapPresentation';
 import { AppConfig } from '@/src/constants';
 import { getEndOfDay } from '@/src/domain/calendar/dateRanges';
 import type {
@@ -63,23 +68,13 @@ export function ReportsV2VisualizationCard({
 
   if (visualization.kind === 'HEATMAP' || visualization.kind === 'CALENDAR_HEATMAP') {
     const isCalendar = visualization.kind === 'CALENDAR_HEATMAP';
-    const title = isCalendar ? 'Activity calendar' : 'Spending heatmap';
+    const presentation = isCalendar
+      ? reportHeatmapPresentation.calendar
+      : reportHeatmapPresentation.spending;
+    const title = presentation.title;
     const hasData = isCalendar
-      ? visualization.points.some(point => point.value !== 0 && point.timestamp !== undefined)
-      : visualization.points.some(point => point.value > 0);
-    const explanation = isCalendar
-      ? {
-          meaning:
-            "Each cell shows a report history bucket's net expense after refunds. Short ranges use daily buckets; longer ranges use monthly totals plotted at the bucket start date.",
-          interpretation:
-            'Columns run Sunday to Saturday and rows mark calendar weeks. Darker cells mean higher net expense relative to the busiest cell; shading uses a square-root scale.',
-        }
-      : {
-          meaning:
-            'Each cell sums debit transaction amounts from selected income and expense accounts for one weekday and local hour. Weekdays run Monday to Sunday.',
-          interpretation:
-            'A darker cell means a larger total than lighter cells, scaled against the busiest cell. Color intensity is not linear and does not represent a transaction count.',
-        };
+      ? hasCalendarHeatmapData(visualization.points)
+      : hasSpendingHeatmapData(visualization.points);
 
     return (
       <ReportChartCard
@@ -87,8 +82,8 @@ export function ReportsV2VisualizationCard({
         headerContent={
           <ContextualExplanation
             title={title}
-            meaning={explanation.meaning}
-            interpretation={explanation.interpretation}
+            meaning={presentation.meaning}
+            interpretation={presentation.interpretation}
             unit={context.currencyCode}
             context={explanationContextItems(context)}
             dataNotes={dataNotes}

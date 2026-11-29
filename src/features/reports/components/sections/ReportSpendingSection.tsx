@@ -6,6 +6,11 @@ import { AppConfig, Spacing } from '@/src/constants';
 import { BreakdownDonutCard } from '@/src/features/reports/components/BreakdownDonutCard';
 import { ReportChartCard } from '@/src/components/charts/ReportChartCard';
 import { ReportNoData } from '@/src/features/reports/components/ReportNoData';
+import {
+  hasCalendarHeatmapData,
+  hasSpendingHeatmapData,
+  reportHeatmapPresentation,
+} from '@/src/components/reports/heatmapPresentation';
 import { ReportSpendingTabVm } from '@/src/features/reports/hooks/reportTabTypes';
 import { formatDate } from '@/src/utils/dateFormatting';
 import { StyleSheet, View } from 'react-native';
@@ -114,13 +119,13 @@ export function ReportSpendingSection({
       </ReportChartCard>
 
       <ReportChartCard
-        title={AppConfig.strings.reports.spendingHeatmap}
+        title={reportHeatmapPresentation.spending.title}
         headerContent={
           <View style={styles.explanationHeader}>
             <ContextualExplanation
-              title="Spending heatmap"
-              meaning="Each cell sums debit transaction amounts from selected income and expense accounts for one weekday and local hour. Weekdays run Monday to Sunday."
-              interpretation="A darker cell means a larger total than lighter cells, scaled against the busiest cell. Color intensity is not linear and does not represent a transaction count."
+              title={reportHeatmapPresentation.spending.title}
+              meaning={reportHeatmapPresentation.spending.meaning}
+              interpretation={reportHeatmapPresentation.spending.interpretation}
               unit={targetCurrency}
               context={explanationContext}
               dataNotes={explanationDataNotes}
@@ -129,7 +134,7 @@ export function ReportSpendingSection({
           </View>
         }
       >
-        {spendingHeatmap.some(point => point.value > 0) ? (
+        {hasSpendingHeatmapData(spendingHeatmap) ? (
           <>
             <HeatmapChart
               data={spendingHeatmap}
@@ -147,13 +152,13 @@ export function ReportSpendingSection({
       </ReportChartCard>
 
       <ReportChartCard
-        title={AppConfig.strings.reports.activityCalendar}
+        title={reportHeatmapPresentation.calendar.title}
         headerContent={
           <View style={styles.explanationHeader}>
             <ContextualExplanation
-              title="Activity calendar"
-              meaning="Each cell shows a report history bucket's net expense after refunds. Short ranges use daily buckets; longer ranges use monthly totals plotted at the bucket start date."
-              interpretation="Columns run Sunday to Saturday and rows mark calendar weeks. Darker cells mean higher net expense relative to the busiest cell; shading uses a square-root scale."
+              title={reportHeatmapPresentation.calendar.title}
+              meaning={reportHeatmapPresentation.calendar.meaning}
+              interpretation={reportHeatmapPresentation.calendar.interpretation}
               unit={targetCurrency}
               context={explanationContext}
               dataNotes={explanationDataNotes}
@@ -162,7 +167,7 @@ export function ReportSpendingSection({
           </View>
         }
       >
-        {calendarHeatmap.some(point => point.value !== 0 && point.timestamp !== undefined) ? (
+        {hasCalendarHeatmapData(calendarHeatmap) ? (
           <CalendarHeatmap
             data={calendarHeatmap}
             width={chartWidth}
