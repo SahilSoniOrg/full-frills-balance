@@ -2,13 +2,13 @@ import { KeyboardAwareScrollView } from '@/src/design-system/KeyboardAwareScroll
 import {
   Icon,
   AppButton,
-  AppIcon,
   AppInput,
   AppText,
   IconButton,
   IconName,
   PressScaleTouchable,
 } from '@/src/components/core';
+import { WorkplaceIconAdornment } from '@/src/components/workplace/WorkplaceIconAdornment';
 import { Typography } from '@/src/constants';
 import { Box, Stack } from '@/src/design-system';
 import { useTheme } from '@/src/hooks/use-theme';
@@ -75,17 +75,7 @@ export function WorkplaceBasicInfoStep({
                     { backgroundColor: theme.surfaceSecondary, borderColor: theme.border },
                   ]}
                 >
-                  <AppIcon name={icon} size={48} color={theme.primary} />
-                  <Box
-                    position="absolute"
-                    bottom={-4}
-                    right={-4}
-                    background="primary"
-                    borderRadius="full"
-                    padding="xs"
-                  >
-                    <AppIcon name={Icon.Edit} size={14} color={theme.surface} />
-                  </Box>
+                  <WorkplaceIconAdornment icon={icon} size="large" />
                 </PressScaleTouchable>
               </Stack>
             )}

@@ -1,13 +1,13 @@
-import { Icon, AppInput, AppIcon, AppText, PressScaleTouchable } from '@/src/components/core';
+import { AppInput, AppText, PressScaleTouchable } from '@/src/components/core';
+import { WorkplaceIconAdornment } from './WorkplaceIconAdornment';
 import { ModalActions } from '@/src/components/overlays/ModalActions';
 import { openAppearancePicker } from '@/src/components/overlays/appearancePickerSession';
 import { ModalSurface } from '@/src/components/overlays/ModalSurface';
-import { Size, Spacing } from '@/src/constants';
+import { Spacing } from '@/src/constants';
 import type { IconName } from '@/src/types/domainIcons';
 import { useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { Box, Stack } from '@/src/design-system';
-import { useTheme } from '@/src/hooks/use-theme';
 
 interface WorkplaceEditorModalProps {
   visible: boolean;
@@ -24,7 +24,6 @@ export function WorkplaceEditorModal({
   onClose,
   onSave,
 }: WorkplaceEditorModalProps) {
-  const { theme } = useTheme();
   const [pendingName, setPendingName] = useState(name);
   const [pendingIcon, setPendingIcon] = useState(icon);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
@@ -95,17 +94,7 @@ export function WorkplaceEditorModal({
               alignItems="center"
               justifyContent="center"
             >
-              <AppIcon name={pendingIcon} size={Size.xl} color="primary" />
-              <Box
-                position="absolute"
-                right={-Spacing.xs}
-                bottom={-Spacing.xs}
-                background="primary"
-                borderRadius="full"
-                padding="xs"
-              >
-                <AppIcon name={Icon.Edit} size={Size.xs} color={theme.surface} />
-              </Box>
+              <WorkplaceIconAdornment icon={pendingIcon} size="compact" />
             </Box>
             <AppText variant="caption" color="secondary">
               Change icon
