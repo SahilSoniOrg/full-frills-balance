@@ -1,5 +1,6 @@
 import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
 import { AppText, Icon, AppIcon } from '@/src/components/core';
+import { SectionLabel } from '@/src/components/shared/SectionLabel';
 import { Spacing } from '@/src/constants/design-tokens';
 import { getReadableColor } from '@/src/design-system/colorMath';
 import { useTheme } from '@/src/hooks/use-theme';
@@ -38,14 +39,7 @@ export function ScheduleField({
   return (
     <>
       {label ? (
-        <AppText
-          variant="caption"
-          weight="semibold"
-          color="secondary"
-          style={{ letterSpacing: 0.5, marginTop: Spacing.md }}
-        >
-          {label.toUpperCase()}
-        </AppText>
+        <SectionLabel label={label} marginTop="md" style={{ marginBottom: Spacing.none }} />
       ) : null}
       <PressScaleTouchable
         testID={testID}

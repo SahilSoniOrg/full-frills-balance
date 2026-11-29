@@ -2,6 +2,7 @@ import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
 import { AppInputField, AppText, Icon, AppIcon } from '@/src/components/core';
 import { ModalActions } from '@/src/components/overlays/ModalActions';
 import { ModalSurface } from '@/src/components/overlays/ModalSurface';
+import { SectionLabel } from '@/src/components/shared/SectionLabel';
 import { Size, Spacing } from '@/src/constants/design-tokens';
 import { getReadableColor } from '@/src/design-system/colorMath';
 import { useTheme } from '@/src/hooks/use-theme';
@@ -262,9 +263,11 @@ export function ScheduleSheet({
         ) : null}
         {draftPolicy.recurrenceDayKind === 'weekday' ? (
           <>
-            <AppText variant="caption" color="secondary" style={{ marginBottom: Spacing.xs }}>
-              {copy.daysSection.toUpperCase()}
-            </AppText>
+            <SectionLabel
+              label={copy.daysSection}
+              marginTop="none"
+              style={{ marginBottom: Spacing.xs }}
+            />
             <View style={{ flexDirection: 'row' }}>
               {weekdays.map((day, index) =>
                 chip(
@@ -284,9 +287,11 @@ export function ScheduleSheet({
         ) : null}
         {draftPolicy.usesRecurrenceMonth ? (
           <>
-            <AppText variant="caption" color="secondary" style={{ marginBottom: Spacing.xs }}>
-              {copy.monthsSection.toUpperCase()}
-            </AppText>
+            <SectionLabel
+              label={copy.monthsSection}
+              marginTop="none"
+              style={{ marginBottom: Spacing.xs }}
+            />
             <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
               {months.map((month, index) => (
                 <View key={month} style={{ width: '16.66%' }}>
@@ -303,13 +308,11 @@ export function ScheduleSheet({
         ) : null}
         {draftPolicy.recurrenceDayKind === 'monthDay' ? (
           <>
-            <AppText
-              variant="caption"
-              color="secondary"
-              style={{ marginTop: Spacing.md, marginBottom: Spacing.xs }}
-            >
-              {copy.daysSection.toUpperCase()}
-            </AppText>
+            <SectionLabel
+              label={copy.daysSection}
+              marginTop="md"
+              style={{ marginBottom: Spacing.xs }}
+            />
             <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
               {Array.from({ length: 31 }, (_, index) => index + 1).map(day => (
                 <View key={day} style={{ width: '14.285%' }}>
