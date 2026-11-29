@@ -1,6 +1,7 @@
 import { AccountInlineLabel } from '@/src/components/accounts/AccountInlineLabel';
 import { AppButton, AppText, ErrorStateView } from '@/src/components/core';
 import { MoneyText } from '@/src/components/shared/MoneyText';
+import { ProportionalBar } from '@/src/components/shared/ProportionalBar';
 import { ScreenSectionHeader } from '@/src/components/shared/ScreenSectionHeader';
 import { AppConfig, Shape, Spacing } from '@/src/constants';
 import { Stack, Inline } from '@/src/design-system';
@@ -103,16 +104,15 @@ export function BudgetSpendingInsights({
                       weight="semibold"
                     />
                   </Inline>
-                  <View
+                  <ProportionalBar
+                    width={width}
+                    trackColor={theme.surfaceSecondary}
+                    fillColor={theme.error}
+                    testID={`budget-category-share-${category.accountId}`}
                     accessibilityElementsHidden
                     importantForAccessibility="no-hide-descendants"
-                    style={[styles.shareTrack, { backgroundColor: theme.surfaceSecondary }]}
-                  >
-                    <View
-                      testID={`budget-category-share-${category.accountId}`}
-                      style={[styles.shareFill, { width, backgroundColor: theme.error }]}
-                    />
-                  </View>
+                    trackStyle={styles.shareTrack}
+                  />
                   {category.hasUnvaluedEntries ? (
                     <AppText variant="caption" color="warning">
                       {strings.incompleteCurrencyValuation}
@@ -157,6 +157,5 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
     flexShrink: 1,
   },
-  shareTrack: { height: 4, width: '100%', overflow: 'hidden', borderRadius: Shape.radius.full },
-  shareFill: { height: '100%', borderRadius: Shape.radius.full },
+  shareTrack: { width: '100%' },
 });

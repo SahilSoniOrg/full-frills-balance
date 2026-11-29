@@ -6,8 +6,9 @@ import {
   ListGroup,
   ListRow,
 } from '@/src/components/core';
+import { ProportionalBar } from '@/src/components/shared/ProportionalBar';
 import { ContextualExplanation } from '@/src/components/shared/ContextualExplanation';
-import { Shape, Size, Spacing } from '@/src/constants/design-tokens';
+import { Size, Spacing } from '@/src/constants/design-tokens';
 import { useTheme } from '@/src/hooks/use-theme';
 import type { ReportSection } from '@/src/services/reports-v2/types/result';
 import { useState } from 'react';
@@ -106,17 +107,12 @@ export function ReportsV2Breakdown({
               accessibilityLabel={`Open ${item.label} details`}
               accessibilityState={{ disabled: !interactive }}
               subtitle={
-                <View style={[styles.rowTrack, { backgroundColor: theme.surfaceSecondary }]}>
-                  <View
-                    style={[
-                      styles.rowFill,
-                      {
-                        width: `${Math.min(100, (Math.abs(value) / maximum) * 100)}%`,
-                        backgroundColor: value < 0 ? theme.error : theme.primary,
-                      },
-                    ]}
-                  />
-                </View>
+                <ProportionalBar
+                  width={`${Math.min(100, (Math.abs(value) / maximum) * 100)}%`}
+                  trackColor={theme.surfaceSecondary}
+                  fillColor={value < 0 ? theme.error : theme.primary}
+                  trackStyle={styles.rowTrack}
+                />
               }
               trailing={
                 <View style={styles.rowValue}>
@@ -169,12 +165,8 @@ const styles = StyleSheet.create({
   headerCopy: { flex: 1, gap: Spacing.xs },
   headingRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
   rowTrack: {
-    height: Spacing.xs,
-    borderRadius: Shape.radius.full,
-    overflow: 'hidden',
     marginTop: Spacing.sm,
   },
-  rowFill: { height: Spacing.xs, borderRadius: Shape.radius.full },
   showMoreButton: { alignSelf: 'center', marginVertical: Spacing.sm },
   rowValue: { alignItems: 'flex-end', minWidth: Size.fieldNarrow, gap: Spacing.xs },
 });

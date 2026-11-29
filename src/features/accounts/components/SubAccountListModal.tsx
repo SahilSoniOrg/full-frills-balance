@@ -1,5 +1,6 @@
 import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
 import { MoneyText } from '@/src/components/shared/MoneyText';
+import { ProportionalBar } from '@/src/components/shared/ProportionalBar';
 import { AppText, Icon, IconButton, IvyIcon, type IconName } from '@/src/components/core';
 import { BorderWidth, Opacity, Shape, Size, Spacing, Typography } from '@/src/constants';
 import { ModalSurface } from '@/src/components/overlays/ModalSurface';
@@ -283,11 +284,12 @@ const SubAccountTreeRow = memo(function SubAccountTreeRow({
             accessibilityElementsHidden
             testID={`sub-account-share-${account.id}`}
           >
-            <View style={[styles.shareTrack, { backgroundColor: trackColor }]}>
-              <View
-                style={[styles.shareFill, { width: `${share * 100}%`, backgroundColor: iconColor }]}
-              />
-            </View>
+            <ProportionalBar
+              width={`${share * 100}%`}
+              trackColor={trackColor}
+              fillColor={iconColor}
+              trackStyle={styles.shareTrack}
+            />
             <AppText variant="caption" color="secondary" tabular style={styles.sharePercent}>
               {formatShare(share)}
             </AppText>
@@ -515,16 +517,7 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
     marginLeft: NODE + Spacing.md,
   },
-  shareTrack: {
-    flex: 1,
-    height: Spacing.xs,
-    borderRadius: Shape.radius.full,
-    overflow: 'hidden',
-  },
-  shareFill: {
-    height: '100%',
-    borderRadius: Shape.radius.full,
-  },
+  shareTrack: { flex: 1 },
   sharePercent: {
     minWidth: Spacing.xxxl,
     textAlign: 'right',
