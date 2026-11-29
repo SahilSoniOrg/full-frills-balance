@@ -1,3 +1,4 @@
+import { ReportChartEmptyState } from './ReportChartEmptyState';
 import { useMoneyFormat } from '@/src/components/shared/moneyFormat';
 import { MoneyText } from '@/src/components/shared/MoneyText';
 import { SankeyChart } from '@/src/components/charts/SankeyChart';
@@ -91,9 +92,7 @@ export function MoneyFlowWidget({ sankeyData, currencyCode, chartWidth }: MoneyF
           </View>
         </>
       ) : (
-        <AppText variant="caption" color="secondary" style={styles.noData}>
-          {AppConfig.strings.reports.chartNoData}
-        </AppText>
+        <ReportChartEmptyState style={styles.noData} />
       )}
     </ReportChartCard>
   );

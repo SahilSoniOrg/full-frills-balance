@@ -1,16 +1,7 @@
-import { CalendarHeatmap } from '@/src/components/charts/CalendarHeatmap';
-import { HeatmapChart } from '@/src/components/charts/HeatmapChart';
-import { ReportChartCard } from '@/src/components/charts/ReportChartCard';
-import { AppText } from '@/src/components/core';
-import { ContextualExplanation } from '@/src/components/shared/ContextualExplanation';
 import { MoneyFlowWidget } from '@/src/components/reports/MoneyFlowWidget';
 import { reportChartWidth } from '@/src/components/reports/reportChartWidth';
-import {
-  hasCalendarHeatmapData,
-  hasSpendingHeatmapData,
-  reportHeatmapPresentation,
-} from '@/src/components/reports/heatmapPresentation';
-import { AppConfig } from '@/src/constants';
+import { reportHeatmapPresentation } from '@/src/components/reports/heatmapPresentation';
+import { ReportHeatmapCard } from '@/src/components/reports/ReportHeatmapCard';
 import { getEndOfDay } from '@/src/domain/calendar/dateRanges';
 import type {
   ReportTrendVisualization,
@@ -68,82 +59,42 @@ export function ReportsV2VisualizationCard({
 
   if (visualization.kind === 'HEATMAP' || visualization.kind === 'CALENDAR_HEATMAP') {
     const isCalendar = visualization.kind === 'CALENDAR_HEATMAP';
-    const presentation = isCalendar
-      ? reportHeatmapPresentation.calendar
-      : reportHeatmapPresentation.spending;
-    const title = presentation.title;
-    const hasData = isCalendar
-      ? hasCalendarHeatmapData(visualization.points)
-      : hasSpendingHeatmapData(visualization.points);
-
+    const kind = isCalendar ? 'calendar' : 'spending';
+    const title = reportHeatmapPresentation[kind].title;
+    const explanation = {
+      unit: context.currencyCode,
+      context: explanationContextItems(context),
+      dataNotes,
+      testID: `reports-v2-explain-${isCalendar ? 'calendar-heatmap' : 'spending-heatmap'}`,
+    };
     return (
-      <ReportChartCard
-        title={title}
-        headerContent={
-          <ContextualExplanation
-            title={title}
-            meaning={presentation.meaning}
-            interpretation={presentation.interpretation}
-            unit={context.currencyCode}
-            context={explanationContextItems(context)}
-            dataNotes={dataNotes}
-            testID={`reports-v2-explain-${isCalendar ? 'calendar-heatmap' : 'spending-heatmap'}`}
-          />
+      <ReportHeatmapCard
+        kind={kind}
+        points={visualization.points}
+        width={chartWidth}
+        currency={visualization.currencyCode}
+        explanation={explanation}
+        subtitle={
+          isCalendar ? 'Tap a nonzero cell to inspect transactions in that period.' : undefined
         }
-      >
-        {hasData ? (
-          isCalendar ? (
-            <CalendarHeatmap
-              data={visualization.points}
-              width={chartWidth}
-              currency={visualization.currencyCode}
-              onCellPress={
-                interactive
-                  ? point => {
-                      if (point.timestamp === undefined) return;
-                      const periodEnd = point.periodEndTimestamp ?? getEndOfDay(point.timestamp);
-                      onDrilldown({
-                        label: title,
-                        startDate: point.timestamp,
-                        endDate: periodEnd,
-                        flowClassifications: ['EXPENSE', 'REFUND'],
-                      });
-                    }
-                  : undefined
+        onCellPress={
+          interactive
+            ? point => {
+                if (!isCalendar) {
+                  onDrilldown({ label: title, journalIds: point.journalIds });
+                  return;
+                }
+                if (point.timestamp === undefined) return;
+                onDrilldown({
+                  label: title,
+                  startDate: point.timestamp,
+                  endDate: point.periodEndTimestamp ?? getEndOfDay(point.timestamp),
+                  flowClassifications: ['EXPENSE', 'REFUND'],
+                });
               }
-            />
-          ) : (
-            <HeatmapChart
-              data={visualization.points}
-              width={chartWidth}
-              currency={visualization.currencyCode}
-              onCellPress={
-                interactive
-                  ? point =>
-                      onDrilldown({
-                        label: title,
-                        journalIds: point.journalIds,
-                      })
-                  : undefined
-              }
-            />
-          )
-        ) : (
-          <AppText variant="caption" color="secondary">
-            {AppConfig.strings.reports.chartNoData}
-          </AppText>
-        )}
-        {!isCalendar && hasData ? (
-          <AppText variant="caption" color="secondary">
-            {AppConfig.strings.reports.heatmapSubtitle}
-          </AppText>
-        ) : null}
-        {isCalendar && hasData ? (
-          <AppText variant="caption" color="secondary">
-            Tap a nonzero cell to inspect transactions in that period.
-          </AppText>
-        ) : null}
-      </ReportChartCard>
+            : undefined
+        }
+      />
     );
   }
 

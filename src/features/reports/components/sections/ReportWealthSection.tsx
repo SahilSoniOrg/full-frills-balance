@@ -5,7 +5,7 @@ import { ContextualExplanation } from '@/src/components/shared/ContextualExplana
 import { AppConfig, REPORT_CHART_LAYOUT, Spacing } from '@/src/constants';
 import { ReportChartCard } from '@/src/components/charts/ReportChartCard';
 import { IncomeExpenseTooltipContent } from '@/src/features/reports/components/ReportTooltip';
-import { ReportNoData } from '@/src/features/reports/components/ReportNoData';
+import { ReportChartEmptyState } from '@/src/components/reports/ReportChartEmptyState';
 import { ReportWealthTabVm } from '@/src/features/reports/hooks/reportTabTypes';
 import { useTheme } from '@/src/hooks/use-theme';
 import { useCallback, useState } from 'react';
@@ -125,7 +125,7 @@ export function ReportWealthSection({
             />
           </View>
         ) : (
-          <ReportNoData />
+          <ReportChartEmptyState variant="centered" />
         )}
         <View style={styles.legendContainer}>
           <View style={styles.legendItem}>

@@ -1,19 +1,11 @@
-import { CalendarHeatmap } from '@/src/components/charts/CalendarHeatmap';
-import { HeatmapChart } from '@/src/components/charts/HeatmapChart';
-import { AppText } from '@/src/components/core';
-import { ContextualExplanation } from '@/src/components/shared/ContextualExplanation';
 import { AppConfig, Spacing } from '@/src/constants';
 import { BreakdownDonutCard } from '@/src/features/reports/components/BreakdownDonutCard';
 import { ReportChartCard } from '@/src/components/charts/ReportChartCard';
-import { ReportNoData } from '@/src/features/reports/components/ReportNoData';
-import {
-  hasCalendarHeatmapData,
-  hasSpendingHeatmapData,
-  reportHeatmapPresentation,
-} from '@/src/components/reports/heatmapPresentation';
+import { ReportChartEmptyState } from '@/src/components/reports/ReportChartEmptyState';
+import { ReportHeatmapCard } from '@/src/components/reports/ReportHeatmapCard';
 import { ReportSpendingTabVm } from '@/src/features/reports/hooks/reportTabTypes';
 import { formatDate } from '@/src/utils/dateFormatting';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 
 interface ReportSpendingSectionProps {
   vm: ReportSpendingTabVm;
@@ -72,7 +64,7 @@ export function ReportSpendingSection({
             currencyCode={targetCurrency}
           />
         ) : (
-          <ReportNoData />
+          <ReportChartEmptyState variant="centered" />
         )}
       </ReportChartCard>
 
@@ -93,7 +85,7 @@ export function ReportSpendingSection({
             currencyCode={targetCurrency}
           />
         ) : (
-          <ReportNoData />
+          <ReportChartEmptyState variant="centered" />
         )}
       </ReportChartCard>
 
@@ -114,80 +106,51 @@ export function ReportSpendingSection({
             currencyCode={targetCurrency}
           />
         ) : (
-          <ReportNoData />
+          <ReportChartEmptyState variant="centered" />
         )}
       </ReportChartCard>
 
-      <ReportChartCard
-        title={reportHeatmapPresentation.spending.title}
-        headerContent={
-          <View style={styles.explanationHeader}>
-            <ContextualExplanation
-              title={reportHeatmapPresentation.spending.title}
-              meaning={reportHeatmapPresentation.spending.meaning}
-              interpretation={reportHeatmapPresentation.spending.interpretation}
-              unit={targetCurrency}
-              context={explanationContext}
-              dataNotes={explanationDataNotes}
-              testID="report-spending-heatmap-explanation"
-            />
-          </View>
-        }
-      >
-        {hasSpendingHeatmapData(spendingHeatmap) ? (
-          <>
-            <HeatmapChart
-              data={spendingHeatmap}
-              width={chartWidth}
-              currency={targetCurrency}
-              onCellPress={vm.onHeatmapCellPress}
-            />
-            <AppText variant="caption" color="secondary" style={styles.chartSubtitle}>
-              {AppConfig.strings.reports.heatmapSubtitle}
-            </AppText>
-          </>
-        ) : (
-          <ReportNoData />
-        )}
-      </ReportChartCard>
+      <ReportHeatmapCard
+        kind="spending"
+        points={spendingHeatmap}
+        width={chartWidth}
+        currency={targetCurrency}
+        explanation={{
+          unit: targetCurrency,
+          context: explanationContext,
+          dataNotes: explanationDataNotes,
+          testID: 'report-spending-heatmap-explanation',
+        }}
+        explanationStyle={styles.explanationHeader}
+        subtitleStyle={styles.chartSubtitle}
+        emptyVariant="centered"
+        onCellPress={vm.onHeatmapCellPress}
+      />
 
-      <ReportChartCard
-        title={reportHeatmapPresentation.calendar.title}
-        headerContent={
-          <View style={styles.explanationHeader}>
-            <ContextualExplanation
-              title={reportHeatmapPresentation.calendar.title}
-              meaning={reportHeatmapPresentation.calendar.meaning}
-              interpretation={reportHeatmapPresentation.calendar.interpretation}
-              unit={targetCurrency}
-              context={explanationContext}
-              dataNotes={explanationDataNotes}
-              testID="report-activity-calendar-explanation"
-            />
-          </View>
-        }
-      >
-        {hasCalendarHeatmapData(calendarHeatmap) ? (
-          <CalendarHeatmap
-            data={calendarHeatmap}
-            width={chartWidth}
-            currency={targetCurrency}
-            onCellPress={point => {
-              if (point.timestamp !== undefined) {
-                const periodEnd = point.periodEndTimestamp;
-                const scopeLabel =
-                  periodEnd !== undefined &&
-                  new Date(point.timestamp).toDateString() !== new Date(periodEnd).toDateString()
-                    ? `Period: ${formatDate(point.timestamp)} – ${formatDate(periodEnd)}`
-                    : undefined;
-                vm.onViewTransactions(point.timestamp, periodEnd, scopeLabel);
-              }
-            }}
-          />
-        ) : (
-          <ReportNoData />
-        )}
-      </ReportChartCard>
+      <ReportHeatmapCard
+        kind="calendar"
+        points={calendarHeatmap}
+        width={chartWidth}
+        currency={targetCurrency}
+        explanation={{
+          unit: targetCurrency,
+          context: explanationContext,
+          dataNotes: explanationDataNotes,
+          testID: 'report-activity-calendar-explanation',
+        }}
+        explanationStyle={styles.explanationHeader}
+        emptyVariant="centered"
+        onCellPress={point => {
+          if (point.timestamp === undefined) return;
+          const periodEnd = point.periodEndTimestamp;
+          const scopeLabel =
+            periodEnd !== undefined &&
+            new Date(point.timestamp).toDateString() !== new Date(periodEnd).toDateString()
+              ? `Period: ${formatDate(point.timestamp)} – ${formatDate(periodEnd)}`
+              : undefined;
+          vm.onViewTransactions(point.timestamp, periodEnd, scopeLabel);
+        }}
+      />
     </>
   );
 }
