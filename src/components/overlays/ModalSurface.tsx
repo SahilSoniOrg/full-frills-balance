@@ -2,6 +2,7 @@ import { Icon, AppCard, AppText, IconButton } from '@/src/components/core';
 import { AppConfig, ChromeMotion, Shape, Spacing } from '@/src/constants';
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion';
 import { useTheme } from '@/src/hooks/use-theme';
+import { ModalBackdrop } from './ModalBackdrop';
 import { ModalHost } from './ModalHost';
 import { ModalActionsSurfaceContext } from './ModalActions';
 import { MotiView } from 'moti';
@@ -9,14 +10,23 @@ import React from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   StyleSheet,
   View,
   type StyleProp,
   type ViewStyle,
+  type KeyboardAvoidingViewProps,
 } from 'react-native';
 import { KeyboardAwareScrollView } from '@/src/design-system/KeyboardAwareScrollView';
 import { SafeAreaScope, useWindowSafeAreaLayout } from '@/src/design-system/SafeArea';
+
+const modalLayout = Platform.select<{
+  sheetMaxWidth: ViewStyle['maxWidth'];
+  keyboardBehavior?: KeyboardAvoidingViewProps['behavior'];
+}>({
+  web: { sheetMaxWidth: AppConfig.layout.popupModalMaxWidth },
+  ios: { sheetMaxWidth: '100%', keyboardBehavior: 'padding' },
+  default: { sheetMaxWidth: '100%' },
+});
 
 interface ModalSurfaceProps {
   visible: boolean;
@@ -168,9 +178,7 @@ export function ModalSurface({
   const Overlay = keyboardAvoiding ? KeyboardAvoidingView : View;
   const content = (
     <Overlay
-      {...(keyboardAvoiding
-        ? { behavior: Platform.OS === 'ios' ? ('padding' as const) : undefined }
-        : {})}
+      {...(keyboardAvoiding ? { behavior: modalLayout.keyboardBehavior } : {})}
       {...(!useNativeModal ? { accessibilityViewIsModal: visible, 'aria-modal': visible } : {})}
       style={[
         styles.overlay,
@@ -178,11 +186,9 @@ export function ModalSurface({
         { backgroundColor: theme.overlay },
       ]}
     >
-      <Pressable
-        style={StyleSheet.absoluteFill}
+      <ModalBackdrop
         onPress={onClose}
         testID={backdropTestID}
-        accessibilityRole="button"
         accessibilityLabel={accessibilityCloseLabel}
       />
       <SafeAreaScope window consumedEdges={isBottomSheet ? ['bottom'] : []}>
@@ -198,6 +204,7 @@ export function ModalSurface({
       visible={visible}
       useNativeModal={useNativeModal}
       transparent
+      dialogTitle={title}
       animationType={reduceMotion ? 'none' : animationType}
       onRequestClose={onRequestClose ?? onClose}
       onDismiss={onDismiss}
@@ -228,7 +235,7 @@ const styles = StyleSheet.create({
   },
   modalContainerBottomSheet: {
     width: '100%',
-    maxWidth: '100%',
+    maxWidth: modalLayout.sheetMaxWidth,
     flexShrink: 1,
   },
   modalCard: {

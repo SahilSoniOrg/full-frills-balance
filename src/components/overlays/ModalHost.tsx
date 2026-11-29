@@ -1,10 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { BackHandler, Modal, Platform, StyleSheet, View, type ModalProps } from 'react-native';
-
-type ModalHostProps = ModalProps & {
-  visible: boolean;
-  useNativeModal?: boolean;
-};
+import { BackHandler, Modal, Platform, StyleSheet, View } from 'react-native';
+import type { ModalHostProps } from './ModalHost.types';
 
 /** Reports dismissal once the host can present another surface. */
 export function ModalHost({
@@ -12,11 +8,12 @@ export function ModalHost({
   useNativeModal = true,
   onDismiss,
   onRequestClose,
+  dialogTitle: _dialogTitle,
   animationType,
   children,
   ...props
 }: ModalHostProps) {
-  const nativeDismiss = useNativeModal && (Platform.OS === 'ios' || Platform.OS === 'web');
+  const nativeDismiss = useNativeModal && Platform.OS === 'ios';
   const wasVisible = useRef(false);
   useEffect(() => {
     const closed = wasVisible.current && !visible;
@@ -25,16 +22,20 @@ export function ModalHost({
   }, [visible, nativeDismiss, onDismiss]);
 
   useEffect(() => {
-    if (!visible || useNativeModal || !onRequestClose || Platform.OS === 'web') return;
+    if (!visible || useNativeModal || !onRequestClose) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      (onRequestClose as () => void)();
+      onRequestClose();
       return true;
     });
     return () => subscription.remove();
   }, [visible, useNativeModal, onRequestClose]);
 
   if (!useNativeModal) {
-    return visible ? <View style={styles.inline}>{children}</View> : null;
+    return visible ? (
+      <View style={styles.inline} accessibilityViewIsModal>
+        {children}
+      </View>
+    ) : null;
   }
 
   return (
