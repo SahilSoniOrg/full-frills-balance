@@ -1,4 +1,5 @@
 import { AppButton, AppIcon, AppText, FilterChipButton } from '@/src/components/core';
+import { CenteredHeading } from '@/src/components/shared/CenteredHeading';
 import { Size, Spacing } from '@/src/constants';
 import { ONBOARDING_STRINGS as copy } from '@/src/constants/copy/domains/onboardingStrings';
 import { Box, Stack, usePageKeyboard } from '@/src/design-system';
@@ -86,21 +87,13 @@ export function ConversationStep({
     </Stack>
   );
   const heading = title ? (
-    <Stack gap="sm" align="center">
-      <AppText
+    <Stack gap="sm" align="center" style={styles.fullWidth}>
+      <CenteredHeading
         variant="xl"
-        align="center"
-        adjustsFontSizeToFit
-        minimumFontScale={0.75}
-        style={styles.fullWidth}
-      >
-        {title}
-      </AppText>
-      {subtitle ? (
-        <AppText variant="body" color="secondary" align="center" style={styles.fullWidth}>
-          {subtitle}
-        </AppText>
-      ) : null}
+        title={title}
+        subtitle={subtitle}
+        titleStyle={styles.fullWidthTitle}
+      />
     </Stack>
   ) : null;
 
@@ -328,6 +321,9 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.xxl,
   },
   fullWidth: {
+    width: '100%',
+  },
+  fullWidthTitle: {
     width: '100%',
   },
 });

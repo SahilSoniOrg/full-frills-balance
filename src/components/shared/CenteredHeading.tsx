@@ -11,14 +11,16 @@ export function CenteredHeading({
   titleStyle,
   subtitleStyle,
 }: {
-  variant?: 'standard' | 'hero';
+  variant?: 'standard' | 'xl' | 'hero';
   eyebrow?: string;
   title: string;
-  subtitle: string;
+  subtitle?: string;
   eyebrowTestID?: string;
   titleStyle?: StyleProp<TextStyle>;
   subtitleStyle?: StyleProp<TextStyle>;
 }) {
+  const titleVariant = variant === 'hero' ? 'hero' : variant === 'xl' ? 'xl' : 'title';
+
   return (
     <>
       {eyebrow !== undefined ? (
@@ -33,18 +35,22 @@ export function CenteredHeading({
         </AppText>
       ) : null}
       <AppText
-        variant={variant === 'hero' ? 'hero' : 'title'}
+        variant={titleVariant}
+        adjustsFontSizeToFit={variant === 'xl'}
+        minimumFontScale={variant === 'xl' ? 0.75 : undefined}
         style={[styles.centered, variant === 'hero' && styles.heroTitle, titleStyle]}
       >
         {title}
       </AppText>
-      <AppText
-        variant="body"
-        color="secondary"
-        style={[styles.centered, variant === 'hero' && styles.heroSubtitle, subtitleStyle]}
-      >
-        {subtitle}
-      </AppText>
+      {subtitle !== undefined ? (
+        <AppText
+          variant="body"
+          color="secondary"
+          style={[styles.centered, variant === 'hero' && styles.heroSubtitle, subtitleStyle]}
+        >
+          {subtitle}
+        </AppText>
+      ) : null}
     </>
   );
 }

@@ -1,4 +1,5 @@
 import { Icon, AppButton, AppCard, AppIcon, AppText } from '@/src/components/core';
+import { CenteredHeading } from '@/src/components/shared/CenteredHeading';
 import { Shape, Size, Spacing } from '@/src/constants';
 import { Box, Stack } from '@/src/design-system';
 import { useTheme } from '@/src/hooks/use-theme';
@@ -62,14 +63,16 @@ export function RestoreSummarySlice({
               <View style={[styles.successMark, { backgroundColor: theme.success + '22' }]}>
                 <AppIcon name={Icon.Check} size={Size.iconMd} color={theme.success} />
               </View>
-              <AppText variant="heading" align="center" style={styles.completeTitle}>
-                Restore is ready
-              </AppText>
-              <AppText variant="body" color="secondary" align="center" style={styles.completeText}>
-                {views.length === 1
-                  ? `${views[0]?.name} is validated and ready to restore.`
-                  : `${views.length} workplaces are validated and ready to restore.`}
-              </AppText>
+              <CenteredHeading
+                title="Restore is ready"
+                subtitle={
+                  views.length === 1
+                    ? `${views[0]?.name} is validated and ready to restore.`
+                    : `${views.length} workplaces are validated and ready to restore.`
+                }
+                titleStyle={styles.completeTitle}
+                subtitleStyle={styles.completeText}
+              />
               <Stack gap="sm">
                 {views.map((item, index) => (
                   <View
