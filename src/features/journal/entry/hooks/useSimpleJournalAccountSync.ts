@@ -20,6 +20,7 @@ interface UseSimpleJournalAccountSyncProps {
   sourceId: AccountId;
   destinationId: AccountId;
   transactionAccounts: AccountFields[];
+  useLastUsedAccounts: boolean;
 }
 
 /** Keeps guided account defaults and line metadata aligned with the account list. */
@@ -30,12 +31,13 @@ export function useSimpleJournalAccountSync({
   sourceId,
   destinationId,
   transactionAccounts,
+  useLastUsedAccounts,
 }: UseSimpleJournalAccountSyncProps): void {
   const journalNav = preferences.journalNav;
   const initializedTabTypesRef = useRef<Set<TabType>>(new Set());
 
   useEffect(() => {
-    if (!editor.isGuidedMode || editor.isEdit) return;
+    if (!useLastUsedAccounts || !editor.isGuidedMode || editor.isEdit) return;
     if (transactionAccounts.length === 0) return;
     if (initializedTabTypesRef.current.has(type)) return;
 
@@ -78,7 +80,16 @@ export function useSimpleJournalAccountSync({
         return line;
       }),
     );
-  }, [type, transactionAccounts, destinationId, sourceId, accounts, editor, journalNav]);
+  }, [
+    type,
+    transactionAccounts,
+    destinationId,
+    sourceId,
+    accounts,
+    editor,
+    journalNav,
+    useLastUsedAccounts,
+  ]);
 
   useEffect(() => {
     if (accounts.length === 0) return;

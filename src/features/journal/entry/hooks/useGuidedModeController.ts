@@ -11,6 +11,7 @@ type GuidedModeControllerOptions = {
   accounts: AccountFields[];
   editor: ReturnType<typeof useJournalEditor>;
   guidedAutopilot: boolean;
+  skipLastUsedTransferAccounts: boolean;
   onSelectAccountRequest: (
     lineId: string,
     options?: JournalEntryAccountPickerRequestOptions,
@@ -22,6 +23,7 @@ export function useGuidedModeController({
   accounts,
   editor,
   guidedAutopilot,
+  skipLastUsedTransferAccounts,
   onSelectAccountRequest,
 }: GuidedModeControllerOptions) {
   const { getLineIdByRole } = editor;
@@ -36,6 +38,7 @@ export function useGuidedModeController({
   const simpleEditor = useSimpleJournalEditor({
     accounts,
     editor,
+    skipLastUsedTransferAccounts,
     onSelectAccountRequest: requestAccountForRole,
   });
   const { precision } = useCurrencyPrecision(simpleEditor.displayCurrency);

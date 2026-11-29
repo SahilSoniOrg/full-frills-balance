@@ -18,6 +18,7 @@ import {
   resolveJournalEntryHeaderTitle,
 } from '@/src/features/journal/entry/journalEntryPresentation';
 import { useJournalEntryModeState } from '@/src/features/journal/entry/hooks/useJournalEntryModeState';
+import { usePeopleTransferSeed } from '@/src/features/journal/entry/hooks/usePeopleTransferSeed';
 import {
   createJournalDraftFingerprint,
   useJournalEntryLeaveGuard,
@@ -33,17 +34,15 @@ import {
   useJournalSuggestions,
 } from '@/src/features/journal/hooks/useJournalSuggestions';
 import { AccountId, WorkplaceId } from '@/src/types/ids';
-import { AccountType, JournalStatus, TransactionType } from '@/src/types/enums';
+import { JournalStatus, TransactionType } from '@/src/types/enums';
 import { SPLIT_SOURCE_LINE_ID } from '@/src/services/journal/splitJournalHelpers';
 import { useBoundWorkplaceSaveGate } from '@/src/navigation/boundWorkplace';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { useInboxSourceRecords } from '@/src/features/journal/entry/hooks/useInboxSourceRecords';
 import { createPersonWithReceivable, peopleReadService } from '@/src/services/people';
 import { classifyPersonDebtPosting } from '@/src/domain/people';
-import { logger } from '@/src/services/observability/logger';
 import type { PersonPickerGroup } from '@/src/components/account-selection/personAccountGrouping';
 import type { SplitParticipant } from '@/src/features/journal/entry/components/SplitPeopleParticipantsBar';
-import { lineAccountPatch } from '@/src/services/journal/journalEditorHelpers';
 import type { OpenItemId, PersonId } from '@/src/types/ids';
 import { useObservable } from '@/src/hooks/useObservable';
 import { useLocalSearchParams } from 'expo-router';
@@ -99,6 +98,7 @@ export interface JournalEntryShell {
   people: SplitParticipant[];
   peopleGroups: PersonPickerGroup[];
   initialPersonId?: PersonId;
+  isPeopleTransfer: boolean;
   initialOpenItemId?: OpenItemId;
   onQuickAddPerson: (name: string, currencyCode?: string) => Promise<AccountId>;
   onTransferOpenItemPlanChange: (
@@ -161,7 +161,6 @@ export function useJournalEntryShell(): JournalEntryShell {
 
   const leaveAfterSaveRef = useRef<() => void>(() => AppNavigation.back());
   const saveLeaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const transferSeededRef = useRef(false);
   const getRepaymentAllocationRef = useRef<
     () => import('@/src/types/journalWrite').JournalRepaymentAllocation | undefined
   >(() => undefined);
@@ -213,7 +212,7 @@ export function useJournalEntryShell(): JournalEntryShell {
     onSuccess,
   });
   const { editor, splitState } = session;
-  const { lines, updateLines } = editor;
+  const { lines } = editor;
 
   const inboxItems = useInboxSourceRecords({
     workplaceId,
@@ -260,64 +259,17 @@ export function useJournalEntryShell(): JournalEntryShell {
     };
   }, [activeMode, editor.savedStatus, editor.transactionType, lines, accounts, peopleGroups]);
 
-  useEffect(() => {
-    if (
-      transferSeededRef.current ||
-      seed.journalId ||
-      seed.type !== 'transfer' ||
-      !seed.personId ||
-      !accounts.length ||
-      !peopleGroups.length
-    )
-      return;
-    transferSeededRef.current = true;
-    void peopleReadService
-      .getPersonDetail(workplaceId, seed.personId, workplaceCurrency)
-      .then(detail => {
-        if (!detail) return;
-        const linked = detail.linkedAccounts;
-        const item = seed.openItemId
-          ? detail.openItems.find(row => row.item.id === seed.openItemId)
-          : undefined;
-        const personAccount =
-          (item && accounts.find(account => account.id === item.item.accountId)) ||
-          linked.find(
-            entry =>
-              (entry.account.accountType === AccountType.ASSET ||
-                entry.account.accountType === AccountType.LIABILITY) &&
-              entry.unassignedState.ledgerBalanceInNormalDirection > 0,
-          )?.account ||
-          linked.find(entry => entry.account.accountType === AccountType.ASSET)?.account ||
-          linked.find(entry => entry.account.accountType === AccountType.LIABILITY)?.account;
-        if (!personAccount) return;
-        // Seed only the person leg; leave the cash/bank counterparty empty for the user.
-        const personAsSource = personAccount.accountType === AccountType.ASSET;
-        const personLineType = personAsSource ? TransactionType.CREDIT : TransactionType.DEBIT;
-        const personLine = lines.find(line => line.transactionType === personLineType);
-        if (!personLine) return;
-        updateLines({
-          [personLine.id]: {
-            ...lineAccountPatch(personAccount.id, personAccount, personAccount.accountType),
-            ...(item && !seed.amount && item.remainder > 0
-              ? { amount: String(item.remainder) }
-              : {}),
-          },
-        });
-      })
-      .catch(error => logger.warn('Could not load People transfer details', { error }));
-  }, [
-    accounts,
-    lines,
-    updateLines,
-    peopleGroups,
-    seed.amount,
-    seed.journalId,
-    seed.openItemId,
-    seed.personId,
-    seed.type,
-    workplaceCurrency,
+  const isPeopleTransfer =
+    seed.type === 'transfer' && !!seed.personId && !editor.isEdit && !editor.isCopy;
+  usePeopleTransferSeed({
     workplaceId,
-  ]);
+    workplaceCurrency,
+    personId: isPeopleTransfer && editor.transactionType === 'transfer' ? seed.personId : undefined,
+    openItemId: seed.openItemId,
+    amount: seed.amount,
+    accounts,
+    setLines: editor.setLines,
+  });
 
   const {
     batchEditor,
@@ -428,6 +380,7 @@ export function useJournalEntryShell(): JournalEntryShell {
     people,
     peopleGroups,
     initialPersonId: seed.personId,
+    isPeopleTransfer,
     initialOpenItemId: seed.openItemId,
     onQuickAddPerson,
     onTransferOpenItemPlanChange,

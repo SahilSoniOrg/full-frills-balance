@@ -24,6 +24,7 @@ export type SimpleModePanelProps = Pick<
 > & {
   meta: JournalMetaCardProps;
   peopleGroups?: readonly PersonPickerGroup[];
+  skipLastUsedTransferAccounts: boolean;
   /** Controlled by the screen because JournalMetaCard owns the voice trigger. */
   voiceModalVisible: boolean;
   onVoiceModalVisibleChange: (visible: boolean) => void;
@@ -51,6 +52,7 @@ export function SimpleModePanel({
   workplaceId,
   workplaceCurrency,
   peopleGroups,
+  skipLastUsedTransferAccounts,
   voiceModalVisible,
   onVoiceModalVisibleChange,
   meta,
@@ -67,6 +69,7 @@ export function SimpleModePanel({
       accounts,
       editor,
       guidedAutopilot,
+      skipLastUsedTransferAccounts,
       onSelectAccountRequest,
     });
   const activeColor = resolveSimpleTypeAccentColor(simpleEditor.type, theme);

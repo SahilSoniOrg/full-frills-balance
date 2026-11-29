@@ -32,6 +32,7 @@ import { useSimpleJournalAccountSync } from './useSimpleJournalAccountSync';
 
 export interface UseSimpleJournalEditorProps {
   accounts: AccountFields[];
+  skipLastUsedTransferAccounts?: boolean;
   editor: Pick<
     ReturnType<typeof useJournalEditor>,
     | 'isEdit'
@@ -73,6 +74,7 @@ function sideForRole(role: AccountRole): TransactionType {
 export function useSimpleJournalEditor({
   accounts,
   editor,
+  skipLastUsedTransferAccounts,
   onSelectAccountRequest,
 }: UseSimpleJournalEditorProps) {
   const { defaultCurrencyCode: defaultWorkplaceCurrency } = useWorkplace();
@@ -137,6 +139,7 @@ export function useSimpleJournalEditor({
     sourceId,
     destinationId,
     transactionAccounts,
+    useLastUsedAccounts: !(skipLastUsedTransferAccounts && type === 'transfer'),
   });
 
   const sourceAccount = useMemo(() => accounts.find(a => a.id === sourceId), [accounts, sourceId]);

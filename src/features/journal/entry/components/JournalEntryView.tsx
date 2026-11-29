@@ -384,6 +384,7 @@ export function JournalEntryView(props: JournalEntryShell) {
             workplaceCurrency={valuationCurrency}
             workplaceId={workplaceId}
             peopleGroups={peopleGroups}
+            skipLastUsedTransferAccounts={props.isPeopleTransfer}
             initialOpenItemId={initialOpenItemId}
             onCreatePersonRequest={openPersonCreation}
             onTransferOpenItemPlanChange={onTransferOpenItemPlanChange}
