@@ -26,6 +26,8 @@ export function AppLockInterceptor({ children }: { children: React.ReactNode }) 
   // This allows normal user screenshots inside the app without compromising
   // switcher security (black screen).
   useEffect(() => {
+    if (Platform.OS === 'web') return;
+
     const applyPrivacy = async () => {
       try {
         if (isAppCurrentlyLocked) {
