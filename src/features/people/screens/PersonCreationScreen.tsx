@@ -1,7 +1,7 @@
+import { AppearanceEditBadge } from '@/src/components/shared/AppearanceEditBadge';
 import {
   AppButton,
   AppCard,
-  AppIcon,
   AppInputField,
   type AppInputFieldProps,
   AppText,
@@ -19,7 +19,7 @@ import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
 import { CurrencyPickerSheet } from '@/src/components/shared/CurrencyPickerSheet';
 import { EntityFormScreen } from '@/src/components/forms/EntityFormScreen';
 import { FormRow, UnderlineNameField } from '@/src/components/forms';
-import { Shape, Size, Spacing, Typography } from '@/src/constants';
+import { Size, Spacing, Typography } from '@/src/constants';
 import { Inline, Stack } from '@/src/design-system';
 import { usePersonCreationViewModel } from '@/src/features/people/hooks/usePersonCreationViewModel';
 import type { IconName } from '@/src/types/domainIcons';
@@ -128,14 +128,7 @@ export function PersonCreationScreen() {
                       color={vm.color || undefined}
                       size={76}
                     />
-                    <View
-                      style={[
-                        styles.avatarBadge,
-                        { backgroundColor: vm.theme.surface, borderColor: vm.theme.border },
-                      ]}
-                    >
-                      <AppIcon name={Icon.Edit} size={Size.xs} color={vm.theme.primary} />
-                    </View>
+                    <AppearanceEditBadge size="person" />
                   </View>
                 </PressScaleTouchable>
 
@@ -364,17 +357,6 @@ const styles = StyleSheet.create({
   },
   avatarTrigger: {
     position: 'relative',
-  },
-  avatarBadge: {
-    position: 'absolute',
-    right: -2,
-    bottom: -2,
-    width: 24,
-    height: 24,
-    borderRadius: Shape.radius.full,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   nameField: {
     width: '100%',

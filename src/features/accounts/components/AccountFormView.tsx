@@ -1,3 +1,4 @@
+import { AppearanceEditBadge } from '@/src/components/shared/AppearanceEditBadge';
 import {
   AppCard,
   AppIcon,
@@ -92,14 +93,7 @@ export function AccountFormView(vm: AccountFormViewModel & { chrome: ScreenNavCh
             testID={`${entity}-appearance`}
           >
             <AppIcon name={vm.selectedIcon} size={Size.iconMd} color={accentColor} />
-            <View
-              style={[
-                styles.appearanceEdit,
-                { backgroundColor: theme.surface, borderColor: theme.border },
-              ]}
-            >
-              <AppIcon name={Icon.Edit} size={Size.xxs} color={theme.textSecondary} />
-            </View>
+            <AppearanceEditBadge size="account" />
           </PressScaleTouchable>
           <View style={styles.nameInput}>
             <UnderlineNameField
@@ -314,17 +308,6 @@ const styles = StyleSheet.create({
     width: Size.touchTargetLg,
     height: Size.touchTargetLg,
     borderRadius: Shape.radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  appearanceEdit: {
-    position: 'absolute',
-    right: -Spacing.xs,
-    bottom: -Spacing.xs,
-    width: Size.iconSm,
-    height: Size.iconSm,
-    borderRadius: Shape.radius.full,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
