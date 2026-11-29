@@ -32,8 +32,8 @@ describe('Budgets and Safe to Spend', () => {
     await element(by.id('account-picker-apply-selection')).tap();
     await scrollToId('budget-spending-history-chart');
     await expect(element(by.id('budget-spending-history-chart'))).toBeVisible();
-    await scrollToId('budget-set-aside-from');
-    await expect(element(by.id('budget-set-aside-from'))).toBeVisible();
+    await tapByText('Set aside from');
+    await expect(element(by.id('account-picker-modal-content'))).toBeVisible();
   });
 
   it('explains projected gap in Safe to Spend info', async () => {

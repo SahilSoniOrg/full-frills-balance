@@ -10,7 +10,7 @@ import {
 } from '../../screens';
 import { LONG_TIMEOUT_MS } from '../../constants/timeouts';
 import { assertVisibleById, assertTextVisible } from '../assertions';
-import { tapById, tapByLabel, typeById } from './elementActions';
+import { tapById, tapByLabel, tapByText, typeById } from './elementActions';
 
 export async function assertAccountNameOnList(
   name: string,
@@ -105,8 +105,27 @@ export async function openSafeToSpendExplanation(options?: {
   if (!options?.fromDashboard) {
     await openDashboardTab();
   }
-  await tapByLabel('Open safe-to-spend calculation info');
-  await assertTextVisible('How Safe to Spend Works');
+  const infoButton = element(by.label('Open safe-to-spend calculation info'));
+  await waitFor(infoButton).toBeVisible().withTimeout(LONG_TIMEOUT_MS);
+
+  // The dashboard shell appears before the live Safe to Spend read model is ready.
+  // Its info action is deliberately disabled until those details can be explained.
+  const deadline = Date.now() + LONG_TIMEOUT_MS;
+  let isEnabled = false;
+  while (Date.now() < deadline) {
+    const attributes = await infoButton.getAttributes();
+    isEnabled =
+      'elements' in attributes
+        ? attributes.elements.some(item => item.enabled)
+        : attributes.enabled;
+    if (isEnabled) break;
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  if (!isEnabled) {
+    throw new Error('Safe to Spend info stayed disabled after dashboard details loaded');
+  }
+
+  await infoButton.tap();
   await assertVisibleById(SAFE_TO_SPEND_PROJECTED_GAP_COPY, LONG_TIMEOUT_MS);
 }
 
@@ -127,7 +146,7 @@ export async function createPlannedPayment(name: string, amount: string): Promis
   await tapById(plannedPayments.fromAccount);
   await tapByLabel(/^Checking Account/);
   await tapById(plannedPayments.toAccount);
-  await tapByLabel(/^Landlord/);
+  await tapByText('Landlord');
   await tapById(plannedPayments.schedule);
   await tapById(plannedPayments.scheduleDay(5));
   await tapById('schedule-sheet-done');

@@ -1,7 +1,7 @@
 import { device, element, by, expect } from 'detox';
 import { assertTextVisible, assertVisibleById } from '../../actions/assertions';
 import { launchOnboardedApp } from '../../actions/launch';
-import { scrollToId, tapById } from '../../actions/mobile/elementActions';
+import { tapById, tapByText } from '../../actions/mobile/elementActions';
 import { openSettingsFromDrawer } from '../../actions/mobile/flows';
 import { E2E_DEFAULT_WORKPLACE_LABEL } from '@/src/testing/e2eConstants';
 
@@ -51,15 +51,10 @@ describe('Settings navigation', () => {
     await expect(element(by.id('header-workplace-switcher'))).not.toBeVisible();
   });
 
-  it.each(settingsDestinations)('opens %s', async (testID, title) => {
+  it.each(settingsDestinations)('opens %s', async (testId, title) => {
     await launchOnboardedApp({ seedProfile: 'onboarded' });
     await openSettingsFromDrawer();
-    try {
-      await tapById(testID);
-    } catch {
-      await scrollToId(testID);
-      await tapById(testID);
-    }
+    await tapById(testId);
     await assertTextVisible(title, 30000);
     await assertVisibleById('nav-back-button', 30000);
   });
@@ -103,12 +98,12 @@ describe('Settings navigation', () => {
     await assertVisibleById('settings-sts-chart-toggle', 30000);
   });
 
-  it('shows an explicit Create Workplace action', async () => {
+  it('keeps Current Workplace settings focused on the active workplace', async () => {
     await launchOnboardedApp({ seedProfile: 'onboarded' });
     await openSettingsFromDrawer();
-    await tapById('settings-current-workplace');
-    await tapById('current-workplace-workplaces');
-    await assertVisibleById('create-workplace', 30000);
+    await tapByText('Workplace settings');
+    await assertTextVisible(E2E_DEFAULT_WORKPLACE_LABEL, 30000);
+    await assertTextVisible('Delete workplace', 30000);
   });
 
   it('offers Create Workplace from the navigation drawer switcher', async () => {
@@ -116,6 +111,7 @@ describe('Settings navigation', () => {
     await tapById('primary-navigation-header-trigger');
     await tapById('navigation-drawer-workplace-trigger');
     await tapById('navigation-drawer-create-workplace');
-    await assertVisibleById('workplace-name-input', 30000);
+    // add_workplace cash-clarity starts at currency (welcome/name is first-run only).
+    await assertTextVisible('Choose your main currency', 30000);
   });
 });

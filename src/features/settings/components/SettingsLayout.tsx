@@ -64,6 +64,7 @@ export function SettingsLayout({
         scrollable={scrollable}
         edges={edges}
         scrollViewProps={{
+          testID: 'settings-scroll',
           ...scrollViewProps,
           onScroll: event => {
             scrollOffsetRef.current = event.nativeEvent.contentOffset.y;

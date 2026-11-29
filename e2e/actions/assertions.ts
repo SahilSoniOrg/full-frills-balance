@@ -2,6 +2,9 @@ import { element, by, expect, waitFor } from 'detox';
 import { DEFAULT_TIMEOUT_MS } from '../constants/timeouts';
 
 const SCROLL_VIEW_MATCHERS = [
+  by.id('settings-scroll'),
+  by.id('page-scroll'),
+  by.id('navigation-drawer-scroll'),
   by.type('scrollview'),
   by.type('UIScrollView'),
   by.type('RCTScrollView'),
@@ -14,7 +17,7 @@ function isAmbiguousMatch(error: unknown): boolean {
 }
 
 async function scrollUntilTextVisible(
-  target: ReturnType<typeof element>,
+  target: Parameters<typeof waitFor>[0],
   direction: 'up' | 'down' = 'down',
 ): Promise<void> {
   for (const scrollMatcher of SCROLL_VIEW_MATCHERS) {
@@ -22,7 +25,7 @@ async function scrollUntilTextVisible(
       await waitFor(target).toBeVisible().whileElement(scrollMatcher).scroll(250, direction);
       return;
     } catch {
-      // try next scroll container type (RN old/new arch)
+      // This container is absent, ambiguous, or hit its edge before revealing the target.
     }
   }
 }
