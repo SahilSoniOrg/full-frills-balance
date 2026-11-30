@@ -9,7 +9,21 @@ export interface PersonPickerGroup {
   personId: string;
   personName: string;
   archived?: boolean;
+  defaultCurrencyCode?: string | null;
   accountIds: readonly AccountId[];
+}
+
+/** Restrict person-linked accounts without hiding the user's own accounts. */
+export function filterPersonAccountsByType<T extends AccountFields | PlainAccount>(
+  accounts: readonly T[],
+  peopleGroups: readonly PersonPickerGroup[] | undefined,
+  requiredType: AccountType | undefined,
+): T[] {
+  if (!requiredType || !peopleGroups?.length) return [...accounts];
+  const personAccountIds = new Set(peopleGroups.flatMap(group => group.accountIds));
+  return accounts.filter(
+    account => !personAccountIds.has(account.id) || account.accountType === requiredType,
+  );
 }
 
 const PERSON_ACCOUNT_PRIORITY: AccountType[] = [
@@ -27,9 +41,7 @@ export function formatPersonPickerLabel(
   if (!peopleGroups || peopleGroups.length === 0) return undefined;
   const person = peopleGroups.find(group => group.accountIds.includes(account.id));
   if (!person) return undefined;
-  return person.accountIds.length > 1
-    ? `${person.personName} · ${person.accountIds.length}`
-    : person.personName;
+  return person.personName;
 }
 
 export function formatPersonAccountRoleLabel(
@@ -51,7 +63,7 @@ export function formatPersonAccountRoleLabel(
               ? 'Settled balance'
               : undefined;
   if (!person || !role) return account.name;
-  return `${role} · ${account.currencyCode} · ${account.name}`;
+  return `${role} · ${account.currencyCode}`;
 }
 
 export function pickPersonRepresentativeAccount<T extends AccountFields | PlainAccount>(

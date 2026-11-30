@@ -1,6 +1,7 @@
 import { AccountListRow } from '@/src/components/accounts/AccountListRow';
 import { ListGroup } from '@/src/components/core';
 import { ModalSurface } from '@/src/components/overlays/ModalSurface';
+import { AppConfig } from '@/src/constants';
 import type { AccountId } from '@/src/types/ids';
 import type { AccountFields, PlainAccount } from '@/src/types/plainDtos';
 import { formatPersonAccountRoleLabel, type PersonPickerGroup } from './personAccountGrouping';
@@ -28,25 +29,32 @@ export function PersonAccountChooserModal({
   return (
     <ModalSurface
       visible={visible}
-      title={`Choose account for ${personName}`}
+      title={AppConfig.strings.accounts.picker.choosePersonAccount(personName)}
       onClose={onClose}
       position="bottomSheet"
       fixedHeight={false}
       contentTestID="person-account-chooser-modal"
     >
       <ListGroup>
-        {accounts.map(account => (
-          <AccountListRow
-            key={account.id}
-            item={{
-              ...account,
-              name: formatPersonAccountRoleLabel(account, peopleGroups),
-            }}
-            isSelected={selectedId === account.id}
-            onPress={onSelect}
-            testID={`person-account-chooser-${account.id}`}
-          />
-        ))}
+        {accounts.map(account => {
+          const label = formatPersonAccountRoleLabel(account, peopleGroups);
+          const ambiguous = accounts.some(
+            other =>
+              other.id !== account.id && formatPersonAccountRoleLabel(other, peopleGroups) === label,
+          );
+          return (
+            <AccountListRow
+              key={account.id}
+              item={{
+                ...account,
+                name: ambiguous ? `${label} · ${account.name}` : label,
+              }}
+              isSelected={selectedId === account.id}
+              onPress={onSelect}
+              testID={`person-account-chooser-${account.id}`}
+            />
+          );
+        })}
       </ListGroup>
     </ModalSurface>
   );

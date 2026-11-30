@@ -2,12 +2,13 @@ import { AccountPickerPill } from './AccountPickerList';
 import { ColoredDot } from '@/src/components/core/ColoredDot';
 import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
 import { NewPersonActionPill } from './NewPersonActionPill';
+import { AppIcon, AppText, Icon, PressScaleTouchable } from '@/src/components/core';
 import {
   formatPersonPickerLabel,
   isPersonPickerSelection,
   type PersonPickerGroup,
 } from './personAccountGrouping';
-import { Opacity } from '@/src/constants/design-tokens';
+import { Opacity, Size } from '@/src/constants/design-tokens';
 import { accountSectionDotColor } from '@/src/design-system/accountPresentation';
 import { useTheme } from '@/src/hooks/use-theme';
 import { EMPTY_ACCOUNT_ID, type AccountId } from '@/src/types/ids';
@@ -30,15 +31,20 @@ export function AccountPickerSection({
   index,
   collapsed,
   toggleSection,
+  onCreatePersonRequest,
+  peopleWithoutEligibleAccounts = [],
   children,
 }: {
   section: AccountPickerSections[number];
   index: number;
   collapsed: boolean;
   toggleSection: (key: string) => void;
+  onCreatePersonRequest?: () => void;
+  peopleWithoutEligibleAccounts?: readonly PersonPickerGroup[];
   children?: ReactNode;
 }) {
   const { theme } = useTheme();
+  const count = section.data.length + peopleWithoutEligibleAccounts.length;
   return (
     <View
       style={[
@@ -51,16 +57,48 @@ export function AccountPickerSection({
     >
       <ListSectionHeader
         title={section.title}
-        count={section.data.length}
+        count={count}
         expanded={!collapsed}
         onToggle={() => toggleSection(section.key)}
         leading={<ColoredDot color={accountSectionDotColor(section, theme)} rounded={false} />}
+        actions={
+          onCreatePersonRequest ? <NewPersonActionPill onPress={onCreatePersonRequest} /> : undefined
+        }
         style={styles.sectionTouchable}
-        accessibilityLabel={`${section.title}, ${section.data.length} accounts, ${collapsed ? 'collapsed' : 'expanded'}`}
+        accessibilityLabel={`${section.title}, ${count} ${section.key === 'people' ? 'people' : 'accounts'}, ${collapsed ? 'collapsed' : 'expanded'}`}
         accessibilityHint={collapsed ? 'Expand section' : 'Collapse section'}
       />
       {children}
     </View>
+  );
+}
+
+function PersonPickerPills({
+  people,
+  onSelectPerson,
+}: {
+  people: readonly PersonPickerGroup[];
+  onSelectPerson: (person: PersonPickerGroup) => void;
+}) {
+  const { theme } = useTheme();
+  return (
+    <>
+      {people.map(person => (
+        <PressScaleTouchable
+          key={person.personId}
+          accessibilityRole="button"
+          accessibilityLabel={person.personName}
+          onPress={() => onSelectPerson(person)}
+          surfaceStyle={[styles.personPill, { borderColor: withOpacity(theme.transfer, Opacity.muted) }]}
+          testID={`account-picker-person-${person.personId}`}
+        >
+          <AppIcon name={Icon.User} size={Size.iconXs} color={theme.transfer} />
+          <AppText variant="caption" weight="bold" color="secondary" numberOfLines={2}>
+            {person.personName}
+          </AppText>
+        </PressScaleTouchable>
+      ))}
+    </>
   );
 }
 
@@ -69,12 +107,16 @@ export function AccountPickerPillGrid({
   selectedAccountId,
   onSelect,
   peopleGroups,
+  people = [],
+  onSelectPerson,
   trailingItem,
 }: {
   accounts: AccountFields[];
   selectedAccountId?: AccountId;
   onSelect: (id: AccountId) => void;
   peopleGroups?: readonly PersonPickerGroup[];
+  people?: readonly PersonPickerGroup[];
+  onSelectPerson?: (person: PersonPickerGroup) => void;
   trailingItem?: ReactNode;
 }) {
   const { theme } = useTheme();
@@ -96,6 +138,7 @@ export function AccountPickerPillGrid({
           />
         );
       })}
+      {onSelectPerson && <PersonPickerPills people={people} onSelectPerson={onSelectPerson} />}
       {trailingItem}
     </View>
   );
@@ -108,6 +151,8 @@ export function AccountPickerRecycledList({
   onSelect,
   toggleSection,
   peopleGroups,
+  peopleWithoutEligibleAccounts,
+  onSelectPerson,
   onCreatePersonRequest,
 }: {
   sections: AccountPickerSections;
@@ -116,11 +161,13 @@ export function AccountPickerRecycledList({
   onSelect: (id: AccountId) => void;
   toggleSection: (key: string) => void;
   peopleGroups?: readonly PersonPickerGroup[];
+  peopleWithoutEligibleAccounts: readonly PersonPickerGroup[];
+  onSelectPerson: (person: PersonPickerGroup) => void;
   onCreatePersonRequest?: () => void;
 }) {
   const rows = useMemo(
-    () => buildAccountPickerRows(sections, collapsedSections),
-    [sections, collapsedSections],
+    () => buildAccountPickerRows(sections, collapsedSections, peopleWithoutEligibleAccounts),
+    [sections, collapsedSections, peopleWithoutEligibleAccounts],
   );
   const renderItem = useCallback(
     ({ item }: { item: AccountPickerListItem }) =>
@@ -130,6 +177,8 @@ export function AccountPickerRecycledList({
           selectedAccountId={selectedAccountId}
           onSelect={onSelect}
           peopleGroups={peopleGroups}
+          people={item.people}
+          onSelectPerson={onSelectPerson}
         />
       ) : (
         <AccountPickerSection
@@ -137,17 +186,20 @@ export function AccountPickerRecycledList({
           index={item.sectionIndex}
           collapsed={item.collapsed}
           toggleSection={toggleSection}
+          onCreatePersonRequest={
+            item.section.key === 'people' ? onCreatePersonRequest : undefined
+          }
+          peopleWithoutEligibleAccounts={
+            item.section.key === 'people' ? peopleWithoutEligibleAccounts : undefined
+          }
         />
       ),
-    [onSelect, selectedAccountId, toggleSection, peopleGroups],
+    [onSelect, selectedAccountId, toggleSection, peopleGroups, onCreatePersonRequest, peopleWithoutEligibleAccounts, onSelectPerson],
   );
 
   return (
     <FlashList
       data={rows}
-      ListHeaderComponent={
-        onCreatePersonRequest ? <NewPersonActionPill onPress={onCreatePersonRequest} /> : null
-      }
       renderItem={renderItem}
       keyExtractor={item => item.key}
       getItemType={item => item.kind}

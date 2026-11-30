@@ -6,6 +6,7 @@ import { useTheme } from '@/src/hooks/use-theme';
 import { AccountRole, TabType } from '@/src/types/domainJournal';
 import { AccountId, EMPTY_ACCOUNT_ID } from '@/src/types/ids';
 import type { AccountFields } from '@/src/types/plainDtos';
+import { AccountType } from '@/src/types/enums';
 import { withOpacity } from '@/src/design-system/colorMath';
 import { pinnedArchivedAccountIds } from '@/src/domain/accounts/accountArchive';
 import React, { useMemo, useState } from 'react';
@@ -114,6 +115,9 @@ export const SimpleFormAccountSections = React.memo(function SimpleFormAccountSe
           label: sourceLabel,
           onSelect: onSelectSource,
           pinnedAccountIds: transferPinnedAccountIds,
+          personAccountRole:
+            type === 'income' ? 'income' : type === 'expense' ? 'payable' : 'receivable',
+          personAccountType: type === 'expense' ? AccountType.LIABILITY : undefined,
           role: 'source',
         }
       : {
@@ -123,6 +127,7 @@ export const SimpleFormAccountSections = React.memo(function SimpleFormAccountSe
           label: destLabel,
           onSelect: onSelectDestination,
           pinnedAccountIds: transferPinnedAccountIds,
+          personAccountRole: type === 'expense' ? 'expense' : 'receivable',
           role: 'destination',
         };
 
@@ -142,6 +147,7 @@ export const SimpleFormAccountSections = React.memo(function SimpleFormAccountSe
         <>
           <AccountPickerNode
             account={sourceAccount}
+            peopleGroups={peopleGroups}
             emptyPrompt={sourceEmptyPrompt}
             isExpanded={visualSide === 'left'}
             label={sourceLabel}
@@ -159,6 +165,7 @@ export const SimpleFormAccountSections = React.memo(function SimpleFormAccountSe
           />
           <AccountPickerNode
             account={destAccount}
+            peopleGroups={peopleGroups}
             emptyPrompt={resolvedDestEmptyPrompt}
             isExpanded={visualSide === 'right'}
             label={destLabel}

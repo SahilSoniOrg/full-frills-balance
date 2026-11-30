@@ -3,10 +3,15 @@ import type { CreateAccountIntent } from './AccountPickerList';
 import { AppConfig, ChromeMotion } from '@/src/constants';
 import { Opacity } from '@/src/constants/design-tokens';
 import { useArchiveVisibility } from '@/src/contexts/ArchiveVisibilityScope';
+import { useOptionalWorkplace } from '@/src/contexts/WorkplaceContext';
+import type { PersonAccountRole } from '@/src/domain/people';
+import { ensurePersonAccount } from '@/src/services/people';
+import { showErrorAlert } from '@/src/services/feedback/alerts';
 import { useTheme } from '@/src/hooks/use-theme';
 import type { AccountRole } from '@/src/types/domainJournal';
-import { EMPTY_ACCOUNT_ID, type AccountId } from '@/src/types/ids';
+import { asPersonId, EMPTY_ACCOUNT_ID, type AccountId } from '@/src/types/ids';
 import type { AccountFields } from '@/src/types/plainDtos';
+import type { AccountType } from '@/src/types/enums';
 import {
   hasArchivedAccountsInList,
   pinnedArchivedAccountIds,
@@ -14,7 +19,7 @@ import {
 import { resolveAccountAppearance } from '@/src/design-system/accountPresentation';
 import { withOpacity } from '@/src/design-system/colorMath';
 import { MotiView } from 'moti';
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Keyboard,
   StyleSheet,
@@ -28,7 +33,7 @@ import Svg, { Path } from 'react-native-svg';
 import { AccountPickerDropdown } from './AccountPickerPanel.parts';
 import { accountPickerStyles as styles } from './AccountPickerPanel.styles';
 import { PersonAccountChooserModal } from './PersonAccountChooserModal';
-import type { PersonPickerGroup } from './personAccountGrouping';
+import { filterPersonAccountsByType, type PersonPickerGroup } from './personAccountGrouping';
 import { usePersonLinkedAccountSelect } from './usePersonLinkedAccountSelect';
 import { FOLDER_STROKE_WIDTH, useFolderLayoutAnimation } from './useFolderLayoutAnimation';
 
@@ -44,6 +49,8 @@ export interface AccountPickerLeg {
   label: string;
   onSelect: (id: AccountId) => void;
   pinnedAccountIds?: ReadonlySet<AccountId>;
+  personAccountRole?: PersonAccountRole;
+  personAccountType?: AccountType;
   role: AccountRole;
 }
 
@@ -85,6 +92,7 @@ export function AccountPickerPanel({
   renderNodes,
 }: AccountPickerPanelProps) {
   const { theme } = useTheme();
+  const workplace = useOptionalWorkplace();
   const { showArchived, setShowArchived } = useArchiveVisibility();
   const {
     account,
@@ -93,6 +101,8 @@ export function AccountPickerPanel({
     label,
     onSelect,
     pinnedAccountIds: legPinnedIds,
+    personAccountRole,
+    personAccountType,
     role,
   } = activeLeg;
   const [hasOpenedDropdown, setHasOpenedDropdown] = useState(!lazyDropdown);
@@ -103,8 +113,12 @@ export function AccountPickerPanel({
     if (!activeAccountId || activeAccountId === EMPTY_ACCOUNT_ID) return EMPTY_PINNED_IDS;
     return pinnedArchivedAccountIds([activeAccountId], allAccounts ?? accounts);
   }, [activeAccountId, allAccounts, accounts, legPinnedIds]);
+  const pickerAccounts = useMemo(
+    () => filterPersonAccountsByType(accounts, peopleGroups, personAccountType),
+    [accounts, peopleGroups, personAccountType],
+  );
   const { sections, eligibleAccounts, toggleSection, collapsedSections } = useAccountPickerList({
-    accounts,
+    accounts: pickerAccounts,
     excludeParentAccounts: true,
     pinnedAccountIds,
     enabled: listEnabled,
@@ -148,6 +162,81 @@ export function AccountPickerPanel({
     peopleGroups,
     onSelect: commitSelect,
   });
+  const selectionVersion = useRef(0);
+  const resolvingPerson = useRef(false);
+  const [pendingPersonAccount, setPendingPersonAccount] = useState<{
+    id: AccountId;
+    version: number;
+  } | null>(null);
+  useEffect(() => {
+    selectionVersion.current += 1;
+    return () => {
+      selectionVersion.current += 1;
+    };
+  }, [activeSide, expansionPosition, personAccountRole, workplace?.workplaceId]);
+
+  useEffect(() => {
+    if (!pendingPersonAccount) return;
+    if (pendingPersonAccount.version !== selectionVersion.current) {
+      resolvingPerson.current = false;
+      setPendingPersonAccount(null);
+      return;
+    }
+    if (!accounts.some(item => item.id === pendingPersonAccount.id)) return;
+    resolvingPerson.current = false;
+    setPendingPersonAccount(null);
+    commitSelect(pendingPersonAccount.id);
+  }, [
+    accounts,
+    activeSide,
+    commitSelect,
+    expansionPosition,
+    pendingPersonAccount,
+    personAccountRole,
+    workplace?.workplaceId,
+  ]);
+
+  const peopleWithoutEligibleAccounts = useMemo(() => {
+    if (!personAccountRole || !workplace) return [];
+    const eligibleIds = new Set(eligibleAccounts.map(item => item.id));
+    return (peopleGroups ?? []).filter(
+      person =>
+        (showArchived || !person.archived) &&
+        !person.accountIds.some(id => eligibleIds.has(id)),
+    );
+  }, [eligibleAccounts, peopleGroups, personAccountRole, showArchived, workplace]);
+
+  const selectPersonWithoutAccount = useCallback(
+    async (person: PersonPickerGroup) => {
+      if (!workplace || !personAccountRole || resolvingPerson.current) return;
+      const currency = person.defaultCurrencyCode || workplace.defaultCurrencyCode;
+      if (!currency) {
+        showErrorAlert('Choose a currency before selecting this person.');
+        return;
+      }
+      const version = selectionVersion.current;
+      resolvingPerson.current = true;
+      try {
+        const selected = await ensurePersonAccount(
+          workplace.workplaceId,
+          asPersonId(person.personId),
+          personAccountRole,
+          currency,
+        );
+        if (version === selectionVersion.current) {
+          setPendingPersonAccount({ id: selected.id, version });
+        } else {
+          resolvingPerson.current = false;
+        }
+      } catch (error) {
+        resolvingPerson.current = false;
+        if (version === selectionVersion.current) {
+          showErrorAlert(error instanceof Error ? error.message : 'Could not select this person.');
+        }
+      }
+    },
+    [personAccountRole, workplace],
+  );
 
   const handleClear = useCallback(() => {
     Keyboard.dismiss();
@@ -168,6 +257,8 @@ export function AccountPickerPanel({
         onClear={handleClear}
         onCreateAccountRequest={onCreateAccountRequest}
         peopleGroups={peopleGroups}
+        peopleWithoutEligibleAccounts={peopleWithoutEligibleAccounts}
+        onSelectPerson={selectPersonWithoutAccount}
         onCreatePersonRequest={onCreatePersonRequest}
         onSelect={personSelect.selectAccount}
         sections={sections}

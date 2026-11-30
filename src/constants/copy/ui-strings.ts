@@ -987,6 +987,9 @@ export const UI_STRINGS = {
       other: 'Other Accounts',
     },
     picker: {
+      people: 'People',
+      newPerson: 'New person',
+      choosePersonAccount: (name: string) => `Choose an account for ${name}`,
       searchPlaceholder: 'Search accounts...',
       noResults: (query: string) => `No accounts found for "${query}"`,
       noAccountsInCategory: 'No accounts available in this category',

@@ -1,4 +1,5 @@
 import { AppIcon, AppText, PressScaleTouchable } from '@/src/components/core';
+import { AppConfig } from '@/src/constants';
 import { Opacity, Shape, Size, Spacing } from '@/src/constants/design-tokens';
 import { withOpacity } from '@/src/design-system/colorMath';
 import { useTheme } from '@/src/hooks/use-theme';
@@ -11,7 +12,7 @@ export function NewPersonActionPill({ onPress }: { onPress: () => void }) {
     <PressScaleTouchable
       testID="account-picker-new-person-button"
       accessibilityRole="button"
-      accessibilityLabel="New person"
+      accessibilityLabel={AppConfig.strings.accounts.picker.newPerson}
       onPress={onPress}
       surfaceStyle={[
         styles.pill,
@@ -23,7 +24,7 @@ export function NewPersonActionPill({ onPress }: { onPress: () => void }) {
     >
       <AppIcon name={Icon.Plus} size={Size.iconXs} color={theme.primary} />
       <AppText variant="caption" weight="semibold" color="primary">
-        New person
+        {AppConfig.strings.accounts.picker.newPerson}
       </AppText>
     </PressScaleTouchable>
   );

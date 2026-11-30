@@ -34,7 +34,7 @@ import {
   useJournalSuggestions,
 } from '@/src/features/journal/hooks/useJournalSuggestions';
 import { AccountId, WorkplaceId } from '@/src/types/ids';
-import { JournalStatus, TransactionType } from '@/src/types/enums';
+import { AccountType, JournalStatus, TransactionType } from '@/src/types/enums';
 import { SPLIT_SOURCE_LINE_ID } from '@/src/services/journal/splitJournalHelpers';
 import { useBoundWorkplaceSaveGate } from '@/src/navigation/boundWorkplace';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
@@ -46,6 +46,7 @@ import type { SplitParticipant } from '@/src/features/journal/entry/components/S
 import type { OpenItemId, PersonId } from '@/src/types/ids';
 import { useObservable } from '@/src/hooks/useObservable';
 import { useLocalSearchParams } from 'expo-router';
+import { showErrorAlert } from '@/src/services/feedback/alerts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 export interface JournalEntryShell {
@@ -118,7 +119,12 @@ export function useJournalEntryShell(): JournalEntryShell {
   const { workplaceId, assertBound } = useBoundWorkplaceSaveGate();
 
   const { accounts } = useAccounts(workplaceId);
-  const { data: peopleGroups } = useObservable(
+  const {
+    data: peopleGroups,
+    isLoading: peopleLoading,
+    error: peopleError,
+    retry: retryPeople,
+  } = useObservable(
     () => peopleReadService.observePersonPickerGroups(workplaceId),
     [workplaceId],
     [],
@@ -314,12 +320,49 @@ export function useJournalEntryShell(): JournalEntryShell {
 
   const onSubmit = useCallback(() => {
     assertBound();
+    if (
+      !editor.isEdit &&
+      editor.transactionType === 'expense' &&
+      (activeMode === 'basic' || activeMode === 'allocation')
+    ) {
+      const sourceId = editor.lines.find(line => line.transactionType === TransactionType.CREDIT)
+        ?.accountId;
+      const sourceAccount = accounts.find(account => account.id === sourceId);
+      if (sourceAccount?.accountType === AccountType.ASSET) {
+        if (peopleLoading) {
+          showErrorAlert('Wait for people to finish loading, then save again.');
+          return;
+        }
+        if (peopleError) {
+          retryPeople();
+          showErrorAlert('Could not load people. Please try saving again.');
+          return;
+        }
+        if (peopleGroups.some(person => person.accountIds.includes(sourceAccount.id))) {
+          showErrorAlert('Select the person again under Paid with to record what you owe them.');
+          return;
+        }
+      }
+    }
     if (activeMode === 'batch') {
       void saveBatch();
       return;
     }
     void session.submit(activeMode === 'allocation' ? 'allocation' : 'editor');
-  }, [activeMode, assertBound, saveBatch, session]);
+  }, [
+    accounts,
+    activeMode,
+    assertBound,
+    editor.isEdit,
+    editor.lines,
+    editor.transactionType,
+    peopleError,
+    peopleGroups,
+    peopleLoading,
+    retryPeople,
+    saveBatch,
+    session,
+  ]);
 
   const applyAccountToActiveLine = useCallback(
     (lineId: string, accountId: AccountId) => {

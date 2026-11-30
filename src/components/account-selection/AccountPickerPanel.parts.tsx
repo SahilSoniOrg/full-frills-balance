@@ -14,8 +14,11 @@ import { withOpacity } from '@/src/design-system/colorMath';
 import { MotiView } from 'moti';
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { Platform, ScrollView, type LayoutChangeEvent, View } from 'react-native';
-import { NewPersonActionPill } from './NewPersonActionPill';
-import type { PersonPickerGroup } from './personAccountGrouping';
+import {
+  formatPersonAccountRoleLabel,
+  formatPersonPickerLabel,
+  type PersonPickerGroup,
+} from './personAccountGrouping';
 import {
   AccountPickerPillGrid,
   AccountPickerRecycledList,
@@ -27,6 +30,7 @@ import { accountPickerStyles as styles } from './AccountPickerPanel.styles';
 
 export interface AccountPickerNodeProps {
   account?: AccountFields;
+  peopleGroups?: readonly PersonPickerGroup[];
   emptyPrompt: string;
   isExpanded: boolean;
   label: string;
@@ -38,6 +42,7 @@ export interface AccountPickerNodeProps {
 
 export function AccountPickerNode({
   account,
+  peopleGroups,
   emptyPrompt,
   isExpanded,
   label,
@@ -55,7 +60,11 @@ export function AccountPickerNode({
         : { accentColor: theme.textSecondary, categoryColor: theme.textSecondary },
     [account, theme],
   );
-  const icon = account ? getAccountIcon(account) : undefined;
+  const personName = account ? formatPersonPickerLabel(account, peopleGroups) : undefined;
+  const displayName = personName ?? account?.name;
+  const personAccountLabel =
+    personName && account ? formatPersonAccountRoleLabel(account, peopleGroups) : undefined;
+  const icon = personName ? Icon.User : account ? getAccountIcon(account) : undefined;
   const hasAccount = Boolean(account && account.id !== EMPTY_ACCOUNT_ID);
 
   return (
@@ -82,7 +91,7 @@ export function AccountPickerNode({
               ],
         ]}
         accessibilityRole="button"
-        accessibilityLabel={`${label}: ${account?.name || 'Unset'}`}
+        accessibilityLabel={`${label}: ${displayName || 'Unset'}${personAccountLabel ? `, ${personAccountLabel}, ${account?.name}` : ''}`}
         testID={testID}
       >
         {showLabel && (
@@ -106,15 +115,23 @@ export function AccountPickerNode({
         <View style={[styles.nodeAccountRow, !showLabel && styles.compactNodeAccountRow]}>
           {hasAccount ? (
             <>
-              <AccountCategoryPill color={appearance.categoryColor} size="sm" />
+              {!personName && <AccountCategoryPill color={appearance.categoryColor} size="sm" />}
               {icon && <AppIcon name={icon} size={Size.xxs} color={appearance.accentColor} />}
-              <AppText
-                variant="caption"
-                weight="semibold"
-                style={[styles.nodeAccountText, { color: theme.text }]}
-              >
-                {account?.name}
-              </AppText>
+              <View style={styles.nodeAccountDetails}>
+                <AppText
+                  variant="caption"
+                  weight="semibold"
+                  numberOfLines={2}
+                  style={[styles.nodeAccountText, { color: theme.text }]}
+                >
+                  {displayName}
+                </AppText>
+                {personAccountLabel && (
+                  <AppText variant="caption" color="secondary" numberOfLines={1}>
+                    {personAccountLabel}
+                  </AppText>
+                )}
+              </View>
             </>
           ) : (
             <AppText
@@ -144,6 +161,8 @@ export interface AccountPickerDropdownProps {
   onClear: () => void;
   onCreateAccountRequest?: (role: AccountRole, intent: CreateAccountIntent) => void;
   peopleGroups?: readonly PersonPickerGroup[];
+  peopleWithoutEligibleAccounts: readonly PersonPickerGroup[];
+  onSelectPerson: (person: PersonPickerGroup) => void;
   onCreatePersonRequest?: () => void;
   onSelect: (id: AccountId) => void;
   sections: AccountPickerSections;
@@ -165,6 +184,8 @@ export function AccountPickerDropdown({
   onClear,
   onCreateAccountRequest,
   peopleGroups,
+  peopleWithoutEligibleAccounts,
+  onSelectPerson,
   onCreatePersonRequest,
   onSelect,
   sections,
@@ -182,9 +203,14 @@ export function AccountPickerDropdown({
     onSelectRef.current(id);
   }, []);
   const showArchiveToggle = hasArchivedAccounts || showArchived;
+  const displaySections =
+    (onCreatePersonRequest || peopleWithoutEligibleAccounts.length > 0) &&
+    !sections.some(section => section.key === 'people')
+      ? [...sections, { key: 'people', title: AppConfig.strings.accounts.picker.people, data: [] }]
+      : sections;
   const visibleAccountCount = sections.reduce(
     (count, section) => count + (collapsedSections.has(section.key) ? 0 : section.data.length),
-    0,
+    peopleWithoutEligibleAccounts.length,
   );
   return (
     <View
@@ -292,27 +318,23 @@ export function AccountPickerDropdown({
         </View>
       </View>
 
-      {onCreatePersonRequest &&
-      (sections.length === 0 || Platform.OS === 'web' || visibleAccountCount <= 32) ? (
-        <View style={{ paddingVertical: Spacing.xs, alignItems: 'flex-start' }}>
-          <NewPersonActionPill onPress={onCreatePersonRequest} />
-        </View>
-      ) : null}
-
-      {sections.length === 0 ? (
+      {sections.length === 0 && peopleWithoutEligibleAccounts.length === 0 && (
         <View style={[styles.emptyContainer, { borderColor: theme.border }]}>
           <AppText variant="body" color="secondary">
             {emptyPrompt}
           </AppText>
         </View>
-      ) : Platform.OS !== 'web' && visibleAccountCount > 32 ? (
+      )}
+      {displaySections.length > 0 && (Platform.OS !== 'web' && visibleAccountCount > 32 ? (
         <AccountPickerRecycledList
-          sections={sections}
+          sections={displaySections}
           collapsedSections={collapsedSections}
           selectedAccountId={selectedAccountId}
           onSelect={handleAccountPress}
           toggleSection={toggleSection}
           peopleGroups={peopleGroups}
+          peopleWithoutEligibleAccounts={peopleWithoutEligibleAccounts}
+          onSelectPerson={onSelectPerson}
           onCreatePersonRequest={onCreatePersonRequest}
         />
       ) : (
@@ -321,7 +343,7 @@ export function AccountPickerDropdown({
           nestedScrollEnabled
           keyboardShouldPersistTaps="always"
         >
-          {sections.map((section, index) => {
+          {displaySections.map((section, index) => {
             const isSectionCollapsed = collapsedSections.has(section.key);
             return (
               <AccountPickerSection
@@ -330,6 +352,10 @@ export function AccountPickerDropdown({
                 index={index}
                 collapsed={isSectionCollapsed}
                 toggleSection={toggleSection}
+                onCreatePersonRequest={section.key === 'people' ? onCreatePersonRequest : undefined}
+                peopleWithoutEligibleAccounts={
+                  section.key === 'people' ? peopleWithoutEligibleAccounts : undefined
+                }
               >
                 {!isSectionCollapsed && (
                   <AccountPickerPillGrid
@@ -337,13 +363,15 @@ export function AccountPickerDropdown({
                     selectedAccountId={selectedAccountId}
                     onSelect={handleAccountPress}
                     peopleGroups={peopleGroups}
+                    people={section.key === 'people' ? peopleWithoutEligibleAccounts : undefined}
+                    onSelectPerson={onSelectPerson}
                   />
                 )}
               </AccountPickerSection>
             );
           })}
         </ScrollView>
-      )}
+      ))}
     </View>
   );
 }

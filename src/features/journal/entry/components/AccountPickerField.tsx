@@ -4,6 +4,8 @@ import type { FxPair } from '@/src/domain/accounting/fxPair';
 import type { AccountRole } from '@/src/types/domainJournal';
 import type { AccountId } from '@/src/types/ids';
 import type { AccountFields } from '@/src/types/plainDtos';
+import type { AccountType } from '@/src/types/enums';
+import type { PersonAccountRole } from '@/src/domain/people';
 import { type ReactNode } from 'react';
 import { Keyboard, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { AccountPickerPanel } from '@/src/components/account-selection/AccountPickerPanel';
@@ -30,6 +32,8 @@ export interface AccountPickerFieldProps {
   label: string;
   onCreateAccountRequest?: (role: AccountRole, intent: CreateAccountIntent) => void;
   peopleGroups?: readonly PersonPickerGroup[];
+  personAccountRole?: PersonAccountRole;
+  personAccountType?: AccountType;
   onCreatePersonRequest?: () => void;
   onSelect: (id: AccountId) => void;
   onToggle: () => void;
@@ -52,6 +56,8 @@ export function AccountPickerField({
   label,
   onCreateAccountRequest,
   peopleGroups,
+  personAccountRole = 'receivable',
+  personAccountType,
   onCreatePersonRequest,
   onSelect,
   onToggle,
@@ -66,7 +72,7 @@ export function AccountPickerField({
       : null;
   const panel = (
     <AccountPickerPanel
-      activeLeg={{ account, accounts, emptyPrompt, label, onSelect, role }}
+      activeLeg={{ account, accounts, emptyPrompt, label, onSelect, role, personAccountRole, personAccountType }}
       activeSide="left"
       allAccounts={allAccounts}
       containerStyle={visibleRate ? styles.flush : containerStyle}
@@ -80,6 +86,7 @@ export function AccountPickerField({
         <>
           <AccountPickerNode
             account={account}
+            peopleGroups={peopleGroups}
             emptyPrompt={emptyPrompt}
             isExpanded={visualSide === 'left'}
             label={label}

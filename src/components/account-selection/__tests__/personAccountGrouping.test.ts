@@ -6,6 +6,7 @@ import { asAccountId } from '@/src/types/ids';
 import type { AccountFields } from '@/src/types/plainDtos';
 import {
   buildJournalPickerSections,
+  filterPersonAccountsByType,
   formatPersonPickerLabel,
   isPersonPickerSelection,
 } from '../personAccountGrouping';
@@ -49,6 +50,15 @@ const people = [
 ] as const;
 
 describe('journal picker person grouping', () => {
+  it('keeps personal asset accounts out of a payable-only picker without hiding my assets', () => {
+    const visible = filterPersonAccountsByType(accounts, people, AccountType.LIABILITY);
+    expect(visible.map(account => account.id)).toEqual([
+      asAccountId('mine'),
+      asAccountId('maya'),
+      asAccountId('zoe'),
+    ]);
+  });
+
   it('preserves standard account sections when people are omitted', () => {
     expect(buildJournalPickerSections(accounts).map(section => section.title)).toEqual([
       'Assets',
@@ -69,8 +79,8 @@ describe('journal picker person grouping', () => {
     ]);
   });
 
-  it('labels multi-account people with a count', () => {
-    expect(formatPersonPickerLabel(accounts[4]!, people)).toBe('Dad · 2');
+  it('labels people by name even when they have multiple accounts', () => {
+    expect(formatPersonPickerLabel(accounts[4]!, people)).toBe('Dad');
     expect(formatPersonPickerLabel(accounts[1]!, people)).toBe('Maya');
   });
 

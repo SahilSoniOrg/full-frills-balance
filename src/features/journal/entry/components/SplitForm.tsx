@@ -334,6 +334,8 @@ export function SplitForm({
           }}
           isExpanded={isExpanded('source')}
           peopleGroups={peopleGroups}
+          personAccountRole={transactionType === 'expense' ? 'payable' : 'receivable'}
+          personAccountType={transactionType === 'expense' ? AccountType.LIABILITY : undefined}
           onCreatePersonRequest={onCreatePersonRequest}
           label={typeCopy.sourceLabel}
           onCreateAccountRequest={(role, intent) =>

@@ -63,8 +63,8 @@ export const accountPickerStyles = StyleSheet.create({
     minWidth: 0,
   },
   compactNodeAccountRow: { alignItems: 'center' },
+  nodeAccountDetails: { flex: 1, minWidth: 0 },
   nodeAccountText: {
-    flex: 1,
     minWidth: 0,
     flexShrink: 1,
     fontSize: Typography.sizes.sm,
@@ -132,6 +132,17 @@ export const accountPickerStyles = StyleSheet.create({
     gap: Spacing.sm,
     paddingTop: Spacing.none,
     paddingBottom: Spacing.xs,
+  },
+  personPill: {
+    minHeight: Size.touchTarget,
+    maxWidth: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
+    borderWidth: 1,
+    borderRadius: Shape.radius.full,
   },
   emptyContainer: {
     paddingVertical: Spacing.lg,
