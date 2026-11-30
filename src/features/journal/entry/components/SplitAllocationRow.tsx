@@ -4,9 +4,11 @@ import { AppIcon, AppInput, PressScaleTouchable, SwipeToRemove } from '@/src/com
 import { CalculatorAmountInput } from '@/src/components/forms/CalculatorAmountInput';
 import { CURRENCY_SYMBOLS } from '@/src/constants/currency-definitions';
 import { Size, Spacing, Typography } from '@/src/constants/design-tokens';
+import type { PersonAccountRole } from '@/src/domain/people';
 import type { RowFx } from '@/src/features/journal/entry/hooks/workplaceRowFx';
 import type { SplitRowState } from '@/src/services/journal/splitJournalHelpers';
 import type { AccountRole } from '@/src/types/domainJournal';
+import type { AccountType } from '@/src/types/enums';
 import { Icon, type IconName } from '@/src/types/domainIcons';
 import type { AccountFields } from '@/src/types/plainDtos';
 import { useTheme } from '@/src/hooks/use-theme';
@@ -33,6 +35,8 @@ export interface SplitAllocationRowProps {
   onConvertedAmountChange: (amount: string) => void;
   onCreateAccountRequest: (role: AccountRole, intent: CreateAccountIntent) => void;
   peopleGroups?: readonly PersonPickerGroup[];
+  personAccountRole?: PersonAccountRole;
+  personAccountType?: AccountType;
   onCreatePersonRequest?: () => void;
   onRemove: () => void;
   onMove?: () => void;
@@ -66,6 +70,8 @@ export function SplitAllocationRow({
   onConvertedAmountChange,
   onCreateAccountRequest,
   peopleGroups,
+  personAccountRole,
+  personAccountType,
   onCreatePersonRequest,
   onRemove,
   onMove,
@@ -114,6 +120,8 @@ export function SplitAllocationRow({
         label={label}
         onCreateAccountRequest={onCreateAccountRequest}
         peopleGroups={peopleGroups}
+        personAccountRole={personAccountRole}
+        personAccountType={personAccountType}
         onCreatePersonRequest={onCreatePersonRequest}
         onSelect={onSelectAccount}
         onToggle={onToggle}

@@ -11,16 +11,12 @@ import { ScreenWithChrome, type ScreenNavChrome } from '@/src/components/layout'
 import { AppConfig } from '@/src/constants';
 import { Opacity, Shape, Size, Spacing } from '@/src/constants/design-tokens';
 import { Page } from '@/src/design-system';
-import { JournalEntryShell } from '@/src/features/journal/entry/hooks/useJournalEntryShell';
+import type {
+  ComposerDispatch,
+  ComposerResult,
+  ComposerState,
+} from '@/src/features/journal/entry/composerState';
 import { JOURNAL_ENTRY_MODE_OPTIONS } from '@/src/features/journal/entry/journalEntryMode';
-import {
-  isJournalEntrySubmitDisabled,
-  resolveJournalEntryValidationHint,
-  resolveMissingFieldTarget,
-  resolveJournalEntrySubmitLabel,
-  type JournalEntryScreenMode,
-  offersPlannedChoice,
-} from '@/src/features/journal/entry/journalEntryPresentation';
 import type { JournalSuggestion } from '@/src/types/journalSuggestions';
 import { AdvancedModePanel } from '@/src/features/journal/entry/modes/advanced/AdvancedModePanel';
 import { BatchModePanel } from '@/src/features/journal/entry/modes/batch/BatchModePanel';
@@ -38,11 +34,52 @@ import { JournalEntryInboxSource } from './JournalEntryInboxSource';
 import { JournalMetaCard, type JournalMetaCardProps } from './JournalMetaCard';
 import type { AccountFlowHandle, AutopilotAppliedAccount } from './useSimpleFormExpansion';
 
-export function JournalEntryView(props: JournalEntryShell) {
+type EditingState = Extract<ComposerState, { status: 'editing' }>;
+
+/** Renders the composer view model. All mutations go through dispatch. */
+export function JournalEntryView({ state, dispatch }: ComposerResult) {
+  if (state.status === 'loading' || state.status === 'unavailable') {
+    const statusChrome: ScreenNavChrome = {
+      kind: 'nav',
+      screenTitle: state.chrome.headerTitle,
+      onBack: () => dispatch({ type: 'close' }),
+    };
+    return (
+      <ScreenWithChrome chrome={statusChrome}>
+        {state.status === 'loading' ? (
+          <LoadingView loading />
+        ) : (
+          <EmptyStateView
+            title={
+              state.reason === 'not_found' ? 'Transaction not found' : 'Unable to load transaction'
+            }
+            subtitle="The transaction could not be loaded. Go back and try again."
+            icon={Icon.Error}
+            primaryActionLabel={AppConfig.strings.common.goBack}
+            onPrimaryAction={() => dispatch({ type: 'close' })}
+          />
+        )}
+      </ScreenWithChrome>
+    );
+  }
+
+  return <JournalEntryEditingView state={state} dispatch={dispatch} />;
+}
+
+function JournalEntryEditingView({
+  state,
+  dispatch,
+}: {
+  state: EditingState;
+  dispatch: ComposerDispatch;
+}) {
   const { theme } = useTheme();
-  const [helpMode, setHelpMode] = useState<JournalEntryScreenMode | null>(null);
+  const { chrome, draft, assessment, panels, overlay } = state;
+  const { editor, activeMode } = draft;
+
+  const [helpMode, setHelpMode] = useState<EditorMode | null>(null);
   const notesAdded =
-    props.editor.notes.trim() !== '' || props.editor.lines.some(line => line.notes.trim() !== '');
+    editor.notes.trim() !== '' || editor.lines.some(line => line.notes.trim() !== '');
   const [notesVisibility, setNotesVisibility] = useState<{
     open: boolean;
     whenNotesAdded: boolean;
@@ -59,7 +96,6 @@ export function JournalEntryView(props: JournalEntryShell) {
     [notesAdded],
   );
   const [isVoiceModalVisible, setIsVoiceModalVisible] = useState(false);
-  const openVoiceModal = useCallback(() => setIsVoiceModalVisible(true), []);
   const [isModePickerVisible, setIsModePickerVisible] = useState(false);
   const descriptionInputRef = useRef<TextInput>(null);
   const isInteractingWithSuggestionsRef = useRef(false);
@@ -69,58 +105,27 @@ export function JournalEntryView(props: JournalEntryShell) {
   const accountFlowRef = useRef<AccountFlowHandle | null>(null);
 
   const [hideSuggestions, setHideSuggestions] = useState(false);
-  const { editor, loadSuggestions, onSelectSuggestion: applySuggestion } = props;
-  const isSubmitting = editor.isSubmitting;
-  const isBatchMode = props.activeMode === 'batch';
-  const offersPlanned = offersPlannedChoice({
-    activeMode: props.activeMode,
-    isEdit: editor.isEdit,
-    savedStatus: editor.savedStatus,
-    journalDate: editor.journalDate,
-    journalTime: editor.journalTime,
-  });
-  const savesAsPlanned = offersPlanned && editor.plannedMode !== 'post';
-  const submitLabel = resolveJournalEntrySubmitLabel({
-    activeMode: props.activeMode,
-    simpleType: editor.transactionType,
-    isEdit: editor.isEdit,
-    isSubmitting,
-  });
-  const validation = {
-    activeMode: props.activeMode,
-    simpleType: editor.transactionType,
-    validationIssues: props.validationIssues,
-    splitValidation: props.splitValidation,
-  };
-  const isSubmitDisabled = isJournalEntrySubmitDisabled(validation);
-  const missingRequirementHint = isSubmitDisabled
-    ? resolveJournalEntryValidationHint(validation)
-    : null;
-  const focusMissingField = () => {
-    const target = resolveMissingFieldTarget(validation.validationIssues);
-    if (target === 'amount') accountFlowRef.current?.focusAmount?.();
-    else accountFlowRef.current?.start(undefined, target);
-  };
-  const batchSubmitDisabled = !props.batchEditor.isValid || props.batchEditor.isSubmitting;
+  const isBatchMode = activeMode === 'batch';
+  const offersPlanned = assessment.submit.offersPlannedChoice;
   const onPresentationScrollBeginDrag = useCallback(() => setHideSuggestions(true), []);
   const onDescriptionFocus = useCallback(() => {
     setHideSuggestions(false);
-    loadSuggestions();
-  }, [loadSuggestions]);
+    dispatch({ type: 'loadSuggestions' });
+  }, [dispatch]);
   const setDescription = useCallback(
     (desc: string) => {
       setHideSuggestions(false);
-      loadSuggestions();
-      editor.setDescription(desc);
+      dispatch({ type: 'loadSuggestions' });
+      dispatch({ type: 'setDescription', value: desc });
     },
-    [editor, loadSuggestions],
+    [dispatch],
   );
   const onSelectSuggestion = useCallback(
-    (suggestion: JournalSuggestion) => {
+    (suggestion: JournalSuggestion): AutopilotAppliedAccount | undefined => {
       setHideSuggestions(false);
-      return applySuggestion(suggestion);
+      return dispatch({ type: 'selectSuggestion', suggestion });
     },
-    [applySuggestion],
+    [dispatch],
   );
   const dismissDescriptionOnScroll = useCallback(() => {
     if (isInteractingWithSuggestionsRef.current) return;
@@ -131,24 +136,21 @@ export function JournalEntryView(props: JournalEntryShell) {
     if (isInteractingWithSuggestionsRef.current) return;
     descriptionInputRef.current?.blur();
   }, []);
-
   const focusDescription = useCallback(() => {
     setTimeout(() => descriptionInputRef.current?.focus(), 0);
   }, []);
-
   const startGuidedAccountFlow = useCallback(
     (applied?: AutopilotAppliedAccount) => {
-      if (props.activeMode !== 'basic') return;
+      if (activeMode !== 'basic') return;
       accountFlowRef.current?.start(applied);
     },
-    [props.activeMode],
+    [activeMode],
   );
-
   const handleSelectSuggestion = useCallback(
-    (suggestion: Parameters<typeof onSelectSuggestion>[0]) => {
+    (suggestion: JournalSuggestion) => {
       const applied = onSelectSuggestion(suggestion);
       if (
-        props.activeMode === 'basic' &&
+        activeMode === 'basic' &&
         suggestion.route.sources.length === 1 &&
         suggestion.route.destinations.length === 1
       ) {
@@ -156,133 +158,73 @@ export function JournalEntryView(props: JournalEntryShell) {
       }
       startGuidedAccountFlow(applied);
     },
-    [onSelectSuggestion, props.activeMode, startGuidedAccountFlow],
+    [onSelectSuggestion, activeMode, startGuidedAccountFlow],
   );
-
-  const {
-    isLoading,
-    loadState,
-    headerTitle,
-    activeMode,
-    onToggleMode,
-    accounts,
-    workplaceId,
-    workplaceCurrency,
-    guidedAutopilot,
-    onSelectAccountRequest,
-    showAccountPicker,
-    accountPickerTitle,
-    isSplitModeDisabled,
-    selectableAccounts,
-    selectedAccountId,
-    onAccountSelected,
-    onCloseAccountPicker,
-    onAccountPickerDismiss,
-    onCreateAccountRequest,
-    onCreateAccountForTarget,
-    suggestions,
-    suggestionState,
-    showEditBanner,
-    editBannerText,
-    saveSuccessPulse,
-    onClose,
-  } = props;
-
-  const currentModeOption =
-    JOURNAL_ENTRY_MODE_OPTIONS.find(opt => opt.id === activeMode) || JOURNAL_ENTRY_MODE_OPTIONS[0];
-  const valuationCurrency = editor.valuationCurrency;
-  const {
-    people,
-    peopleGroups,
-    initialPersonId,
-    initialOpenItemId,
-    onQuickAddPerson,
-    onTransferOpenItemPlanChange,
-  } = props;
+  const focusMissingField = useCallback(() => {
+    const target = assessment.submit.focusTarget;
+    if (target === 'amount') accountFlowRef.current?.focusAmount?.();
+    else accountFlowRef.current?.start(undefined, target);
+  }, [assessment.submit.focusTarget]);
   const openPersonCreation = useCallback(() => {
-    if (showAccountPicker) onCloseAccountPicker();
-    AppNavigation.toPersonCreation(workplaceId);
-  }, [onCloseAccountPicker, showAccountPicker, workplaceId]);
+    if (overlay.accountPicker.visible) dispatch({ type: 'closeAccountPicker' });
+    AppNavigation.toPersonCreation(draft.workplaceId);
+  }, [dispatch, draft.workplaceId, overlay.accountPicker.visible]);
+
   const journalMetaProps = useMemo<JournalMetaCardProps>(
     () => ({
       description: editor.description,
       setDescription,
       date: editor.journalDate,
-      setDate: editor.setJournalDate,
+      setDate: value => dispatch({ type: 'setDate', value }),
       time: editor.journalTime,
-      setTime: editor.setJournalTime,
+      setTime: value => dispatch({ type: 'setTime', value }),
       notes: editor.notes,
-      setNotes: editor.setNotes,
+      setNotes: value => dispatch({ type: 'setNotes', value }),
       notesAdded,
       showNotes: showEntryNotes,
       onNotesVisibilityChange: setShowEntryNotes,
-      suggestions,
-      suggestionState,
+      suggestions: draft.suggestions,
+      suggestionState: draft.suggestionState,
       onSelectSuggestion: handleSelectSuggestion,
       activeTabType: activeMode === 'basic' ? editor.transactionType : undefined,
-      accounts,
+      accounts: draft.accounts,
       onDescriptionFocus,
       hideSuggestions,
       onSuggestionInteractionChange,
-      onVoiceInputPress: activeMode === 'basic' ? openVoiceModal : undefined,
-      showBanner: showEditBanner,
-      bannerText: editBannerText,
+      onVoiceInputPress: activeMode === 'basic' ? () => setIsVoiceModalVisible(true) : undefined,
+      showBanner: draft.showEditBanner,
+      bannerText: draft.editBannerText,
       onDescriptionSubmitEditing: activeMode === 'basic' ? startGuidedAccountFlow : undefined,
       descriptionInputRef,
     }),
     [
-      accounts,
       activeMode,
-      editBannerText,
+      descriptionInputRef,
+      dispatch,
+      draft.accounts,
+      draft.editBannerText,
+      draft.showEditBanner,
+      draft.suggestionState,
+      draft.suggestions,
       editor.description,
       editor.journalDate,
       editor.journalTime,
       editor.notes,
-      editor.setJournalDate,
-      editor.setJournalTime,
-      editor.setNotes,
       editor.transactionType,
       handleSelectSuggestion,
       hideSuggestions,
       notesAdded,
       onDescriptionFocus,
       onSuggestionInteractionChange,
-      openVoiceModal,
       setDescription,
       setShowEntryNotes,
-      showEditBanner,
       showEntryNotes,
       startGuidedAccountFlow,
-      suggestionState,
-      suggestions,
     ],
   );
 
-  if (isLoading || loadState === 'not_found' || loadState === 'error') {
-    const statusChrome: ScreenNavChrome = {
-      kind: 'nav',
-      screenTitle: headerTitle,
-      onBack: onClose,
-    };
-    return (
-      <ScreenWithChrome chrome={statusChrome}>
-        {isLoading ? (
-          <LoadingView loading />
-        ) : (
-          <EmptyStateView
-            title={
-              loadState === 'not_found' ? 'Transaction not found' : 'Unable to load transaction'
-            }
-            subtitle="The transaction could not be loaded. Go back and try again."
-            icon={Icon.Error}
-            primaryActionLabel={AppConfig.strings.common.goBack}
-            onPrimaryAction={onClose}
-          />
-        )}
-      </ScreenWithChrome>
-    );
-  }
-
+  const currentModeOption =
+    JOURNAL_ENTRY_MODE_OPTIONS.find(opt => opt.id === activeMode) || JOURNAL_ENTRY_MODE_OPTIONS[0];
   const journalMetaCard = !isBatchMode ? <JournalMetaCard {...journalMetaProps} /> : null;
 
   return (
@@ -305,10 +247,9 @@ export function JournalEntryView(props: JournalEntryShell) {
       }
       header={
         <View style={[styles.headerContainer, { backgroundColor: theme.background }]}>
-          {/* Top Bar: Close, title, and mode selector */}
           <View style={styles.topNavRow}>
             <PressScaleTouchable
-              onPress={onClose}
+              onPress={() => dispatch({ type: 'close' })}
               style={styles.headerIconButton}
               accessibilityLabel={AppConfig.strings.common.cancel}
               accessibilityRole="button"
@@ -318,7 +259,7 @@ export function JournalEntryView(props: JournalEntryShell) {
 
             <View style={styles.titleWrap}>
               <AppText variant="heading" style={styles.headerTitle} numberOfLines={1}>
-                {headerTitle}
+                {chrome.headerTitle}
               </AppText>
             </View>
 
@@ -353,23 +294,15 @@ export function JournalEntryView(props: JournalEntryShell) {
       }
       footer={
         <JournalEntrySubmitBar
-          onPress={props.onSubmit}
-          disabled={isBatchMode ? batchSubmitDisabled : isSubmitDisabled}
-          label={
-            isBatchMode
-              ? `Post ${props.batchEditor.rows.length} transactions`
-              : savesAsPlanned && !isSubmitting
-                ? editor.isEdit
-                  ? 'Convert to planned'
-                  : 'Save as planned'
-                : submitLabel
-          }
+          onPress={() => dispatch({ type: 'submit' })}
+          disabled={isBatchMode ? assessment.batch.disabled : assessment.submit.disabled}
+          label={assessment.submit.effectiveLabel}
           plannedMode={offersPlanned ? editor.plannedMode : undefined}
           isEdit={editor.isEdit}
-          onPlannedModeChange={editor.setPlannedMode}
-          loading={isBatchMode ? props.batchEditor.isSubmitting : isSubmitting}
-          saveSuccessPulse={saveSuccessPulse}
-          missingRequirementHint={missingRequirementHint}
+          onPlannedModeChange={mode => dispatch({ type: 'setPlannedMode', mode })}
+          loading={isBatchMode ? assessment.batch.isSubmitting : assessment.submit.isSubmitting}
+          saveSuccessPulse={draft.saveSuccessPulse}
+          missingRequirementHint={isBatchMode ? null : assessment.submit.hint}
           onDisabledPress={focusMissingField}
         />
       }
@@ -377,38 +310,22 @@ export function JournalEntryView(props: JournalEntryShell) {
       <View style={styles.bodyContent}>
         {activeMode === 'basic' ? (
           <SimpleModePanel
-            accounts={accounts}
-            editor={editor}
-            guidedAutopilot={guidedAutopilot}
-            onCreateAccountForTarget={onCreateAccountForTarget}
-            onSelectAccountRequest={onSelectAccountRequest}
-            workplaceCurrency={valuationCurrency}
-            workplaceId={workplaceId}
-            peopleGroups={peopleGroups}
-            skipLastUsedTransferAccounts={props.isPeopleTransfer}
-            initialOpenItemId={initialOpenItemId}
-            onCreatePersonRequest={openPersonCreation}
-            onTransferOpenItemPlanChange={onTransferOpenItemPlanChange}
+            {...panels.simple}
+            dispatch={dispatch}
             meta={journalMetaProps}
             voiceModalVisible={isVoiceModalVisible}
             onVoiceModalVisibleChange={setIsVoiceModalVisible}
             onScrollBeginDrag={dismissDescriptionOnScroll}
             onCalculatorDone={focusDescription}
             accountFlowRef={accountFlowRef}
+            onCreatePersonRequest={openPersonCreation}
           />
         ) : activeMode === 'allocation' ? (
           <>
             {journalMetaCard}
             <SplitModePanel
-              accounts={accounts}
-              workplaceCurrency={valuationCurrency}
-              editor={editor}
-              onCreateAccountForTarget={onCreateAccountForTarget}
-              people={people}
-              peopleGroups={peopleGroups}
-              initialPersonId={initialPersonId}
-              workplaceId={workplaceId}
-              onQuickAddPerson={onQuickAddPerson}
+              {...panels.split}
+              dispatch={dispatch}
               onCreatePersonRequest={openPersonCreation}
             />
           </>
@@ -416,52 +333,40 @@ export function JournalEntryView(props: JournalEntryShell) {
           <>
             {journalMetaCard}
             <AdvancedModePanel
-              accounts={accounts}
-              editor={editor}
-              workplaceCurrency={valuationCurrency}
-              onCreateAccountForTarget={onCreateAccountForTarget}
+              {...panels.advanced}
+              dispatch={dispatch}
               showLineNotes={showEntryNotes}
+              onCreatePersonRequest={openPersonCreation}
             />
           </>
         ) : (
-          <BatchModePanel
-            editor={props.batchEditor}
-            accounts={accounts}
-            workplaceCurrency={workplaceCurrency}
-            workplaceId={workplaceId}
-            summary={props.batchSummary}
-            onContinue={props.onContinueBatch}
-            onDone={props.onDoneBatch}
-            onCreateAccountForTarget={onCreateAccountForTarget}
-          />
+          <BatchModePanel {...panels.batch} dispatch={dispatch} summary={overlay.batchSummary} />
         )}
-        {activeMode !== 'batch' ? (
-          <JournalEntryInboxSource items={props.inboxItems} isEdit={editor.isEdit} />
+        {!isBatchMode ? (
+          <JournalEntryInboxSource items={draft.inboxItems} isEdit={editor.isEdit} />
         ) : null}
       </View>
 
-      {/* Account Picker Modal */}
       <AccountPickerModal
-        visible={showAccountPicker}
-        title={accountPickerTitle}
-        accounts={selectableAccounts}
-        peopleGroups={peopleGroups}
-        selectedId={selectedAccountId}
-        onSelect={onAccountSelected}
-        onClose={onCloseAccountPicker}
-        onDismiss={onAccountPickerDismiss}
-        onCreateRequest={onCreateAccountRequest}
+        visible={overlay.accountPicker.visible}
+        title={overlay.accountPicker.title}
+        accounts={overlay.accountPicker.accounts}
+        peopleGroups={overlay.accountPicker.peopleGroups}
+        selectedId={overlay.accountPicker.selectedId}
+        onSelect={accountId => dispatch({ type: 'selectAccount', accountId })}
+        onClose={() => dispatch({ type: 'closeAccountPicker' })}
+        onDismiss={() => dispatch({ type: 'dismissAccountPicker' })}
+        onCreateRequest={intent => dispatch({ type: 'createAccountRequest', intent })}
         onCreatePersonRequest={openPersonCreation}
         excludeParentAccounts={true}
       />
 
-      {/* Mode Picker Bottom Sheet */}
       <JournalEntryModePickerModal
         visible={isModePickerVisible}
         activeMode={activeMode}
-        isSimpleDisabled={props.isSimpleModeDisabled}
-        isSplitDisabled={isSplitModeDisabled}
-        onSelectMode={onToggleMode}
+        isSimpleDisabled={draft.isSimpleModeDisabled}
+        isSplitDisabled={draft.isSplitModeDisabled}
+        onSelectMode={mode => dispatch({ type: 'toggleMode', mode })}
         onHelpMode={mode => {
           setIsModePickerVisible(false);
           setHelpMode(mode);
@@ -469,7 +374,6 @@ export function JournalEntryView(props: JournalEntryShell) {
         onClose={() => setIsModePickerVisible(false)}
       />
 
-      {/* Per-mode Help */}
       {helpMode && (
         <JournalEntryModeInfoModal
           visible
@@ -477,18 +381,20 @@ export function JournalEntryView(props: JournalEntryShell) {
           isActive={helpMode === activeMode}
           canUseMode={
             helpMode === 'basic'
-              ? !props.isSimpleModeDisabled
+              ? !draft.isSimpleModeDisabled
               : helpMode === 'allocation'
-                ? !isSplitModeDisabled
+                ? !draft.isSplitModeDisabled
                 : true
           }
-          onUseMode={onToggleMode}
+          onUseMode={mode => dispatch({ type: 'toggleMode', mode })}
           onClose={() => setHelpMode(null)}
         />
       )}
     </Page>
   );
 }
+
+type EditorMode = 'basic' | 'allocation' | 'expert' | 'batch';
 
 const styles = StyleSheet.create({
   headerContainer: {

@@ -1,5 +1,6 @@
-import type { JournalEntryScreenMode } from './journalEntryPresentation';
 import { Icon, type IconName } from '@/src/types/domainIcons';
+
+export type JournalEntryScreenMode = 'basic' | 'allocation' | 'expert' | 'batch';
 
 export const JOURNAL_ENTRY_MODE_OPTIONS: readonly {
   id: JournalEntryScreenMode;

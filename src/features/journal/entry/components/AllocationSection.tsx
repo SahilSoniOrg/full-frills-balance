@@ -1,5 +1,6 @@
 import type { CreateAccountIntent } from '@/src/components/account-selection';
 import type { PersonPickerGroup } from '@/src/components/account-selection/personAccountGrouping';
+import type { PersonAccountRole } from '@/src/domain/people';
 import { AppIcon, AppText, Icon, PressScaleTouchable } from '@/src/components/core';
 import { AppConfig, Opacity, Shape, Size, Spacing } from '@/src/constants';
 import type { RowFx } from '@/src/features/journal/entry/hooks/workplaceRowFx';
@@ -11,6 +12,7 @@ import {
 import { useTheme } from '@/src/hooks/use-theme';
 import { withOpacity } from '@/src/design-system/colorMath';
 import type { AccountRole } from '@/src/types/domainJournal';
+import type { AccountType } from '@/src/types/enums';
 import type { IconName } from '@/src/types/domainIcons';
 import type { AccountId } from '@/src/types/ids';
 import type { AccountFields } from '@/src/types/plainDtos';
@@ -109,6 +111,8 @@ export function AllocationRows({
   onCloseIf,
   onCreateAccount,
   peopleGroups,
+  personAccountRole,
+  personAccountType,
   onCreatePersonRequest,
   onRemove,
   onSelectAccount,
@@ -134,6 +138,8 @@ export function AllocationRows({
   onCloseIf: (id: string) => void;
   onCreateAccount: (rowId: string, role: AccountRole, intent: CreateAccountIntent) => void;
   peopleGroups?: readonly PersonPickerGroup[];
+  personAccountRole?: PersonAccountRole;
+  personAccountType?: AccountType;
   onCreatePersonRequest?: () => void;
   onRemove: (id: string) => void;
   onSelectAccount: (id: string, accountId: AccountId) => void;
@@ -164,6 +170,8 @@ export function AllocationRows({
             onClose();
           }}
           peopleGroups={peopleGroups}
+          personAccountRole={personAccountRole}
+          personAccountType={personAccountType}
           onCreatePersonRequest={onCreatePersonRequest}
           onRemove={() => {
             onCloseIf(row.id);

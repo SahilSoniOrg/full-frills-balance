@@ -1,29 +1,13 @@
 import { SplitForm } from '@/src/features/journal/entry/components/SplitForm';
 import { useSplitJournalEditor } from '@/src/features/journal/entry/hooks/useSplitJournalEditor';
-import {
-  bindRowAccountCreate,
-  type JournalAccountCreateTarget,
-} from '@/src/features/journal/entry/hooks/useJournalEntryAccountPicker';
+import { bindRowAccountCreate } from '@/src/features/journal/entry/hooks/useJournalEntryAccountPicker';
 import type { CreateAccountIntent } from '@/src/components/account-selection';
-import type { AccountFields } from '@/src/types/plainDtos';
-import { useJournalEditor } from '@/src/features/journal/entry/hooks/useJournalEditor';
-import type { PersonPickerGroup } from '@/src/components/account-selection/personAccountGrouping';
-import type { AccountId, PersonId, WorkplaceId } from '@/src/types/ids';
-import type { SplitParticipant } from '@/src/features/journal/entry/components/SplitPeopleParticipantsBar';
+import type { ComposerDispatch, ComposerPanels } from '@/src/features/journal/entry/composerState';
+import type { JournalAccountCreateTarget } from '@/src/features/journal/entry/hooks/useJournalEntryAccountPicker';
+import { useCallback } from 'react';
 
-export type SplitModePanelProps = {
-  accounts: AccountFields[];
-  workplaceCurrency: string;
-  editor: ReturnType<typeof useJournalEditor>;
-  onCreateAccountForTarget: (
-    target: JournalAccountCreateTarget,
-    intent: CreateAccountIntent,
-  ) => void;
-  people?: SplitParticipant[];
-  peopleGroups?: readonly PersonPickerGroup[];
-  initialPersonId?: PersonId;
-  workplaceId?: WorkplaceId;
-  onQuickAddPerson?: (name: string, currencyCode?: string) => Promise<AccountId | void>;
+export type SplitModePanelProps = ComposerPanels['split'] & {
+  dispatch: ComposerDispatch;
   onCreatePersonRequest?: () => void;
 };
 
@@ -31,9 +15,19 @@ export function SplitModePanel({
   accounts,
   workplaceCurrency,
   editor,
-  onCreateAccountForTarget,
-  ...peopleProps
+  people,
+  peopleGroups,
+  initialPersonId,
+  onQuickAddPerson,
+  workplaceId,
+  dispatch,
+  onCreatePersonRequest,
 }: SplitModePanelProps) {
+  const onCreateAccountForTarget = useCallback(
+    (target: JournalAccountCreateTarget, intent: CreateAccountIntent) =>
+      dispatch({ type: 'createAccountForTarget', target, intent }),
+    [dispatch],
+  );
   const splitEditor = useSplitJournalEditor({
     accounts,
     workplaceCurrency,
@@ -42,7 +36,12 @@ export function SplitModePanel({
   return (
     <SplitForm
       {...splitEditor}
-      {...peopleProps}
+      people={people}
+      peopleGroups={peopleGroups}
+      initialPersonId={initialPersonId}
+      onQuickAddPerson={onQuickAddPerson}
+      workplaceId={workplaceId}
+      onCreatePersonRequest={onCreatePersonRequest}
       onCreateAccountRequestForRow={bindRowAccountCreate('splitRow', onCreateAccountForTarget)}
     />
   );

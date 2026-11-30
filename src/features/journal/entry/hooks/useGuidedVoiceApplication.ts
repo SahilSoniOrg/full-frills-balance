@@ -2,8 +2,10 @@ import type { useJournalEditor } from './useJournalEditor';
 import type { useSimpleJournalEditor } from './useSimpleJournalEditor';
 import type { VoiceJournalApplyParams } from './useVoiceJournalParse';
 
+type VoiceEditor = Pick<ReturnType<typeof useJournalEditor>, 'setDescription' | 'setNotes'>;
+
 export function useGuidedVoiceApplication(
-  editor: ReturnType<typeof useJournalEditor>,
+  editor: VoiceEditor,
   simpleEditor: ReturnType<typeof useSimpleJournalEditor>,
 ) {
   return (params: VoiceJournalApplyParams) => {

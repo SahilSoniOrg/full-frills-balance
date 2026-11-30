@@ -38,6 +38,7 @@ function controller(
     toLines: [{ ...line, id: '2' as typeof line.id, transactionType: TransactionType.DEBIT }],
     rowFx: { '1': fx, '2': fx },
     accounts: [],
+    allAccounts: [],
     fromTotal: 0,
     toTotal: 0,
     remaining: 0,

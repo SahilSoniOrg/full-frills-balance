@@ -1,6 +1,6 @@
+import type { SimplePanelEditor } from '@/src/features/journal/entry/composerState';
 import type { JournalEntryAccountPickerRequestOptions } from '@/src/features/journal/entry/hooks/useJournalEntryAccountPicker';
 import { useGuidedVoiceApplication } from '@/src/features/journal/entry/hooks/useGuidedVoiceApplication';
-import { useJournalEditor } from '@/src/features/journal/entry/hooks/useJournalEditor';
 import { useSimpleJournalEditor } from '@/src/features/journal/entry/hooks/useSimpleJournalEditor';
 import { useCurrencyPrecision } from '@/src/hooks/use-currencies';
 import type { AccountRole } from '@/src/types/domainJournal';
@@ -9,7 +9,7 @@ import { useCallback, useMemo } from 'react';
 
 type GuidedModeControllerOptions = {
   accounts: AccountFields[];
-  editor: ReturnType<typeof useJournalEditor>;
+  editor: SimplePanelEditor;
   guidedAutopilot: boolean;
   skipLastUsedTransferAccounts: boolean;
   onSelectAccountRequest: (

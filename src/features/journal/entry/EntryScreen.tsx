@@ -1,30 +1,24 @@
 import { withArchiveVisibilityScope } from '@/src/contexts/ArchiveVisibilityScope';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { JournalEntryView } from '@/src/features/journal/entry/components/JournalEntryView';
-import { useJournalEntryShell } from '@/src/features/journal/entry/hooks/useJournalEntryShell';
+import {
+  journalLaunchIdentity,
+  parseJournalLaunch,
+} from '@/src/features/journal/entry/journalLaunch';
+import { useJournalComposer } from '@/src/features/journal/entry/hooks/useJournalComposer';
 import { useLocalSearchParams } from 'expo-router';
 
-function readParam(value: string | string[] | undefined) {
-  return Array.isArray(value) ? value[0] : value;
-}
-
-function EntryScreenContent() {
-  const vm = useJournalEntryShell();
-  return <JournalEntryView {...vm} />;
+/** Route adapter: normalize legacy params, then let the launch identity own remounts. */
+function EntryScreenContent({ launch }: { launch: ReturnType<typeof parseJournalLaunch> }) {
+  const { state, dispatch } = useJournalComposer({ launch });
+  return <JournalEntryView state={state} dispatch={dispatch} />;
 }
 
 function EntryScreen() {
   const params = useLocalSearchParams();
   const { workplaceId } = useWorkplace();
-  const entryKey = [
-    workplaceId,
-    readParam(params.journalId) ?? '',
-    readParam(params.copyFromJournalId) ?? '',
-    readParam(params.smsRecordId) ?? '',
-    readParam(params.smsId) ?? '',
-    readParam(params.launchSource) ?? '',
-  ].join(':');
-  return <EntryScreenContent key={entryKey} />;
+  const launch = parseJournalLaunch(params);
+  return <EntryScreenContent key={journalLaunchIdentity(launch, workplaceId)} launch={launch} />;
 }
 
 export default withArchiveVisibilityScope(EntryScreen);

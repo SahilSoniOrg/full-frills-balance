@@ -39,7 +39,10 @@ export interface AdvancedJournalFormController {
   fromLines: JournalEntryLine[];
   toLines: JournalEntryLine[];
   rowFx: Record<string, RowFx>;
+  /** Selectable, visibility-filtered leaf accounts. */
   accounts: AccountFields[];
+  /** Full account list, including archived accounts, for picker utilities. */
+  allAccounts: AccountFields[];
   fromTotal: number;
   toTotal: number;
   /** From total minus To total, in the workplace currency. Positive means left to allocate. */
@@ -268,6 +271,7 @@ export function useAdvancedJournalForm({
     toLines,
     rowFx,
     accounts: leafAccounts,
+    allAccounts: accounts,
     fromTotal,
     toTotal,
     remaining,

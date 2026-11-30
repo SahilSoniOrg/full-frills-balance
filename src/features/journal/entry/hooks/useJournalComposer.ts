@@ -1,22 +1,10 @@
-import { useAccounts, type CreateAccountIntent } from '@/src/components/account-selection';
+import { useAccounts } from '@/src/components/account-selection';
 import { AppConfig } from '@/src/constants';
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
-import type { AccountFields, PlainInboxRecord } from '@/src/types/plainDtos';
-import type { JournalSuggestion } from '@/src/types/journalSuggestions';
-import { useJournalEditor } from '@/src/features/journal/entry/hooks/useJournalEditor';
-import {
-  JournalEntryAccountPickerRequestOptions,
-  useJournalEntryAccountPicker,
-  type JournalAccountCreateTarget,
-} from '@/src/features/journal/entry/hooks/useJournalEntryAccountPicker';
+import { useJournalEntryAccountPicker } from '@/src/features/journal/entry/hooks/useJournalEntryAccountPicker';
 import { applyJournalLineAccountSelection } from '@/src/features/journal/entry/journalEntryAccountPickerPolicy';
-import type { AutopilotAppliedAccount } from '@/src/features/journal/entry/components/useSimpleFormExpansion';
-import {
-  JournalEntryScreenMode,
-  parseTransactionIntentSeed,
-  resolveJournalEntryHeaderTitle,
-} from '@/src/features/journal/entry/journalEntryPresentation';
+import { resolveJournalEntryHeaderTitle } from '@/src/features/journal/entry/journalEntryPresentation';
 import { useJournalEntryModeState } from '@/src/features/journal/entry/hooks/useJournalEntryModeState';
 import { usePeopleTransferSeed } from '@/src/features/journal/entry/hooks/usePeopleTransferSeed';
 import {
@@ -25,96 +13,50 @@ import {
 } from '@/src/features/journal/entry/hooks/useJournalEntryLeaveGuard';
 import { useTransactionComposerSession } from '@/src/features/journal/entry/hooks/useTransactionComposerSession';
 import { useBatchJournalSession } from '@/src/features/journal/entry/hooks/useBatchJournalSession';
-import type { useBulkJournalEditor } from '@/src/features/journal/entry/hooks/useBulkJournalEditor';
-import type { SavedJournalSummary } from '@/src/features/journal/entry/types/bulkJournal';
 import { applyJournalSuggestion } from '@/src/features/journal/entry/hooks/applyJournalSuggestion';
 import {
-  JournalSuggestionState,
   JournalSuggestionPage,
   useJournalSuggestions,
 } from '@/src/features/journal/hooks/useJournalSuggestions';
-import { AccountId, WorkplaceId } from '@/src/types/ids';
+import type { JournalSuggestion } from '@/src/types/journalSuggestions';
+import type {
+  ComposerAction,
+  ComposerActionResult,
+  ComposerDispatch,
+  ComposerResult,
+  ComposerState,
+  ComposerDraft,
+  ComposerPanels,
+  TransferOpenItemPlan,
+} from '@/src/features/journal/entry/composerState';
+import { buildDraftAssessment } from '@/src/features/journal/entry/draftAssessment';
+import {
+  launchEditorOptions,
+  launchPersonIntent,
+  type JournalLaunch,
+} from '@/src/features/journal/entry/journalLaunch';
+import type { AccountId, OpenItemId, PersonId } from '@/src/types/ids';
 import { AccountType, JournalStatus, TransactionType } from '@/src/types/enums';
 import { SPLIT_SOURCE_LINE_ID } from '@/src/services/journal/splitJournalHelpers';
 import { useBoundWorkplaceSaveGate } from '@/src/navigation/boundWorkplace';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
+import { CURRENCY_SYMBOLS } from '@/src/constants/currency-definitions';
+import { CurrencyFormatter } from '@/src/utils/currencyFormatter';
+import { formatRoundedAmount } from '@/src/domain/money/money';
+import { getJournalComposerTotals } from '@/src/services/accounting/JournalCalculator';
 import { useInboxSourceRecords } from '@/src/features/journal/entry/hooks/useInboxSourceRecords';
 import { createPersonWithReceivable, peopleReadService } from '@/src/services/people';
 import { classifyPersonDebtPosting } from '@/src/domain/people';
-import type { PersonPickerGroup } from '@/src/components/account-selection/personAccountGrouping';
-import type { SplitParticipant } from '@/src/features/journal/entry/components/SplitPeopleParticipantsBar';
-import type { OpenItemId, PersonId } from '@/src/types/ids';
 import { useObservable } from '@/src/hooks/useObservable';
-import { useLocalSearchParams } from 'expo-router';
 import { showErrorAlert } from '@/src/services/feedback/alerts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-export interface JournalEntryShell {
-  editor: ReturnType<typeof useJournalEditor>;
-  guidedAutopilot: boolean;
-  splitState: ReturnType<typeof useTransactionComposerSession>['splitState'];
-  validationIssues: ReturnType<typeof useTransactionComposerSession>['validationIssues'];
-  splitValidation: ReturnType<typeof useTransactionComposerSession>['splitValidation'];
-  onSubmit: () => void;
-  accounts: ReturnType<typeof useAccounts>['accounts'];
-  activeMode: JournalEntryScreenMode;
-  onToggleMode: (mode: JournalEntryScreenMode) => void;
-  isLoading: boolean;
-  loadState: ReturnType<typeof useJournalEditor>['loadState'];
-  headerTitle: string;
-  showEditBanner: boolean;
-  editBannerText: string;
-  showAccountPicker: boolean;
-  onCloseAccountPicker: () => void;
-  onAccountPickerDismiss: () => void;
-  onClose: () => void;
-  onSelectAccountRequest: (
-    lineId: string,
-    options?: JournalEntryAccountPickerRequestOptions,
-  ) => void;
-  onAccountSelected: (accountId: AccountId) => void;
-  selectedAccountId?: AccountId;
-  selectableAccounts: AccountFields[];
-  accountPickerTitle: string;
-  isSimpleModeDisabled: boolean;
-  isSplitModeDisabled: boolean;
-  onCreateAccountRequest: (intent: CreateAccountIntent) => void;
-  onCreateAccountForTarget: (
-    target: JournalAccountCreateTarget,
-    intent: CreateAccountIntent,
-  ) => void;
-  suggestions: JournalSuggestion[];
-  suggestionState: JournalSuggestionState;
-  onSelectSuggestion: (suggestion: JournalSuggestion) => AutopilotAppliedAccount | undefined;
-  loadSuggestions: () => void;
-  workplaceCurrency: string;
-  workplaceId: WorkplaceId;
-  batchEditor: ReturnType<typeof useBulkJournalEditor>;
-  batchSummary: { count: number; items: SavedJournalSummary[] } | null;
-  onContinueBatch: () => void;
-  onDoneBatch: () => void;
-  /** True briefly after a successful save so the CTA can pulse before leave. */
-  saveSuccessPulse: boolean;
-  inboxItems: PlainInboxRecord[];
-  people: SplitParticipant[];
-  peopleGroups: PersonPickerGroup[];
-  initialPersonId?: PersonId;
-  isPeopleTransfer: boolean;
-  initialOpenItemId?: OpenItemId;
-  onQuickAddPerson: (name: string, currencyCode?: string) => Promise<AccountId>;
-  onTransferOpenItemPlanChange: (
-    plan: {
-      personId: PersonId;
-      targetAccountId: AccountId;
-      allocationMode: 'fifo' | 'pick';
-      allocations: readonly { openItemId: OpenItemId; amount: number }[];
-    } | null,
-  ) => void;
-}
-
-export function useJournalEntryShell(): JournalEntryShell {
-  const params = useLocalSearchParams();
-  const seed = parseTransactionIntentSeed(params);
+/**
+ * Composer seam. A tagged launch goes in; one view model and one mutator come
+ * out. All existing editor/session hooks remain inside this implementation.
+ */
+export function useJournalComposer({ launch }: { launch: JournalLaunch }): ComposerResult {
+  const seed = launch.seed;
   const { defaultCurrencyCode: workplaceCurrency } = useWorkplace();
   const { workplaceId, assertBound } = useBoundWorkplaceSaveGate();
 
@@ -199,21 +141,7 @@ export function useJournalEntryShell(): JournalEntryShell {
   const session = useTransactionComposerSession(workplaceId, {
     accounts,
     currencyCode: workplaceCurrency,
-    journalId: seed.journalId,
-    copyFromJournalId: seed.copyFromJournalId,
-    initialMode:
-      seed.editorMode === 'bulk' || seed.editorMode === 'split' ? undefined : seed.editorMode,
-    initialType: seed.type,
-    initialAmount: seed.amount,
-    initialCurrencyCode: seed.currencyCode,
-    initialDescription: seed.description,
-    initialNotes: seed.notes,
-    smsId: seed.sourceContext?.smsId,
-    smsRecordId: seed.sourceContext?.smsRecordId,
-    launchSource: seed.sourceContext?.launchSource,
-    initialDate: seed.date,
-    initialSourceId: seed.sourceAccountId,
-    initialDestinationId: seed.destinationAccountId,
+    ...launchEditorOptions(launch),
     getRepaymentAllocation: () => getRepaymentAllocationRef.current(),
     onSuccess,
   });
@@ -265,14 +193,16 @@ export function useJournalEntryShell(): JournalEntryShell {
     };
   }, [activeMode, editor.savedStatus, editor.transactionType, lines, accounts, peopleGroups]);
 
+  const personIntent = launchPersonIntent(launch);
   const isPeopleTransfer =
-    seed.type === 'transfer' && !!seed.personId && !editor.isEdit && !editor.isCopy;
+    launch.simpleType === 'transfer' && !!personIntent.personId && !editor.isEdit && !editor.isCopy;
   usePeopleTransferSeed({
     workplaceId,
     workplaceCurrency,
-    personId: isPeopleTransfer && editor.transactionType === 'transfer' ? seed.personId : undefined,
-    openItemId: seed.openItemId,
-    amount: seed.amount,
+    personId:
+      isPeopleTransfer && editor.transactionType === 'transfer' ? personIntent.personId : undefined,
+    openItemId: personIntent.openItemId,
+    amount: personIntent.amount,
     accounts,
     setLines: editor.setLines,
   });
@@ -325,8 +255,9 @@ export function useJournalEntryShell(): JournalEntryShell {
       editor.transactionType === 'expense' &&
       (activeMode === 'basic' || activeMode === 'allocation')
     ) {
-      const sourceId = editor.lines.find(line => line.transactionType === TransactionType.CREDIT)
-        ?.accountId;
+      const sourceId = editor.lines.find(
+        line => line.transactionType === TransactionType.CREDIT,
+      )?.accountId;
       const sourceAccount = accounts.find(account => account.id === sourceId);
       if (sourceAccount?.accountType === AccountType.ASSET) {
         if (peopleLoading) {
@@ -417,54 +348,273 @@ export function useJournalEntryShell(): JournalEntryShell {
     [editor.isCopy, editor.isEdit],
   );
 
-  return {
-    editor,
-    inboxItems,
-    people,
-    peopleGroups,
-    initialPersonId: seed.personId,
-    isPeopleTransfer,
-    initialOpenItemId: seed.openItemId,
-    onQuickAddPerson,
-    onTransferOpenItemPlanChange,
-    guidedAutopilot: seed.guidedAutopilot === true,
-    splitState,
-    validationIssues: session.validationIssues,
-    splitValidation: session.splitValidation,
-    onSubmit,
-    accounts,
+  const allocationInput = useMemo(() => {
+    const fallback = {
+      hasAmount: false,
+      balanced: true,
+      remaining: 0,
+      formattedAmount: '',
+      emptyLabel: null,
+    };
+    if (activeMode === 'allocation') {
+      const currency =
+        splitState.currencyContext.sourceCurrency || editor.valuationCurrency || workplaceCurrency;
+      const symbol = CURRENCY_SYMBOLS[currency.trim().toUpperCase()] || currency;
+      return {
+        hasAmount: splitState.totals.total > 0,
+        balanced: splitState.totals.remaining === 0,
+        remaining: splitState.totals.remaining,
+        formattedAmount: `${symbol} ${formatRoundedAmount(Math.abs(splitState.totals.remaining), splitState.precision)}`,
+        emptyLabel: AppConfig.strings.transactionFlow.splitEntry.enterTotal,
+      };
+    }
+    if (activeMode === 'expert') {
+      const baseCurrency = editor.valuationCurrency || workplaceCurrency;
+      const totals = getJournalComposerTotals(
+        editor.lines.map(line => ({
+          amount: line.amount,
+          type: line.transactionType,
+          exchangeRate: line.exchangeRate,
+          accountCurrency: line.accountCurrency,
+        })),
+        baseCurrency,
+      );
+      return {
+        hasAmount: totals.fromTotal > 0 || totals.toTotal > 0,
+        balanced: totals.isBalanced,
+        remaining: totals.remaining,
+        formattedAmount: CurrencyFormatter.format(Math.abs(totals.remaining), workplaceCurrency),
+        emptyLabel: null,
+      };
+    }
+    return fallback;
+  }, [
     activeMode,
-    onToggleMode,
-    isLoading: editor.isLoading,
-    loadState: editor.loadState,
-    headerTitle,
-    showEditBanner: editor.isEdit || editor.isCopy,
-    editBannerText: editor.isCopy
-      ? AppConfig.strings.transactionFlow.banners.copying
-      : AppConfig.strings.transactionFlow.banners.editing,
-    showAccountPicker,
-    onCloseAccountPicker,
-    onAccountPickerDismiss,
-    onClose: leaveGuard.onClose,
-    onSelectAccountRequest,
-    onAccountSelected,
-    selectedAccountId,
-    selectableAccounts,
-    accountPickerTitle,
-    isSimpleModeDisabled,
-    isSplitModeDisabled,
-    onCreateAccountRequest,
-    onCreateAccountForTarget,
-    suggestions,
-    suggestionState,
-    onSelectSuggestion,
-    loadSuggestions,
+    editor.lines,
+    editor.valuationCurrency,
+    splitState.currencyContext.sourceCurrency,
+    splitState.precision,
+    splitState.totals,
     workplaceCurrency,
-    workplaceId,
-    batchEditor,
-    batchSummary,
-    onContinueBatch,
-    onDoneBatch,
-    saveSuccessPulse,
-  };
+  ]);
+
+  const batchRowErrors = useMemo(
+    () =>
+      Object.fromEntries(
+        batchEditor.rows.flatMap(row =>
+          row.validationError ? [[row.id, row.validationError] as const] : [],
+        ),
+      ),
+    [batchEditor.rows],
+  );
+
+  const assessment = useMemo(
+    () =>
+      buildDraftAssessment({
+        activeMode,
+        simpleType: editor.transactionType,
+        isEdit: editor.isEdit,
+        isSubmitting: editor.isSubmitting,
+        validationIssues: session.validationIssues,
+        splitValidation: session.splitValidation,
+        savedStatus: editor.savedStatus,
+        journalDate: editor.journalDate,
+        journalTime: editor.journalTime,
+        plannedMode: editor.plannedMode,
+        allocation: allocationInput,
+        batch: {
+          rowCount: batchEditor.rows.length,
+          rowErrors: batchRowErrors,
+          submitError: batchEditor.submitError,
+          isSubmitting: batchEditor.isSubmitting,
+          isValid: batchEditor.isValid,
+        },
+      }),
+    [
+      activeMode,
+      allocationInput,
+      batchEditor.isSubmitting,
+      batchEditor.isValid,
+      batchEditor.rows.length,
+      batchEditor.submitError,
+      batchRowErrors,
+      editor.isEdit,
+      editor.isSubmitting,
+      editor.journalDate,
+      editor.journalTime,
+      editor.plannedMode,
+      editor.savedStatus,
+      editor.transactionType,
+      session.splitValidation,
+      session.validationIssues,
+    ],
+  );
+
+  const dispatch = useCallback(
+    (action: ComposerAction): ComposerActionResult<ComposerAction> => {
+      switch (action.type) {
+        case 'submit':
+          onSubmit();
+          return;
+        case 'close':
+          leaveGuard.onClose();
+          return;
+        case 'toggleMode':
+          onToggleMode(action.mode);
+          return;
+        case 'setDescription':
+          editor.setDescription(action.value);
+          return;
+        case 'setDate':
+          editor.setJournalDate(action.value);
+          return;
+        case 'setTime':
+          editor.setJournalTime(action.value);
+          return;
+        case 'setNotes':
+          editor.setNotes(action.value);
+          return;
+        case 'setPlannedMode':
+          editor.setPlannedMode(action.mode);
+          return;
+        case 'setTransactionType':
+          editor.setTransactionType(action.value);
+          return;
+        case 'selectAccountRequest':
+          onSelectAccountRequest(action.lineId, action.options);
+          return;
+        case 'selectAccount':
+          onAccountSelected(action.accountId);
+          return;
+        case 'closeAccountPicker':
+          onCloseAccountPicker();
+          return;
+        case 'dismissAccountPicker':
+          onAccountPickerDismiss();
+          return;
+        case 'createAccountRequest':
+          onCreateAccountRequest(action.intent);
+          return;
+        case 'createAccountForTarget':
+          onCreateAccountForTarget(action.target, action.intent);
+          return;
+        case 'selectSuggestion':
+          return onSelectSuggestion(action.suggestion);
+        case 'loadSuggestions':
+          loadSuggestions();
+          return;
+        case 'quickAddPerson':
+          return onQuickAddPerson(action.name, action.currencyCode);
+        case 'transferOpenItemPlanChange':
+          onTransferOpenItemPlanChange(action.plan as TransferOpenItemPlan | null);
+          return;
+        case 'continueBatch':
+          onContinueBatch();
+          return;
+        case 'doneBatch':
+          onDoneBatch();
+          return;
+      }
+    },
+    [
+      editor,
+      leaveGuard,
+      loadSuggestions,
+      onAccountPickerDismiss,
+      onAccountSelected,
+      onCloseAccountPicker,
+      onCreateAccountForTarget,
+      onCreateAccountRequest,
+      onDoneBatch,
+      onContinueBatch,
+      onQuickAddPerson,
+      onSelectAccountRequest,
+      onSelectSuggestion,
+      onToggleMode,
+      onSubmit,
+      onTransferOpenItemPlanChange,
+    ],
+  ) as ComposerDispatch;
+
+  const chrome = { headerTitle };
+  const state: ComposerState =
+    editor.loadState === 'loading' || editor.isLoading
+      ? { status: 'loading', chrome }
+      : editor.loadState === 'not_found' || editor.loadState === 'error'
+        ? { status: 'unavailable', chrome, reason: editor.loadState }
+        : {
+            status: 'editing',
+            chrome,
+            assessment,
+            draft: {
+              activeMode,
+              editor,
+              accounts,
+              workplaceId,
+              workplaceCurrency,
+              valuationCurrency: editor.valuationCurrency || workplaceCurrency,
+              guidedAutopilot: seed.guidedAutopilot === true,
+              isSimpleModeDisabled,
+              isSplitModeDisabled,
+              isPeopleTransfer,
+              people,
+              peopleGroups,
+              initialPersonId: personIntent.personId,
+              initialOpenItemId: personIntent.openItemId,
+              inboxItems,
+              suggestions,
+              suggestionState,
+              showEditBanner: editor.isEdit || editor.isCopy,
+              editBannerText: editor.isCopy
+                ? AppConfig.strings.transactionFlow.banners.copying
+                : AppConfig.strings.transactionFlow.banners.editing,
+              saveSuccessPulse,
+            } satisfies ComposerDraft,
+            panels: {
+              simple: {
+                accounts,
+                editor,
+                guidedAutopilot: seed.guidedAutopilot === true,
+                workplaceCurrency: editor.valuationCurrency || workplaceCurrency,
+                workplaceId,
+                peopleGroups,
+                skipLastUsedTransferAccounts: isPeopleTransfer,
+                initialOpenItemId: personIntent.openItemId,
+              },
+              split: {
+                accounts,
+                editor,
+                workplaceCurrency: editor.valuationCurrency || workplaceCurrency,
+                workplaceId,
+                people,
+                peopleGroups,
+                initialPersonId: personIntent.personId,
+                onQuickAddPerson,
+              },
+              advanced: {
+                accounts,
+                editor,
+                workplaceCurrency: editor.valuationCurrency || workplaceCurrency,
+                peopleGroups,
+              },
+              batch: {
+                editor: batchEditor,
+                accounts,
+                workplaceCurrency,
+                workplaceId,
+              },
+            } satisfies ComposerPanels,
+            overlay: {
+              accountPicker: {
+                visible: showAccountPicker,
+                title: accountPickerTitle,
+                accounts: selectableAccounts,
+                peopleGroups,
+                selectedId: selectedAccountId,
+              },
+              batchSummary,
+            },
+          };
+
+  return { state, dispatch };
 }

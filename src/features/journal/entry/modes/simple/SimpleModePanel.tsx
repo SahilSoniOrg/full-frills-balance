@@ -1,69 +1,69 @@
-import type { PersonPickerGroup } from '@/src/components/account-selection/personAccountGrouping';
+import type { CreateAccountIntent } from '@/src/components/account-selection';
 import { Spacing } from '@/src/constants/design-tokens';
 import { VoiceInputModal } from '@/src/features/journal/entry/components/VoiceInputModal';
 import { SimpleForm } from '@/src/features/journal/entry/components/SimpleForm';
 import type { JournalMetaCardProps } from '@/src/features/journal/entry/components/JournalMetaCard';
 import type { AccountFlowHandle } from '@/src/features/journal/entry/components/useSimpleFormExpansion';
 import { useGuidedModeController } from '@/src/features/journal/entry/hooks/useGuidedModeController';
-import type { JournalEntryShell } from '@/src/features/journal/entry/hooks/useJournalEntryShell';
+import type {
+  ComposerDispatch,
+  ComposerPanels,
+  TransferOpenItemPlan,
+} from '@/src/features/journal/entry/composerState';
+import type {
+  JournalAccountCreateTarget,
+  JournalEntryAccountPickerRequestOptions,
+} from '@/src/features/journal/entry/hooks/useJournalEntryAccountPicker';
 import { resolveSimpleTypeAccentColor } from '@/src/features/journal/entry/journalEntryPresentation';
 import { useTheme } from '@/src/hooks/use-theme';
-import type { RefObject } from 'react';
-import type { AccountId, OpenItemId, PersonId } from '@/src/types/ids';
+import { useCallback, type RefObject } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-export type SimpleModePanelProps = Pick<
-  JournalEntryShell,
-  | 'accounts'
-  | 'editor'
-  | 'guidedAutopilot'
-  | 'onCreateAccountForTarget'
-  | 'onSelectAccountRequest'
-  | 'workplaceCurrency'
-  | 'workplaceId'
-> & {
+export type SimpleModePanelProps = ComposerPanels['simple'] & {
+  dispatch: ComposerDispatch;
   meta: JournalMetaCardProps;
-  peopleGroups?: readonly PersonPickerGroup[];
-  skipLastUsedTransferAccounts: boolean;
-  /** Controlled by the screen because JournalMetaCard owns the voice trigger. */
+  /** Local screen UI: the voice trigger lives in JournalMetaCard. */
   voiceModalVisible: boolean;
   onVoiceModalVisibleChange: (visible: boolean) => void;
   onScrollBeginDrag?: () => void;
   onCalculatorDone?: () => void;
   accountFlowRef?: RefObject<AccountFlowHandle | null>;
-  initialOpenItemId?: OpenItemId;
   onCreatePersonRequest?: () => void;
-  onTransferOpenItemPlanChange?: (
-    plan: {
-      personId: PersonId;
-      targetAccountId: AccountId;
-      allocationMode: 'fifo' | 'pick';
-      allocations: readonly { openItemId: OpenItemId; amount: number }[];
-    } | null,
-  ) => void;
 };
 
 export function SimpleModePanel({
   accounts,
   editor,
   guidedAutopilot,
-  onCreateAccountForTarget,
-  onSelectAccountRequest,
   workplaceId,
   workplaceCurrency,
   peopleGroups,
   skipLastUsedTransferAccounts,
+  initialOpenItemId,
+  dispatch,
+  meta,
   voiceModalVisible,
   onVoiceModalVisibleChange,
-  meta,
   onScrollBeginDrag,
   onCalculatorDone,
   accountFlowRef,
-  initialOpenItemId,
   onCreatePersonRequest,
-  onTransferOpenItemPlanChange,
 }: SimpleModePanelProps) {
   const { theme } = useTheme();
+  const onSelectAccountRequest = useCallback(
+    (lineId: string, options?: JournalEntryAccountPickerRequestOptions) =>
+      dispatch({ type: 'selectAccountRequest', lineId, options }),
+    [dispatch],
+  );
+  const onCreateAccountForTarget = useCallback(
+    (target: JournalAccountCreateTarget, intent: CreateAccountIntent) =>
+      dispatch({ type: 'createAccountForTarget', target, intent }),
+    [dispatch],
+  );
+  const onTransferOpenItemPlanChange = useCallback(
+    (plan: TransferOpenItemPlan | null) => dispatch({ type: 'transferOpenItemPlanChange', plan }),
+    [dispatch],
+  );
   const { simpleEditor, precision, handleApplyVoiceInput, autopilotActive, firstAutopilotRole } =
     useGuidedModeController({
       accounts,
