@@ -1,0 +1,185 @@
+{
+  "app/_design-preview.tsx#default": {
+    "purpose": "Displays the design preview screen for development."
+  },
+  "app/_layout.tsx#default": {
+    "purpose": "Provides the root app layout for route screens."
+  },
+  "app/about-support-settings.tsx#default": {
+    "purpose": "Displays the about and support settings screen."
+  },
+  "app/account-creation.tsx#default": {
+    "purpose": "Displays the account creation screen."
+  },
+  "app/account-details.tsx#default": {
+    "purpose": "Displays the account details screen."
+  },
+  "app/account-matcher-editor.tsx#default": {
+    "purpose": "Displays the account matcher editor screen."
+  },
+  "app/account-matchers.tsx#default": {
+    "purpose": "Displays the account matcher management screen."
+  },
+  "app/account-management.tsx#default": {
+    "purpose": "Displays the account management screen."
+  },
+  "app/(tabs)/accounts.tsx#default": {
+    "purpose": "Displays the accounts list and redirects legacy tab parameters to their normalized route."
+  },
+  "app/appearance-settings.tsx#default": {
+    "purpose": "Displays the appearance settings screen."
+  },
+  "app/audit-log.tsx#default": {
+    "purpose": "Displays the audit log screen."
+  },
+  "app/budget-edit.tsx#default": {
+    "purpose": "Displays the budget editing screen."
+  },
+  "app/budget-details.tsx#default": {
+    "purpose": "Displays the budget details screen."
+  },
+  "app/capture-suggestions.tsx#default": {
+    "purpose": "Displays the capture suggestions screen."
+  },
+  "app/capture-history-suggestions.tsx#default": {
+    "purpose": "Displays the capture history suggestions screen."
+  },
+  "app/capture-mixed-suggestions.tsx#default": {
+    "purpose": "Displays the mixed capture suggestions screen."
+  },
+  "app/(tabs)/categories.tsx#default": {
+    "purpose": "Displays the accounts list with the categories tab selected."
+  },
+  "app/categorization-review.tsx#default": {
+    "purpose": "Displays the categorization review screen."
+  },
+  "app/category-creation.tsx#default": {
+    "purpose": "Displays the account creation screen for the category creation route."
+  },
+  "app/(tabs)/commitments.tsx#default": {
+    "purpose": "Displays the commitments page and redirects legacy tab parameters to their normalized route."
+  },
+  "app/(tabs)/index.tsx#default": {
+    "purpose": "Displays the dashboard screen."
+  },
+  "app/data-management-settings.tsx#default": {
+    "purpose": "Displays the data management settings screen."
+  },
+  "app/device-settings.tsx#default": {
+    "purpose": "Displays the device settings screen."
+  },
+  "app/hub.tsx#default": {
+    "purpose": "Displays the hub screen."
+  },
+  "app/import-selection.tsx#default": {
+    "purpose": "Displays the import selection screen for the legacy import-selection route."
+  },
+  "app/insight-details.tsx#default": {
+    "purpose": "Displays the insight details screen."
+  },
+  "app/journal-balance-review.tsx#default": {
+    "purpose": "Displays the journal balance review screen."
+  },
+  "app/journal-details.tsx#default": {
+    "purpose": "Displays the journal details screen."
+  },
+  "app/journal-entry.tsx#default": {
+    "purpose": "Displays the journal entry screen."
+  },
+  "app/journal-search.tsx#default": {
+    "purpose": "Displays the journal search screen."
+  },
+  "app/(tabs)/activity.tsx#default": {
+    "purpose": "Displays the journal activity screen."
+  },
+  "app/maintenance-settings.tsx#default": {
+    "purpose": "Displays the maintenance settings screen."
+  },
+  "app/notification-settings.tsx#default": {
+    "purpose": "Displays the notification settings screen."
+  },
+  "app/onboarding.tsx#default": {
+    "purpose": "Displays the onboarding route."
+  },
+  "app/(tabs)/people.tsx#default": {
+    "purpose": "Displays the people list screen."
+  },
+  "app/personalization-settings.tsx#default": {
+    "purpose": "Displays the personalization settings screen."
+  },
+  "app/person-creation.tsx#default": {
+    "purpose": "Displays the person creation screen."
+  },
+  "app/person-details.tsx#default": {
+    "purpose": "Displays the person details screen."
+  },
+  "app/planned-payment-details.tsx#default": {
+    "purpose": "Displays the planned payment details screen."
+  },
+  "app/planned-payment-form.tsx#default": {
+    "purpose": "Displays the planned payment form screen."
+  },
+  "app/(tabs)/planned-payments.tsx#default": {
+    "purpose": "Displays the commitments page with the planned payments tab selected."
+  },
+  "app/privacy-notice.tsx#default": {
+    "purpose": "Displays the privacy notice screen."
+  },
+  "app/privacy-security-settings.tsx#default": {
+    "purpose": "Displays the privacy and security settings screen."
+  },
+  "app/reports.tsx#default": {
+    "purpose": "Displays the reports screen."
+  },
+  "app/reports-v2.tsx#default": {
+    "purpose": "Displays the reports v2 route."
+  },
+  "app/settings.tsx#default": {
+    "purpose": "Displays the settings screen."
+  },
+  "app/settle-up.tsx#default": {
+    "purpose": "Displays the settle up screen."
+  },
+  "app/sms-inbox.tsx#default": {
+    "purpose": "Displays the transaction inbox screen."
+  },
+  "app/sms-settings.tsx#default": {
+    "purpose": "Displays the SMS settings screen."
+  },
+  "app/(tabs)/_layout.tsx#default": {
+    "purpose": "Provides the layout for the primary tab routes."
+  },
+  "app/transaction-capture.tsx#default": {
+    "purpose": "Displays the capture workspace screen."
+  },
+  "app/widget.tsx#default": {
+    "purpose": "Redirects widget launches to the primary tabs, carrying a widget source and workplace ID when supplied."
+  },
+  "app/workplace-management.tsx#default": {
+    "purpose": "Displays the workplace settings screen."
+  },
+  "src/features/budget/components/BudgetCard.tsx#BudgetCard": {
+    "purpose": "Displays a budget’s remaining amount, spending progress, categories, and incomplete currency valuation warning."
+  },
+  "src/features/budget/components/BudgetDetailHeader.tsx#BudgetDetailHeader": {
+    "purpose": "Displays a budget period selector, spending progress, remaining amount, and comparison statistics."
+  },
+  "src/features/budget/components/BudgetDetailView.tsx#BudgetDetailView": {
+    "purpose": "Composes the budget detail screen with spending information and journal activity."
+  },
+  "src/features/budget/components/BudgetSpendingChart.tsx#BudgetSpendingChart": {
+    "purpose": "Plots budget spending against an even pace and, when available, the previous period."
+  },
+  "src/features/budget/components/BudgetSpendingHistoryChart.tsx#BudgetSpendingHistoryChart": {
+    "purpose": "Shows spending by period against the budget limit and an optional average."
+  },
+  "src/features/budget/components/BudgetSpendingInsights.tsx#BudgetSpendingInsights": {
+    "purpose": "Shows spending by category and lets the budget detail screen filter its activity."
+  },
+  "src/features/dashboard/components/explanation/BreakdownDetailRow.tsx#BreakdownDetailRow": {
+    "purpose": "Renders the shared title, metadata, status, icon, and amount row for dashboard safe-to-spend breakdowns."
+  },
+  "src/features/setup/components/SetupPageFrame.tsx#SetupPageFrame": {
+    "purpose": "Provides the centered page shell and optional progress bar shared by workplace setup and first-run onboarding."
+  }
+}

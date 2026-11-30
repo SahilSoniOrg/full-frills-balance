@@ -1,0 +1,335 @@
+{
+  "src/components/core/AppButton.tsx#AppButton": {
+    "purpose": "Renders a themed button with size and style variants and a loading state."
+  },
+  "src/components/core/AppCard.tsx#AppCard": {
+    "purpose": "Wraps content in a themed card with configurable surface, border, radius, and elevation."
+  },
+  "src/components/core/AppInput.tsx#AppInput": {
+    "purpose": "Renders a text input with an optional label, icon, and error message."
+  },
+  "src/components/core/AppInputField.tsx#AppInputField": {
+    "purpose": "Renders a styled text input with an optional leading icon and configurable appearance."
+  },
+  "src/components/core/AppTabs.tsx#AppTabs": {
+    "purpose": "Displays scrollable tabs with optional badges and an animated selection indicator."
+  },
+  "src/components/core/AppText.tsx#AppText": {
+    "purpose": "Renders text using themed typography, color, alignment, and weight options."
+  },
+  "src/components/core/Badge.tsx#Badge": {
+    "purpose": "Displays a compact themed label with an optional icon."
+  },
+  "src/components/core/ColoredDot.tsx#ColoredDot": {
+    "purpose": "Renders a decorative colored dot or square."
+  },
+  "src/components/core/DisclosureChevron.tsx#DisclosureChevron": {
+    "purpose": "Displays a chevron that reflects an expanded or collapsed state."
+  },
+  "src/design-system/FadeIn.tsx#FadeIn": {
+    "purpose": "Animates its children into view with opacity and vertical movement, respecting reduced motion."
+  },
+  "src/components/core/FilterChipButton.tsx#FilterChipButton": {
+    "purpose": "Displays a pressable filter chip with optional icons and an active state."
+  },
+  "src/components/core/FloatingActionButton.tsx#FloatingActionButton": {
+    "purpose": "Displays a floating action button with an icon and optional label."
+  },
+  "src/components/core/IconButton.tsx#IconButton": {
+    "purpose": "Displays an accessible icon-only button with themed variants."
+  },
+  "src/components/core/ListRow.tsx#ListRow": {
+    "purpose": "Displays a list item with title, optional details, leading and trailing content, and press or toggle behavior."
+  },
+  "src/design-system/Page.tsx#Page": {
+    "purpose": "Provides a screen layout with optional safe areas, scrolling, keyboard avoidance, header, and footer."
+  },
+  "src/design-system/SetupProgressBar.tsx#SetupProgressBar": {
+    "purpose": "Displays a labeled setup step count and progress track."
+  },
+  "src/design-system/SetupProgressBar.tsx#SetupProgressTrack": {
+    "purpose": "Displays a proportional setup progress fill with optional animation."
+  },
+  "src/components/core/SwipeToRemove.tsx#SwipeToRemove": {
+    "purpose": "Wraps content in a swipe gesture that reveals and triggers a remove action."
+  },
+  "src/components/account-selection/AccountPickerPanel.parts.tsx#AccountPickerDropdown": {
+    "purpose": "Displays an expandable, searchable account picker with collapsible sections and account creation actions."
+  },
+  "src/components/account-selection/AccountPickerList.tsx#AccountPickerList": {
+    "purpose": "Displays searchable account sections for single or multiple account selection."
+  },
+  "src/components/account-selection/AccountPickerModal.tsx#AccountPickerModal": {
+    "purpose": "Opens a modal for selecting one account, with an optional clear choice."
+  },
+  "src/components/account-selection/AccountPickerPanel.parts.tsx#AccountPickerNode": {
+    "purpose": "Displays the selected account or empty prompt as a control for expanding its picker."
+  },
+  "src/components/account-selection/AccountPickerList.tsx#AccountPickerPill": {
+    "purpose": "Displays an account as a selectable pill with selection and archive indicators."
+  },
+  "src/components/account-selection/AccountPickerRecycledList.tsx#AccountPickerPillGrid": {
+    "purpose": "Displays selectable account and person pills in a grid."
+  },
+  "src/components/account-selection/AccountPickerRecycledList.tsx#AccountPickerRecycledList": {
+    "purpose": "Displays account picker sections in a recycled list with account and person selection."
+  },
+  "src/components/account-selection/AccountPickerRecycledList.tsx#AccountPickerSection": {
+    "purpose": "Displays a collapsible account picker section header and its children."
+  },
+  "src/components/overlays/AlertContainer.tsx#AlertContainer": {
+    "purpose": "Receives app alert and confirmation requests and presents them in a dialog."
+  },
+  "src/components/overlays/AmountCalculatorSheet.tsx#AmountCalculatorSheet": {
+    "purpose": "Opens a calculator sheet for entering an amount and returning the calculated value."
+  },
+  "src/components/shared/AppearanceEditBadge.tsx#AppearanceEditBadge": {
+    "purpose": "Displays an edit icon badge in a chosen size and shape."
+  },
+  "src/components/overlays/AppearancePickerView.tsx#AppearancePickerView": {
+    "purpose": "Lets users choose an icon, a color, or both for an appearance."
+  },
+  "src/components/accounts/ArchivedAccountIndicator.tsx#ArchivedAccountIndicator": {
+    "purpose": "Displays an indicator for an archived account."
+  },
+  "src/components/charts/AreaChart.tsx#AreaChart": {
+    "purpose": "Plots multiple data series as filled areas with optional selection and tooltip content."
+  },
+  "src/components/overlays/BackupScopeSheet.tsx#BackupScopeSheet": {
+    "purpose": "Lets users choose the workplace scope for a backup and confirm it."
+  },
+  "src/components/charts/BarChart.tsx#BarChart": {
+    "purpose": "Plots grouped or stacked values as bars with currency labels and optional selection."
+  },
+  "src/components/account-selection/BaseAccountPickerModal.tsx#BaseAccountPickerModal": {
+    "purpose": "Provides the modal shell and archive visibility scope for account pickers."
+  },
+  "src/components/budget/BudgetProgressBar.tsx#BudgetProgressBar": {
+    "purpose": "Displays budget progress, including overspending and an optional elapsed-time marker."
+  },
+  "src/components/overlays/BulkActionModalSurface.tsx#BulkActionModalSurface": {
+    "purpose": "Provides a modal shell with item count and confirmation controls for bulk actions."
+  },
+  "src/components/charts/CalendarHeatmap.tsx#CalendarHeatmap": {
+    "purpose": "Displays dated values in a calendar heatmap with selectable cells and tooltips."
+  },
+  "src/components/shared/CashFlowCard.tsx#CashFlowCard": {
+    "purpose": "Displays income and expense totals with a period selector and optional warning."
+  },
+  "src/components/shared/CenteredHeading.tsx#CenteredHeading": {
+    "purpose": "Displays a centered title with optional eyebrow and subtitle."
+  },
+  "src/components/charts/ChartInteractionProvider.tsx#ChartInteractionProvider": {
+    "purpose": "Coordinates chart interactions and selection resets among child charts."
+  },
+  "src/components/filters/CustomDateTimePicker/ClockWheel.tsx#ClockWheel": {
+    "purpose": "Displays a scrollable wheel for selecting a value from labeled options."
+  },
+  "src/components/overlays/ConfirmDialog.tsx#ConfirmDialog": {
+    "purpose": "Displays a confirmation dialog with actions and optional required text confirmation."
+  },
+  "src/components/shared/ContextualExplanation.tsx#ContextualExplanation": {
+    "purpose": "Opens an information sheet explaining a metric, its unit, context, and data notes."
+  },
+  "src/components/filters/CustomDateTimePicker/index.tsx#CustomDateTimePicker": {
+    "purpose": "Combines optional date and time controls for editing a date value."
+  },
+  "src/components/filters/DateRangeCalendarStep.tsx#DateRangeCalendarStep": {
+    "purpose": "Displays a calendar step for choosing a start or end date."
+  },
+  "src/components/filters/DateRangeMenuContent.tsx#DateRangeMenuContent": {
+    "purpose": "Displays date range options for months, custom dates, recent intervals, and all time."
+  },
+  "src/components/filters/DateRangePickerView.tsx#DateRangePickerView": {
+    "purpose": "Displays the date range menu or calendar step in a modal with an apply action."
+  },
+  "src/components/filters/DateRangeTrigger.tsx#DateRangeTrigger": {
+    "purpose": "Displays the current date range as a picker trigger with optional navigation arrows."
+  },
+  "src/components/filters/DateTimePickerModal.tsx#DateTimePickerModal": {
+    "purpose": "Opens a modal to select a date, time, and optional weekday."
+  },
+  "src/components/filters/CustomDateTimePicker/DateView.tsx#DateView": {
+    "purpose": "Displays a navigable monthly calendar for selecting a date."
+  },
+  "src/components/forms/schedule/DayOfMonthSheet.tsx#DayOfMonthSheet": {
+    "purpose": "Opens a sheet for selecting a day of the month."
+  },
+  "src/components/charts/DonutChart.tsx#DonutChart": {
+    "purpose": "Displays values as colored segments in a donut chart."
+  },
+  "src/components/forms/EntityFormScreen.tsx#EntityFormScreen": {
+    "purpose": "Provides screen chrome, scrolling content, and a submit footer for an entity form."
+  },
+  "src/components/shared/ErrorStateView.tsx#ErrorStateView": {
+    "purpose": "Displays an error message with an optional retry action in screen or inline layout."
+  },
+  "src/components/forms/ExchangeRateCard.tsx#ExchangeRateCard": {
+    "purpose": "Displays exchange rate details and controls for converted amounts and manual rates."
+  },
+  "src/components/filters/FilterDisclosure.tsx#FilterDisclosure": {
+    "purpose": "Displays a collapsible filter summary and groups of filter chips."
+  },
+  "src/components/shared/FocusTarget.tsx#FocusProvider": {
+    "purpose": "Scrolls to a registered target and marks it for highlighting."
+  },
+  "src/components/shared/FocusTarget.tsx#FocusTarget": {
+    "purpose": "Registers its content as a focus target and displays its highlight."
+  },
+  "src/components/charts/HeatmapChart.tsx#HeatmapChart": {
+    "purpose": "Displays values in a heatmap with selectable cells and tooltips."
+  },
+  "src/components/settings/ImportPluginCard.tsx#ImportPluginCard": {
+    "purpose": "Displays an import plugin and an action to select it."
+  },
+  "src/components/overlays/IncompleteFxDetailsContainer.tsx#IncompleteFxDetailsContainer": {
+    "purpose": "Handles requests to show missing exchange rate details and enter rates."
+  },
+  "src/components/shared/IncompleteFxWarning.tsx#IncompleteFxWarning": {
+    "purpose": "Displays a pressable warning about incomplete exchange rate data."
+  },
+  "src/components/overlays/InfoSheet.tsx#InfoSheet": {
+    "purpose": "Provides a modal for informational content with optional actions."
+  },
+  "src/components/journal/JournalAccountFlow.tsx#JournalAccountFlow": {
+    "purpose": "Displays source, destination, and neutral account legs for a journal entry."
+  },
+  "src/components/journal/JournalDayHeader.tsx#JournalDayHeader": {
+    "purpose": "Displays a journal date section header with optional count, net amount, and reconciliation status."
+  },
+  "src/components/journal/JournalEntryCard.tsx#JournalEntryCard": {
+    "purpose": "Displays a journal entry with its account flow, amount, and selection state."
+  },
+  "src/components/journal/JournalEntryListView.tsx#JournalEntryListView": {
+    "purpose": "Displays journal entries and day headers with loading, error, empty, and selection states."
+  },
+  "src/components/charts/LineChart.tsx#LineChart": {
+    "purpose": "Plots a line series with optional comparison data, markers, and selection tooltips."
+  },
+  "src/components/charts/line/LineChartGrid.tsx#LineChartGrid": {
+    "purpose": "Draws the line chart axes, grid, labels, and reference markers."
+  },
+  "src/components/charts/line/LineChartSeries.tsx#LineChartSeries": {
+    "purpose": "Draws line chart paths, optional gradient fill, and selected data points."
+  },
+  "src/components/shared/ListSectionAmount.tsx#ListSectionAmount": {
+    "purpose": "Formats and colors a section amount according to its account total or flow type."
+  },
+  "src/components/shared/ListSectionHeader.tsx#ListSectionHeader": {
+    "purpose": "Displays a section title with optional details, amount, actions, and collapse control."
+  },
+  "src/components/shared/LoadingView.tsx#LoadingView": {
+    "purpose": "Displays a loading indicator and optional text in a screen or inline layout."
+  },
+  "src/components/forms/ManualBaseRateField.tsx#ManualBaseRateField": {
+    "purpose": "Provides an input for a manual exchange rate against the workplace currency."
+  },
+  "src/components/shared/MetricBreakdownRow.tsx#MetricBreakdownRow": {
+    "purpose": "Displays a colored metric label and monetary amount in row, chip, or legend layout."
+  },
+  "src/components/overlays/ModalBackdrop.tsx#ModalBackdrop": {
+    "purpose": "Provides a pressable backdrop for dismissing a modal."
+  },
+  "src/components/overlays/ModalHost.web.tsx#ModalHost": {
+    "purpose": "Hosts a modal on the web with its dialog title as an accessibility label."
+  },
+  "src/components/reports/MoneyFlowWidget.tsx#MoneyFlowWidget": {
+    "purpose": "Displays a money flow Sankey chart with a legend and summary amounts."
+  },
+  "src/components/account-selection/AccountPickerModal.tsx#MultiAccountPickerModal": {
+    "purpose": "Opens a modal for selecting and applying multiple accounts."
+  },
+  "src/components/layout/NavigationBar.tsx#NavigationBar": {
+    "purpose": "Displays screen navigation chrome with title, optional subtitle, and actions."
+  },
+  "src/components/shared/NetWorthCard.tsx#NetWorthCard": {
+    "purpose": "Displays net worth with asset and liability totals."
+  },
+  "src/components/account-selection/NewPersonActionPill.tsx#NewPersonActionPill": {
+    "purpose": "Displays an action pill for creating a person in an account picker."
+  },
+  "src/components/shared/NoticeBanner.tsx#NoticeBanner": {
+    "purpose": "Displays a themed notice with optional title, icon, and action."
+  },
+  "src/components/layout/PersistentTabChrome.tsx#PersistentTabLeaf": {
+    "purpose": "Associates child content with a tab route for publishing its screen chrome."
+  },
+  "src/components/overlays/PlannedPaymentFxReviewContainer.tsx#PlannedPaymentFxReviewContainer": {
+    "purpose": "Receives planned payment exchange review requests and opens the review sheet."
+  },
+  "src/components/overlays/PlannedPaymentFxReviewContainer.tsx#PlannedPaymentFxReviewSheet": {
+    "purpose": "Lets users review the accounts, amounts, and exchange rate for a planned payment."
+  },
+  "src/components/legal/PrivacyAcknowledgementSheet.tsx#PrivacyAcknowledgementSheet": {
+    "purpose": "Displays the privacy acknowledgement and actions to read the policy or acknowledge it."
+  },
+  "src/components/shared/ProportionalBar.tsx#ProportionalBar": {
+    "purpose": "Displays a single proportional fill or multiple colored segments on a track."
+  },
+  "src/components/journal/ReconciledMarker.tsx#ReconciledMarker": {
+    "purpose": "Displays a dated reconciliation marker in a journal list."
+  },
+  "src/components/charts/ReportChartCard.tsx#ReportChartCard": {
+    "purpose": "Wraps report chart content in a card with an optional title and header content."
+  },
+  "src/components/reports/ReportChartEmptyState.tsx#ReportChartEmptyState": {
+    "purpose": "Displays an empty state for a report chart."
+  },
+  "src/components/reports/ReportHeatmapCard.tsx#ReportHeatmapCard": {
+    "purpose": "Displays a report heatmap with explanatory content or an empty state."
+  },
+  "src/components/charts/SankeyChart.tsx#SankeyChart": {
+    "purpose": "Draws nodes and links as a Sankey flow chart."
+  },
+  "src/components/forms/schedule/ScheduleField.tsx#ScheduleField": {
+    "purpose": "Displays a recurrence summary and opens a sheet to edit the schedule."
+  },
+  "src/components/forms/schedule/ScheduleSheet.tsx#ScheduleSheet": {
+    "purpose": "Lets users edit recurrence intervals and schedule details before applying them."
+  },
+  "src/components/layout/Screen.tsx#Screen": {
+    "purpose": "Provides a page layout with navigation and optional selection chrome."
+  },
+  "src/components/shared/ScreenHeaderActions.tsx#ScreenHeaderActions": {
+    "purpose": "Displays header icon actions with optional leading and trailing content."
+  },
+  "src/components/shared/SelectionOverlay.tsx#SelectionDock": {
+    "purpose": "Displays the available actions for the current list selection."
+  },
+  "src/components/shared/SelectionOverlay.tsx#SelectionHeader": {
+    "purpose": "Displays the current selection summary and selection controls."
+  },
+  "src/components/filters/SelectionPickerSheet.tsx#SelectionPickerSheet": {
+    "purpose": "Opens a searchable sheet for selecting an option from a flat or sectioned list."
+  },
+  "src/components/shared/SelectionSummary.tsx#SelectionSummary": {
+    "purpose": "Displays selection counts, optional amount summaries, and selection controls."
+  },
+  "src/components/accounts/ShowArchivedButton.tsx#ShowArchivedButton": {
+    "purpose": "Toggles whether archived accounts are shown when archived accounts are available."
+  },
+  "src/components/account-selection/SimpleFormAccountSections.tsx#SimpleFormAccountSections": {
+    "purpose": "Displays source and destination account selectors for a transaction form."
+  },
+  "src/components/forms/SubmitFooter.tsx#SubmitFooter": {
+    "purpose": "Displays a form submit action with loading, disabled, and requirement hint states."
+  },
+  "src/components/forms/SuggestionHint.tsx#SuggestionHint": {
+    "purpose": "Displays a suggestion with an accept action and optional dismiss control."
+  },
+  "src/components/filters/CustomDateTimePicker/TimeView.tsx#TimeView": {
+    "purpose": "Displays clock wheels for selecting the time of a date value."
+  },
+  "src/components/overlays/Toast.tsx#ToastContainer": {
+    "purpose": "Displays active app toast messages and their optional actions."
+  },
+  "src/components/forms/UnderlineNameField.tsx#UnderlineNameField": {
+    "purpose": "Displays an underlined text input for entering a name."
+  },
+  "src/components/workplace/WorkplaceEditorModal.tsx#WorkplaceEditorModal": {
+    "purpose": "Opens a modal to edit a workplace name and icon."
+  },
+  "src/components/workplace/WorkplaceIconAdornment.tsx#WorkplaceIconAdornment": {
+    "purpose": "Displays a workplace icon with an edit badge."
+  }
+}

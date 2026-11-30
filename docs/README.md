@@ -1,5 +1,6 @@
 # Project docs
 
+- **UI building blocks** — [component catalog guide](components/README.md) and [searchable catalog](components/catalog.html).
 - **Accounting** — [repository ownership](architecture/REPOSITORY_MAP.md), [Account Tree](architecture/ACCOUNT_TREE_OWNERSHIP.md), and [journal currency and balancing](adr/0007-journal-currency-and-balancing-decision-layer.md).
 - **People and personal ledger** — [People account-grouping decision](adr/0008-people-group-ledger-accounts.md) and the [FUL-97 behavior ticket](https://linear.app/full-frills-balance/issue/FUL-97/people-books-person-open-items-splits-and-settle-up-in-a-workplace).
 - **App behavior** — [User, Device, Workplace, and Setup](specs/user-device-workplace/spec.md), [gestures and navigation](architecture/GESTURE_INTERACTIONS.md), [typography](design/typography.md), and [system hour cycle](adr/0001-system-hour-cycle-is-os-clock.md).
