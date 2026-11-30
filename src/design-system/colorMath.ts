@@ -3,25 +3,91 @@ export function isValidHexColor(color?: string | null): boolean {
   return typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color);
 }
 
-export function getLuminance(hex: string): number {
-  const cleanHex = hex.replace('#', '');
-  const rIdx = cleanHex.length === 3 ? 0 : 0;
-  const gIdx = cleanHex.length === 3 ? 1 : 2;
-  const bIdx = cleanHex.length === 3 ? 2 : 4;
-  const length = cleanHex.length === 3 ? 1 : 2;
+type ParsedRgba = { r: number; g: number; b: number; a: number };
 
-  const extract = (start: number) => {
-    const part = cleanHex.substring(start, start + length);
-    const val = parseInt(length === 1 ? part + part : part, 16);
-    const srgb = val / 255;
-    return srgb <= 0.03928 ? srgb / 12.92 : Math.pow((srgb + 0.055) / 1.055, 2.4);
-  };
+const HEX_3_RE = /^#?([0-9a-f]{3})$/i;
+const HEX_6_RE = /^#?([0-9a-f]{6})$/i;
+const HEX_8_RE = /^#?([0-9a-f]{8})$/i;
+const RGB_RE =
+  /^rgba?\(\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*,\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*,\s*([+-]?(?:\d+\.?\d*|\.\d+))(?:\s*,\s*([+-]?(?:\d+\.?\d*|\.\d+)))?\s*\)$/i;
 
-  const r = extract(rIdx);
-  const g = extract(gIdx);
-  const b = extract(bIdx);
+const clampByte = (value: number) => Math.round(Math.max(0, Math.min(255, value)));
+const clampUnit = (value: number) => (Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 1);
 
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+function parseColor(color: string): ParsedRgba | null {
+  if (typeof color !== 'string') return null;
+  const trimmed = color.trim();
+  if (!trimmed) return null;
+  if (trimmed.toLowerCase() === 'transparent') {
+    return { r: 0, g: 0, b: 0, a: 0 };
+  }
+
+  const hex6 = HEX_6_RE.exec(trimmed);
+  if (hex6) {
+    const h = hex6[1];
+    return {
+      r: parseInt(h.slice(0, 2), 16),
+      g: parseInt(h.slice(2, 4), 16),
+      b: parseInt(h.slice(4, 6), 16),
+      a: 1,
+    };
+  }
+
+  const hex3 = HEX_3_RE.exec(trimmed);
+  if (hex3) {
+    const h = hex3[1];
+    return {
+      r: parseInt(h[0] + h[0], 16),
+      g: parseInt(h[1] + h[1], 16),
+      b: parseInt(h[2] + h[2], 16),
+      a: 1,
+    };
+  }
+
+  const hex8 = HEX_8_RE.exec(trimmed);
+  if (hex8) {
+    const h = hex8[1];
+    return {
+      r: parseInt(h.slice(0, 2), 16),
+      g: parseInt(h.slice(2, 4), 16),
+      b: parseInt(h.slice(4, 6), 16),
+      a: parseInt(h.slice(6, 8), 16) / 255,
+    };
+  }
+
+  const rgb = RGB_RE.exec(trimmed);
+  if (rgb) {
+    const r = Number(rgb[1]);
+    const g = Number(rgb[2]);
+    const b = Number(rgb[3]);
+    const a = rgb[4] !== undefined ? Number(rgb[4]) : 1;
+    if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b) || !Number.isFinite(a)) {
+      return null;
+    }
+    return {
+      r: clampByte(r),
+      g: clampByte(g),
+      b: clampByte(b),
+      a: clampUnit(a),
+    };
+  }
+
+  return null;
+}
+
+const channelLuminance = (channel: number) => {
+  const srgb = channel / 255;
+  return srgb <= 0.03928 ? srgb / 12.92 : Math.pow((srgb + 0.055) / 1.055, 2.4);
+};
+
+export function getLuminance(color: string): number {
+  const parsed = parseColor(color);
+  if (!parsed) return 0;
+  return (
+    0.2126 * channelLuminance(parsed.r) +
+    0.7152 * channelLuminance(parsed.g) +
+    0.0722 * channelLuminance(parsed.b)
+  );
 }
 
 /**
@@ -52,37 +118,32 @@ export function getWCAGContrastColor(
 }
 
 /**
- * Apply opacity to a hex color and return RGBA string.
+ * Apply opacity to a hex or rgb/rgba color and return an RGBA string.
  */
 export function withOpacity(color: string, opacity: number): string {
-  const hex = color.replace('#', '');
-  const r = parseInt(hex.length === 3 ? hex[0] + hex[0] : hex.substring(0, 2), 16);
-  const g = parseInt(hex.length === 3 ? hex[1] + hex[1] : hex.substring(2, 4), 16);
-  const b = parseInt(hex.length === 3 ? hex[2] + hex[2] : hex.substring(4, 6), 16);
-  return `rgba(${r}, ${g}, ${b}, ${opacity})`;
+  const parsed = parseColor(color);
+  const clampedOpacity = clampUnit(opacity);
+  if (!parsed) {
+    return `rgba(0, 0, 0, ${clampedOpacity})`;
+  }
+  const combinedAlpha = Number((parsed.a * clampedOpacity).toFixed(4));
+  return `rgba(${parsed.r}, ${parsed.g}, ${parsed.b}, ${combinedAlpha})`;
 }
 
 /**
- * Blends two hex colors together based on alpha weight.
+ * Blends two colors (hex or rgb/rgba) together based on alpha weight.
  * Returns a solid 6-digit hex string.
  */
 export function blendColors(fg: string, bg: string, alpha: number): string {
-  const parse = (hex: string) => {
-    const c = hex.replace('#', '');
-    const r = parseInt(c.length === 3 ? c[0] + c[0] : c.substring(0, 2), 16);
-    const g = parseInt(c.length === 3 ? c[1] + c[1] : c.substring(2, 4), 16);
-    const b = parseInt(c.length === 3 ? c[2] + c[2] : c.substring(4, 6), 16);
-    return [r, g, b];
-  };
+  const parsedFg = parseColor(fg) ?? { r: 0, g: 0, b: 0, a: 1 };
+  const parsedBg = parseColor(bg) ?? { r: 0, g: 0, b: 0, a: 1 };
+  const effectiveAlpha = clampUnit(alpha) * parsedFg.a;
 
-  const [rf, gf, bf] = parse(fg);
-  const [rb, gb, bb] = parse(bg);
+  const r = Math.round(parsedFg.r * effectiveAlpha + parsedBg.r * (1 - effectiveAlpha));
+  const g = Math.round(parsedFg.g * effectiveAlpha + parsedBg.g * (1 - effectiveAlpha));
+  const b = Math.round(parsedFg.b * effectiveAlpha + parsedBg.b * (1 - effectiveAlpha));
 
-  const r = Math.round(rf * alpha + rb * (1 - alpha));
-  const g = Math.round(gf * alpha + gb * (1 - alpha));
-  const b = Math.round(bf * alpha + bb * (1 - alpha));
-
-  const toHex = (n: number) => Math.max(0, Math.min(255, n)).toString(16).padStart(2, '0');
+  const toHex = (n: number) => clampByte(n).toString(16).padStart(2, '0');
   return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 }
 

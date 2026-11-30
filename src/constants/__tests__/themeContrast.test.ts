@@ -82,4 +82,19 @@ describe.each(THEME_MODES)('%s %s contrast', (themeId, mode) => {
       else expect(luminance).toBeLessThan(0.1);
     });
   }
+
+  it('keeps surface distinct from background', () => {
+    expect(theme.surface).not.toBe(theme.background);
+  });
+
+  it('keeps border contrast monotonically increasing through borderStrong', () => {
+    const subtleRatio = ratio(theme.borderSubtle, theme.surface);
+    const hairlineRatio = ratio(theme.borderHairline, theme.surface);
+    const borderRatio = ratio(theme.border, theme.surface);
+    const strongRatio = ratio(theme.borderStrong, theme.surface);
+
+    expect(subtleRatio).toBeLessThan(hairlineRatio);
+    expect(hairlineRatio).toBeLessThan(borderRatio);
+    expect(strongRatio).toBeGreaterThan(borderRatio);
+  });
 });

@@ -1,4 +1,5 @@
-import { Theme } from '@/src/constants/design-tokens';
+import { Opacity, Theme } from '@/src/constants/design-tokens';
+import { blendColors, getReadableColor } from '@/src/design-system/colorMath';
 
 export type ComponentVariant =
   | 'default'
@@ -13,6 +14,7 @@ export type ComponentVariant =
   | 'equity'
   | 'income'
   | 'expense'
+  | 'transfer'
   | 'text';
 
 export interface VariantColors {
@@ -26,6 +28,8 @@ export interface VariantColors {
   onLight: string;
 }
 
+const ON_LIGHT_MIN_RATIO = 4.5;
+
 /**
  * Centralized mapping of component variants to theme colors.
  * Used to ensure consistency across AppText, Badge, AppButton, etc.
@@ -37,6 +41,30 @@ export const getVariantColors = (
 ): VariantColors => {
   // Helper to resolve contrast tokens
   const resolveContrast = (bg: string) => onContrast(bg);
+  const resolveSemantic = (
+    main: string,
+    fallbackMain: string,
+    fallbackLight: string,
+    fallbackOnLight: string,
+  ): VariantColors => {
+    if (main === fallbackMain) {
+      return {
+        main,
+        light: fallbackLight,
+        contrast: resolveContrast(main),
+        onLight: fallbackOnLight,
+      };
+    }
+    const light = theme.surface
+      ? blendColors(main, theme.surface, Opacity.soft)
+      : (fallbackLight ?? theme.surfaceSecondary);
+    return {
+      main,
+      light,
+      contrast: resolveContrast(main),
+      onLight: light ? getReadableColor(main, light, ON_LIGHT_MIN_RATIO) : main,
+    };
+  };
 
   switch (variant) {
     case 'primary':
@@ -61,30 +89,39 @@ export const getVariantColors = (
         onLight: theme.textTertiary,
       };
     case 'success':
-    case 'equity':
-    case 'income':
       return {
         main: theme.success,
         light: theme.successLight,
         contrast: resolveContrast(theme.success),
         onLight: theme.onSuccessLight,
       };
+    case 'equity':
+      return resolveSemantic(theme.equity, theme.success, theme.successLight, theme.onSuccessLight);
+    case 'income':
+      return resolveSemantic(theme.income, theme.success, theme.successLight, theme.onSuccessLight);
     case 'warning':
-    case 'liability':
       return {
         main: theme.warning,
         light: theme.warningLight,
         contrast: resolveContrast(theme.warning),
         onLight: theme.onWarningLight,
       };
+    case 'liability':
+      return resolveSemantic(
+        theme.liability,
+        theme.warning,
+        theme.warningLight,
+        theme.onWarningLight,
+      );
     case 'error':
-    case 'expense':
       return {
         main: theme.error,
         light: theme.errorLight,
         contrast: resolveContrast(theme.error),
         onLight: theme.onErrorLight,
       };
+    case 'expense':
+      return resolveSemantic(theme.expense, theme.error, theme.errorLight, theme.onErrorLight);
     case 'asset':
       return {
         main: theme.asset,
@@ -92,6 +129,13 @@ export const getVariantColors = (
         contrast: resolveContrast(theme.asset),
         onLight: theme.onAssetLight,
       };
+    case 'transfer':
+      return resolveSemantic(
+        theme.transfer,
+        theme.primary,
+        theme.primaryLight,
+        theme.onPrimaryLight,
+      );
     case 'text':
     case 'default':
     default:

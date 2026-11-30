@@ -510,8 +510,8 @@ export const DeepSpacePalette = {
 // === IVY PALETTE ===
 export const IvyPalette = {
   light: {
-    background: '#FAFAFC',
-    surface: '#FAFAFC',
+    background: '#F4F4F8',
+    surface: '#FFFFFF',
     surfaceRaised: '#EBEBF0',
     border: '#EBEBF0',
     text: '#09090A',
@@ -883,7 +883,7 @@ export function deriveThemeRoles(base: ThemeBase, mode: ThemeMode): ThemeRoles {
 
     borderSubtle: blendColors(base.border, base.surface, Opacity.active),
     borderHairline: blendColors(base.border, base.surface, Opacity.medium),
-    borderStrong: blendColors(base.border, base.surface, Opacity.heavy),
+    borderStrong: blendColors(base.text, base.border, Opacity.soft),
     surfaceMuted: blendColors(base.surfaceSecondary, base.surface, Opacity.medium),
     surfaceInset: blendColors(base.surfaceSecondary, base.surface, Opacity.heavy),
     neutralFill: onSurface(base.text, Opacity.hover),
