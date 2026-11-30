@@ -35,6 +35,14 @@ exports[`settings screens keep their e2e testIDs and search focus targets appear
     "settings-reduce-motion-toggle",
     "settings-scroll",
     "settings-sts-chart-toggle",
+    "theme-preview-deep-space-dark",
+    "theme-preview-deep-space-light",
+    "theme-preview-editorial-dark",
+    "theme-preview-editorial-light",
+    "theme-preview-gold-obsidian-dark",
+    "theme-preview-gold-obsidian-light",
+    "theme-preview-ivy-dark",
+    "theme-preview-ivy-light",
   ],
 }
 `;

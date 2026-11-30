@@ -3,11 +3,11 @@ import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
 import {
   AppConfig,
   BorderWidth,
+  getThemeCatalog,
   Opacity,
   Size,
   Spacing,
   ThemeId,
-  ThemeIds,
   ThemeSchemes,
 } from '@/src/constants';
 import { SelectionIndicator } from '@/src/components/shared/SelectionIndicator';
@@ -21,31 +21,10 @@ type ThemeSelectorViewProps = {
   setThemeId: (id: ThemeId) => void;
 };
 
-const THEME_OPTIONS = [
-  {
-    id: ThemeIds.DEEP_SPACE,
-    label: AppConfig.strings.settings.appearance.deepSpace.label,
-    desc: AppConfig.strings.settings.appearance.deepSpace.desc,
-  },
-  {
-    id: ThemeIds.GOLD_OBSIDIAN,
-    label: AppConfig.strings.settings.appearance.goldObsidian.label,
-    desc: AppConfig.strings.settings.appearance.goldObsidian.desc,
-  },
-  {
-    id: ThemeIds.IVY,
-    label: AppConfig.strings.settings.appearance.ivy.label,
-    desc: AppConfig.strings.settings.appearance.ivy.desc,
-  },
-  {
-    id: ThemeIds.EDITORIAL,
-    label: AppConfig.strings.settings.appearance.editorial.label,
-    desc: AppConfig.strings.settings.appearance.editorial.desc,
-  },
-] as const;
-
 export function ThemeSelectorView({ themeId, setThemeId }: ThemeSelectorViewProps) {
   const { theme, onContrast } = useTheme();
+  const themeCatalog = getThemeCatalog();
+  const themeCopy = AppConfig.strings.settings.appearance.themes;
 
   return (
     <ListGroup variant="plain">
@@ -58,10 +37,11 @@ export function ThemeSelectorView({ themeId, setThemeId }: ThemeSelectorViewProp
         />
         <Box paddingHorizontal="md" marginTop="md">
           <Inline wrap gap="md">
-            {THEME_OPTIONS.map(option => {
-              const selected = themeId === option.id;
-              const light = ThemeSchemes[option.id].light;
-              const dark = ThemeSchemes[option.id].dark;
+            {themeCatalog.map(entry => {
+              const selected = themeId === entry.id;
+              const copy = themeCopy[entry.id];
+              const light = ThemeSchemes[entry.id].light;
+              const dark = ThemeSchemes[entry.id].dark;
 
               const bgKey = selected ? 'primaryLight' : 'surface';
               const textColor = onContrast(theme[bgKey]);
@@ -69,8 +49,8 @@ export function ThemeSelectorView({ themeId, setThemeId }: ThemeSelectorViewProp
               return (
                 <PressScaleTouchable
                   haptic="selection"
-                  key={option.id}
-                  onPress={() => setThemeId(option.id)}
+                  key={entry.id}
+                  onPress={() => setThemeId(entry.id)}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                   style={styles.tile}
@@ -85,19 +65,41 @@ export function ThemeSelectorView({ themeId, setThemeId }: ThemeSelectorViewProp
                     justifyContent="space-between"
                   >
                     <Inline gap="sm" marginBottom="md">
-                      {[dark.background, dark.surface, dark.primary, light.background].map(
-                        (color, index) => (
+                      {[
+                        { key: 'light', palette: light },
+                        { key: 'dark', palette: dark },
+                      ].map(({ key, palette }) => (
+                        <Inline
+                          key={`${entry.id}-${key}`}
+                          testID={`theme-preview-${entry.id}-${key}`}
+                          gap="xs"
+                          padding="xs"
+                          borderRadius="full"
+                          borderWidth={BorderWidth.thin}
+                          alignItems="center"
+                          style={{
+                            backgroundColor: palette.background,
+                            borderColor: palette.border,
+                          }}
+                        >
                           <Box
-                            key={`${option.id}-${index}`}
-                            width={Size.sm}
-                            height={Size.sm}
+                            width={Size.xxs}
+                            height={Size.xxs}
                             borderRadius="full"
                             borderWidth={BorderWidth.thin}
-                            borderColor="border"
-                            style={{ backgroundColor: color }}
+                            style={{
+                              backgroundColor: palette.surface,
+                              borderColor: palette.border,
+                            }}
                           />
-                        ),
-                      )}
+                          <Box
+                            width={Size.xxs}
+                            height={Size.xxs}
+                            borderRadius="full"
+                            style={{ backgroundColor: palette.primary }}
+                          />
+                        </Inline>
+                      ))}
                     </Inline>
 
                     <Box paddingRight="xl">
@@ -107,14 +109,14 @@ export function ThemeSelectorView({ themeId, setThemeId }: ThemeSelectorViewProp
                         numberOfLines={1}
                         style={{ color: textColor }}
                       >
-                        {option.label}
+                        {copy.label}
                       </AppText>
                       <AppText
                         variant="caption"
                         numberOfLines={1}
                         style={{ color: withOpacity(textColor, Opacity.heavy) }}
                       >
-                        {option.desc}
+                        {copy.desc}
                       </AppText>
                     </Box>
 

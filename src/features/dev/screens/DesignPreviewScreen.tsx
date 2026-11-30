@@ -23,13 +23,17 @@ import {
 } from '@/src/components/core';
 import { ListRow } from '@/src/components/core/ListRow';
 import {
+  AppConfig,
   BorderWidth,
   ColorKey,
   FontId,
   FontIds,
+  getThemeCatalog,
+  getThemeDefaultFontId,
   Shape,
   Size,
   Spacing,
+  ThemeId,
   ThemeMode,
 } from '@/src/constants';
 import { ThemeOverride } from '@/src/contexts/UIContext';
@@ -59,6 +63,11 @@ const PREVIEW_FONT_OPTIONS = [
   { id: FontIds.IVY, label: 'Geometric' },
   { id: FontIds.EDITORIAL, label: 'Classic Serif' },
 ] as const;
+
+const PREVIEW_THEME_OPTIONS = getThemeCatalog().map(entry => ({
+  id: entry.id,
+  label: AppConfig.strings.settings.appearance.themes[entry.id].label,
+}));
 
 const TokenBox = ({ size, radius }: { size: number; radius: number }) => {
   return <Box width={size} height={size} borderRadius={radius} background="primary" />;
@@ -185,9 +194,43 @@ function CategoricalSwatches() {
   );
 }
 
+const PREVIEW_RADIUS_KEYS = ['xs', 'lg', 'xl', 'xxl', 'xxxl', 'full'] as const;
+const PREVIEW_ELEVATION_KEYS = ['sm', 'md', 'lg'] as const;
+
+function ShapeTokensPreview() {
+  const { shape, spacingDensity, elevation } = useTheme();
+  return (
+    <Stack gap="md">
+      <AppText variant="subheading">Radius scale (density {spacingDensity}x)</AppText>
+      <Inline gap="md" alignItems="center" flexWrap="wrap">
+        {PREVIEW_RADIUS_KEYS.map(key => (
+          <Stack key={key} gap="xs" alignItems="center">
+            <TokenBox size={Size.xl} radius={shape.radius[key]} />
+            <AppText variant="caption" color="secondary">
+              {key} · {shape.radius[key]}
+            </AppText>
+          </Stack>
+        ))}
+      </Inline>
+
+      <AppText variant="subheading">Elevation</AppText>
+      <Stack gap="md">
+        {PREVIEW_ELEVATION_KEYS.map(level => (
+          <Box key={level} background="surface" padding="md" borderRadius="xxl" shadow={level}>
+            <AppText variant="caption">
+              shadow {level} (el {elevation[level].elevation}, blur {elevation[level].radius}px)
+            </AppText>
+          </Box>
+        ))}
+      </Stack>
+    </Stack>
+  );
+}
+
 export default function DesignPreviewScreen() {
   const systemColorScheme = useColorScheme();
-  const { fontId: savedFontId } = useThemePrefs();
+  const { themeId: savedThemeId, fontId: savedFontId } = useThemePrefs();
+  const [themeId, setThemeId] = useState<ThemeId>(savedThemeId);
   const [fontId, setFontId] = useState<FontId>(savedFontId);
   const [fontsReady, setFontsReady] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(systemColorScheme === 'dark');
@@ -201,6 +244,11 @@ export default function DesignPreviewScreen() {
   const [filterChipActive, setFilterChipActive] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const themeMode: ThemeMode = isDarkMode ? 'dark' : 'light';
+
+  const handleThemeChange = (nextThemeId: ThemeId) => {
+    setThemeId(nextThemeId);
+    setFontId(getThemeDefaultFontId(nextThemeId));
+  };
 
   useEffect(() => {
     if (!__DEV__) return;
@@ -221,19 +269,30 @@ export default function DesignPreviewScreen() {
   }
 
   return (
-    <ThemeOverride mode={themeMode} fontId={fontId}>
+    <ThemeOverride mode={themeMode} themeId={themeId} fontId={fontId}>
       <Page
         scrollable
         background="background"
         header={
           <Box paddingHorizontal="lg" paddingVertical="md">
-            <Inline justifyContent="space-between" alignItems="center" flexWrap="wrap" gap="sm">
-              <AppText variant="xl">Design System Preview</AppText>
-              <Inline gap="sm" alignItems="center">
-                <AppText variant="body">Dark Mode:</AppText>
-                <Switch value={isDarkMode} onValueChange={setIsDarkMode} />
+            <Stack gap="sm">
+              <Inline justifyContent="space-between" alignItems="center" flexWrap="wrap" gap="sm">
+                <AppText variant="xl">Design System Preview</AppText>
+                <Inline gap="sm" alignItems="center">
+                  <AppText variant="body">Dark Mode:</AppText>
+                  <Switch value={isDarkMode} onValueChange={setIsDarkMode} />
+                </Inline>
               </Inline>
-            </Inline>
+              <AppSegmentedControl
+                options={PREVIEW_THEME_OPTIONS}
+                value={themeId}
+                onChange={handleThemeChange}
+                size="sm"
+                scrollable
+                itemWidth={Size.typeIconWidth}
+                testID="design-preview-theme"
+              />
+            </Stack>
           </Box>
         }
       >
@@ -707,28 +766,7 @@ export default function DesignPreviewScreen() {
 
             {/* Shape tokens */}
             <PreviewSectionCard title="Shape Tokens">
-              <AppText variant="subheading">Radius scale</AppText>
-              <Inline gap="md" alignItems="center" flexWrap="wrap">
-                <TokenBox size={Size.xl} radius={Shape.radius.xs} />
-                <TokenBox size={Size.xl} radius={Shape.radius.lg} />
-                <TokenBox size={Size.xl} radius={Shape.radius.xl} />
-                <TokenBox size={Size.xl} radius={Shape.radius.xxl} />
-                <TokenBox size={Size.xl} radius={Shape.radius.xxxl} />
-                <TokenBox size={Size.xl} radius={Shape.radius.full} />
-              </Inline>
-
-              <AppText variant="subheading">Elevation</AppText>
-              <Stack gap="md">
-                <Box background="surface" padding="md" borderRadius="xxl" shadow="sm">
-                  <AppText variant="caption">shadow sm</AppText>
-                </Box>
-                <Box background="surface" padding="md" borderRadius="xxl" shadow="md">
-                  <AppText variant="caption">shadow md</AppText>
-                </Box>
-                <Box background="surface" padding="md" borderRadius="xxl" shadow="lg">
-                  <AppText variant="caption">shadow lg</AppText>
-                </Box>
-              </Stack>
+              <ShapeTokensPreview />
 
               <AppText variant="subheading">Separator</AppText>
               <Box flexDirection="row" alignItems="stretch" minHeight={Size.lg}>
