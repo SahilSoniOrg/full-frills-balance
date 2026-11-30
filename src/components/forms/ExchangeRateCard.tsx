@@ -56,7 +56,7 @@ export function ExchangeRateCard({
   footer,
   editableConvertedAmount = true,
 }: ExchangeRateCardProps) {
-  const { theme, fonts } = useTheme();
+  const { theme, themeMode, fonts } = useTheme();
   const [convertedDraft, setConvertedDraft] = useState<string | null>(null);
   const [isConvertedFocused, setIsConvertedFocused] = useState(false);
   const [convertedInputWidth, setConvertedInputWidth] = useState<number>(Size.fieldNarrow);
@@ -178,6 +178,7 @@ export function ExchangeRateCard({
       onBlur={handleConvertedBlur}
       onSubmitEditing={handleConvertedBlur}
       keyboardType="decimal-pad"
+      keyboardAppearance={themeMode}
       multiline={false}
       selectTextOnFocus
       placeholder="0"

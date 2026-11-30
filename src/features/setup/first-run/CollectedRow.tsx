@@ -100,7 +100,7 @@ export function CollectedRow({
   readonly locale?: string;
 }) {
   const locale = providedLocale ?? item.locale ?? getLocales()[0]?.languageTag ?? 'en-US';
-  const { theme, tokens, fonts } = useTheme();
+  const { theme, themeMode, tokens, fonts } = useTheme();
   const [name, setName] = useState(item.title);
   const amountFallback =
     item.kind === 'account' || item.amount !== 0 ? formatAmountInput(item.amount, locale) : '';
@@ -177,6 +177,7 @@ export function CollectedRow({
                     onChangeText={setName}
                     maxLength={MAX_ONBOARDING_ITEM_NAME_LENGTH}
                     returnKeyType="done"
+                    keyboardAppearance={themeMode}
                     onFocus={() => {
                       setName(item.title);
                       setEditingName(true);
@@ -234,6 +235,7 @@ export function CollectedRow({
                             : 'default'
                           : 'decimal-pad'
                       }
+                      keyboardAppearance={themeMode}
                       placeholder=""
                       placeholderTextColor={tokens.input.placeholder}
                       accessibilityLabel={`${item.title}, ${item.amountLabel}`}
@@ -382,7 +384,7 @@ function CardPaymentDetails({
   readonly itemId: string;
   readonly locale: string;
 }) {
-  const { theme, tokens, fonts } = useTheme();
+  const { theme, themeMode, tokens, fonts } = useTheme();
   const amountFallback =
     detail.paymentPlan.amount > 0 ? formatAmountInput(detail.paymentPlan.amount, locale) : '';
   const [localAmount, setLocalAmount] = useState<{ source: string; text: string }>();
@@ -427,6 +429,7 @@ function CardPaymentDetails({
             onFocus={() => setAmountFocused(true)}
             onBlur={() => setAmountFocused(false)}
             keyboardType="decimal-pad"
+            keyboardAppearance={themeMode}
             placeholder="0"
             placeholderTextColor={tokens.input.placeholder}
             accessibilityLabel={copy.cardPaymentAmount}

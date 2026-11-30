@@ -35,7 +35,7 @@ const AppInputFieldInner = forwardRef<TextInput, AppInputFieldProps>((initialPro
 
   const shellProps = boxProps;
 
-  const { theme, tokens, fonts } = useTheme();
+  const { theme, themeMode, tokens, fonts } = useTheme();
 
   const isHero = variant === 'hero';
   const isMinimal = variant === 'minimal';
@@ -77,6 +77,7 @@ const AppInputFieldInner = forwardRef<TextInput, AppInputFieldProps>((initialPro
           inputStyle,
         ]}
         placeholderTextColor={tokens.input.placeholder}
+        keyboardAppearance={themeMode}
         multiline={multiline}
         {...textInputProps}
       />

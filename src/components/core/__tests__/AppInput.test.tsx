@@ -1,5 +1,6 @@
 import { Icon } from '@/src/types/domainIcons';
 import { AppInput } from '@/src/components/core/AppInput';
+import { ThemeOverride } from '@/src/contexts/ThemeContext';
 import { fireEvent, render, screen } from '@/src/testing/render';
 import { StyleSheet } from 'react-native';
 
@@ -60,4 +61,17 @@ describe('AppInput', () => {
 
     expect(flattenedStyle.textAlignVertical).toBe('top');
   });
+
+  it.each(['light', 'dark'] as const)(
+    'sets keyboardAppearance to %s from the resolved theme mode',
+    mode => {
+      render(
+        <ThemeOverride mode={mode}>
+          <AppInput placeholder={`Field ${mode}`} />
+        </ThemeOverride>,
+      );
+
+      expect(screen.getByPlaceholderText(`Field ${mode}`).props.keyboardAppearance).toBe(mode);
+    },
+  );
 });

@@ -78,7 +78,7 @@ export const InlineSearchField = ({
   autoFocus = true,
   editable = true,
 }: InlineSearchFieldProps) => {
-  const { theme, fonts } = useTheme();
+  const { theme, themeMode, fonts } = useTheme();
   const { isExpanded, handleExpand, handleCollapse, handleClear, inputRef } = useExpandableSearch({
     value,
     onChangeText,
@@ -128,6 +128,7 @@ export const InlineSearchField = ({
         placeholder={placeholder}
         placeholderTextColor={theme.textTertiary}
         selectionColor={theme.primary}
+        keyboardAppearance={themeMode}
         autoFocus={autoFocus}
         editable={editable}
       />

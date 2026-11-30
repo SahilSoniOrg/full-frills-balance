@@ -203,7 +203,7 @@ function AmountField({
   allowNegative = false,
   inputRef: externalInputRef,
 }: CalculatorAmountInputProps) {
-  const { theme, fonts } = useTheme();
+  const { theme, themeMode, fonts } = useTheme();
   const color = accentColor ?? theme.primary;
   const ownInputRef = useRef<TextInput>(null);
   const inputRef = externalInputRef ?? ownInputRef;
@@ -306,6 +306,7 @@ function AmountField({
             placeholder={isFocused ? '' : (placeholder ?? (isHero ? '0' : '0.00'))}
             placeholderTextColor={theme.textSecondary}
             keyboardType="decimal-pad"
+            keyboardAppearance={themeMode}
             accessibilityLabel={currency ? `Amount in ${currency}` : (label ?? 'Amount')}
             editable={editable}
             pointerEvents={editable ? 'auto' : 'none'}

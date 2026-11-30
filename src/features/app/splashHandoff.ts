@@ -5,10 +5,61 @@
  * frame should already sit in the final safe-area layout — no one-frame jump
  * from edge-to-edge. Repeat after backgrounding and after a theme change.
  */
+import {
+  getThemeColors,
+  isThemeId,
+  ThemeIds,
+  type ThemeId,
+  type ThemeMode,
+} from '@/src/constants/design-tokens';
+import { preferences, type ThemeAppearance } from '@/src/services/preferences';
+import type { ColorSchemeName } from 'react-native';
 import type { EdgeInsets, Metrics } from 'react-native-safe-area-context';
+
+/** Matches the `light` expo-splash-screen backgroundColor in app.config.ts. */
+export const NATIVE_SPLASH_BACKGROUND_LIGHT = '#F5F5FA';
 
 /** Matches the `dark` expo-splash-screen backgroundColor in app.config.ts. */
 export const NATIVE_SPLASH_BACKGROUND = '#0A0A0C';
+
+export function resolveLaunchBackground({
+  themeId,
+  themePreference,
+  systemColorScheme,
+}: {
+  themeId?: ThemeId | string;
+  themePreference?: ThemeAppearance | string;
+  systemColorScheme?: ColorSchemeName | null;
+}): string {
+  const resolvedMode: ThemeMode =
+    themePreference === 'light' || themePreference === 'dark'
+      ? themePreference
+      : systemColorScheme === 'light'
+        ? 'light'
+        : 'dark';
+
+  try {
+    const resolvedThemeId = isThemeId(themeId) ? themeId : ThemeIds.DEEP_SPACE;
+    return getThemeColors(resolvedThemeId, resolvedMode).background;
+  } catch {
+    return resolvedMode === 'light' ? NATIVE_SPLASH_BACKGROUND_LIGHT : NATIVE_SPLASH_BACKGROUND;
+  }
+}
+
+export function getLaunchBackgroundSnapshot(systemColorScheme?: ColorSchemeName | null): string {
+  try {
+    const snapshot = preferences.getSnapshot();
+    return resolveLaunchBackground({
+      themeId: snapshot.themeId,
+      themePreference: snapshot.theme,
+      systemColorScheme,
+    });
+  } catch {
+    return systemColorScheme === 'light'
+      ? NATIVE_SPLASH_BACKGROUND_LIGHT
+      : NATIVE_SPLASH_BACKGROUND;
+  }
+}
 
 export function hasMeasuredSafeAreaInsets(
   insets: EdgeInsets | null | undefined,

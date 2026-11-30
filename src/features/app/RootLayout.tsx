@@ -31,8 +31,9 @@ import {
   SmsNotificationResponseObserver,
   SmsNotificationNavigation,
 } from './hooks/useSmsNotificationLifecycle';
+import { preferences } from '@/src/services/preferences';
 import { NavigationThemeProvider } from './NavigationThemeProvider';
-import { Platform, View } from 'react-native';
+import { Platform, useColorScheme, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { AppLockContent, AppLockInterceptor } from './components/AppLockInterceptor';
@@ -59,17 +60,32 @@ import { useWidgetLaunchTracking } from './hooks/useWidgetLaunchTracking';
 import { useWidgetSync } from './hooks/useWidgetSync';
 import { UpdateGate } from './UpdateGate';
 import {
-  NATIVE_SPLASH_BACKGROUND,
+  getLaunchBackgroundSnapshot,
   hasMeasuredSafeAreaInsets,
   resolveSafeAreaInitialMetrics,
   shouldHideNativeSplash,
 } from './splashHandoff';
+
+const subscribeToLaunchTheme = (onStoreChange: () => void) => {
+  const themeSub = preferences.observe('theme').subscribe(() => onStoreChange());
+  const themeIdSub = preferences.observe('themeId').subscribe(() => onStoreChange());
+  return () => {
+    themeSub.unsubscribe();
+    themeIdSub.unsubscribe();
+  };
+};
 
 /**
  * Root Layout
  */
 function RootLayout() {
   const navigationRef = useNavigationContainerRef();
+  const systemColorScheme = useColorScheme();
+  const launchBackground = useSyncExternalStore(
+    subscribeToLaunchTheme,
+    () => getLaunchBackgroundSnapshot(systemColorScheme),
+    () => getLaunchBackgroundSnapshot(systemColorScheme),
+  );
   const setupDraftSnapshot = useSyncExternalStore(
     subscribeToSetupDraft,
     readSetupDraftSnapshot,
@@ -88,11 +104,11 @@ function RootLayout() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <View style={{ flex: 1, backgroundColor: NATIVE_SPLASH_BACKGROUND }}>
+      <View style={{ flex: 1, backgroundColor: launchBackground }}>
         <ChartInteractionProvider>
           <SafeAreaProvider
             initialMetrics={resolveSafeAreaInitialMetrics(initialWindowMetrics)}
-            style={{ flex: 1, backgroundColor: NATIVE_SPLASH_BACKGROUND }}
+            style={{ flex: 1, backgroundColor: launchBackground }}
           >
             <AppSafeAreaProvider>
               <ErrorBoundary>

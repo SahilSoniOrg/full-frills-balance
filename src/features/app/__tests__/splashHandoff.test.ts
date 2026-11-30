@@ -1,5 +1,9 @@
+import { ThemeIds, ThemeSchemes } from '@/src/constants/design-tokens';
 import {
+  NATIVE_SPLASH_BACKGROUND,
+  NATIVE_SPLASH_BACKGROUND_LIGHT,
   hasMeasuredSafeAreaInsets,
+  resolveLaunchBackground,
   resolveSafeAreaInitialMetrics,
   shouldHideNativeSplash,
 } from '@/src/features/app/splashHandoff';
@@ -99,5 +103,53 @@ describe('hasMeasuredSafeAreaInsets', () => {
     expect(hasMeasuredSafeAreaInsets(null)).toBe(false);
     expect(hasMeasuredSafeAreaInsets({ top: 0, right: 0, bottom: 0, left: 0 })).toBe(true);
     expect(hasMeasuredSafeAreaInsets({ top: 47, right: 0, bottom: 34, left: 0 })).toBe(true);
+  });
+});
+
+describe('resolveLaunchBackground', () => {
+  it('follows explicit light or dark preference using the persisted theme background', () => {
+    expect(
+      resolveLaunchBackground({
+        themeId: ThemeIds.IVY,
+        themePreference: 'light',
+        systemColorScheme: 'dark',
+      }),
+    ).toBe(ThemeSchemes[ThemeIds.IVY].light.background);
+
+    expect(
+      resolveLaunchBackground({
+        themeId: ThemeIds.IVY,
+        themePreference: 'dark',
+        systemColorScheme: 'light',
+      }),
+    ).toBe(ThemeSchemes[ThemeIds.IVY].dark.background);
+  });
+
+  it('follows system light or dark scheme when theme preference is system', () => {
+    expect(
+      resolveLaunchBackground({
+        themeId: ThemeIds.DEEP_SPACE,
+        themePreference: 'system',
+        systemColorScheme: 'light',
+      }),
+    ).toBe(NATIVE_SPLASH_BACKGROUND_LIGHT);
+
+    expect(
+      resolveLaunchBackground({
+        themeId: ThemeIds.DEEP_SPACE,
+        themePreference: 'system',
+        systemColorScheme: 'dark',
+      }),
+    ).toBe(NATIVE_SPLASH_BACKGROUND);
+  });
+
+  it('falls back to NATIVE_SPLASH_BACKGROUND when scheme and prefs are unavailable', () => {
+    expect(
+      resolveLaunchBackground({
+        themeId: undefined,
+        themePreference: 'system',
+        systemColorScheme: null,
+      }),
+    ).toBe(NATIVE_SPLASH_BACKGROUND);
   });
 });

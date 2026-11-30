@@ -133,7 +133,7 @@ export function DateRangeMenuContent({
   onShowEndDate,
   onUpdateLastN,
 }: DateRangeMenuContentProps) {
-  const { theme, fonts } = useTheme();
+  const { theme, themeMode, fonts } = useTheme();
 
   const monthPanelActive = draftFilter.type === 'MONTH';
   const customPanelActive = draftFilter.type === 'CUSTOM';
@@ -297,6 +297,7 @@ export function DateRangeMenuContent({
               value={lastNValue}
               onChangeText={text => onUpdateLastN(text, lastNUnit)}
               keyboardType="number-pad"
+              keyboardAppearance={themeMode}
               maxLength={3}
               onFocus={() => onUpdateLastN(lastNValue, lastNUnit)}
             />

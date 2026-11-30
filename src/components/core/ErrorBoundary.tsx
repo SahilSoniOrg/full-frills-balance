@@ -5,14 +5,25 @@
  * Logs errors via the logger utility.
  *
  * Note: Class components can't use hooks or contexts, so the fallback reads the
- * device colour scheme and the Deep Space tokens directly. This is intentional -
- * the error boundary must work even when context fails.
+ * persisted theme preferences synchronously (falling back to the device scheme
+ * and Deep Space tokens). This is intentional - the error boundary must work
+ * even when context fails.
  */
 
-import { Shape, Spacing, ThemeIds, ThemeSchemes, Typography, type Theme } from '@/src/constants';
+import {
+  getThemeColors,
+  isThemeId,
+  Shape,
+  Spacing,
+  ThemeIds,
+  ThemeSchemes,
+  Typography,
+  type Theme,
+} from '@/src/constants';
 import { analytics } from '@/src/services/analytics';
 import { BugReportService } from '@/src/services/BugReportService';
 import { logger } from '@/src/services/observability/logger';
+import { preferences } from '@/src/services/preferences';
 import React, { Component, ReactNode } from 'react';
 import { Appearance, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -26,10 +37,18 @@ interface ErrorBoundaryState {
   error: Error | null;
 }
 
-/** Device scheme at render time; anything other than light falls back to dark. */
-function getFallbackTheme(): Theme {
-  const mode = Appearance.getColorScheme() === 'light' ? 'light' : 'dark';
-  return ThemeSchemes[ThemeIds.DEEP_SPACE][mode];
+/** Persisted theme + mode at render time; falls back to device scheme and Deep Space. */
+export function getFallbackTheme(): Theme {
+  const deviceMode = Appearance.getColorScheme() === 'light' ? 'light' : 'dark';
+  try {
+    const snapshot = preferences.getSnapshot();
+    const themeId = isThemeId(snapshot?.themeId) ? snapshot.themeId : ThemeIds.DEEP_SPACE;
+    const pref = snapshot?.theme;
+    const mode = pref === 'light' || pref === 'dark' ? pref : deviceMode;
+    return getThemeColors(themeId, mode);
+  } catch {
+    return ThemeSchemes[ThemeIds.DEEP_SPACE][deviceMode];
+  }
 }
 
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {

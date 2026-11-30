@@ -108,7 +108,7 @@ export function AmountCalculatorSheet({
   onDone,
   onDismiss,
 }: AmountCalculatorSheetProps) {
-  const { theme, fonts } = useTheme();
+  const { theme, themeMode, fonts } = useTheme();
   const expressionInputRef = useRef<TextInput>(null);
   const [expression, setExpression] = useState('');
   const [detailsExpanded, setDetailsExpanded] = useState(false);
@@ -275,6 +275,7 @@ export function AmountCalculatorSheet({
           value={displayExpression(expression)}
           onChangeText={setExpressionFromInput}
           showSoftInputOnFocus={false}
+          keyboardAppearance={themeMode}
           caretHidden
           contextMenuHidden
           placeholder="Enter amount"
