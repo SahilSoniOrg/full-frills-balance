@@ -192,7 +192,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         image: './assets/images/icon.png',
         imageWidth: 180,
         resizeMode: 'contain',
-        backgroundColor: '#0A0A0C',
+        backgroundColor: '#F5F5FA',
         dark: {
           backgroundColor: '#0A0A0C',
         },

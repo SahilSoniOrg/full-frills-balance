@@ -7,7 +7,7 @@
  */
 import type { EdgeInsets, Metrics } from 'react-native-safe-area-context';
 
-/** Matches `expo-splash-screen` backgroundColor in app.config.ts. */
+/** Matches the `dark` expo-splash-screen backgroundColor in app.config.ts. */
 export const NATIVE_SPLASH_BACKGROUND = '#0A0A0C';
 
 export function hasMeasuredSafeAreaInsets(

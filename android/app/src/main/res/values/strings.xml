@@ -1,7 +1,7 @@
 <resources>
   <string name="app_name">Full Frills Balance</string>
   <string name="expo_system_ui_user_interface_style" translatable="false">automatic</string>
-  <string name="expo_runtime_version">1.0.0</string>
+  <string name="expo_runtime_version" translatable="false">1.0.0</string>
   <string name="journal_widget_name">New Journal</string>
   <string name="journal_widget_add_transaction">Add transaction</string>
   <string name="journal_widget_subtitle">Create a transaction from your home screen.</string>
