@@ -1,4 +1,6 @@
 import { AppButton } from '@/src/components/core/AppButton';
+import { ThemeIds, ThemeSchemes } from '@/src/constants/design-tokens';
+import { ThemeOverride } from '@/src/contexts/UIContext';
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion';
 import { fireEvent, render, screen } from '@/src/testing/render';
 import { MotiView } from 'moti';
@@ -161,5 +163,23 @@ describe('AppButton', () => {
     expect(StyleSheet.flatten(animatedSurface.props.style)).toEqual(
       expect.objectContaining({ height: 64, borderRadius: 4 }),
     );
+  });
+
+  it('uses primaryLight and onPrimaryLight for the soft variant', () => {
+    const theme = ThemeSchemes[ThemeIds.IVY].dark;
+    render(
+      <ThemeOverride mode="dark" themeId={ThemeIds.IVY}>
+        <AppButton variant="soft" onPress={() => {}}>
+          Reconcile
+        </AppButton>
+      </ThemeOverride>,
+    );
+
+    const animatedSurfaces = screen.UNSAFE_getAllByType(MotiView);
+    const animatedSurface = animatedSurfaces[animatedSurfaces.length - 1];
+    expect(StyleSheet.flatten(animatedSurface.props.style)).toEqual(
+      expect.objectContaining({ backgroundColor: theme.primaryLight }),
+    );
+    expect(screen.getByText('Reconcile')).toHaveStyle({ color: theme.onPrimaryLight });
   });
 });

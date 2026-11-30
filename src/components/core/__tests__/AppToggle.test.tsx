@@ -1,7 +1,10 @@
 import { AppToggle } from '@/src/components/core/AppToggle';
+import { ThemeIds, ThemeSchemes } from '@/src/constants/design-tokens';
+import { ThemeOverride } from '@/src/contexts/UIContext';
+import { withOpacity } from '@/src/design-system/colorMath';
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion';
 import { fireEvent, render, screen } from '@/src/testing/render';
-import { Animated } from 'react-native';
+import { Animated, StyleSheet } from 'react-native';
 
 jest.mock('@/src/hooks/use-reduced-motion', () => ({
   useReducedMotion: jest.fn(() => false),
@@ -40,5 +43,36 @@ describe('AppToggle', () => {
 
     expect(spring).not.toHaveBeenCalled();
     spring.mockRestore();
+  });
+
+  it('uses onPrimary for the on-state knob and textSecondary for the off-state knob', () => {
+    jest.mocked(useReducedMotion).mockReturnValue(true);
+    const theme = ThemeSchemes[ThemeIds.DEEP_SPACE].dark;
+    const { rerender } = render(
+      <ThemeOverride mode="dark" themeId={ThemeIds.DEEP_SPACE}>
+        <AppToggle value={true} onValueChange={jest.fn()} accessibilityLabel="Dark switch" />
+      </ThemeOverride>,
+    );
+
+    const switchEl = screen.getByRole('switch', { name: 'Dark switch' });
+    const getKnobColor = () => {
+      const animatedViews = switchEl.findAllByType(Animated.View);
+      const knob = animatedViews[1];
+      const bg = StyleSheet.flatten(knob.props.style).backgroundColor as unknown as {
+        __getValue?: () => string;
+      };
+      return typeof bg === 'string' ? bg : bg.__getValue?.();
+    };
+
+    expect(getKnobColor()).toBe(withOpacity(theme.onPrimary, 1));
+    expect(getKnobColor()).not.toBe(withOpacity(theme.pureInverse, 1));
+
+    rerender(
+      <ThemeOverride mode="dark" themeId={ThemeIds.DEEP_SPACE}>
+        <AppToggle value={false} onValueChange={jest.fn()} accessibilityLabel="Dark switch" />
+      </ThemeOverride>,
+    );
+
+    expect(getKnobColor()).toBe(withOpacity(theme.textSecondary, 1));
   });
 });

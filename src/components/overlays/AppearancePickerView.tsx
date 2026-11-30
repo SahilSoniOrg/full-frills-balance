@@ -59,7 +59,7 @@ export function AppearancePickerView({
   title,
   showTitle = false,
 }: AppearancePickerViewProps) {
-  const { theme } = useTheme();
+  const { theme, onContrast } = useTheme();
   const [activeTab, setActiveTab] = useState<AppearanceTab>(mode === 'color' ? 'color' : 'icon');
   const [draftIcon, setDraftIcon] = useState<IconName>(selectedIcon);
   const [draftColor, setDraftColor] = useState<string>(selectedColor);
@@ -260,7 +260,7 @@ export function AppearancePickerView({
                     accessibilityLabel={`Color ${color}`}
                   >
                     {selected && (
-                      <AppIcon name={Icon.Check} size={Size.iconSm} color={theme.background} />
+                      <AppIcon name={Icon.Check} size={Size.iconSm} color={onContrast(color)} />
                     )}
                   </PressScaleTouchable>
                 );

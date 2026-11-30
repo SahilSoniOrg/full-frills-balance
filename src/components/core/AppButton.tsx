@@ -13,7 +13,8 @@ import {
 } from 'react-native';
 
 export type AppButtonProps = Omit<PressableProps, 'style'> & {
-  variant?: 'primary' | 'secondary' | 'outline' | 'ghost' | 'destructive' | 'destructive-outline';
+  variant?:
+    'primary' | 'secondary' | 'soft' | 'outline' | 'ghost' | 'destructive' | 'destructive-outline';
   size?: 'sm' | 'md' | 'lg';
   loading?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -78,6 +79,12 @@ export function AppButton({
           borderColor: disabled ? theme.textTertiary : theme.border,
         };
         textColor = disabled ? theme.textTertiary : theme.text;
+        break;
+      case 'soft':
+        variantStyle = {
+          backgroundColor: disabled ? theme.surfaceSecondary : variantColors.light,
+        };
+        textColor = disabled ? theme.textTertiary : variantColors.onLight;
         break;
       case 'outline':
         variantStyle = {

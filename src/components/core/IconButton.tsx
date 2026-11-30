@@ -31,28 +31,32 @@ type VariantConfig = {
 
 const VARIANTS: Record<
   IconButtonVariant,
-  (theme: ReturnType<typeof useTheme>['theme'], disabled: boolean) => VariantConfig
+  (
+    theme: ReturnType<typeof useTheme>['theme'],
+    getVariantColors: ReturnType<typeof useTheme>['getVariantColors'],
+    disabled: boolean,
+  ) => VariantConfig
 > = {
-  primary: (theme, disabled) => ({
+  primary: (theme, _getVariantColors, disabled) => ({
     backgroundColor: disabled ? theme.surfaceSecondary : theme.primary,
     iconColor: disabled ? theme.textTertiary : theme.onPrimary,
   }),
-  surface: (theme, disabled) => ({
+  surface: (theme, _getVariantColors, disabled) => ({
     backgroundColor: disabled ? theme.surfaceSecondary : theme.surface,
     iconColor: disabled ? theme.textTertiary : theme.text,
     elevation: getElevationStyle(theme, 'sm'),
   }),
-  clear: (theme, disabled) => ({
+  clear: (theme, _getVariantColors, disabled) => ({
     backgroundColor: 'transparent',
     iconColor: disabled ? theme.textTertiary : theme.primary,
   }),
-  error: (theme, disabled) => ({
+  error: (theme, getVariantColors, disabled) => ({
     backgroundColor: disabled ? theme.surfaceSecondary : theme.error,
-    iconColor: disabled ? theme.textTertiary : theme.pureInverse,
+    iconColor: disabled ? theme.textTertiary : getVariantColors('error').contrast,
   }),
-  success: (theme, disabled) => ({
+  success: (theme, getVariantColors, disabled) => ({
     backgroundColor: disabled ? theme.surfaceSecondary : theme.success,
-    iconColor: disabled ? theme.textTertiary : theme.pureInverse,
+    iconColor: disabled ? theme.textTertiary : getVariantColors('success').contrast,
   }),
 };
 
@@ -66,9 +70,9 @@ export function IconButton({
   disabled,
   ...props
 }: IconButtonProps) {
-  const { theme } = useTheme();
+  const { theme, getVariantColors } = useTheme();
 
-  const config = VARIANTS[variant](theme, disabled ?? false);
+  const config = VARIANTS[variant](theme, getVariantColors, disabled ?? false);
   const finalIconColor = iconColor ?? config.iconColor;
 
   return (

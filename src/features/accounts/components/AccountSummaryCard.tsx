@@ -239,13 +239,10 @@ export function AccountSummaryCard({
             </View>
           </View>
           <AppButton
-            variant="outline"
+            variant="soft"
             size="sm"
             style={styles.reconciliationButton}
-            buttonStyle={[
-              styles.reconciliationButtonSurface,
-              { backgroundColor: theme.primaryLight, borderColor: theme.primaryLight },
-            ]}
+            buttonStyle={styles.reconciliationButtonSurface}
             onPress={onReconcile}
             disabled={balanceAmount === null}
             accessibilityLabel={reconciliationCopy.verifyAction}

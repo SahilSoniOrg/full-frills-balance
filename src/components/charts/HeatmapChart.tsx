@@ -264,7 +264,7 @@ export const HeatmapChart: React.FC<HeatmapChartProps> = ({
                         <AppText
                           variant="caption"
                           weight="semibold"
-                          style={{ color: theme.primary }}
+                          style={{ color: theme.onPrimaryLight }}
                         >
                           VIEW TRANSACTIONS
                         </AppText>

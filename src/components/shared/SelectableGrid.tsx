@@ -98,8 +98,9 @@ const SelectableGridItem = React.memo(function SelectableGridItem({
               borderRadius="full"
               justifyContent="center"
               alignItems="center"
-              unsafe_backgroundRaw={isSelected ? withOpacity(accent, Opacity.soft) : undefined}
-              style={!isSelected && styles.iconCircleBase}
+              unsafe_backgroundRaw={
+                isSelected ? withOpacity(accent, Opacity.soft) : theme.neutralFill
+              }
             >
               {renderIcon ? (
                 renderIcon(item, isSelected)
@@ -328,8 +329,5 @@ const styles = StyleSheet.create({
   itemContainer: {
     flex: 1,
     minHeight: Layout.touchTarget.minHeight,
-  },
-  iconCircleBase: {
-    backgroundColor: 'rgba(0,0,0,0.05)',
   },
 });

@@ -119,27 +119,27 @@ function getToastColors(type: ToastPayload['type'], theme: Theme) {
     case 'success':
       return {
         background: theme.successLight || theme.success,
-        icon: theme.success,
-        text: theme.success,
+        icon: theme.onSuccessLight,
+        text: theme.onSuccessLight,
       };
     case 'error':
       return {
         background: theme.errorLight || theme.error,
-        icon: theme.error,
-        text: theme.error,
+        icon: theme.onErrorLight,
+        text: theme.onErrorLight,
       };
     case 'warning':
       return {
         background: theme.warningLight || theme.warning,
-        icon: theme.warning,
-        text: theme.warning,
+        icon: theme.onWarningLight,
+        text: theme.onWarningLight,
       };
     case 'info':
     default:
       return {
         background: theme.primaryLight || theme.primary,
-        icon: theme.primary,
-        text: theme.primary,
+        icon: theme.onPrimaryLight,
+        text: theme.onPrimaryLight,
       };
   }
 }

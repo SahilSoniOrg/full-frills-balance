@@ -35,7 +35,7 @@ export function ReportsV2TrendCard({
   dataNotes: readonly string[];
 }) {
   const privateMode = useEffectivePrivacyMode();
-  const { theme } = useTheme();
+  const { theme, categorical } = useTheme();
   const { width: windowWidth } = useWindowDimensions();
   const chartWidth = reportChartWidth(windowWidth);
   const formatMoney = useMoneyFormat();
@@ -47,13 +47,9 @@ export function ReportsV2TrendCard({
     () => explanationForVisualization(sectionId, visualization),
     [sectionId, visualization],
   );
-  const seriesPalette = useMemo(
-    () => [theme.primary, theme.asset, theme.equity, theme.warning, theme.transfer],
-    [theme.asset, theme.equity, theme.primary, theme.transfer, theme.warning],
-  );
   const seriesColor = useCallback(
-    (index: number) => seriesPalette[index % seriesPalette.length],
-    [seriesPalette],
+    (index: number) => categorical[index % categorical.length],
+    [categorical],
   );
   const chartSeries = useMemo(
     () =>

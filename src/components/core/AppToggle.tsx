@@ -49,6 +49,11 @@ export const AppToggle = ({
     outputRange: [theme.surfaceSecondary, theme.primary],
   });
 
+  const knobColor = animatedValue.interpolate({
+    inputRange: [0, 1],
+    outputRange: [theme.textSecondary, theme.onPrimary],
+  });
+
   return (
     <Pressable
       style={({ pressed }) => (pressed ? { opacity: Opacity.heavy } : undefined)}
@@ -77,7 +82,7 @@ export const AppToggle = ({
             styles.circle,
             {
               transform: [{ translateX }],
-              backgroundColor: theme.pureInverse,
+              backgroundColor: knobColor,
               shadowColor: theme.shadow,
             },
           ]}

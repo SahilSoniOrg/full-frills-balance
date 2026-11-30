@@ -288,7 +288,7 @@ export const CalendarHeatmap: React.FC<CalendarHeatmapProps> = ({
                           <AppText
                             variant="caption"
                             weight="semibold"
-                            style={{ color: theme.primary }}
+                            style={{ color: theme.onPrimaryLight }}
                           >
                             VIEW
                           </AppText>

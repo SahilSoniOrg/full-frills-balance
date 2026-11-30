@@ -153,8 +153,12 @@ export const AuditLogItem = ({
                 accessibilityRole="button"
                 accessibilityLabel={`Revert ${entityDisplayName || entityLabel}`}
               >
-                <AppIcon name={Icon.Refresh} size={Size.xs} color={theme.warning} />
-                <AppText variant="caption" weight="semibold">
+                <AppIcon name={Icon.Refresh} size={Size.xs} color={theme.onWarningLight} />
+                <AppText
+                  variant="caption"
+                  weight="semibold"
+                  style={{ color: theme.onWarningLight }}
+                >
                   {AppConfig.strings.audit.revertCta}
                 </AppText>
               </PressScaleTouchable>

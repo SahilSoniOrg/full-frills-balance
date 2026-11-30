@@ -392,7 +392,7 @@ export function AmountCalculatorSheet({
               const textColor = isDisabled
                 ? theme.textTertiary
                 : isEquals || isOperatorKey
-                  ? theme.primary
+                  ? theme.onPrimaryLight
                   : theme.text;
               const testID = isEquals
                 ? 'amount-calculator-equals'
