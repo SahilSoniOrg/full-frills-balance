@@ -65,13 +65,16 @@ export function useThemePrefs(): ThemePrefsState {
     [setStoredThemeId, setFontId],
   );
 
-  return {
-    themePreference,
-    themeMode,
-    themeId,
-    fontId,
-    setThemePreference,
-    setThemeId,
-    setFontId,
-  };
+  return useMemo(
+    () => ({
+      themePreference,
+      themeMode,
+      themeId,
+      fontId,
+      setThemePreference,
+      setThemeId,
+      setFontId,
+    }),
+    [themePreference, themeMode, themeId, fontId, setThemePreference, setThemeId, setFontId],
+  );
 }

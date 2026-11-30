@@ -14,35 +14,17 @@ import { AppReadyContext, AppReadyProvider } from '@/src/contexts/app-shell/AppR
 import type { AppReadyValue } from '@/src/contexts/app-shell/AppReadyProvider';
 import { AppRestartContext, AppRestartProvider } from '@/src/contexts/app-shell/AppRestartProvider';
 import type { AppRestartValue } from '@/src/contexts/app-shell/AppRestartProvider';
-import { FontId, ThemeId, ThemeMode } from '@/src/constants/design-tokens';
-import React, { createContext, useContext, useMemo } from 'react';
+import {
+  ResolvedThemeProvider,
+  ThemeOverride,
+  useThemeOverride,
+  type ThemeOverrideValue,
+} from '@/src/contexts/ThemeContext';
+import React from 'react';
 
 export type AppShellValue = AppReadyValue & AppLockValue & AppRestartValue & AppOnboardingValue;
 
-export type ThemeOverrideValue = {
-  mode?: ThemeMode;
-  themeId?: ThemeId;
-  fontId?: FontId;
-};
-
-const ThemeOverrideContext = createContext<ThemeOverrideValue | null>(null);
-
-export function ThemeOverride({
-  mode,
-  themeId,
-  fontId,
-  children,
-}: ThemeOverrideValue & { children: React.ReactNode }) {
-  const value = useMemo<ThemeOverrideValue>(
-    () => ({ mode, themeId, fontId }),
-    [mode, themeId, fontId],
-  );
-  return <ThemeOverrideContext.Provider value={value}>{children}</ThemeOverrideContext.Provider>;
-}
-
-export function useThemeOverride() {
-  return useContext(ThemeOverrideContext);
-}
+export { ThemeOverride, useThemeOverride, type ThemeOverrideValue };
 
 /** Test helper: feed one mock object into the four shell contexts. */
 export function AppShellTestProvider({
@@ -54,11 +36,13 @@ export function AppShellTestProvider({
 }) {
   return (
     <AppReadyContext.Provider value={value}>
-      <AppLockContext.Provider value={value}>
-        <AppRestartContext.Provider value={value}>
-          <AppOnboardingContext.Provider value={value}>{children}</AppOnboardingContext.Provider>
-        </AppRestartContext.Provider>
-      </AppLockContext.Provider>
+      <ResolvedThemeProvider>
+        <AppLockContext.Provider value={value}>
+          <AppRestartContext.Provider value={value}>
+            <AppOnboardingContext.Provider value={value}>{children}</AppOnboardingContext.Provider>
+          </AppRestartContext.Provider>
+        </AppLockContext.Provider>
+      </ResolvedThemeProvider>
     </AppReadyContext.Provider>
   );
 }
@@ -66,11 +50,13 @@ export function AppShellTestProvider({
 export function UIProvider({ children }: { children: React.ReactNode }) {
   return (
     <AppReadyProvider>
-      <AppLockProvider>
-        <AppRestartProvider>
-          <AppOnboardingProvider>{children}</AppOnboardingProvider>
-        </AppRestartProvider>
-      </AppLockProvider>
+      <ResolvedThemeProvider>
+        <AppLockProvider>
+          <AppRestartProvider>
+            <AppOnboardingProvider>{children}</AppOnboardingProvider>
+          </AppRestartProvider>
+        </AppLockProvider>
+      </ResolvedThemeProvider>
     </AppReadyProvider>
   );
 }
