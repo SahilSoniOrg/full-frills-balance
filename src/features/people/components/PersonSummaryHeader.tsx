@@ -24,10 +24,17 @@ type Props = {
   person: PersonLike;
   summary: PersonBalanceSummary;
   formatAmount: (amount: number, currencyCode: string) => string;
+  hasBalanceWarning: boolean;
   onSettle?: () => void;
 };
 
-export function PersonSummaryHeader({ person, summary, formatAmount, onSettle }: Props) {
+export function PersonSummaryHeader({
+  person,
+  summary,
+  formatAmount,
+  hasBalanceWarning,
+  onSettle,
+}: Props) {
   const { theme } = useTheme();
   const { settled, oneSided, multiCurrency, balanceLabel, heroAmount, heroCurrency, heroColor } =
     derivePersonHeroBalance(summary, person.name, person.defaultCurrencyCode);
@@ -65,37 +72,39 @@ export function PersonSummaryHeader({ person, summary, formatAmount, onSettle }:
         </Stack>
       </Inline>
 
-      <Stack gap="xs" marginTop="md">
-        <AppText variant="caption" color="secondary">
-          {balanceLabel}
-        </AppText>
-        {settled ? (
-          <PersonBalanceBadge
-            summary={summary}
-            personName={person.name}
-            formatAmount={formatAmount}
-          />
-        ) : (
-          <Inline gap="sm" alignItems="baseline" flexWrap="wrap">
-            <MoneyText
-              amount={Math.abs(heroAmount)}
-              currencyCode={heroCurrency}
-              variant="title"
-              weight="semibold"
-              color={heroColor}
-              fit={titleAmountFitHug}
-              testID="person-balance-amount"
+      {!settled || multiCurrency || !hasBalanceWarning ? (
+        <Stack gap="xs" marginTop="md">
+          <AppText variant="caption" color="secondary">
+            {balanceLabel}
+          </AppText>
+          {settled ? (
+            <PersonBalanceBadge
+              summary={summary}
+              personName={person.name}
+              formatAmount={formatAmount}
             />
-          </Inline>
-        )}
-        {!settled && (multiCurrency || !oneSided) ? (
-          <PersonBalanceInline
-            summary={summary}
-            personName={person.name}
-            formatAmount={formatAmount}
-          />
-        ) : null}
-      </Stack>
+          ) : (
+            <Inline gap="sm" alignItems="baseline" flexWrap="wrap">
+              <MoneyText
+                amount={Math.abs(heroAmount)}
+                currencyCode={heroCurrency}
+                variant="title"
+                weight="semibold"
+                color={heroColor}
+                fit={titleAmountFitHug}
+                testID="person-balance-amount"
+              />
+            </Inline>
+          )}
+          {!settled && (multiCurrency || !oneSided) ? (
+            <PersonBalanceInline
+              summary={summary}
+              personName={person.name}
+              formatAmount={formatAmount}
+            />
+          ) : null}
+        </Stack>
+      ) : null}
     </Box>
   );
 }

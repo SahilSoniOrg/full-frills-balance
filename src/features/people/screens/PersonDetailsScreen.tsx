@@ -19,12 +19,14 @@ import { ModalSurface } from '@/src/components/overlays/ModalSurface';
 import { DetailHeaderMenuActions } from '@/src/components/shared/DetailHeaderMenuActions';
 import { NoticeBanner } from '@/src/components/shared/NoticeBanner';
 import { ScreenSectionHeader } from '@/src/components/shared/ScreenSectionHeader';
+import { peopleStrings } from '@/src/constants/copy/domains/peopleStrings';
 import { Layout, Size, Spacing } from '@/src/constants/design-tokens';
 import { useEffectivePrivacyMode, withPrivacyScope } from '@/src/contexts/PrivacyScope';
 import { Box, Inline, Stack } from '@/src/design-system';
 import { formatMoneyAmount } from '@/src/utils/currencyFormatter';
 import { AccountType } from '@/src/types/enums';
 import { buildPersonAccountDisplayLabels } from '@/src/presentation/mappers/personAccountDisplayLabels';
+import { debtAccountRole } from '@/src/services/people/peopleLedgerReads';
 import { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { PersonLinkedAccountsSection } from '../components/PersonLinkedAccountsSection';
@@ -160,13 +162,6 @@ function PersonDetailsScreenContent() {
       />
     ) : undefined,
   });
-  const negativeAccounts = useMemo(
-    () =>
-      detail?.linkedAccounts.filter(
-        linked => linked.unassignedState.hasNegativeUnassignedRemainder,
-      ) ?? [],
-    [detail],
-  );
   if (vm.isLoading) {
     return (
       <ScreenWithChrome chrome={chrome} scrollable={false}>
@@ -188,6 +183,17 @@ function PersonDetailsScreenContent() {
     );
   }
 
+  const accountsToReview = detail.linkedAccounts.filter(
+    ({ account, unassignedState }) =>
+      debtAccountRole(account.accountType) &&
+      (unassignedState.hasNegativeUnassignedRemainder ||
+        unassignedState.ledgerBalanceInNormalDirection < 0),
+  );
+  const openAccountIds = new Set(openItems.map(({ item }) => item.accountId));
+  const applicableRepayments = detail.unallocatedRepayments.filter(repayment =>
+    openAccountIds.has(repayment.accountId),
+  );
+
   const listHeader = (
     <Stack gap="md" marginBottom="xs">
       <PersonSummaryHeader
@@ -196,60 +202,55 @@ function PersonDetailsScreenContent() {
         formatAmount={(amount, currencyCode) =>
           formatMoneyAmount(amount, currencyCode, isPrivacyMode)
         }
+        hasBalanceWarning={accountsToReview.length > 0}
         onSettle={() => vm.setSettleSheetOpen(true)}
       />
 
-      {negativeAccounts.length > 0 ? (
+      {accountsToReview.length > 0 ? (
         <NoticeBanner
           tone="warning"
           icon={Icon.Info}
-          message={`Unassigned remainder is negative on ${negativeAccounts
-            .map(a => personAccountLabels.get(a.account.id)?.account ?? a.account.name)
-            .join(', ')}. Review entries before closing.`}
+          title={peopleStrings.reviewBalance}
+          message={[
+            ...accountsToReview.map(({ account, unassignedState }) => {
+              const name = personAccountLabels.get(account.id)?.account ?? account.name;
+              const balance = formatMoneyAmount(
+                unassignedState.ledgerBalanceInNormalDirection,
+                account.currencyCode,
+                isPrivacyMode,
+              );
+              return `${name} (${balance})`;
+            }),
+            peopleStrings.reviewBalanceInstructions,
+          ].join('\n')}
         />
       ) : null}
 
-      {detail.unallocatedRepayments.length > 0 ? (
-        <ListGroup header="UNALLOCATED REPAYMENTS">
-          {detail.unallocatedRepayments.map(repayment => {
-            const hasMatchingItem = openItems.some(
-              entry => entry.item.accountId === repayment.accountId,
-            );
-            const accountName =
-              personAccountLabels.get(repayment.accountId)?.account ??
-              detail.linkedAccounts.find(linked => linked.account.id === repayment.accountId)
-                ?.account.name;
-            return (
-              <ListRow
-                key={`${repayment.journalId}-${repayment.accountId}`}
-                leading={<IconTile icon={Icon.Wallet} tint="primary" />}
-                title={formatMoneyAmount(repayment.amount, repayment.currencyCode, isPrivacyMode)}
-                subtitle={
-                  hasMatchingItem
-                    ? 'Not yet applied to an open item'
-                    : accountName
-                      ? `No open items in ${accountName}`
-                      : 'No open items for this account'
-                }
-                trailing={
-                  <AppButton
-                    size="sm"
-                    variant="outline"
-                    disabled={!hasMatchingItem}
-                    onPress={() =>
-                      vm.setAllocateTarget({
-                        accountId: repayment.accountId,
-                        settlementJournalId: repayment.journalId,
-                        amount: repayment.amount,
-                      })
-                    }
-                  >
-                    Apply
-                  </AppButton>
-                }
-              />
-            );
-          })}
+      {applicableRepayments.length > 0 ? (
+        <ListGroup header={peopleStrings.unallocatedRepayments}>
+          {applicableRepayments.map(repayment => (
+            <ListRow
+              key={`${repayment.journalId}-${repayment.accountId}`}
+              leading={<IconTile icon={Icon.Wallet} tint="primary" />}
+              title={formatMoneyAmount(repayment.amount, repayment.currencyCode, isPrivacyMode)}
+              subtitle={personAccountLabels.get(repayment.accountId)?.account}
+              trailing={
+                <AppButton
+                  size="sm"
+                  variant="outline"
+                  onPress={() =>
+                    vm.setAllocateTarget({
+                      accountId: repayment.accountId,
+                      settlementJournalId: repayment.journalId,
+                      amount: repayment.amount,
+                    })
+                  }
+                >
+                  {peopleStrings.applyRepayment}
+                </AppButton>
+              }
+            />
+          ))}
         </ListGroup>
       ) : null}
 

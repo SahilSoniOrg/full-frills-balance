@@ -1,8 +1,16 @@
 import { fireEvent, render, waitFor } from '@/src/testing/render';
 import { Icon } from '@/src/components/core';
 import { AppearancePickerHost } from '@/src/components/overlays/AppearancePickerHost';
+import { peopleReadService } from '@/src/services/people';
 import { AccountSubtype, AccountType } from '@/src/types/enums';
-import type { AccountId, JournalId, OpenItemId, PersonId, WorkplaceId } from '@/src/types/ids';
+import {
+  asJournalId,
+  type AccountId,
+  type JournalId,
+  type OpenItemId,
+  type PersonId,
+  type WorkplaceId,
+} from '@/src/types/ids';
 import { PeopleListScreen } from '../screens/PeopleListScreen';
 import { PersonCreationScreen } from '../screens/PersonCreationScreen';
 import { PersonDetailsScreen } from '../screens/PersonDetailsScreen';
@@ -13,6 +21,7 @@ jest.mock('@shopify/flash-list', () => {
 });
 
 const mockWorkplaceId = 'wp-1' as WorkplaceId;
+const mockRepaymentJournalId = asJournalId('j-repayment');
 const mockBack = jest.fn();
 const mockToPersonDetails = jest.fn();
 const mockToPersonCreation = jest.fn();
@@ -227,7 +236,14 @@ jest.mock('@/src/services/people', () => {
           personId: mockPersonAri.id,
           currencies: [{ currencyCode: 'INR', owedToYou: 500, youOwe: 0, net: 500 }],
         },
-        unallocatedRepayments: [],
+        unallocatedRepayments: [
+          {
+            accountId: mockRecvAccount.id,
+            journalId: mockRepaymentJournalId,
+            currencyCode: 'INR',
+            amount: 80,
+          },
+        ],
       }),
       listSelectableAccounts: async () => [mockBankAccount, mockFoodAccount],
       getJournalForSplit: async () => null,
@@ -254,6 +270,10 @@ describe('People screens', () => {
     mockParams = {};
   });
 
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   it('renders PeopleListScreen and navigates to PersonDetailsScreen on press', async () => {
     const { getByText } = render(<PeopleListScreen />);
     await waitFor(() => expect(getByText('Ari')).toBeTruthy());
@@ -270,12 +290,13 @@ describe('People screens', () => {
 
   it('renders PersonDetailsScreen profile attributes and copies payment handle', async () => {
     mockParams = { personId: mockPersonAri.id };
-    const { getByTestId, getByText } = render(<PersonDetailsScreen />);
+    const { getByRole, getByTestId, getByText } = render(<PersonDetailsScreen />);
     await waitFor(() => expect(getByText(/Ari owes you/)).toBeTruthy());
     expect(getByText('Pinned')).toBeTruthy();
     expect(getByText('USD')).toBeTruthy();
     expect(getByText('ari@upi')).toBeTruthy();
     expect(getByText('Flatmate split ledger')).toBeTruthy();
+    expect(getByRole('button', { name: 'Apply' })).toBeEnabled();
 
     fireEvent.press(getByTestId('person-copy-payment-handle-button'));
     await waitFor(() => expect(mockSetClipboard).toHaveBeenCalledWith('ari@upi'));
@@ -288,6 +309,35 @@ describe('People screens', () => {
       personId: mockPersonAri.id,
       openItemId: mockOpenItem.id,
     });
+  });
+
+  it('flags a balance below zero and hides repayments with no open items', async () => {
+    mockParams = { personId: mockPersonAri.id };
+    const getPersonDetail = jest.spyOn(peopleReadService, 'getPersonDetail');
+    const detail = await getPersonDetail(mockWorkplaceId, mockPersonAri.id, 'INR');
+    if (!detail) throw new Error('Expected a person detail fixture');
+    getPersonDetail.mockResolvedValue({
+      ...detail,
+      linkedAccounts: detail.linkedAccounts.map(linked => ({
+        ...linked,
+        unassignedState: {
+          ...linked.unassignedState,
+          ledgerBalanceInNormalDirection: -80,
+          trackedOpenRemainderSum: 0,
+          unassignedBalance: -80,
+          hasNegativeUnassignedRemainder: true,
+        },
+      })),
+      openItems: [],
+      balanceSummary: { ...detail.balanceSummary, currencies: [] },
+    });
+
+    const { findByText, getByText, queryByText, queryByRole } = render(<PersonDetailsScreen />);
+    await findByText('Review balance');
+    expect(getByText(/Ari · Owes you \(-₹80\.00\)/)).toBeTruthy();
+    expect(queryByText('All settled')).toBeNull();
+    expect(queryByText('Unallocated repayments')).toBeNull();
+    expect(queryByRole('button', { name: 'Apply' })).toBeNull();
   });
 
   it('validates duplicate person names and creates enriched profiles in PersonCreationScreen', async () => {
