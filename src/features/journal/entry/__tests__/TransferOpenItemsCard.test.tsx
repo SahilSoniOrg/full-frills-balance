@@ -22,15 +22,23 @@ jest.mock('@/src/hooks/use-reduced-motion', () => ({
 }));
 
 describe('TransferOpenItemsCard', () => {
-  it('forwards quick fill and mode changes', () => {
+  it('shows only balance shortcuts in Oldest first and lets the user switch modes', () => {
     const quick = jest.fn(),
       mode = jest.fn();
-    const { getByTestId, getByText } = render(
+    const { getByTestId, getByText, queryByText } = render(
       <TransferOpenItemsCard
-        items={[]}
+        items={[
+          { item: { id: asOpenItemId('a'), originalAmount: 8, currencyCode: 'USD' }, remainder: 3 },
+          { item: { id: asOpenItemId('b'), originalAmount: 7, currencyCode: 'USD' }, remainder: 7 },
+        ]}
         totalOpenRemainder={10}
         currencyCode="USD"
-        quickFillChips={[{ id: 'full', label: 'Full balance', amount: 10 }]}
+        quickFillChips={[
+          { id: 'full', label: 'Full balance', amount: 10 },
+          { id: 'half', label: 'Half', amount: 5 },
+          { id: 'a', label: 'Item 1', amount: 3 },
+          { id: 'b', label: 'Item 2', amount: 7 },
+        ]}
         allocationMode="fifo"
         onAllocationModeChange={mode}
         selectedItemIds={{}}
@@ -41,9 +49,14 @@ describe('TransferOpenItemsCard', () => {
     fireEvent(getByTestId('transfer-allocation-mode'), 'layout', {
       nativeEvent: { layout: { width: 320, height: 40 } },
     });
+    expect(getByText('This payment goes toward the oldest debts first.')).toBeTruthy();
+    expect(queryByText(/Item [12]/)).toBeNull();
+    expect(queryByText(/\$3\.00 remaining/)).toBeNull();
     fireEvent.press(getByText(/Full balance/));
-    fireEvent.press(getByText('Pick items'));
+    fireEvent.press(getByText(/Half/));
+    fireEvent.press(getByText('Choose debts'));
     expect(quick).toHaveBeenCalledWith('10');
+    expect(quick).toHaveBeenCalledWith('5');
     expect(mode).toHaveBeenCalledWith('pick');
   });
   it('selects an open item row', () => {
@@ -77,7 +90,7 @@ describe('TransferOpenItemsCard', () => {
         totalOpenRemainder={3}
         currencyCode="USD"
         quickFillChips={[{ id: 'a', label: 'Item 1', amount: 3 }]}
-        allocationMode="fifo"
+        allocationMode="pick"
         onAllocationModeChange={jest.fn()}
         selectedItemIds={{}}
         onToggleItem={jest.fn()}

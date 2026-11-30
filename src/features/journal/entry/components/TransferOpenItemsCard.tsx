@@ -38,20 +38,34 @@ type Props = {
 export function TransferOpenItemsCard(p: Props) {
   const isPrivacyMode = useEffectivePrivacyMode();
   const { theme } = useTheme();
+  const isChoosingDebts = p.allocationMode === 'pick';
+  const quickFillChips = isChoosingDebts
+    ? p.quickFillChips
+    : p.quickFillChips.filter(chip => chip.id === 'full' || chip.id === 'half');
   return (
     <AppCard variant="outline" padding="md" radius="xl" style={styles.card}>
       <Stack gap="sm">
         <Inline justifyContent="space-between" alignItems="center" gap="sm">
           <AppText variant="caption" weight="bold" color="tertiary" style={styles.headerLabel}>
-            OPEN ITEMS TO SETTLE
+            OUTSTANDING BALANCE
           </AppText>
           <Badge size="sm" variant="primary">
             {formatMoneyAmount(p.totalOpenRemainder, p.currencyCode, isPrivacyMode)}
           </Badge>
         </Inline>
-        {p.quickFillChips.length > 0 ? (
+        <AppSegmentedControl
+          flex
+          testID="transfer-allocation-mode"
+          options={[
+            { id: 'fifo', label: 'Oldest first' },
+            { id: 'pick', label: 'Choose debts' },
+          ]}
+          value={p.allocationMode}
+          onChange={p.onAllocationModeChange}
+        />
+        {quickFillChips.length > 0 ? (
           <Inline gap="xs" flexWrap="wrap">
-            {p.quickFillChips.map(c => {
+            {quickFillChips.map(c => {
               const isChipSelected =
                 typeof p.activeAmount === 'number' &&
                 Number.isFinite(p.activeAmount) &&
@@ -64,7 +78,6 @@ export function TransferOpenItemsCard(p: Props) {
                     p.onSelectOnlyItem(c.id);
                     return;
                   }
-                  if (p.allocationMode !== 'pick') p.onAllocationModeChange('pick');
                   for (const item of p.items) {
                     if (Boolean(p.selectedItemIds[item.item.id]) !== (item.item.id === c.id)) {
                       p.onToggleItem(item.item.id);
@@ -98,50 +111,46 @@ export function TransferOpenItemsCard(p: Props) {
             })}
           </Inline>
         ) : null}
-        <AppSegmentedControl
-          flex
-          testID="transfer-allocation-mode"
-          options={[
-            { id: 'fifo', label: 'Auto FIFO' },
-            { id: 'pick', label: 'Pick items' },
-          ]}
-          value={p.allocationMode}
-          onChange={p.onAllocationModeChange}
-        />
-        <Stack gap="xs">
-          {p.items.map(x => {
-            const isSelected = Boolean(p.selectedItemIds[x.item.id]);
-            return (
-              <PressScaleTouchable
-                key={x.item.id}
-                onPress={() => p.onToggleItem(x.item.id)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: isSelected }}
-                surfaceStyle={[
-                  styles.itemRowSurface,
-                  {
-                    backgroundColor: isSelected
-                      ? withOpacity(theme.primary, Opacity.hover)
-                      : theme.surfaceSecondary,
-                    borderColor: isSelected
-                      ? theme.primary
-                      : withOpacity(theme.border, Opacity.active),
-                  },
-                ]}
-              >
-                <Inline justifyContent="space-between" alignItems="center" gap="sm">
-                  <OpenItemAmount
-                    originalAmount={x.item.originalAmount}
-                    remainder={x.remainder}
-                    currencyCode={x.item.currencyCode}
-                    isPrivacyMode={isPrivacyMode}
-                  />
-                  <SelectionIndicator selected={isSelected} />
-                </Inline>
-              </PressScaleTouchable>
-            );
-          })}
-        </Stack>
+        {isChoosingDebts ? (
+          <Stack gap="xs">
+            {p.items.map(x => {
+              const isSelected = Boolean(p.selectedItemIds[x.item.id]);
+              return (
+                <PressScaleTouchable
+                  key={x.item.id}
+                  onPress={() => p.onToggleItem(x.item.id)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
+                  surfaceStyle={[
+                    styles.itemRowSurface,
+                    {
+                      backgroundColor: isSelected
+                        ? withOpacity(theme.primary, Opacity.hover)
+                        : theme.surfaceSecondary,
+                      borderColor: isSelected
+                        ? theme.primary
+                        : withOpacity(theme.border, Opacity.active),
+                    },
+                  ]}
+                >
+                  <Inline justifyContent="space-between" alignItems="center" gap="sm">
+                    <OpenItemAmount
+                      originalAmount={x.item.originalAmount}
+                      remainder={x.remainder}
+                      currencyCode={x.item.currencyCode}
+                      isPrivacyMode={isPrivacyMode}
+                    />
+                    <SelectionIndicator selected={isSelected} />
+                  </Inline>
+                </PressScaleTouchable>
+              );
+            })}
+          </Stack>
+        ) : (
+          <AppText variant="caption" color="secondary">
+            This payment goes toward the oldest debts first.
+          </AppText>
+        )}
       </Stack>
     </AppCard>
   );
