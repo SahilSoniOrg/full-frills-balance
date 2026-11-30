@@ -27,6 +27,11 @@ interface SafeToSpendLedgerProps {
   accountSummaries?: AccountSimulationSummary[];
 }
 
+type AccountUsageDetail = NonNullable<AccountSimulationSummary['usageDetails']>;
+type AccountUsageDetailItem =
+  AccountUsageDetail['topInflows'][number] | AccountUsageDetail['topOutflows'][number];
+type UsageDetailDirection = 'inflow' | 'outflow';
+
 export const SafeToSpendLedger = ({
   labels,
   currencyCode,
@@ -37,6 +42,76 @@ export const SafeToSpendLedger = ({
   const { theme } = useTheme();
   const formatSts = useStsMoneyFormat(isLoading);
   const { openAccount, openPlannedPayment } = useDashboardFeatureActions();
+
+  const renderUsageDetailRow = (
+    item: AccountUsageDetailItem,
+    direction: UsageDetailDirection,
+    index: number,
+  ) => {
+    const isOutflow = direction === 'outflow';
+    const plannedPaymentId = isOutflow && item.source === 'PLANNED_PAYMENT' ? item.id : undefined;
+    let icon: IconName = isOutflow ? Icon.ArrowDown : Icon.TrendingUp;
+    if (isOutflow && item.source === 'BUDGET') icon = Icon.PieChart;
+    else if (isOutflow && item.source === 'PLANNED_PAYMENT') icon = Icon.Calendar;
+    else if (isOutflow && item.source === 'LIABILITY') icon = Icon.CreditCard;
+
+    const leftContent = (
+      <>
+        <AppIcon name={icon} size={12} color={theme.textSecondary} strokeWidth={1.5} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <AppText variant="caption" color="secondary" numberOfLines={1}>
+            {item.name}
+          </AppText>
+          {plannedPaymentId && (
+            <AppIcon name={Icon.ChevronRight} size={12} color={theme.textSecondary} />
+          )}
+          {item.isPostIncome && (
+            <AppText variant="caption" color="primary" weight="bold">
+              {isOutflow ? '(Post-payday)' : '(Payday)'}
+            </AppText>
+          )}
+        </View>
+      </>
+    );
+
+    const leftStyle = {
+      flexDirection: 'row' as const,
+      alignItems: 'center' as const,
+      gap: 10,
+      flex: 1,
+    };
+
+    return (
+      <View
+        key={`${direction}-${index}`}
+        style={{
+          flexDirection: 'row',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+        }}
+      >
+        {isOutflow ? (
+          <PressScaleTouchable
+            style={leftStyle}
+            onPress={() => {
+              if (plannedPaymentId) openPlannedPayment(plannedPaymentId, 'ledger_usage');
+            }}
+            disabled={!plannedPaymentId}
+            activeOpacity={Opacity.medium}
+          >
+            {leftContent}
+          </PressScaleTouchable>
+        ) : (
+          <View style={leftStyle}>{leftContent}</View>
+        )}
+        <AppText variant="caption" color="secondary" tabular>
+          {formatSts(item.amount, currencyCode, {
+            prefix: signPrefix(isOutflow ? -1 : 1),
+          })}
+        </AppText>
+      </View>
+    );
+  };
 
   return (
     <Stack gap="md">
@@ -167,107 +242,12 @@ export const SafeToSpendLedger = ({
                           marginTop: 6,
                         }}
                       >
-                        {acc.usageDetails.topOutflows.map((item, ii) => {
-                          let icon: IconName = Icon.ArrowDown;
-                          if (item.source === 'BUDGET') icon = Icon.PieChart;
-                          else if (item.source === 'PLANNED_PAYMENT') icon = Icon.Calendar;
-                          else if (item.source === 'LIABILITY') icon = Icon.CreditCard;
-
-                          return (
-                            <View
-                              key={ii}
-                              style={{
-                                flexDirection: 'row',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                              }}
-                            >
-                              <PressScaleTouchable
-                                style={{
-                                  flexDirection: 'row',
-                                  alignItems: 'center',
-                                  gap: 10,
-                                  flex: 1,
-                                }}
-                                onPress={() => {
-                                  if (item.id && item.source === 'PLANNED_PAYMENT') {
-                                    openPlannedPayment(item.id, 'ledger_usage');
-                                  }
-                                }}
-                                disabled={!item.id || item.source !== 'PLANNED_PAYMENT'}
-                                activeOpacity={Opacity.medium}
-                              >
-                                <AppIcon
-                                  name={icon}
-                                  size={12}
-                                  color={theme.textSecondary}
-                                  strokeWidth={1.5}
-                                />
-                                <View
-                                  style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
-                                >
-                                  <AppText variant="caption" color="secondary" numberOfLines={1}>
-                                    {item.name}
-                                  </AppText>
-                                  {item.id && item.source === 'PLANNED_PAYMENT' && (
-                                    <AppIcon
-                                      name={Icon.ChevronRight}
-                                      size={12}
-                                      color={theme.textSecondary}
-                                    />
-                                  )}
-                                  {item.isPostIncome && (
-                                    <AppText variant="caption" color="primary" weight="bold">
-                                      (Post-payday)
-                                    </AppText>
-                                  )}
-                                </View>
-                              </PressScaleTouchable>
-                              <AppText variant="caption" color="secondary" tabular>
-                                {formatSts(item.amount, currencyCode, { prefix: signPrefix(-1) })}
-                              </AppText>
-                            </View>
-                          );
-                        })}
-                        {acc.usageDetails.topInflows.map((item, ii) => (
-                          <View
-                            key={ii}
-                            style={{
-                              flexDirection: 'row',
-                              justifyContent: 'space-between',
-                              alignItems: 'center',
-                            }}
-                          >
-                            <View
-                              style={{
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                gap: 10,
-                                flex: 1,
-                              }}
-                            >
-                              <AppIcon
-                                name={Icon.TrendingUp}
-                                size={12}
-                                color={theme.textSecondary}
-                                strokeWidth={1.5}
-                              />
-                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                                <AppText variant="caption" color="secondary" numberOfLines={1}>
-                                  {item.name}
-                                </AppText>
-                                {item.isPostIncome && (
-                                  <AppText variant="caption" color="primary" weight="bold">
-                                    (Payday)
-                                  </AppText>
-                                )}
-                              </View>
-                            </View>
-                            <AppText variant="caption" color="secondary" tabular>
-                              {formatSts(item.amount, currencyCode, { prefix: signPrefix(1) })}
-                            </AppText>
-                          </View>
-                        ))}
+                        {acc.usageDetails.topOutflows.map((item, ii) =>
+                          renderUsageDetailRow(item, 'outflow', ii),
+                        )}
+                        {acc.usageDetails.topInflows.map((item, ii) =>
+                          renderUsageDetailRow(item, 'inflow', ii),
+                        )}
                       </View>
                     )}
                 </View>
