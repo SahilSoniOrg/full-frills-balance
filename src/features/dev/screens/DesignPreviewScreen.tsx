@@ -22,7 +22,16 @@ import {
   LoadingView,
 } from '@/src/components/core';
 import { ListRow } from '@/src/components/core/ListRow';
-import { FontId, FontIds, Shape, Size, Spacing, ThemeMode } from '@/src/constants';
+import {
+  BorderWidth,
+  ColorKey,
+  FontId,
+  FontIds,
+  Shape,
+  Size,
+  Spacing,
+  ThemeMode,
+} from '@/src/constants';
 import { ThemeOverride } from '@/src/contexts/UIContext';
 import { Box, Inline, Page, Separator, Skeleton, Stack } from '@/src/design-system';
 import { useTheme } from '@/src/hooks/use-theme';
@@ -92,6 +101,71 @@ function SemanticColoredDots() {
         <AppText variant="caption">Transfer</AppText>
       </Inline>
     </Inline>
+  );
+}
+
+const SELECTION_ROLES = [
+  'selected',
+  'selectedWash',
+  'accentFill',
+  'accentMedium',
+  'accentStrong',
+  'selectedBorder',
+  'focusRing',
+] as const satisfies readonly ColorKey[];
+
+const LINE_AND_FILL_ROLES = [
+  'borderSubtle',
+  'borderHairline',
+  'borderStrong',
+  'surfaceMuted',
+  'surfaceInset',
+  'neutralFill',
+] as const satisfies readonly ColorKey[];
+
+const INK_ON_TINT_ROLES = [
+  { ink: 'onPrimaryLight', tint: 'primaryLight' },
+  { ink: 'onSuccessLight', tint: 'successLight' },
+  { ink: 'onWarningLight', tint: 'warningLight' },
+  { ink: 'onErrorLight', tint: 'errorLight' },
+  { ink: 'onAssetLight', tint: 'assetLight' },
+] as const satisfies readonly { ink: ColorKey; tint: ColorKey }[];
+
+function RoleSwatch({ role }: { role: ColorKey }) {
+  return (
+    <Stack gap="xs">
+      <Box
+        width={Size.fieldNarrow}
+        height={Size.xl}
+        borderRadius="md"
+        background={role}
+        borderWidth={BorderWidth.thin}
+        borderColor="borderSubtle"
+      />
+      <AppText variant="caption" color="secondary">
+        {role}
+      </AppText>
+    </Stack>
+  );
+}
+
+function InkOnTintSwatch({ ink, tint }: { ink: ColorKey; tint: ColorKey }) {
+  return (
+    <Stack gap="xs">
+      <Box
+        width={Size.fieldNarrow}
+        height={Size.xl}
+        borderRadius="md"
+        background={tint}
+        alignItems="center"
+        justifyContent="center"
+      >
+        <Box width={Size.xs} height={Size.xs} borderRadius="full" background={ink} />
+      </Box>
+      <AppText variant="caption" color="secondary">
+        {ink}
+      </AppText>
+    </Stack>
   );
 }
 
@@ -539,6 +613,35 @@ export default function DesignPreviewScreen() {
 
               <AppText variant="subheading">ColoredDot (semantic)</AppText>
               <SemanticColoredDots />
+            </PreviewSectionCard>
+
+            {/* Colour roles */}
+            <PreviewSectionCard title="Colour Roles">
+              <AppText variant="subheading">Selection</AppText>
+              <Inline gap="md" flexWrap="wrap">
+                {SELECTION_ROLES.map(role => (
+                  <RoleSwatch key={role} role={role} />
+                ))}
+              </Inline>
+
+              <AppText variant="subheading">Lines and fills</AppText>
+              <Inline gap="md" flexWrap="wrap">
+                {LINE_AND_FILL_ROLES.map(role => (
+                  <RoleSwatch key={role} role={role} />
+                ))}
+              </Inline>
+
+              <AppText variant="subheading">Ink on tints</AppText>
+              <Inline gap="md" flexWrap="wrap">
+                {INK_ON_TINT_ROLES.map(pair => (
+                  <InkOnTintSwatch key={pair.ink} ink={pair.ink} tint={pair.tint} />
+                ))}
+              </Inline>
+
+              <AppText variant="subheading">Elevation</AppText>
+              <Inline gap="md" flexWrap="wrap">
+                <RoleSwatch role="shadow" />
+              </Inline>
             </PreviewSectionCard>
 
             {/* Feedback & loading */}

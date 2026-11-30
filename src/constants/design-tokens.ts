@@ -437,96 +437,114 @@ export function getElevationStyle(theme: Theme, level: ElevationKey): ElevationS
   }
 }
 
-// === LANDING PAGE PALETTE (Deep Space) ===
-// Deep Space & Mint Theme
-export const DeepSpacePalette = {
-  // Neutrals (Rich Space Grays)
-  background: '#0A0A0C', // Main background (Deep Space)
-  surface: '#14141A', // Cards/Containers (Deep Space Gray)
-  surfaceHighlight: '#1E1E26', // Hover/Active states (Old Surface)
+// === COLOUR PALETTES ===
+// Raw colours for each theme. Theme specs below read only from these palettes and
+// PureColors, so no theme tone is a raw hex literal.
+//
+// Naming is the same in every palette:
+// - `light` and `dark` hold the neutrals for that mode: background, surface, surfaceRaised
+//   (secondary surface), border, text, textMuted (secondary text, icons), textFaint (tertiary).
+// - Hues use one suffix scheme:
+//     <hue>        saturated base colour
+//     <hue>Ink     light-mode text and icon strength, >= 4.5:1 on the light neutrals
+//     <hue>Tint    light-mode pale fill
+//     <hue>Bright  dark-mode lifted text strength
+//     <hue>Dim     dark-mode deep fill
+// - highContrastText and lowContrastText are the inks used on high- and low-contrast surfaces.
 
-  // Text
-  textPrimary: '#F0ECE4', // Bone/Off-White (High Contrast)
-  textSecondary: '#8A8694', // Muted Lavender/Gray
-
-  // Brand / Accents
-  mint: '#7DD3A8', // Primary Accent (Success/Income/Brand)
-  mintDim: '#2A4A3D', // Muted Mint (Backgrounds)
-
-  // Semantic
-  red: '#EB5757', // Error/Expense
-  redDim: '#4A2A2A', // Muted Red
-  blue: '#5D9CEC', // Asset
-  blueDim: '#1F2C3D', // Muted Blue (Backgrounds)
-  orange: '#F2994A', // Liability/Warning
-  purple: '#BB6BD9', // Transfer
-  redDimDeep: '#351616', // Dark error tint: keeps red text at >= 4.5:1
-
-  // Light-mode inks: the same hues, deep enough for >= 4.5:1 text on
-  // background, surface and surfaceSecondary (see deepSpaceContrast.test.ts).
-  mintInk: '#16734C',
-  mintTint: '#E3F5EC',
-  redInk: '#B83232',
-  redTint: '#FDECEC',
-  orangeInk: '#A34D00',
-  blueInk: '#1D5FAD',
-  purpleInk: '#7E3AA8',
-
-  // Standard
+/** Pure white and black, shared by every theme (pure, pureInverse, and scrims). */
+export const PureColors = {
   white: '#FFFFFF',
   black: '#000000',
-  transparent: 'transparent',
 } as const;
 
-// === IVY PALETTE (Original) ===
+// === DEEP SPACE PALETTE ===
+// Deep Space & Mint. Light-mode inks are deep enough for >= 4.5:1 text on the light neutrals.
+export const DeepSpacePalette = {
+  light: {
+    background: '#F5F5FA',
+    surface: '#FFFFFF',
+    surfaceRaised: '#EBEBF0',
+    border: '#E1E1E6',
+    text: '#1A1A1E',
+    textMuted: '#5E5E64',
+    textFaint: '#68686D',
+  },
+  dark: {
+    background: '#0A0A0C',
+    surface: '#14141A',
+    surfaceRaised: '#1E1E26',
+    border: '#1E1E26',
+    text: '#F0ECE4', // Bone
+    textMuted: '#8A8694', // Muted lavender grey
+    textFaint: '#888888',
+  },
+  mint: '#7DD3A8',
+  mintDim: '#2A4A3D',
+  mintInk: '#16734C',
+  mintTint: '#E3F5EC',
+  red: '#EB5757',
+  redDim: '#351616', // Dark error tint: keeps red text at >= 4.5:1
+  redInk: '#B83232',
+  redTint: '#FDECEC',
+  blue: '#5D9CEC',
+  blueDim: '#1F2C3D',
+  blueInk: '#1D5FAD',
+  blueTint: '#E8F2FF',
+  orange: '#F2994A',
+  orangeDim: '#3D2A1A',
+  orangeInk: '#A34D00',
+  orangeTint: '#FFF5E5',
+  purple: '#BB6BD9',
+  purpleInk: '#7E3AA8',
+  highContrastText: '#FAFAFA',
+  lowContrastText: '#111114',
+} as const;
+
+// === IVY PALETTE ===
 export const IvyPalette = {
-  white: '#FAFAFC',
-  extraLightGray: '#EBEBF0',
-  lightGray: '#CBCBD6',
-  gray: '#74747A',
-  darkGray: '#303033',
-  extraDarkGray: '#1C1C1F',
-  black: '#09090A',
-  trueBlack: '#000000',
-  pureWhite: '#FFFFFF',
-
+  light: {
+    background: '#FAFAFC',
+    surface: '#FAFAFC',
+    surfaceRaised: '#EBEBF0',
+    border: '#EBEBF0',
+    text: '#09090A',
+    textMuted: '#6A6A70',
+    textFaint: '#69697A',
+  },
+  dark: {
+    background: '#09090A',
+    surface: '#1C1C1F',
+    surfaceRaised: '#25252A',
+    border: '#303033',
+    text: '#FAFAFC',
+    textMuted: '#CBCBD6',
+    textFaint: '#8B8B91',
+  },
+  gray: '#74747A', // Light-mode icon tone
   purple: '#5C3DF5',
-  purpleLight: '#9987F5',
-  purpleDark: '#36248F',
-  purpleExtraLight: '#B8ABF5',
-
-  green: '#12B880',
-  greenLight: '#5AE0B4',
-  greenDark: '#0C7A56',
-  greenExtraLight: '#ABF5DC',
-
-  red: '#F53D3D',
-  redLight: '#F5AB87',
-  redDark: '#8F2424',
-  redExtraLight: '#F5ABAB',
-
-  orange: '#F57A3D',
-  orangeLight: '#F5AB87',
-  orangeDark: '#8F4724',
-
-  blue: '#3193F5',
-  blueLight: '#87BEF5',
-  blueDark: '#24598F',
-  blueExtraLight: '#D6EAF8', // Added for badge backgrounds
-
-  yellow: '#F5D018',
-
-  // Light-mode inks and dark-mode brights: same hues, shifted just past 4.5:1
-  // on background, surface and surfaceSecondary (see themeContrast.test.ts).
-  grayInk: '#6A6A70',
-  grayMutedInk: '#69697A',
-  greenInk: '#0C7954',
-  orangeInk: '#BA440A',
-  redInk: '#D60B0B',
-  blueInk: '#0A6ACA',
-  grayBright: '#8B8B91',
+  purpleTint: '#E9E5FD',
   purpleBright: '#8E79F8',
+  purpleDim: '#36248F',
+  green: '#12B880',
+  greenInk: '#0C7954',
+  greenTint: '#ABF5DC',
+  greenDim: '#0A3D2B',
+  orange: '#F57A3D',
+  orangeInk: '#BA440A',
+  orangeTint: '#FFE8D6',
+  orangeDim: '#4A2412',
+  redInk: '#D60B0B',
+  redTint: '#FBE3E3',
   redBright: '#F65151',
+  redDim: '#8F2424',
+  blue: '#3193F5',
+  blueInk: '#0A6ACA',
+  blueTint: '#D6EAF8',
+  blueDim: '#24598F',
+  yellow: '#F5D018',
+  highContrastText: '#FAFAFC',
+  lowContrastText: '#1C1C1F',
 } as const;
 
 /** Categorical phrase identities. Red is reserved for phrases beyond the allowed six. */
@@ -539,100 +557,97 @@ export const MatcherPhraseColors = [
   '#22D3EE', // Cyan keeps the sixth phrase distinct from mint and blue.
 ] as const;
 
-// Backwards compatibility for now (though we should migrate away from direct Palette usage)
-// We alias Palette to DeepSpacePalette as it is the current default
-export const Palette = DeepSpacePalette;
-
-// === EDITORIAL PALETTE (Brand Guidelines) ===
-// Slate & Off-White Theme — calm, professional, warm
+// === EDITORIAL PALETTE ===
+// Slate and off-white: calm, professional, warm.
 export const EditorialPalette = {
-  // Neutrals
-  background: '#F8F9FA', // Off-White (guidelines)
-  surface: '#FFFFFF', // Pure white cards
-  surfaceHighlight: '#ECF0F1', // Light Gray (guidelines)
-
-  // Text
-  textPrimary: '#2C3E50', // Deep Slate (guidelines)
-  textSecondary: '#95A5A6', // Medium Gray (guidelines)
-
-  // Brand / Accents
-  slateBlue: '#4A6FA5', // Primary Accent (guidelines)
-  slateBlueDim: '#D6E4F0', // Muted Slate Blue
-
-  // Semantic
-  green: '#27AE60', // Confirmation/Safe (guidelines)
-  greenDim: '#D4EFDF', // Muted green
-  amber: '#E67E22', // Alert/Needs Attention (guidelines)
-  amberDim: '#FDEBD0', // Muted amber
-  red: '#C0392B', // Error/Critical (guidelines)
-  redDim: '#F5B7B1', // Muted red
-  blue: '#2980B9', // Asset
-  blueDim: '#D6EAF8', // Muted blue
-  purple: '#8E44AD', // Transfer
-
-  // Light-mode inks and dark-mode brights (see themeContrast.test.ts).
+  light: {
+    background: '#F8F9FA',
+    surface: '#FFFFFF',
+    surfaceRaised: '#ECF0F1',
+    border: '#D5D8DC',
+    text: '#2C3E50', // Deep slate
+    textMuted: '#5D6D7E',
+    textFaint: '#5F7072',
+  },
+  dark: {
+    background: '#1C2833',
+    surface: '#253545',
+    surfaceRaised: '#2E4053',
+    border: '#34495E',
+    text: '#ECF0F1',
+    textMuted: '#AAB7B8',
+    textFaint: '#A1ABAB',
+  },
   slateBlueInk: '#4A6EA4',
-  mutedInk: '#5F7072',
-  greenInk: '#1C7C45',
-  amberInk: '#A75813',
-  blueInk: '#2572A5',
+  slateBlueTint: '#D6E4F0',
   slateBlueBright: '#90ABCF',
-  mutedBright: '#A1ABAB',
+  slateBlueDim: '#1F3044',
+  green: '#2ECC71',
+  greenInk: '#1C7C45',
+  greenTint: '#D4EFDF',
+  greenDim: '#1A3D2B',
+  amberInk: '#A75813',
+  amberTint: '#FDEBD0',
   amberBright: '#EA9549',
+  amberDim: '#3D2A1A',
+  red: '#C0392B',
+  redTint: '#FADBD8',
   redBright: '#F08E84',
-  purpleBright: '#C39BD3',
+  redDim: '#3D1A1A',
+  blueInk: '#2572A5',
+  blueTint: '#D6EAF8',
   blueBright: '#64B1E3',
-  slateDeep: '#1C2833', // Deep slate text on the bright slate primary
-
-  // Standard
-  white: '#FFFFFF',
-  black: '#000000',
-  transparent: 'transparent',
+  blueDim: '#1A2D3D',
+  purple: '#8E44AD',
+  purpleBright: '#C39BD3',
+  highContrastText: '#ECF0F1',
+  lowContrastText: '#1C2833',
 } as const;
 
 // === GOLD OBSIDIAN PALETTE ===
+// Obsidian neutrals with a gold primary. Warm bronze stands in for orange, garnet for red.
 export const GoldObsidianPalette = {
-  // Neutrals (Obsidian)
-  background: '#0A0C10',
-  surface: '#16181D',
-  surfaceHighlight: '#24272E',
-
-  // Text (Bone/Paper)
-  textPrimary: '#F0EDE8',
-  textSecondary: '#8E8B86',
-  textSecondaryBright: '#8F8D88', // Dark-mode secondary text, lifted to clear surfaceSecondary
-  textTertiary: '#7A7A7A',
-
-  // Brand (Gold)
-  gold: '#D4AF37', // Polished Satin Gold (was #C5A050)
+  light: {
+    background: '#FDFBF7', // Warm paper
+    surface: '#FFFFFF',
+    surfaceRaised: '#F5F2ED',
+    border: '#E8E4DE',
+    text: '#1C1917', // Obsidian
+    textMuted: '#6B6864',
+    textFaint: '#726E6A',
+  },
+  dark: {
+    background: '#0A0C10', // Obsidian
+    surface: '#16181D',
+    surfaceRaised: '#24272E',
+    border: '#24272E',
+    text: '#F0EDE8', // Bone
+    textMuted: '#8F8D88',
+    textFaint: '#8D8D8D',
+  },
+  mutedIcon: '#8E8B86', // Dark-mode icon tone
+  gold: '#D4AF37', // Polished satin gold
+  goldInk: '#856C1D',
+  goldTint: '#F7F2E8',
   goldDim: '#3D341F',
-
-  // Semantic (Warm Precious Metals & Gems)
-  red: '#991B1B', // Blood Garnet (was #B91C1C)
-  redDim: '#450A0A',
-  green: '#10B981', // Vibrant Emerald (was #059669)
-  greenDim: '#064E3B',
-  blue: '#3B82F6', // Blue Sapphire (was #A16207)
-  blueDim: '#1E3A8A',
-  orange: '#B45309', // Warm Bronze (was #94A3B8)
-  purple: '#721C24', // Wine Garnet
-
-  // Light-mode inks and dark-mode brights (see themeContrast.test.ts).
-  goldInk: '#856C1D', // Deep antique gold for text and fills in light mode
-  mutedInk: '#726E6A',
-  blueInk: '#0D64F4',
-  emeraldInk: '#0B7E58',
-  orangeInk: '#B35309',
-  mutedBright: '#8D8D8D',
-  bronzeBright: '#E4690B',
+  red: '#991B1B', // Blood garnet
+  redTint: '#FFE5E5',
   redBright: '#E46565',
-  purpleBright: '#A97ACD',
+  redDim: '#3D1A1A',
+  emerald: '#10B981', // Vibrant emerald
+  emeraldInk: '#0B7E58',
+  orangeInk: '#B35309', // Warm bronze
+  orangeTint: '#FFF5E5',
+  orangeBright: '#E4690B',
+  orangeDim: '#3D2A1A',
+  blueInk: '#0D64F4', // Blue sapphire
+  blueTint: '#FDF7E8', // Warm cream fill for the asset role
   blueBright: '#4A8BF7',
-
-  // Standard
-  white: '#FFFFFF',
-  black: '#000000',
-  transparent: 'transparent',
+  blueDim: '#1E3A8A',
+  purple: '#721C24', // Wine garnet
+  purpleBright: '#A97ACD',
+  highContrastText: '#F0EDE8',
+  lowContrastText: '#1C1917',
 } as const;
 
 // === THEME TYPES ===
@@ -737,11 +752,92 @@ export type Theme = ThemeBase & ThemeRoles;
 /** A theme as authored: base colours plus optional role overrides. */
 export type ThemeDefinition = ThemeBase & Partial<ThemeRoles>;
 
+/**
+ * The independent colour choices for one mode of a theme. Every other base colour follows
+ * from these by the shared mapping in `buildThemeBase`.
+ */
+export type ThemeTones = Pick<
+  ThemeBase,
+  | 'background'
+  | 'surface'
+  | 'surfaceSecondary'
+  | 'border'
+  | 'text'
+  | 'textSecondary'
+  | 'textTertiary'
+  | 'primary'
+  | 'success'
+  | 'warning'
+  | 'error'
+  | 'asset'
+  | 'transfer'
+  | 'primaryLight'
+  | 'successLight'
+  | 'warningLight'
+  | 'errorLight'
+  | 'assetLight'
+  | 'onPrimary'
+  | 'onHighContrastSurface'
+  | 'onLowContrastSurface'
+  | 'overlay'
+>;
+
+/** A theme as authored: tones per mode, the font it arrives with, and rare exceptions. */
+export interface ThemeSpec {
+  /** Typography a theme arrives with when the user picks it. The font setting can still change it. */
+  fontId: FontId;
+  light: ThemeTones;
+  dark: ThemeTones;
+  /** Per-mode departures from the shared mapping. Each one needs a reason next to it. */
+  overrides?: { light?: Partial<ThemeDefinition>; dark?: Partial<ThemeDefinition> };
+}
+
+/**
+ * Maps a theme's tones to the full base colours with the shared semantics: income and
+ * equity read as success, liability as warning, expense as error, and dividers as border.
+ * Pure white and black flip with the mode.
+ */
+export function buildThemeBase(tones: ThemeTones, mode: ThemeMode): ThemeBase {
+  const dark = mode === 'dark';
+  return {
+    primary: tones.primary,
+    primaryLight: tones.primaryLight,
+    success: tones.success,
+    successLight: tones.successLight,
+    warning: tones.warning,
+    warningLight: tones.warningLight,
+    error: tones.error,
+    errorLight: tones.errorLight,
+    asset: tones.asset,
+    assetLight: tones.assetLight,
+    liability: tones.warning,
+    equity: tones.success,
+    income: tones.success,
+    expense: tones.error,
+    transfer: tones.transfer,
+    background: tones.background,
+    surface: tones.surface,
+    surfaceSecondary: tones.surfaceSecondary,
+    border: tones.border,
+    text: tones.text,
+    textSecondary: tones.textSecondary,
+    textTertiary: tones.textTertiary,
+    icon: tones.textSecondary,
+    overlay: tones.overlay,
+    divider: tones.border,
+    pure: dark ? PureColors.black : PureColors.white,
+    pureInverse: dark ? PureColors.white : PureColors.black,
+    onPrimary: tones.onPrimary,
+    onHighContrastSurface: tones.onHighContrastSurface,
+    onLowContrastSurface: tones.onLowContrastSurface,
+  };
+}
+
 const ON_TINT_MIN_RATIO = 4.5;
 
 /**
  * Derives every role from a theme's base colours. Explicit values on a definition win
- * (see `resolveThemeDefinition`). Mode only decides which way shadows, scrims and the
+ * (see `resolveThemeSpec`). Mode only decides which way shadows, scrims and the
  * selection bar lean: dark mode uses deeper shadows and an inverted selection bar.
  */
 export function deriveThemeRoles(base: ThemeBase, mode: ThemeMode): ThemeRoles {
@@ -783,301 +879,232 @@ export function deriveThemeRoles(base: ThemeBase, mode: ThemeMode): ThemeRoles {
   };
 }
 
-const resolveThemeDefinition = (definition: ThemeDefinition, mode: ThemeMode): Theme => ({
-  ...deriveThemeRoles(definition, mode),
-  ...definition,
+// === SEMANTIC THEME SPECS ===
+// Each theme lists its tones per mode. Everything else follows from the shared mapping in
+// `buildThemeBase`. Overrides are reserved for the few places a theme departs from it.
+
+/** Neutral tones for one mode of a palette. The same seven roles in every theme. */
+const neutralTones = (palette: {
+  background: string;
+  surface: string;
+  surfaceRaised: string;
+  border: string;
+  text: string;
+  textMuted: string;
+  textFaint: string;
+}) => ({
+  background: palette.background,
+  surface: palette.surface,
+  surfaceSecondary: palette.surfaceRaised,
+  border: palette.border,
+  text: palette.text,
+  textSecondary: palette.textMuted,
+  textTertiary: palette.textFaint,
 });
 
-// === SEMANTIC THEME DEFINITIONS ===
-
-const DeepSpaceTheme: { light: ThemeDefinition; dark: ThemeDefinition } = {
+const DeepSpaceSpec: ThemeSpec = {
+  fontId: FontIds.DEEP_SPACE,
   // Light mode uses deep inks of the Deep Space hues. Raw mint (#7DD3A8) is
   // 1.79:1 on white, so it is reserved for dark mode where it reads at 10:1.
   light: {
+    ...neutralTones(DeepSpacePalette.light),
     primary: DeepSpacePalette.mintInk,
-    primaryLight: DeepSpacePalette.mintTint,
     success: DeepSpacePalette.mintInk,
-    successLight: DeepSpacePalette.mintTint,
     warning: DeepSpacePalette.orangeInk,
-    warningLight: '#FFF5E5',
     error: DeepSpacePalette.redInk,
-    errorLight: DeepSpacePalette.redTint,
     asset: DeepSpacePalette.blueInk,
-    assetLight: '#E8F2FF', // Light blue for light mode
-    liability: DeepSpacePalette.orangeInk,
-    equity: DeepSpacePalette.mintInk,
-    income: DeepSpacePalette.mintInk,
-    expense: DeepSpacePalette.redInk,
     transfer: DeepSpacePalette.purpleInk,
-    background: '#F5F5FA',
-    surface: '#FFFFFF',
-    surfaceSecondary: '#EBEBF0',
-    border: '#E1E1E6',
-    text: '#1A1A1E',
-    textSecondary: '#5E5E64',
-    textTertiary: '#68686D',
-    icon: '#5E5E64',
-    overlay: withOpacity('#0A0A0C', Opacity.medium),
-    divider: '#E1E1E6',
-    pure: '#FFFFFF',
-    pureInverse: '#000000',
-    onPrimary: '#FFFFFF',
-    onHighContrastSurface: '#FAFAFA',
-    onLowContrastSurface: '#111114',
+    primaryLight: DeepSpacePalette.mintTint,
+    successLight: DeepSpacePalette.mintTint,
+    warningLight: DeepSpacePalette.orangeTint,
+    errorLight: DeepSpacePalette.redTint,
+    assetLight: DeepSpacePalette.blueTint,
+    onPrimary: PureColors.white,
+    onHighContrastSurface: DeepSpacePalette.highContrastText,
+    onLowContrastSurface: DeepSpacePalette.lowContrastText,
+    overlay: withOpacity(DeepSpacePalette.dark.background, Opacity.medium),
   },
   dark: {
+    ...neutralTones(DeepSpacePalette.dark),
     primary: DeepSpacePalette.mint,
-    primaryLight: DeepSpacePalette.mintDim,
     success: DeepSpacePalette.mint,
-    successLight: DeepSpacePalette.mintDim,
     warning: DeepSpacePalette.orange,
-    warningLight: '#3D2A1A',
     error: DeepSpacePalette.red,
-    errorLight: DeepSpacePalette.redDimDeep,
     asset: DeepSpacePalette.blue,
-    assetLight: DeepSpacePalette.blueDim, // Dark blue for dark mode
-    liability: DeepSpacePalette.orange,
-    equity: DeepSpacePalette.mint,
-    income: DeepSpacePalette.mint,
-    expense: DeepSpacePalette.red,
     transfer: DeepSpacePalette.purple,
-    background: DeepSpacePalette.background,
-    surface: DeepSpacePalette.surface,
-    surfaceSecondary: DeepSpacePalette.surfaceHighlight,
-    border: DeepSpacePalette.surfaceHighlight,
-    text: DeepSpacePalette.textPrimary,
-    textSecondary: DeepSpacePalette.textSecondary,
-    textTertiary: '#888888',
-    icon: DeepSpacePalette.textSecondary,
-    overlay: withOpacity('#000000', Opacity.heavy),
-    divider: DeepSpacePalette.surfaceHighlight,
-    pure: '#000000',
-    pureInverse: '#FFFFFF',
-    onPrimary: '#0A0A0C',
-    onHighContrastSurface: '#FAFAFA',
-    onLowContrastSurface: '#111114',
+    primaryLight: DeepSpacePalette.mintDim,
+    successLight: DeepSpacePalette.mintDim,
+    warningLight: DeepSpacePalette.orangeDim,
+    errorLight: DeepSpacePalette.redDim,
+    assetLight: DeepSpacePalette.blueDim,
+    onPrimary: DeepSpacePalette.dark.background,
+    onHighContrastSurface: DeepSpacePalette.highContrastText,
+    onLowContrastSurface: DeepSpacePalette.lowContrastText,
+    overlay: withOpacity(PureColors.black, Opacity.heavy),
   },
 };
 
-const IvyTheme: { light: ThemeDefinition; dark: ThemeDefinition } = {
+const IvySpec: ThemeSpec = {
+  fontId: FontIds.IVY,
   light: {
+    ...neutralTones(IvyPalette.light),
     primary: IvyPalette.purple,
-    primaryLight: '#E9E5FD', // Pale violet fill; purpleExtraLight is too strong for a tint
     success: IvyPalette.greenInk,
-    successLight: IvyPalette.greenExtraLight,
     warning: IvyPalette.orangeInk,
-    warningLight: '#FFE8D6',
     error: IvyPalette.redInk,
-    errorLight: '#FBE3E3', // Pale red fill; redExtraLight is too strong for a tint
     asset: IvyPalette.blueInk,
-    assetLight: IvyPalette.blueExtraLight,
-    liability: IvyPalette.orangeInk,
-    equity: IvyPalette.greenInk,
-    income: IvyPalette.greenInk,
-    expense: IvyPalette.redInk,
     transfer: IvyPalette.purple,
-    background: IvyPalette.white,
-    surface: IvyPalette.white,
-    surfaceSecondary: IvyPalette.extraLightGray,
-    border: IvyPalette.extraLightGray,
-    text: IvyPalette.black,
-    textSecondary: IvyPalette.grayInk,
-    textTertiary: IvyPalette.grayMutedInk,
-    icon: IvyPalette.gray,
-    overlay: withOpacity('#09090A', Opacity.medium),
-    divider: IvyPalette.extraLightGray,
-    pure: '#FFFFFF',
-    pureInverse: '#000000',
-    onPrimary: '#FFFFFF',
-    onHighContrastSurface: '#FAFAFC',
-    onLowContrastSurface: '#1C1C1F',
+    primaryLight: IvyPalette.purpleTint, // Pale violet fill; the saturated purple is too strong for a tint
+    successLight: IvyPalette.greenTint,
+    warningLight: IvyPalette.orangeTint,
+    errorLight: IvyPalette.redTint, // Pale red fill; the saturated red is too strong for a tint
+    assetLight: IvyPalette.blueTint,
+    onPrimary: PureColors.white,
+    onHighContrastSurface: IvyPalette.highContrastText,
+    onLowContrastSurface: IvyPalette.lowContrastText,
+    overlay: withOpacity(IvyPalette.dark.background, Opacity.medium),
   },
   dark: {
+    ...neutralTones(IvyPalette.dark),
     primary: IvyPalette.purpleBright,
-    primaryLight: IvyPalette.purpleDark,
     success: IvyPalette.green,
-    successLight: '#0A3D2B', // Deep green fill for dark mode
     warning: IvyPalette.orange,
-    warningLight: '#4A2412', // Deep amber fill for dark mode
     error: IvyPalette.redBright,
-    errorLight: IvyPalette.redDark,
     asset: IvyPalette.blue,
-    assetLight: IvyPalette.blueDark, // Or maybe a more muted dark blue? blueDark is good.
-    liability: IvyPalette.orange,
-    equity: IvyPalette.green,
-    income: IvyPalette.green,
-    expense: IvyPalette.redBright,
     transfer: IvyPalette.purpleBright,
-    background: IvyPalette.black,
-    surface: IvyPalette.extraDarkGray,
-    surfaceSecondary: '#25252A',
-    border: IvyPalette.darkGray,
-    text: IvyPalette.white,
-    textSecondary: IvyPalette.lightGray,
-    textTertiary: IvyPalette.grayBright,
-    icon: IvyPalette.lightGray,
-    overlay: withOpacity('#000000', Opacity.strong),
-    divider: IvyPalette.darkGray,
-    pure: '#000000',
-    pureInverse: '#FFFFFF',
-    onPrimary: IvyPalette.black,
-    onHighContrastSurface: '#FAFAFC',
-    onLowContrastSurface: '#1C1C1F',
+    primaryLight: IvyPalette.purpleDim,
+    successLight: IvyPalette.greenDim, // Deep green fill for dark mode
+    warningLight: IvyPalette.orangeDim, // Deep amber fill for dark mode
+    errorLight: IvyPalette.redDim,
+    assetLight: IvyPalette.blueDim,
+    onPrimary: IvyPalette.dark.background,
+    onHighContrastSurface: IvyPalette.highContrastText,
+    onLowContrastSurface: IvyPalette.lowContrastText,
+    overlay: withOpacity(PureColors.black, Opacity.strong),
+  },
+  overrides: {
+    // Light icons are the mid grey, not the secondary text ink.
+    light: { icon: IvyPalette.gray },
   },
 };
 
-const EditorialTheme: { light: ThemeDefinition; dark: ThemeDefinition } = {
+const EditorialSpec: ThemeSpec = {
+  fontId: FontIds.EDITORIAL,
   light: {
+    ...neutralTones(EditorialPalette.light),
     primary: EditorialPalette.slateBlueInk,
-    primaryLight: EditorialPalette.slateBlueDim,
     success: EditorialPalette.greenInk,
-    successLight: EditorialPalette.greenDim,
     warning: EditorialPalette.amberInk,
-    warningLight: EditorialPalette.amberDim,
     error: EditorialPalette.red,
-    errorLight: '#FADBD8', // Pale red fill; redDim is too strong for a tint
     asset: EditorialPalette.blueInk,
-    assetLight: EditorialPalette.blueDim,
-    liability: EditorialPalette.amberInk,
-    equity: EditorialPalette.greenInk,
-    income: EditorialPalette.greenInk,
-    expense: EditorialPalette.red,
     transfer: EditorialPalette.purple,
-    background: EditorialPalette.background,
-    surface: EditorialPalette.surface,
-    surfaceSecondary: EditorialPalette.surfaceHighlight,
-    border: '#D5D8DC',
-    text: EditorialPalette.textPrimary,
-    textSecondary: '#5D6D7E',
-    textTertiary: EditorialPalette.mutedInk,
-    icon: '#5D6D7E',
-    overlay: withOpacity('#2C3E50', Opacity.medium),
-    divider: '#D5D8DC',
-    pure: '#FFFFFF',
-    pureInverse: '#000000',
-    onPrimary: '#FFFFFF',
-    onHighContrastSurface: '#ECF0F1',
-    onLowContrastSurface: '#1C2833',
+    primaryLight: EditorialPalette.slateBlueTint,
+    successLight: EditorialPalette.greenTint,
+    warningLight: EditorialPalette.amberTint,
+    errorLight: EditorialPalette.redTint, // Pale red fill; the saturated red is too strong for a tint
+    assetLight: EditorialPalette.blueTint,
+    onPrimary: PureColors.white,
+    onHighContrastSurface: EditorialPalette.highContrastText,
+    onLowContrastSurface: EditorialPalette.lowContrastText,
+    overlay: withOpacity(EditorialPalette.light.text, Opacity.medium),
   },
   dark: {
+    ...neutralTones(EditorialPalette.dark),
     primary: EditorialPalette.slateBlueBright, // Lighter slate blue for dark bg
-    primaryLight: '#1F3044',
-    success: '#2ECC71',
-    successLight: '#1A3D2B',
+    success: EditorialPalette.green,
     warning: EditorialPalette.amberBright,
-    warningLight: '#3D2A1A',
     error: EditorialPalette.redBright,
-    errorLight: '#3D1A1A',
     asset: EditorialPalette.blueBright,
-    assetLight: '#1A2D3D',
-    liability: EditorialPalette.amberBright,
-    equity: '#2ECC71',
-    income: '#2ECC71',
-    expense: EditorialPalette.redBright,
     transfer: EditorialPalette.purpleBright,
-    background: '#1C2833', // Deep Slate inverted for dark
-    surface: '#253545',
-    surfaceSecondary: '#2E4053',
-    border: '#34495E',
-    text: '#ECF0F1',
-    textSecondary: '#AAB7B8',
-    textTertiary: EditorialPalette.mutedBright,
-    icon: '#AAB7B8',
-    overlay: withOpacity('#000000', Opacity.heavy),
-    divider: '#34495E',
-    pure: '#000000',
-    pureInverse: '#FFFFFF',
-    onPrimary: EditorialPalette.slateDeep,
-    onHighContrastSurface: '#ECF0F1',
-    onLowContrastSurface: '#1C2833',
+    primaryLight: EditorialPalette.slateBlueDim,
+    successLight: EditorialPalette.greenDim,
+    warningLight: EditorialPalette.amberDim,
+    errorLight: EditorialPalette.redDim,
+    assetLight: EditorialPalette.blueDim,
+    onPrimary: EditorialPalette.dark.background,
+    onHighContrastSurface: EditorialPalette.highContrastText,
+    onLowContrastSurface: EditorialPalette.lowContrastText,
+    overlay: withOpacity(PureColors.black, Opacity.heavy),
   },
 };
 
-const GoldObsidianTheme: { light: ThemeDefinition; dark: ThemeDefinition } = {
+const GoldObsidianSpec: ThemeSpec = {
+  fontId: FontIds.DEEP_SPACE, // Serif display heading suits the obsidian palette; no font of its own
   light: {
+    ...neutralTones(GoldObsidianPalette.light),
     primary: GoldObsidianPalette.goldInk,
-    primaryLight: '#F7F2E8',
     success: GoldObsidianPalette.goldInk,
-    successLight: '#F7F2E8',
     warning: GoldObsidianPalette.orangeInk,
-    warningLight: '#FFF5E5',
     error: GoldObsidianPalette.red,
-    errorLight: '#FFE5E5',
     asset: GoldObsidianPalette.blueInk,
-    assetLight: '#FDF7E8',
-    liability: GoldObsidianPalette.orangeInk,
-    equity: GoldObsidianPalette.goldInk,
-    income: GoldObsidianPalette.emeraldInk,
-    expense: GoldObsidianPalette.red,
     transfer: GoldObsidianPalette.purple,
-    background: '#FDFBF7', // Warm paper
-    surface: '#FFFFFF',
-    surfaceSecondary: '#F5F2ED',
-    border: '#E8E4DE',
-    text: '#1C1917', // Obsidian text
-    textSecondary: '#6B6864',
-    textTertiary: GoldObsidianPalette.mutedInk,
-    icon: '#6B6864',
-    overlay: withOpacity('#0A0C10', Opacity.medium),
-    divider: '#E8E4DE',
-    pure: '#FFFFFF',
-    pureInverse: '#000000',
-    onPrimary: GoldObsidianPalette.white,
-    onHighContrastSurface: '#F0EDE8',
-    onLowContrastSurface: '#1C1917',
+    primaryLight: GoldObsidianPalette.goldTint,
+    successLight: GoldObsidianPalette.goldTint,
+    warningLight: GoldObsidianPalette.orangeTint,
+    errorLight: GoldObsidianPalette.redTint,
+    assetLight: GoldObsidianPalette.blueTint,
+    onPrimary: PureColors.white,
+    onHighContrastSurface: GoldObsidianPalette.highContrastText,
+    onLowContrastSurface: GoldObsidianPalette.lowContrastText,
+    overlay: withOpacity(GoldObsidianPalette.dark.background, Opacity.medium),
   },
   dark: {
+    ...neutralTones(GoldObsidianPalette.dark),
     primary: GoldObsidianPalette.gold,
-    primaryLight: GoldObsidianPalette.goldDim,
     success: GoldObsidianPalette.gold,
-    successLight: GoldObsidianPalette.goldDim,
-    warning: GoldObsidianPalette.bronzeBright,
-    warningLight: '#3D2A1A',
+    warning: GoldObsidianPalette.orangeBright,
     error: GoldObsidianPalette.redBright,
-    errorLight: '#3D1A1A',
     asset: GoldObsidianPalette.blueBright,
-    assetLight: GoldObsidianPalette.blueDim,
-    liability: GoldObsidianPalette.bronzeBright,
-    equity: GoldObsidianPalette.gold,
-    income: GoldObsidianPalette.green,
-    expense: GoldObsidianPalette.redBright,
     transfer: GoldObsidianPalette.purpleBright,
-    background: GoldObsidianPalette.background,
-    surface: GoldObsidianPalette.surface,
-    surfaceSecondary: GoldObsidianPalette.surfaceHighlight,
-    border: GoldObsidianPalette.surfaceHighlight,
-    text: GoldObsidianPalette.textPrimary,
-    textSecondary: GoldObsidianPalette.textSecondaryBright,
-    textTertiary: GoldObsidianPalette.mutedBright,
-    icon: GoldObsidianPalette.textSecondary,
-    overlay: withOpacity('#000000', Opacity.strong),
-    divider: GoldObsidianPalette.surfaceHighlight,
-    pure: '#000000',
-    pureInverse: '#FFFFFF',
-    onPrimary: '#0A0C10',
-    onHighContrastSurface: '#F0EDE8',
-    onLowContrastSurface: '#1C1917',
+    primaryLight: GoldObsidianPalette.goldDim,
+    successLight: GoldObsidianPalette.goldDim,
+    warningLight: GoldObsidianPalette.orangeDim,
+    errorLight: GoldObsidianPalette.redDim,
+    assetLight: GoldObsidianPalette.blueDim,
+    onPrimary: GoldObsidianPalette.dark.background,
+    onHighContrastSurface: GoldObsidianPalette.highContrastText,
+    onLowContrastSurface: GoldObsidianPalette.lowContrastText,
+    overlay: withOpacity(PureColors.black, Opacity.strong),
+  },
+  overrides: {
+    // Light income reads as emerald, not the gold success ink.
+    light: { income: GoldObsidianPalette.emeraldInk },
+    // Dark income is emerald too, and icons use the muted icon tone.
+    dark: { income: GoldObsidianPalette.emerald, icon: GoldObsidianPalette.mutedIcon },
   },
 };
 
 // === THEME REGISTRY ===
-const ThemeDefinitions: Record<ThemeId, { light: ThemeDefinition; dark: ThemeDefinition }> = {
-  [ThemeIds.DEEP_SPACE]: DeepSpaceTheme,
-  [ThemeIds.IVY]: IvyTheme,
-  [ThemeIds.EDITORIAL]: EditorialTheme,
-  [ThemeIds.GOLD_OBSIDIAN]: GoldObsidianTheme,
+export const ThemeSpecs: Record<ThemeId, ThemeSpec> = {
+  [ThemeIds.DEEP_SPACE]: DeepSpaceSpec,
+  [ThemeIds.IVY]: IvySpec,
+  [ThemeIds.EDITORIAL]: EditorialSpec,
+  [ThemeIds.GOLD_OBSIDIAN]: GoldObsidianSpec,
+};
+
+/** Base colours plus the derived roles. Overrides in the spec win over both. */
+const resolveThemeSpec = (spec: ThemeSpec, mode: ThemeMode): Theme => {
+  const definition: ThemeDefinition = {
+    ...buildThemeBase(spec[mode], mode),
+    ...spec.overrides?.[mode],
+  };
+  return { ...deriveThemeRoles(definition, mode), ...definition };
 };
 
 // Resolved once, so each theme object keeps a stable identity for memo and callback deps.
 export const ThemeSchemes: Record<ThemeId, { light: Theme; dark: Theme }> = Object.fromEntries(
-  (Object.keys(ThemeDefinitions) as ThemeId[]).map(themeId => [
+  (Object.keys(ThemeSpecs) as ThemeId[]).map(themeId => [
     themeId,
     {
-      light: resolveThemeDefinition(ThemeDefinitions[themeId].light, 'light'),
-      dark: resolveThemeDefinition(ThemeDefinitions[themeId].dark, 'dark'),
+      light: resolveThemeSpec(ThemeSpecs[themeId], 'light'),
+      dark: resolveThemeSpec(ThemeSpecs[themeId], 'dark'),
     },
   ]),
 ) as Record<ThemeId, { light: Theme; dark: Theme }>;
+
+/** The typography a theme arrives with. The font setting can still change it afterwards. */
+export const getThemeDefaultFontId = (themeId: ThemeId): FontId =>
+  (ThemeSpecs[themeId] || ThemeSpecs[ThemeIds.DEEP_SPACE]).fontId;
 
 // Helper to resolve theme colors
 export const getThemeColors = (themeId: ThemeId, mode: ThemeMode): Theme => {
