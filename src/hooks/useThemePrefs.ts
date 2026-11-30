@@ -1,4 +1,4 @@
-import { FontId, ThemeId, ThemeMode } from '@/src/constants/design-tokens';
+import { FontId, getThemeDefaultFontId, ThemeId, ThemeMode } from '@/src/constants/design-tokens';
 import { DEFAULT_UI_PREFERENCES } from '@/src/services/preferences';
 import type { ThemeAppearance } from '@/src/services/preferences';
 import { usePreference } from '@/src/hooks/usePreference';
@@ -47,13 +47,6 @@ export function useThemePrefs(): ThemePrefsState {
     [setStoredThemePreference],
   );
 
-  const setThemeId = useCallback(
-    (nextThemeId: ThemeId) => {
-      setStoredThemeId(nextThemeId);
-    },
-    [setStoredThemeId],
-  );
-
   const setFontId = useCallback(
     (nextFontId: FontId) => {
       void commitFontIdAfterLoad(nextFontId, id => {
@@ -61,6 +54,15 @@ export function useThemePrefs(): ThemePrefsState {
       }).catch(error => logger.error(`[Fonts] Failed to select font set: ${nextFontId}`, error));
     },
     [setStoredFontId],
+  );
+
+  // Picking a theme brings its typography along. The font setting can still change it after.
+  const setThemeId = useCallback(
+    (nextThemeId: ThemeId) => {
+      setStoredThemeId(nextThemeId);
+      setFontId(getThemeDefaultFontId(nextThemeId));
+    },
+    [setStoredThemeId, setFontId],
   );
 
   return {
