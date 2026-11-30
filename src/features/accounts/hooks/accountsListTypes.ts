@@ -30,6 +30,7 @@ export interface AccountsListModalsProps {
 
 export interface AccountsListViewModel {
   sections: AccountSectionViewModel[];
+  accountDisplayNames?: ReadonlyMap<AccountId, string>;
   onToggleSection: (title: string) => void;
   onToggleSectionSelect: (accountIds: AccountId[]) => void;
   onAccountPress: (accountId: AccountId) => void;
@@ -71,6 +72,7 @@ export interface AccountsListViewModel {
 export type AccountsListViewProps = Pick<
   AccountsListViewModel,
   | 'sections'
+  | 'accountDisplayNames'
   | 'onToggleSection'
   | 'onToggleSectionSelect'
   | 'onAccountPress'

@@ -86,6 +86,7 @@ export function AccountPickerField({
         <>
           <AccountPickerNode
             account={account}
+            allAccounts={allAccounts ?? accounts}
             peopleGroups={peopleGroups}
             emptyPrompt={emptyPrompt}
             isExpanded={visualSide === 'left'}

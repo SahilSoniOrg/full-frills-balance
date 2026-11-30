@@ -21,10 +21,14 @@ export function resolveInflowReportDateRange(
 
 export function filterAccountsBySearch<
   T extends Pick<AccountFields, 'id' | 'name' | 'parentAccountId'>,
->(accounts: T[], searchQuery: string): T[] {
+>(accounts: T[], searchQuery: string, displayNames?: ReadonlyMap<AccountId, string>): T[] {
   const lowercaseQuery = searchQuery.trim().toLowerCase();
   if (!lowercaseQuery) return accounts;
-  const matches = accounts.filter(a => a.name.toLowerCase().includes(lowercaseQuery));
+  const matches = accounts.filter(
+    a =>
+      a.name.toLowerCase().includes(lowercaseQuery) ||
+      displayNames?.get(a.id)?.toLowerCase().includes(lowercaseQuery),
+  );
   if (matches.length === 0) return [];
   if (matches.length === accounts.length) return accounts;
 

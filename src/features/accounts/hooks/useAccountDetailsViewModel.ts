@@ -13,6 +13,7 @@ import { useAccountDeleteMergeActions } from '@/src/features/accounts/hooks/useA
 import { accountDetailsCopy } from '@/src/features/accounts/helpers/accountFlowLabels';
 import { buildAccountDetailsHeaderActions } from '@/src/features/accounts/helpers/buildAccountDetailsHeaderActions';
 import { useTheme } from '@/src/hooks/use-theme';
+import { usePersonAccountDisplayLabels } from '@/src/hooks/usePersonAccountDisplayLabels';
 import { useAccountActions } from '@/src/features/accounts/hooks/useAccountActions';
 import { injectReconciledMarkersIntoJournalList } from '@/src/features/accounts/mappers/accountJournalListPresentation';
 import { useJournalEntryList, useJournalsBulkOperations } from '@/src/features/journal';
@@ -55,6 +56,8 @@ export function useAccountDetailsViewModel(): AccountDetailsViewModel {
     periodFilter,
     unreconciledCount,
   } = data;
+  const personAccountLabels = usePersonAccountDisplayLabels();
+  const displayAccountName = personAccountLabels.get(accountId)?.account ?? accountName;
 
   const {
     recoverAccount: recoverAction,
@@ -184,7 +187,7 @@ export function useAccountDetailsViewModel(): AccountDetailsViewModel {
     () => ({
       currencyCode: balanceCurrency,
       summary: {
-        accountName,
+        accountName: displayAccountName,
         accountIcon,
         accountType,
         accountSubtypeLabel,
@@ -222,7 +225,7 @@ export function useAccountDetailsViewModel(): AccountDetailsViewModel {
       reconciledAtMs,
       journalList.csvExport,
       balanceCurrency,
-      accountName,
+      displayAccountName,
       accountIcon,
       accountType,
       accountSubtypeLabel,

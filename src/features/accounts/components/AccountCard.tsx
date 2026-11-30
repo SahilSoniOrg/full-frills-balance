@@ -31,6 +31,7 @@ import { withOpacity } from '@/src/design-system/colorMath';
 
 interface AccountCardProps {
   account: AccountCardViewModel;
+  displayName?: string;
   isLoading?: boolean;
   onPress: (id: AccountId) => void;
   onLongPress?: (account: AccountCardViewModel) => void;
@@ -44,6 +45,7 @@ interface AccountCardProps {
 
 function AccountCardBase({
   account,
+  displayName = account.name,
   isLoading = false,
   onPress,
   onLongPress,
@@ -93,7 +95,7 @@ function AccountCardBase({
       }
     : undefined;
   const cardAccessibilityLabel = [
-    account.name,
+    displayName,
     `level ${Math.max(account.depth, 0) + 1}`,
     `balance ${formatMoney(account.balance, account.currencyCode)}`,
     account.workplaceBalance !== undefined && account.currencyCode !== workplaceCurrencyCode
@@ -177,7 +179,7 @@ function AccountCardBase({
                           <View
                             testID="account-card-selection-indicator"
                             accessibilityRole="checkbox"
-                            accessibilityLabel={`${account.name} selected`}
+                            accessibilityLabel={`${displayName} selected`}
                             accessibilityState={{ checked: isSelected }}
                           >
                             <SelectionIndicator
@@ -188,7 +190,7 @@ function AccountCardBase({
                         ) : (
                           <IvyIcon
                             name={account.icon}
-                            label={account.name}
+                            label={displayName}
                             color={account.textColor}
                             iconColor={account.textColor}
                             style={{ backgroundColor: 'transparent' }}
@@ -199,7 +201,7 @@ function AccountCardBase({
                     </View>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <AppText variant="body" weight="bold" style={{ color: resolvedTextColor }}>
-                        {account.name}
+                        {displayName}
                       </AppText>
                       {account.parentName ? (
                         <AppText
@@ -251,8 +253,8 @@ function AccountCardBase({
                       iconColor={resolvedTextColor}
                       accessibilityLabel={
                         account.isExpanded
-                          ? `Collapse sub-accounts for ${account.name}`
-                          : `Expand sub-accounts for ${account.name}`
+                          ? `Collapse sub-accounts for ${displayName}`
+                          : `Expand sub-accounts for ${displayName}`
                       }
                       accessibilityState={{ expanded: account.isExpanded }}
                     />
@@ -308,7 +310,7 @@ function AccountCardBase({
                   variant="clear"
                   onPress={() => onActionPress(account)}
                   iconColor={resolvedTextColor}
-                  accessibilityLabel={`Actions for ${account.name}`}
+                  accessibilityLabel={`Actions for ${displayName}`}
                 />
               </View>
             ) : null}

@@ -41,6 +41,7 @@ const SECTION_SELECT_HIT_SLOP = {
 
 export function AccountsListView({
   sections,
+  accountDisplayNames,
   onToggleSection,
   onToggleSectionSelect,
   onAccountPress,
@@ -83,6 +84,7 @@ export function AccountsListView({
       return (
         <AccountCard
           account={item}
+          displayName={accountDisplayNames?.get(item.id)}
           isLoading={isLoading}
           onPress={onAccountPress}
           onLongPress={onAccountLongPress}
@@ -97,6 +99,7 @@ export function AccountsListView({
     },
     [
       isLoading,
+      accountDisplayNames,
       onAccountPress,
       onAccountLongPress,
       onAccountActionPress,
@@ -184,8 +187,9 @@ export function AccountsListView({
     () => ({
       selectedAccountIds,
       isSelectionModeActive,
+      accountDisplayNames,
     }),
-    [selectedAccountIds, isSelectionModeActive],
+    [selectedAccountIds, isSelectionModeActive, accountDisplayNames],
   );
 
   const listHeader =

@@ -23,6 +23,7 @@ import { Layout, Size, Spacing } from '@/src/constants/design-tokens';
 import { useEffectivePrivacyMode, withPrivacyScope } from '@/src/contexts/PrivacyScope';
 import { Box, Inline, Stack } from '@/src/design-system';
 import { formatMoneyAmount } from '@/src/utils/currencyFormatter';
+import { buildPersonAccountDisplayLabels } from '@/src/presentation/mappers/personAccountDisplayLabels';
 import { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { PersonLinkedAccountsSection } from '../components/PersonLinkedAccountsSection';
@@ -37,6 +38,23 @@ function PersonDetailsScreenContent() {
   const isPrivacyMode = useEffectivePrivacyMode();
   const phase = vm.isLoading ? 'loading' : vm.detail ? 'ready' : 'missing';
   const detail = vm.detail;
+
+  const personAccountLabels = useMemo(
+    () =>
+      detail
+        ? buildPersonAccountDisplayLabels(
+            detail.linkedAccounts.map(link => link.account),
+            [
+              {
+                personName: detail.person.name,
+                accountIds: detail.linkedAccounts.map(link => link.account.id),
+              },
+            ],
+            vm.workplaceCurrency,
+          )
+        : new Map(),
+    [detail, vm.workplaceCurrency],
+  );
 
   const openItems = useMemo(
     () => detail?.openItems.filter(entry => entry.remainder > 0) ?? [],
@@ -185,7 +203,7 @@ function PersonDetailsScreenContent() {
           tone="warning"
           icon={Icon.Info}
           message={`Unassigned remainder is negative on ${negativeAccounts
-            .map(a => a.account.name)
+            .map(a => personAccountLabels.get(a.account.id)?.account ?? a.account.name)
             .join(', ')}. Review entries before closing.`}
         />
       ) : null}
@@ -196,9 +214,10 @@ function PersonDetailsScreenContent() {
             const hasMatchingItem = openItems.some(
               entry => entry.item.accountId === repayment.accountId,
             );
-            const accountName = detail.linkedAccounts.find(
-              linked => linked.account.id === repayment.accountId,
-            )?.account.name;
+            const accountName =
+              personAccountLabels.get(repayment.accountId)?.account ??
+              detail.linkedAccounts.find(linked => linked.account.id === repayment.accountId)
+                ?.account.name;
             return (
               <ListRow
                 key={`${repayment.journalId}-${repayment.accountId}`}
@@ -457,6 +476,7 @@ function PersonDetailsScreenContent() {
           closingResidual={vm.settledPreview.closingResidual}
           closingLines={vm.settledPreview.plan?.lines.map(line => ({
             accountName:
+              personAccountLabels.get(line.accountId)?.account ??
               detail.linkedAccounts.find(link => link.account.id === line.accountId)?.account
                 .name ?? vm.settledPreview!.forgivenAccountName,
             amount: line.amount,

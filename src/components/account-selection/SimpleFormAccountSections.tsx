@@ -147,6 +147,7 @@ export const SimpleFormAccountSections = React.memo(function SimpleFormAccountSe
         <>
           <AccountPickerNode
             account={sourceAccount}
+            allAccounts={allAccounts ?? sourceAccounts}
             peopleGroups={peopleGroups}
             emptyPrompt={sourceEmptyPrompt}
             isExpanded={visualSide === 'left'}
@@ -165,6 +166,7 @@ export const SimpleFormAccountSections = React.memo(function SimpleFormAccountSe
           />
           <AccountPickerNode
             account={destAccount}
+            allAccounts={allAccounts ?? destAccounts}
             peopleGroups={peopleGroups}
             emptyPrompt={resolvedDestEmptyPrompt}
             isExpanded={visualSide === 'right'}

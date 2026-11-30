@@ -5,6 +5,7 @@ import { Inline, Skeleton, Stack } from '@/src/design-system';
 import { JournalId } from '@/src/types/ids';
 import { JournalListItem } from '@/src/types/ui';
 import type { JournalEntryCardProps } from '@/src/types/journalEntryCard';
+import { usePersonAccountDisplayLabels } from '@/src/hooks/usePersonAccountDisplayLabels';
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import React, { useCallback, useMemo } from 'react';
 import { ActivityIndicator, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
@@ -145,6 +146,34 @@ export function JournalEntryListView({ ref, ...props }: JournalEntryListViewProp
     onExitSelectionMode,
     style,
   } = props;
+  const personAccountLabels = usePersonAccountDisplayLabels();
+  const displayItems = useMemo(() => {
+    if (!personAccountLabels.size) return items;
+    return items.map(item => {
+      if (!item.cardProps) return item;
+      const flow = item.cardProps.accountFlow;
+      const legs = [...flow.sources, ...flow.destinations, ...flow.neutral];
+      if (flow.primaryAccount) legs.push(flow.primaryAccount);
+      if (!legs.some(leg => personAccountLabels.has(leg.accountId))) return item;
+      const labelLeg = (leg: NonNullable<typeof flow.primaryAccount>) => {
+        const label = personAccountLabels.get(leg.accountId)?.journal;
+        return label ? { ...leg, name: label } : leg;
+      };
+      return {
+        ...item,
+        cardProps: {
+          ...item.cardProps,
+          accountFlow: {
+            ...flow,
+            primaryAccount: flow.primaryAccount ? labelLeg(flow.primaryAccount) : undefined,
+            sources: flow.sources.map(labelLeg),
+            destinations: flow.destinations.map(labelLeg),
+            neutral: flow.neutral.map(labelLeg),
+          },
+        },
+      };
+    });
+  }, [items, personAccountLabels]);
 
   const loadFailure = (variant: 'screen' | 'inline' = 'screen') =>
     error ? (
@@ -219,7 +248,7 @@ export function JournalEntryListView({ ref, ...props }: JournalEntryListViewProp
       <FlashList
         ref={listRef}
         testID="journal-entry-list"
-        data={items}
+        data={displayItems}
         extraData={extraData}
         renderItem={renderItem}
         keyExtractor={keyExtractor}

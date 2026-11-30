@@ -36,6 +36,7 @@ import { NewPersonActionPill } from './NewPersonActionPill';
 import { PersonAccountChooserModal } from './PersonAccountChooserModal';
 import {
   formatPersonPickerLabel,
+  formatPersonAccountRoleLabel,
   isPersonPickerSelection,
   type PersonPickerGroup,
 } from './personAccountGrouping';
@@ -341,10 +342,26 @@ export function AccountPickerList(props: AccountPickerListProps) {
         );
       }
       const account = item as PickerAccount;
+      const personLabel = formatPersonPickerLabel(account, peopleGroups);
+      const person = personLabel
+        ? peopleGroups?.find(group => group.accountIds.includes(account.id))
+        : undefined;
+      const linkedCount = person
+        ? eligibleAccounts.filter(candidate => person.accountIds.includes(candidate.id)).length
+        : 0;
       return (
         <AccountListRow
-          item={account}
-          isSelected={selectedIds.has(account.id)}
+          item={personLabel ? { ...account, name: personLabel } : account}
+          subtitle={
+            personLabel
+              ? linkedCount > 1
+                ? `${linkedCount} accounts`
+                : formatPersonAccountRoleLabel(account, peopleGroups)
+              : undefined
+          }
+          isSelected={[...selectedIds].some(id =>
+            isPersonPickerSelection(account.id, id, peopleGroups),
+          )}
           isMultiple={isMultiple}
           isPinnedArchived={pinnedAccountIds.has(account.id)}
           onPress={() => handleToggleSelection(account.id)}
@@ -360,6 +377,7 @@ export function AccountPickerList(props: AccountPickerListProps) {
       handleToggleSelection,
       useCompactAccountPicker,
       peopleGroups,
+      eligibleAccounts,
       theme.transfer,
     ],
   );

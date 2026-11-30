@@ -37,6 +37,7 @@ import {
 } from '@/src/features/accounts/utils/transformAccounts';
 import { useTheme } from '@/src/hooks/use-theme';
 import { useAccountDisplayPrefs } from '@/src/hooks/useAccountDisplayPrefs';
+import { usePersonAccountDisplayLabels } from '@/src/hooks/usePersonAccountDisplayLabels';
 import { pruneSelectedIds } from '@/src/hooks/selectionState';
 import { useSelection } from '@/src/hooks/useSelection';
 import { reportService } from '@/src/services/report-service';
@@ -136,6 +137,11 @@ export function useAccountsListViewModel(
   );
 
   const accounts = dashboardData.accounts;
+  const personAccountLabels = usePersonAccountDisplayLabels();
+  const accountDisplayNames = useMemo(
+    () => new Map([...personAccountLabels].map(([id, labels]) => [id, labels.account])),
+    [personAccountLabels],
+  );
 
   const balancesByAccountId = useMemo(
     () => new Map(dashboardData.balances.map(b => [b.accountId, b])),
@@ -256,8 +262,8 @@ export function useAccountsListViewModel(
 
   const visibleAccounts = useVisibleAccounts(accounts);
   const displayAccounts = useMemo(
-    () => filterAccountsBySearch(visibleAccounts, searchQuery),
-    [visibleAccounts, searchQuery],
+    () => filterAccountsBySearch(visibleAccounts, searchQuery, accountDisplayNames),
+    [visibleAccounts, searchQuery, accountDisplayNames],
   );
 
   const allSelectableAccountIds = useMemo(() => {
@@ -423,6 +429,7 @@ export function useAccountsListViewModel(
 
   return {
     sections,
+    accountDisplayNames,
     onToggleSection,
     onToggleSectionSelect: selection.toggleMultiple,
     onAccountPress,

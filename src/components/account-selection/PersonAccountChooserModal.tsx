@@ -50,6 +50,7 @@ export function PersonAccountChooserModal({
                 name: ambiguous ? `${label} · ${account.name}` : label,
               }}
               isSelected={selectedId === account.id}
+              subtitle=""
               onPress={onSelect}
               testID={`person-account-chooser-${account.id}`}
             />

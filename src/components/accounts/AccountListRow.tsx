@@ -22,6 +22,7 @@ export type AccountListRowProps = {
   isPinnedArchived?: boolean;
   onPress?: (id: AccountId) => void;
   trailingAccessory?: ReactNode;
+  subtitle?: ReactNode;
   testID?: string;
 };
 
@@ -33,11 +34,13 @@ export function AccountListRow({
   isPinnedArchived = false,
   onPress,
   trailingAccessory,
+  subtitle: subtitleOverride,
   testID,
 }: AccountListRowProps) {
   const { theme } = useTheme();
   const archived = isAccountArchived(item);
-  const subtitle = [item.accountType, item.currencyCode].filter(Boolean).join(' • ');
+  const subtitle =
+    subtitleOverride ?? [item.accountType, item.currencyCode].filter(Boolean).join(' • ');
   const { accentColor } = resolveAccountAppearance(item, theme);
   const { opacity, emphasizeIndicator } = getArchivedAccountPickerRowPresentation(
     archived,

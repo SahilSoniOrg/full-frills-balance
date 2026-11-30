@@ -30,6 +30,7 @@ import { accountPickerStyles as styles } from './AccountPickerPanel.styles';
 
 export interface AccountPickerNodeProps {
   account?: AccountFields;
+  allAccounts?: readonly AccountFields[];
   peopleGroups?: readonly PersonPickerGroup[];
   emptyPrompt: string;
   isExpanded: boolean;
@@ -42,6 +43,7 @@ export interface AccountPickerNodeProps {
 
 export function AccountPickerNode({
   account,
+  allAccounts,
   peopleGroups,
   emptyPrompt,
   isExpanded,
@@ -62,8 +64,20 @@ export function AccountPickerNode({
   );
   const personName = account ? formatPersonPickerLabel(account, peopleGroups) : undefined;
   const displayName = personName ?? account?.name;
-  const personAccountLabel =
+  const roleLabel =
     personName && account ? formatPersonAccountRoleLabel(account, peopleGroups) : undefined;
+  const personGroup = account && peopleGroups?.find(group => group.accountIds.includes(account.id));
+  const ambiguous =
+    account &&
+    roleLabel &&
+    personGroup &&
+    allAccounts?.some(
+      other =>
+        other.id !== account.id &&
+        personGroup.accountIds.includes(other.id) &&
+        formatPersonAccountRoleLabel(other, peopleGroups) === roleLabel,
+    );
+  const personAccountLabel = ambiguous ? `${roleLabel} · ${account?.name}` : roleLabel;
   const icon = personName ? Icon.User : account ? getAccountIcon(account) : undefined;
   const hasAccount = Boolean(account && account.id !== EMPTY_ACCOUNT_ID);
 
@@ -91,7 +105,7 @@ export function AccountPickerNode({
               ],
         ]}
         accessibilityRole="button"
-        accessibilityLabel={`${label}: ${displayName || 'Unset'}${personAccountLabel ? `, ${personAccountLabel}, ${account?.name}` : ''}`}
+        accessibilityLabel={`${label}: ${displayName || 'Unset'}${personAccountLabel ? `, ${personAccountLabel}` : ''}`}
         testID={testID}
       >
         {showLabel && (
