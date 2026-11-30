@@ -24,14 +24,15 @@ import { analytics, navigationIntegration } from '@/src/services/analytics';
 import { logger } from '@/src/services/observability/logger';
 import { DatabaseProvider } from '@nozbe/watermelondb/react';
 import * as Sentry from '@sentry/react-native';
-import { DarkTheme, DefaultTheme, ThemeProvider, useNavigationContainerRef } from 'expo-router';
+import { useNavigationContainerRef } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import React, { useEffect, useSyncExternalStore } from 'react';
 import {
   SmsNotificationResponseObserver,
   SmsNotificationNavigation,
 } from './hooks/useSmsNotificationLifecycle';
-import { Platform, View, useColorScheme } from 'react-native';
+import { NavigationThemeProvider } from './NavigationThemeProvider';
+import { Platform, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { AppLockContent, AppLockInterceptor } from './components/AppLockInterceptor';
@@ -69,8 +70,6 @@ import {
  */
 function RootLayout() {
   const navigationRef = useNavigationContainerRef();
-  const colorScheme = useColorScheme();
-  const theme = colorScheme === 'dark' ? DarkTheme : DefaultTheme;
   const setupDraftSnapshot = useSyncExternalStore(
     subscribeToSetupDraft,
     readSetupDraftSnapshot,
@@ -101,7 +100,7 @@ function RootLayout() {
                   <UIProvider>
                     <EarlyBootstrap />
                     <SmsNotificationResponseObserver />
-                    <ThemeProvider value={theme}>
+                    <NavigationThemeProvider>
                       <LaunchCoordinatorProvider setupDraft={setupDraft}>
                         <SplashOrchestrator />
                         <ToastContainer />
@@ -125,7 +124,7 @@ function RootLayout() {
                           </AppLockInterceptor>
                         </SharingProvider>
                       </LaunchCoordinatorProvider>
-                    </ThemeProvider>
+                    </NavigationThemeProvider>
                   </UIProvider>
                 </DatabaseProvider>
               </ErrorBoundary>

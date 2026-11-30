@@ -237,3 +237,24 @@ it('cancels only reminders when their setting changes', async () => {
   expect(Notifications.cancelScheduledNotificationAsync).toHaveBeenCalledTimes(1);
   expect(Notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith('journal-reminder');
 });
+
+it('uses the active theme primary as the Android accent and falls back to the default', async () => {
+  const os = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
+  try {
+    const service = new NotificationService();
+    service.setAccentColor('#7FD8B0');
+    await service.sendImmediateTest();
+    expect(schedule).toHaveBeenLastCalledWith(
+      expect.objectContaining({ content: expect.objectContaining({ color: '#7FD8B0' }) }),
+    );
+
+    service.setAccentColor(undefined);
+    await service.sendImmediateTest();
+    expect(schedule).toHaveBeenLastCalledWith(
+      expect.objectContaining({ content: expect.objectContaining({ color: '#16734C' }) }),
+    );
+  } finally {
+    Object.defineProperty(Platform, 'OS', { value: os, configurable: true });
+  }
+});

@@ -9,7 +9,7 @@ export const SMS_REVIEW_NOTIFICATION_TYPE = 'sms_transaction_needs_review';
 export const SMS_REVIEW_CHANNEL = 'sms-review';
 const REMINDER_CHANNEL = 'journal-reminders';
 const REMINDER_ID = 'journal-reminder';
-const NOTIFICATION_ACCENT_COLOR = '#16734C';
+const DEFAULT_NOTIFICATION_ACCENT_COLOR = '#16734C';
 
 export interface SmsReviewIntent {
   type: typeof SMS_REVIEW_NOTIFICATION_TYPE;
@@ -53,6 +53,7 @@ export class NotificationService {
   private reminderQueue: Promise<void> = Promise.resolve();
   private reviewVisible = false;
   private reviewRecordId?: string;
+  private accentColor = DEFAULT_NOTIFICATION_ACCENT_COLOR;
 
   constructor() {
     if (Platform.OS === 'web') return;
@@ -73,6 +74,11 @@ export class NotificationService {
         };
       },
     });
+  }
+
+  /** Android notification accent; callers pass the active theme primary. Falls back to the default. */
+  setAccentColor(color?: string): void {
+    this.accentColor = color || DEFAULT_NOTIFICATION_ACCENT_COLOR;
   }
 
   setSmsReviewVisible(visible: boolean, recordId?: string): void {
@@ -147,7 +153,7 @@ export class NotificationService {
             ? { notificationTone: tone }
             : {}),
         },
-        ...(Platform.OS === 'android' ? { color: NOTIFICATION_ACCENT_COLOR } : {}),
+        ...(Platform.OS === 'android' ? { color: this.accentColor } : {}),
       },
       trigger: Platform.OS === 'android' ? { channelId: SMS_REVIEW_CHANNEL } : null,
     });
@@ -230,7 +236,7 @@ export class NotificationService {
             title: AppConfig.strings.settings.notifications.reminderTitle,
             body: AppConfig.strings.settings.notifications.reminderBody,
             data: { type: 'journal_reminder' },
-            ...(Platform.OS === 'android' ? { color: NOTIFICATION_ACCENT_COLOR } : {}),
+            ...(Platform.OS === 'android' ? { color: this.accentColor } : {}),
           },
           trigger,
         });
@@ -247,7 +253,7 @@ export class NotificationService {
         title: AppConfig.strings.settings.notifications.testTitle,
         body: AppConfig.strings.settings.notifications.testBody,
         data: { type: 'notification_test' },
-        ...(Platform.OS === 'android' ? { color: NOTIFICATION_ACCENT_COLOR } : {}),
+        ...(Platform.OS === 'android' ? { color: this.accentColor } : {}),
       },
       trigger: Platform.OS === 'android' ? { channelId: REMINDER_CHANNEL } : null,
     });
