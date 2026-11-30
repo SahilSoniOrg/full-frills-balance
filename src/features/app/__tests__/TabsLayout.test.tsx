@@ -130,6 +130,7 @@ jest.mock('@/src/hooks/use-theme', () => ({
       surfaceSecondary: '#eeeeee',
       border: '#dddddd',
       overlay: 'rgba(0, 0, 0, 0.4)',
+      shadow: '#000000',
     },
   }),
 }));

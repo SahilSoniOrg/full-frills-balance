@@ -4,9 +4,8 @@ import { ListVariantContext } from '@/src/components/core/ListRow';
 import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
 import { ModalSurface } from '@/src/components/overlays/ModalSurface';
 import { SelectionCheckmark } from '@/src/components/shared/SelectionIndicator';
-import { AppConfig, Opacity, Spacing } from '@/src/constants';
+import { AppConfig, Spacing } from '@/src/constants';
 import { useTheme } from '@/src/hooks/use-theme';
-import { withOpacity } from '@/src/design-system/colorMath';
 import { useMemo, useState, type ReactNode } from 'react';
 import { FlatList, Keyboard, SectionList, StyleSheet, View } from 'react-native';
 
@@ -84,7 +83,7 @@ export function SelectionPickerSheet<T extends string | number>({
 }: SelectionPickerSheetProps<T>) {
   const { theme } = useTheme();
   const [searchQuery, setSearchQuery] = useState('');
-  const wash = selectedBackgroundColor ?? withOpacity(theme.primary, Opacity.selection);
+  const wash = selectedBackgroundColor ?? theme.selectedWash;
 
   const flatOptions = useMemo(() => options ?? [], [options]);
   const sourceSections = useMemo((): SelectionSection<T>[] => {

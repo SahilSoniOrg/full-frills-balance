@@ -97,10 +97,10 @@ export function AccountPickerNode({
             : [
                 styles.standardNodeButton,
                 {
-                  backgroundColor: withOpacity(theme.surfaceSecondary, Opacity.heavy),
+                  backgroundColor: theme.surfaceInset,
                   borderColor: hasAccount
                     ? withOpacity(appearance.accentColor, Opacity.medium)
-                    : withOpacity(theme.border, Opacity.heavy),
+                    : theme.borderStrong,
                 },
               ],
         ]}
@@ -234,12 +234,7 @@ export function AccountPickerDropdown({
       importantForAccessibility={isExpanded ? 'yes' : 'no-hide-descendants'}
       style={styles.dropdownBody}
     >
-      <View
-        style={[
-          styles.utilityBar,
-          { borderBottomColor: withOpacity(theme.border, Opacity.active) },
-        ]}
-      >
+      <View style={[styles.utilityBar, { borderBottomColor: theme.borderSubtle }]}>
         <AppText variant="caption" weight="bold" color="tertiary" style={styles.utilityTitle}>
           {label.toUpperCase()}
         </AppText>
@@ -250,7 +245,7 @@ export function AccountPickerDropdown({
               surfaceStyle={[
                 styles.clearPillButton,
                 {
-                  borderColor: withOpacity(theme.border, Opacity.heavy),
+                  borderColor: theme.borderStrong,
                   backgroundColor: 'transparent',
                 },
               ]}
@@ -275,12 +270,8 @@ export function AccountPickerDropdown({
               surfaceStyle={[
                 styles.archivePillButton,
                 {
-                  borderColor: showArchived
-                    ? theme.primary
-                    : withOpacity(theme.border, Opacity.heavy),
-                  backgroundColor: showArchived
-                    ? withOpacity(theme.primary, Opacity.soft)
-                    : 'transparent',
+                  borderColor: showArchived ? theme.primary : theme.borderStrong,
+                  backgroundColor: showArchived ? theme.selected : 'transparent',
                 },
               ]}
               accessibilityRole="button"
@@ -317,8 +308,8 @@ export function AccountPickerDropdown({
               surfaceStyle={[
                 styles.headerPlusButton,
                 {
-                  borderColor: withOpacity(theme.primary, Opacity.heavy),
-                  backgroundColor: withOpacity(theme.primary, Opacity.hover),
+                  borderColor: theme.accentStrong,
+                  backgroundColor: theme.accentFill,
                 },
               ]}
               accessibilityRole="button"
@@ -339,53 +330,56 @@ export function AccountPickerDropdown({
           </AppText>
         </View>
       )}
-      {displaySections.length > 0 && (Platform.OS !== 'web' && visibleAccountCount > 32 ? (
-        <AccountPickerRecycledList
-          sections={displaySections}
-          collapsedSections={collapsedSections}
-          selectedAccountId={selectedAccountId}
-          onSelect={handleAccountPress}
-          toggleSection={toggleSection}
-          peopleGroups={peopleGroups}
-          peopleWithoutEligibleAccounts={peopleWithoutEligibleAccounts}
-          onSelectPerson={onSelectPerson}
-          onCreatePersonRequest={onCreatePersonRequest}
-        />
-      ) : (
-        <ScrollView
-          style={{ maxHeight: MAX_LIST_HEIGHT }}
-          nestedScrollEnabled
-          keyboardShouldPersistTaps="always"
-        >
-          {displaySections.map((section, index) => {
-            const isSectionCollapsed = collapsedSections.has(section.key);
-            return (
-              <AccountPickerSection
-                key={section.key}
-                section={section}
-                index={index}
-                collapsed={isSectionCollapsed}
-                toggleSection={toggleSection}
-                onCreatePersonRequest={section.key === 'people' ? onCreatePersonRequest : undefined}
-                peopleWithoutEligibleAccounts={
-                  section.key === 'people' ? peopleWithoutEligibleAccounts : undefined
-                }
-              >
-                {!isSectionCollapsed && (
-                  <AccountPickerPillGrid
-                    accounts={section.data}
-                    selectedAccountId={selectedAccountId}
-                    onSelect={handleAccountPress}
-                    peopleGroups={peopleGroups}
-                    people={section.key === 'people' ? peopleWithoutEligibleAccounts : undefined}
-                    onSelectPerson={onSelectPerson}
-                  />
-                )}
-              </AccountPickerSection>
-            );
-          })}
-        </ScrollView>
-      ))}
+      {displaySections.length > 0 &&
+        (Platform.OS !== 'web' && visibleAccountCount > 32 ? (
+          <AccountPickerRecycledList
+            sections={displaySections}
+            collapsedSections={collapsedSections}
+            selectedAccountId={selectedAccountId}
+            onSelect={handleAccountPress}
+            toggleSection={toggleSection}
+            peopleGroups={peopleGroups}
+            peopleWithoutEligibleAccounts={peopleWithoutEligibleAccounts}
+            onSelectPerson={onSelectPerson}
+            onCreatePersonRequest={onCreatePersonRequest}
+          />
+        ) : (
+          <ScrollView
+            style={{ maxHeight: MAX_LIST_HEIGHT }}
+            nestedScrollEnabled
+            keyboardShouldPersistTaps="always"
+          >
+            {displaySections.map((section, index) => {
+              const isSectionCollapsed = collapsedSections.has(section.key);
+              return (
+                <AccountPickerSection
+                  key={section.key}
+                  section={section}
+                  index={index}
+                  collapsed={isSectionCollapsed}
+                  toggleSection={toggleSection}
+                  onCreatePersonRequest={
+                    section.key === 'people' ? onCreatePersonRequest : undefined
+                  }
+                  peopleWithoutEligibleAccounts={
+                    section.key === 'people' ? peopleWithoutEligibleAccounts : undefined
+                  }
+                >
+                  {!isSectionCollapsed && (
+                    <AccountPickerPillGrid
+                      accounts={section.data}
+                      selectedAccountId={selectedAccountId}
+                      onSelect={handleAccountPress}
+                      peopleGroups={peopleGroups}
+                      people={section.key === 'people' ? peopleWithoutEligibleAccounts : undefined}
+                      onSelectPerson={onSelectPerson}
+                    />
+                  )}
+                </AccountPickerSection>
+              );
+            })}
+          </ScrollView>
+        ))}
     </View>
   );
 }

@@ -1,5 +1,5 @@
 import { Shape, Spacing } from '@/src/constants';
-import { REPORT_CHART_COLORS, REPORT_CHART_LAYOUT } from '@/src/constants/report-constants';
+import { REPORT_CHART_LAYOUT } from '@/src/constants/report-constants';
 import { useTheme } from '@/src/hooks/use-theme';
 import React from 'react';
 import { LayoutChangeEvent, View, ViewStyle } from 'react-native';
@@ -131,7 +131,7 @@ export const ChartTooltip: React.FC<ChartTooltipProps> = ({
     padding: Spacing.sm,
     borderWidth: 1,
     borderColor: theme.border,
-    shadowColor: REPORT_CHART_COLORS.tooltipShadow,
+    shadowColor: theme.shadow,
     shadowOffset: {
       width: REPORT_CHART_LAYOUT.tooltipShadowOffsetX,
       height: REPORT_CHART_LAYOUT.tooltipShadowOffsetY,

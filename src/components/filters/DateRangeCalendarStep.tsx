@@ -1,7 +1,6 @@
 import { CustomDateTimePicker } from '@/src/components/filters/CustomDateTimePicker';
 import { Icon, AppIcon, AppText, IconButton } from '@/src/components/core';
-import { AppConfig, Opacity, Shape, Spacing } from '@/src/constants';
-import { withOpacity } from '@/src/design-system/colorMath';
+import { AppConfig, Shape, Spacing } from '@/src/constants';
 import { useTheme } from '@/src/hooks/use-theme';
 import dayjs from 'dayjs';
 import { StyleSheet, View } from 'react-native';
@@ -42,7 +41,7 @@ export function DateRangeCalendarStep({
         style={[
           styles.selectedDatePill,
           {
-            backgroundColor: withOpacity(theme.primary, Opacity.selection),
+            backgroundColor: theme.selectedWash,
             borderColor: 'transparent',
           },
         ]}

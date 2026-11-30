@@ -1,7 +1,6 @@
 import { AppIcon, AppText, PressScaleTouchable } from '@/src/components/core';
 import { AppConfig } from '@/src/constants';
-import { Opacity, Shape, Size, Spacing } from '@/src/constants/design-tokens';
-import { withOpacity } from '@/src/design-system/colorMath';
+import { Shape, Size, Spacing } from '@/src/constants/design-tokens';
 import { useTheme } from '@/src/hooks/use-theme';
 import { Icon } from '@/src/types/domainIcons';
 import { StyleSheet } from 'react-native';
@@ -17,8 +16,8 @@ export function NewPersonActionPill({ onPress }: { onPress: () => void }) {
       surfaceStyle={[
         styles.pill,
         {
-          borderColor: withOpacity(theme.primary, Opacity.heavy),
-          backgroundColor: withOpacity(theme.primary, Opacity.hover),
+          borderColor: theme.accentStrong,
+          backgroundColor: theme.accentFill,
         },
       ]}
     >

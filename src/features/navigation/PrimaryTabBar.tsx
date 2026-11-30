@@ -100,9 +100,9 @@ export function PrimaryTabBar({
         covered && styles.coveredTabBar,
         {
           backgroundColor: barColor,
-          borderTopColor: withOpacity(theme.border, Opacity.muted),
+          borderTopColor: theme.borderSubtle,
           // String boxShadow (design-token form) — object form doesn’t paint on Moti/native here.
-          boxShadow: `0px -2px 8px ${withOpacity('#000000', Opacity.shadow)}`,
+          boxShadow: `0px -2px 8px ${withOpacity(theme.shadow, Opacity.shadow)}`,
           paddingBottom: insets.bottom,
           paddingLeft: insets.left + Spacing.xs,
           paddingRight: insets.right + Spacing.xs,

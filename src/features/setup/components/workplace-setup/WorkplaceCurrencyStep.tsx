@@ -1,8 +1,7 @@
 import { SelectableGrid, type SelectableItem } from '@/src/components/shared/SelectableGrid';
 import { SearchField, AppText } from '@/src/components/core';
-import { AppConfig, Opacity } from '@/src/constants';
+import { AppConfig } from '@/src/constants';
 import { ONBOARDING_STRINGS as copy } from '@/src/constants/copy/domains/onboardingStrings';
-import { withOpacity } from '@/src/design-system/colorMath';
 import { useCurrencies } from '@/src/hooks/use-currencies';
 import { useTheme } from '@/src/hooks/use-theme';
 import { orderSetupCurrencies } from '@/src/features/setup/orderSetupCurrencies';
@@ -65,7 +64,7 @@ export function WorkplaceCurrencyStep({
           variant="caption"
           color="secondary"
           style={{
-            color: isSelected ? withOpacity(theme.primary, Opacity.heavy) : theme.textSecondary,
+            color: isSelected ? theme.primary : theme.textSecondary,
           }}
         >
           {item.subtitle}

@@ -402,7 +402,7 @@ export const AppSegmentedControl = <T extends string | number>({
           left: isVertical ? 0 : layout.effectivePillInset,
           transform,
           ...(isVertical && { height: layout.itemHeight, borderRadius: Shape.radius.md }),
-          ...(isMinimal && styles.minimalPillShadow),
+          ...(isMinimal && { ...styles.minimalPillShadow, shadowColor: theme.shadow }),
         },
       ] as StyleProp<ViewStyle>,
     [
@@ -413,6 +413,7 @@ export const AppSegmentedControl = <T extends string | number>({
       colors.pill,
       isVertical,
       isMinimal,
+      theme.shadow,
       transform,
     ],
   );
@@ -508,7 +509,6 @@ const styles = StyleSheet.create({
     zIndex: 0,
   },
   minimalPillShadow: {
-    shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,

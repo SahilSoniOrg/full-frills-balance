@@ -38,7 +38,8 @@ export const Badge = memo(function Badge({
     const backgroundColor =
       resolveThemeColor(theme, customBg) || (solid ? variantColors.main : variantColors.light);
     const textColor =
-      resolveThemeColor(theme, customText) || (solid ? variantColors.contrast : variantColors.main);
+      resolveThemeColor(theme, customText) ||
+      (solid ? variantColors.contrast : variantColors.onLight);
 
     const sizeStyles = size === 'sm' ? styles.sizeSm : styles.sizeMd;
     const textTypography = size === 'sm' ? styles.textSm : styles.textMd;

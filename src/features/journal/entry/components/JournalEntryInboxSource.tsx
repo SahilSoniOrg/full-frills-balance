@@ -12,7 +12,6 @@ import { transactionCaptureStrings } from '@/src/constants/copy/domains/transact
 import { BorderWidth, Opacity, Size, Spacing, Typography } from '@/src/constants/design-tokens';
 import { useEffectivePrivacyMode } from '@/src/contexts/PrivacyScope';
 import { Box, Inline, Separator, Stack } from '@/src/design-system';
-import { withOpacity } from '@/src/design-system/colorMath';
 import { useTheme } from '@/src/hooks/use-theme';
 import type { PlainInboxRecord } from '@/src/types/plainDtos';
 import { formatDate } from '@/src/utils/dateFormatting';
@@ -76,7 +75,7 @@ export function JournalEntryInboxSource({
       : strings.linkedItemsCount(items.length);
 
   const headerIcon = getInboxChannelIcon(isSms ? 'sms' : firstItem.channel);
-  const softBorderStyle = { borderColor: withOpacity(theme.border, Opacity.soft) };
+  const softBorderStyle = { borderColor: theme.borderSubtle };
 
   return (
     <Box
@@ -171,10 +170,7 @@ export function JournalEntryInboxSource({
                     borderLeftWidth={BorderWidth.focus}
                     background="background"
                     backgroundOpacity="heavy"
-                    style={[
-                      softBorderStyle,
-                      { borderLeftColor: withOpacity(theme.primary, Opacity.heavy) },
-                    ]}
+                    style={[softBorderStyle, { borderLeftColor: theme.accentStrong }]}
                   >
                     <AppText
                       variant="caption"

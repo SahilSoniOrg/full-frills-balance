@@ -126,7 +126,7 @@ export const SafeToSpendLedger = ({
                 key={i}
                 size="sm"
                 variant="secondary"
-                style={{ backgroundColor: withOpacity(theme.surfaceSecondary, Opacity.strong) }}
+                style={{ backgroundColor: theme.surfaceInset }}
               >
                 {formatAccountSubtypeLabel(st)}
               </Badge>

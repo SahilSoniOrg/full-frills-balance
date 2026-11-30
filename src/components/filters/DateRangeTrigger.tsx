@@ -1,5 +1,13 @@
 import { Icon, AppIcon, AppText, PressScaleTouchable } from '@/src/components/core';
-import { AppConfig, Opacity, Shape, Size, Spacing, Typography } from '@/src/constants';
+import {
+  AppConfig,
+  getElevationStyle,
+  Opacity,
+  Shape,
+  Size,
+  Spacing,
+  Typography,
+} from '@/src/constants';
 import { useTheme } from '@/src/hooks/use-theme';
 import { DateRange } from '@/src/domain/calendar/dateRanges';
 import { formatDate, formatShortDate } from '@/src/utils/dateFormatting';
@@ -54,7 +62,11 @@ export function DateRangeTrigger({
             Keyboard.dismiss();
             onPrevious?.();
           }}
-          style={[styles.navButton, { backgroundColor: theme.surface }, Shape.elevation.sm]}
+          style={[
+            styles.navButton,
+            { backgroundColor: theme.surface },
+            getElevationStyle(theme, 'sm'),
+          ]}
           activeOpacity={Opacity.heavy}
           accessibilityRole="button"
           accessibilityLabel={AppConfig.strings.common.period.previousButton}
@@ -67,7 +79,7 @@ export function DateRangeTrigger({
         style={[
           styles.container,
           { backgroundColor: theme.surface },
-          Shape.elevation.sm,
+          getElevationStyle(theme, 'sm'),
           fullWidth && { flex: 1, justifyContent: 'center' },
         ]}
         onPress={() => {
@@ -95,7 +107,11 @@ export function DateRangeTrigger({
             Keyboard.dismiss();
             onNext?.();
           }}
-          style={[styles.navButton, { backgroundColor: theme.surface }, Shape.elevation.sm]}
+          style={[
+            styles.navButton,
+            { backgroundColor: theme.surface },
+            getElevationStyle(theme, 'sm'),
+          ]}
           activeOpacity={Opacity.heavy}
           accessibilityRole="button"
           accessibilityLabel={AppConfig.strings.common.period.nextButton}

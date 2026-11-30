@@ -1,4 +1,4 @@
-import { DeepSpacePalette, Shape } from '@/src/constants';
+import { ElevationLevels } from '@/src/constants';
 import type { SharedValue } from 'react-native-reanimated';
 
 /** Shared Reanimated values that drive the floating drag + lift chrome. */
@@ -29,10 +29,9 @@ export const ACCOUNT_TREE_LAYOUT_EPSILON = 0.5;
 
 /** Lift chrome — color from design tokens; offset/radius interpolate with lift progress. */
 export const ACCOUNT_TREE_DRAG_LIFT_SHADOW = {
-  color: DeepSpacePalette.black,
   offsetY: 8,
   radius: 16,
-  elevation: Shape.elevation.lg.elevation,
+  elevation: ElevationLevels.lg,
 } as const;
 
 export function shouldDispatchAccountTreeDragUpdate(

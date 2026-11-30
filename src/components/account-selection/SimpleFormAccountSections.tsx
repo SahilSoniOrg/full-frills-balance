@@ -1,13 +1,12 @@
 import type { CreateAccountIntent } from './AccountPickerList';
 import { AppIcon, Icon, PressScaleTouchable } from '@/src/components/core';
 import { AppConfig } from '@/src/constants';
-import { Opacity, Shape, Size, Spacing } from '@/src/constants/design-tokens';
+import { Shape, Size, Spacing } from '@/src/constants/design-tokens';
 import { useTheme } from '@/src/hooks/use-theme';
 import { AccountRole, TabType } from '@/src/types/domainJournal';
 import { AccountId, EMPTY_ACCOUNT_ID } from '@/src/types/ids';
 import type { AccountFields } from '@/src/types/plainDtos';
 import { AccountType } from '@/src/types/enums';
-import { withOpacity } from '@/src/design-system/colorMath';
 import { pinnedArchivedAccountIds } from '@/src/domain/accounts/accountArchive';
 import React, { useMemo, useState } from 'react';
 import { Keyboard, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
@@ -219,8 +218,8 @@ function RouteConnector({
             style={[
               styles.connectorSwapVisual,
               {
-                backgroundColor: withOpacity(theme.primary, Opacity.soft),
-                borderColor: withOpacity(theme.primary, Opacity.medium),
+                backgroundColor: theme.selected,
+                borderColor: theme.accentMedium,
               },
             ]}
           >

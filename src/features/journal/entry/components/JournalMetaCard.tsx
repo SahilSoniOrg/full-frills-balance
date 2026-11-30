@@ -13,13 +13,12 @@ import {
   type JournalSuggestionState,
 } from '@/src/features/journal/entry/components/JournalSuggestionsDropdown';
 import { AppConfig } from '@/src/constants';
-import { Opacity, Shape, Size, Spacing, Typography } from '@/src/constants/design-tokens';
+import { Shape, Size, Spacing, Typography } from '@/src/constants/design-tokens';
 import type { AccountFields } from '@/src/types/plainDtos';
 import type { JournalSuggestion } from '@/src/types/journalSuggestions';
 import { useHourCyclePrefs } from '@/src/hooks/useHourCyclePrefs';
 import { useTheme } from '@/src/hooks/use-theme';
 import { TabType } from '@/src/types/domainJournal';
-import { withOpacity } from '@/src/design-system/colorMath';
 import { formatDateKeepingPattern } from '@/src/utils/dateFormatting';
 import React, {
   useCallback,
@@ -193,7 +192,7 @@ export const JournalMetaCard = React.memo(function JournalMetaCard({
           style={[
             styles.inputRow,
             {
-              borderBottomColor: isFocused ? theme.primary : withOpacity(theme.border, 0.7),
+              borderBottomColor: isFocused ? theme.focusRing : theme.borderStrong,
             },
           ]}
         >
@@ -311,10 +310,7 @@ export const JournalMetaCard = React.memo(function JournalMetaCard({
               setShowDatePicker(true);
             }
           }}
-          style={[
-            styles.metaPill,
-            { backgroundColor: withOpacity(theme.surfaceSecondary, Opacity.strong), flexShrink: 1 },
-          ]}
+          style={[styles.metaPill, { backgroundColor: theme.surfaceInset, flexShrink: 1 }]}
           accessibilityRole="button"
           accessibilityLabel="Change date and time"
         >
@@ -338,9 +334,7 @@ export const JournalMetaCard = React.memo(function JournalMetaCard({
             style={[
               styles.metaPill,
               {
-                backgroundColor: showNotes
-                  ? withOpacity(theme.primary, Opacity.soft)
-                  : withOpacity(theme.surfaceSecondary, Opacity.strong),
+                backgroundColor: showNotes ? theme.selected : theme.surfaceInset,
                 flexShrink: 1,
               },
             ]}
@@ -376,7 +370,7 @@ export const JournalMetaCard = React.memo(function JournalMetaCard({
           style={[
             styles.notesContainer,
             {
-              backgroundColor: withOpacity(theme.surfaceSecondary, Opacity.heavy),
+              backgroundColor: theme.surfaceInset,
               borderColor: theme.border,
             },
           ]}

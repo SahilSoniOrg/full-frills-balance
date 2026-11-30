@@ -68,7 +68,9 @@ export function JournalCsvExportBusyHost() {
       accessibilityLabel={strings.preparing}
       testID={JOURNAL_CSV_EXPORT_BUSY_TEST_ID}
     >
-      <View style={[styles.busyCard, { backgroundColor: theme.surface }]}>
+      <View
+        style={[styles.busyCard, { backgroundColor: theme.surface, shadowColor: theme.shadow }]}
+      >
         <ActivityIndicator size="large" color={theme.primary} />
         <AppText variant="body" weight="semibold" align="center">
           {strings.preparing}
@@ -189,7 +191,6 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.md,
     borderRadius: Shape.radius.lg,
     elevation: 8,
-    shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: Opacity.muted,
     shadowRadius: 8,

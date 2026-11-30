@@ -177,6 +177,7 @@ export function AccountManagementTreeRow({
     });
   }, [flashProgress, isFlashing, reduceMotion]);
 
+  const shadowColor = theme.shadow;
   const animatedStyle = useAnimatedStyle(() => {
     const lift = isActiveSubtree ? liftProgress.value : 0;
     const translateY = isActiveSubtree
@@ -186,7 +187,7 @@ export function AccountManagementTreeRow({
     return {
       transform: [{ translateY }, { scale }],
       zIndex: isActiveSubtree ? 4 : 0,
-      shadowColor: ACCOUNT_TREE_DRAG_LIFT_SHADOW.color,
+      shadowColor,
       shadowOffset: {
         width: 0,
         height: interpolate(lift, [0, 1], [0, ACCOUNT_TREE_DRAG_LIFT_SHADOW.offsetY]),
@@ -195,7 +196,15 @@ export function AccountManagementTreeRow({
       shadowRadius: interpolate(lift, [0, 1], [0, ACCOUNT_TREE_DRAG_LIFT_SHADOW.radius]),
       elevation: interpolate(lift, [0, 1], [0, ACCOUNT_TREE_DRAG_LIFT_SHADOW.elevation]),
     };
-  }, [dragScrollDelta, dragTranslationY, isActiveSubtree, liftProgress, makeRoomY, reduceMotion]);
+  }, [
+    dragScrollDelta,
+    dragTranslationY,
+    isActiveSubtree,
+    liftProgress,
+    makeRoomY,
+    reduceMotion,
+    shadowColor,
+  ]);
 
   const ghostStyle = useAnimatedStyle(() => ({
     opacity: isActiveSubtree ? liftProgress.value * Opacity.muted : 0,

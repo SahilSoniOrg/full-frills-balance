@@ -54,10 +54,7 @@ export function AccountPickerSection({
     <View
       style={[
         styles.sectionBlock,
-        index > 0 && [
-          styles.sectionDivider,
-          { borderTopColor: withOpacity(theme.border, Opacity.active) },
-        ],
+        index > 0 && [styles.sectionDivider, { borderTopColor: theme.borderSubtle }],
       ]}
     >
       <ListSectionHeader

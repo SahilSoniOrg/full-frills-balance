@@ -183,7 +183,7 @@ export function ExchangeRateCard({
       placeholder="0"
       placeholderTextColor={withOpacity(theme.text, Opacity.medium)}
       cursorColor={theme.primary}
-      selectionColor={withOpacity(theme.primary, Opacity.muted)}
+      selectionColor={theme.selectedBorder}
       accessibilityLabel={
         destLabel
           ? AppConfig.strings.transactionFlow.simpleEntry.editConvertedAmount(
@@ -207,8 +207,8 @@ export function ExchangeRateCard({
   );
 
   const cardColors = {
-    backgroundColor: withOpacity(theme.primary, Opacity.selection),
-    borderColor: withOpacity(theme.primary, Opacity.active),
+    backgroundColor: theme.selectedWash,
+    borderColor: theme.selectedBorder,
   };
 
   if (isAttached) {

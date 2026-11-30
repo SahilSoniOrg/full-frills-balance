@@ -137,19 +137,11 @@ export function TransactionInboxItemCardView({
       </View>
 
       <View style={styles.badges}>
-        <Badge
-          size="sm"
-          backgroundColor={withOpacity(theme.primary, Opacity.soft)}
-          textColor={theme.primary}
-        >
+        <Badge size="sm" backgroundColor={theme.selected} textColor={theme.primary}>
           {inboxProcessingStatusLabel(item.processingStatus)}
         </Badge>
         {item.duplicateCandidate && (
-          <Badge
-            size="sm"
-            backgroundColor={withOpacity(theme.warning, Opacity.soft)}
-            textColor={theme.warning}
-          >
+          <Badge size="sm" backgroundColor={theme.warningLight} textColor={theme.onWarningLight}>
             likely duplicate
           </Badge>
         )}

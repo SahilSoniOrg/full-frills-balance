@@ -67,17 +67,12 @@ export function TimeView({ date, onChange }: TimeViewProps) {
         styles.container,
         {
           backgroundColor: withOpacity(theme.surfaceSecondary, Opacity.selection),
-          borderColor: withOpacity(theme.border, Opacity.medium),
+          borderColor: theme.borderHairline,
         },
       ]}
     >
       <View style={styles.column}>
-        <View
-          style={[
-            styles.labelContainer,
-            { borderBottomColor: withOpacity(theme.border, Opacity.medium) },
-          ]}
-        >
+        <View style={[styles.labelContainer, { borderBottomColor: theme.borderHairline }]}>
           <AppText variant="body" weight="bold" style={{ color: theme.primary, letterSpacing: 1 }}>
             Hour: {hourLabel}
           </AppText>
@@ -90,16 +85,9 @@ export function TimeView({ date, onChange }: TimeViewProps) {
           />
         </View>
       </View>
-      <View
-        style={[styles.separator, { backgroundColor: withOpacity(theme.border, Opacity.medium) }]}
-      />
+      <View style={[styles.separator, { backgroundColor: theme.borderHairline }]} />
       <View style={styles.column}>
-        <View
-          style={[
-            styles.labelContainer,
-            { borderBottomColor: withOpacity(theme.border, Opacity.medium) },
-          ]}
-        >
+        <View style={[styles.labelContainer, { borderBottomColor: theme.borderHairline }]}>
           <AppText
             variant="body"
             weight="bold"
@@ -114,19 +102,9 @@ export function TimeView({ date, onChange }: TimeViewProps) {
       </View>
       {is12Hour && (
         <>
-          <View
-            style={[
-              styles.separator,
-              { backgroundColor: withOpacity(theme.border, Opacity.medium) },
-            ]}
-          />
+          <View style={[styles.separator, { backgroundColor: theme.borderHairline }]} />
           <View style={styles.column}>
-            <View
-              style={[
-                styles.labelContainer,
-                { borderBottomColor: withOpacity(theme.border, Opacity.medium) },
-              ]}
-            >
+            <View style={[styles.labelContainer, { borderBottomColor: theme.borderHairline }]}>
               <AppText
                 variant="body"
                 weight="bold"

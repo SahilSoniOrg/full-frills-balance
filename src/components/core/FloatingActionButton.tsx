@@ -1,7 +1,7 @@
 import { AppIcon } from '@/src/components/core/AppIcon';
 import { AppText } from '@/src/components/core/AppText';
 import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
-import { Shape, Size, Spacing, ZIndex } from '@/src/constants';
+import { getElevationStyle, Shape, Size, Spacing, ZIndex } from '@/src/constants';
 import { useTheme } from '@/src/hooks/use-theme';
 import { Icon, type IconName } from '@/src/types/domainIcons';
 import { triggerPressHaptic } from '@/src/design-system/haptics';
@@ -50,6 +50,7 @@ export const FloatingActionButton = ({
         style={styles.trigger}
         surfaceStyle={[
           styles.surface,
+          getElevationStyle(theme, 'lg'),
           label ? styles.extended : styles.fab,
           { backgroundColor: theme.primary },
         ]}
@@ -91,11 +92,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     // Keep the depth visible on iOS as well as Android.
-    shadowColor: '#000000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.18,
     shadowRadius: 8,
-    ...(Shape.elevation.lg as ViewStyle),
   },
   fab: {
     width: Size.fab,

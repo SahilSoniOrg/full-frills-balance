@@ -8,9 +8,8 @@ import {
   Badge,
   PressScaleTouchable,
 } from '@/src/components/core';
-import { Opacity, Shape, Size, Spacing, Typography } from '@/src/constants/design-tokens';
+import { Shape, Size, Spacing, Typography } from '@/src/constants/design-tokens';
 import { useEffectivePrivacyMode } from '@/src/contexts/PrivacyScope';
-import { withOpacity } from '@/src/design-system/colorMath';
 import { useTheme } from '@/src/hooks/use-theme';
 import { formatMoneyAmount } from '@/src/utils/currencyFormatter';
 import { Inline, Stack } from '@/src/design-system';
@@ -94,12 +93,8 @@ export function TransferOpenItemsCard(p: Props) {
                   surfaceStyle={[
                     styles.quickChip,
                     {
-                      backgroundColor: isChipSelected
-                        ? withOpacity(theme.primary, Opacity.soft)
-                        : withOpacity(theme.primary, Opacity.hover),
-                      borderColor: isChipSelected
-                        ? theme.primary
-                        : withOpacity(theme.primary, Opacity.medium),
+                      backgroundColor: isChipSelected ? theme.selected : theme.accentFill,
+                      borderColor: isChipSelected ? theme.primary : theme.accentMedium,
                     },
                   ]}
                 >
@@ -124,12 +119,8 @@ export function TransferOpenItemsCard(p: Props) {
                   surfaceStyle={[
                     styles.itemRowSurface,
                     {
-                      backgroundColor: isSelected
-                        ? withOpacity(theme.primary, Opacity.hover)
-                        : theme.surfaceSecondary,
-                      borderColor: isSelected
-                        ? theme.primary
-                        : withOpacity(theme.border, Opacity.active),
+                      backgroundColor: isSelected ? theme.accentFill : theme.surfaceSecondary,
+                      borderColor: isSelected ? theme.primary : theme.borderSubtle,
                     },
                   ]}
                 >

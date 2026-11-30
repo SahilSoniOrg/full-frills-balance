@@ -71,12 +71,7 @@ export const HubWidget = ({
           style={styles.titleRow}
           action={
             <Inline gap="sm" align="center">
-              <View
-                style={[
-                  styles.countChip,
-                  { backgroundColor: withOpacity(theme.primary, Opacity.soft) },
-                ]}
-              >
+              <View style={[styles.countChip, { backgroundColor: theme.selected }]}>
                 <AppText
                   variant="caption"
                   style={{ color: theme.textSecondary, fontFamily: fonts.medium }}

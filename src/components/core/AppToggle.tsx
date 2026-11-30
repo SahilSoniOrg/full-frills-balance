@@ -78,6 +78,7 @@ export const AppToggle = ({
             {
               transform: [{ translateX }],
               backgroundColor: theme.pureInverse,
+              shadowColor: theme.shadow,
             },
           ]}
         />
@@ -99,7 +100,6 @@ const styles = StyleSheet.create({
     height: 24,
     borderRadius: 12,
     // Subtle shadow for the "knob"
-    shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.1,
     shadowRadius: 1,

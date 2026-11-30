@@ -209,9 +209,7 @@ export function AppearancePickerView({
                   style={[
                     styles.iconButton,
                     {
-                      backgroundColor: selected
-                        ? withOpacity(theme.primary, Opacity.soft)
-                        : 'transparent',
+                      backgroundColor: selected ? theme.selected : 'transparent',
                     },
                   ]}
                   accessibilityRole="button"

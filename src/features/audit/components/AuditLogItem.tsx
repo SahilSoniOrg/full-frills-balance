@@ -7,8 +7,7 @@ import {
   IconTile,
   PressScaleTouchable,
 } from '@/src/components/core';
-import { AppConfig, Opacity, Shape, Size, Spacing } from '@/src/constants';
-import { withOpacity } from '@/src/design-system/colorMath';
+import { AppConfig, Shape, Size, Spacing } from '@/src/constants';
 import { Inline, Stack } from '@/src/design-system';
 import { AuditLogChangesView } from '@/src/features/audit/components/AuditLogChangesView';
 import { getAuditEntityCapabilities } from '@/src/types/auditEntityCapabilities';
@@ -149,10 +148,7 @@ export const AuditLogItem = ({
             {onRevert && canRevert && (
               <PressScaleTouchable
                 pressScale="subtle"
-                style={[
-                  styles.actionButton,
-                  { backgroundColor: withOpacity(theme.warning, Opacity.soft) },
-                ]}
+                style={[styles.actionButton, { backgroundColor: theme.warningLight }]}
                 onPress={() => onRevert(item.id)}
                 accessibilityRole="button"
                 accessibilityLabel={`Revert ${entityDisplayName || entityLabel}`}

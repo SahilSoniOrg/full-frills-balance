@@ -2,10 +2,9 @@ import { InfoSheet } from '@/src/components/overlays/InfoSheet';
 import { IncompleteFxWarning } from '@/src/components/shared/IncompleteFxWarning';
 import { useMoneyFormat, useStsMoneyFormat } from '@/src/components/shared/moneyFormat';
 import { AppCard, AppText, ListGroup, ListRow } from '@/src/components/core';
-import { AppConfig, Opacity, Shape, Spacing, Typography } from '@/src/constants';
+import { AppConfig, Shape, Spacing, Typography } from '@/src/constants';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { safeToSpendNotices } from '@/src/features/dashboard/safeToSpendNotices';
-import { withOpacity } from '@/src/design-system/colorMath';
 import { formatDate } from '@/src/utils/dateFormatting';
 import { showIncompleteFxDetails } from '@/src/services/currency/incompleteFxDetails';
 import { Separator } from '@/src/design-system';
@@ -104,14 +103,14 @@ export const SafeToSpendExplanationModal = ({
           marginBottom: Spacing.xl,
           borderRadius: Shape.radius.xl,
           borderWidth: 1,
-          borderColor: withOpacity(theme.border, Opacity.muted),
+          borderColor: theme.borderSubtle,
           overflow: 'hidden',
         },
         ledgerHeader: {
           padding: Spacing.xl,
           borderBottomWidth: 1,
-          borderBottomColor: withOpacity(theme.border, Opacity.active),
-          backgroundColor: withOpacity(theme.surfaceSecondary, Opacity.medium),
+          borderBottomColor: theme.borderSubtle,
+          backgroundColor: theme.surfaceMuted,
           flexDirection: 'row',
           alignItems: 'center',
           gap: Spacing.sm,
@@ -122,7 +121,7 @@ export const SafeToSpendExplanationModal = ({
         },
         resultLine: {
           padding: Spacing.lg,
-          backgroundColor: withOpacity(theme.surfaceSecondary, Opacity.medium),
+          backgroundColor: theme.surfaceMuted,
           flexDirection: 'row',
           justifyContent: 'space-between',
           alignItems: 'center',

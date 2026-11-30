@@ -195,6 +195,7 @@ export function ClockWheel<T extends string>({
                 {
                   height: itemHeight,
                   backgroundColor: theme.primary,
+                  shadowColor: theme.shadow,
                   transform: [{ translateY }],
                 },
               ]}
@@ -251,7 +252,6 @@ const styles = StyleSheet.create({
     top: 0,
     zIndex: 0,
     borderRadius: Shape.radius.md,
-    shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,

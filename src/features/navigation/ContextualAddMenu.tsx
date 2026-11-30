@@ -1,7 +1,7 @@
 import { AppIcon } from '@/src/components/core/AppIcon';
 import { AppText } from '@/src/components/core/AppText';
 import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
-import { AppConfig, Opacity, Shape, Size, Spacing } from '@/src/constants';
+import { AppConfig, getElevationStyle, Opacity, Shape, Size, Spacing } from '@/src/constants';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { analytics } from '@/src/services/analytics';
 import { useTheme } from '@/src/hooks/use-theme';
@@ -15,7 +15,7 @@ import { ModalBackdrop } from '@/src/components/overlays/ModalBackdrop';
 import { ModalHost } from '@/src/components/overlays/ModalHost';
 import { useAfterDismiss } from '@/src/components/overlays/useAfterDismiss';
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, useWindowDimensions, View, type ViewStyle } from 'react-native';
+import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { primaryNavigationPresentation } from './primaryNavigationPresentation';
 
 export type ContextualAddAction =
@@ -166,7 +166,7 @@ export function ContextualAddMenu({
         surfaceStyle={[
           styles.trigger,
           { backgroundColor: theme.primary },
-          disabled ? undefined : (Shape.elevation.md as ViewStyle),
+          disabled ? undefined : getElevationStyle(theme, 'md'),
         ]}
       >
         <AppIcon name={Icon.Add} size={Size.iconMd} color={theme.onPrimary} />
@@ -186,7 +186,7 @@ export function ContextualAddMenu({
           <View
             style={[
               styles.menu,
-              Shape.elevation.lg as ViewStyle,
+              getElevationStyle(theme, 'lg'),
               {
                 width: menuWidth,
                 bottom: menuBottom,

@@ -184,6 +184,7 @@ export function AccountPickerPanel({
     }
     if (!accounts.some(item => item.id === pendingPersonAccount.id)) return;
     resolvingPerson.current = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setPendingPersonAccount(null);
     commitSelect(pendingPersonAccount.id);
   }, [
@@ -201,8 +202,7 @@ export function AccountPickerPanel({
     const eligibleIds = new Set(eligibleAccounts.map(item => item.id));
     return (peopleGroups ?? []).filter(
       person =>
-        (showArchived || !person.archived) &&
-        !person.accountIds.some(id => eligibleIds.has(id)),
+        (showArchived || !person.archived) && !person.accountIds.some(id => eligibleIds.has(id)),
     );
   }, [eligibleAccounts, peopleGroups, personAccountRole, showArchived, workplace]);
 
@@ -289,7 +289,7 @@ export function AccountPickerPanel({
           <Svg width={containerWidth} height={effectiveHeight} pointerEvents="none">
             <Path
               d={svgPath}
-              fill={withOpacity(theme.surfaceSecondary, Opacity.heavy)}
+              fill={theme.surfaceInset}
               stroke={withOpacity(accentColor, Opacity.medium)}
               strokeWidth={FOLDER_STROKE_WIDTH}
             />

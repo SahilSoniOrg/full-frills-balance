@@ -9,7 +9,6 @@ import {
   PressScaleTouchable,
 } from '@/src/components/core';
 import { AppConfig, Opacity, Shape, Size, Spacing } from '@/src/constants';
-import { withOpacity } from '@/src/design-system/colorMath';
 import type { AccountFields } from '@/src/types/plainDtos';
 import { Box, Stack } from '@/src/design-system';
 import { useTheme } from '@/src/hooks/use-theme';
@@ -168,12 +167,7 @@ export function BalanceChangeClassifySheet({
             activeOpacity={Opacity.heavy}
             testID="balance-classify-adjustment"
           >
-            <Box
-              style={[
-                styles.adjustmentIcon,
-                { backgroundColor: withOpacity(theme.equity, Opacity.soft) },
-              ]}
-            >
+            <Box style={[styles.adjustmentIcon, { backgroundColor: theme.successLight }]}>
               <AppIcon name={Icon.Scale} size={Size.iconSm} color={theme.equity} />
             </Box>
             <View style={styles.adjustmentCopy}>

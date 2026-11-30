@@ -1,6 +1,13 @@
 import { Icon, AppIcon, AppText } from '@/src/components/core';
 import { getAccountIcon } from '@/src/utils/accountIcon';
-import { Opacity, Shape, Size, Spacing, Typography } from '@/src/constants/design-tokens';
+import {
+  getElevationStyle,
+  Opacity,
+  Shape,
+  Size,
+  Spacing,
+  Typography,
+} from '@/src/constants/design-tokens';
 import type { JournalSuggestion } from '@/src/types/journalSuggestions';
 import { useHourCyclePrefs } from '@/src/hooks/useHourCyclePrefs';
 import { useTheme } from '@/src/hooks/use-theme';
@@ -99,6 +106,7 @@ export const JournalSuggestionsDropdown = React.memo(function JournalSuggestions
     <View
       style={[
         styles.dropdownLayer,
+        getElevationStyle(theme, 'md'),
         {
           backgroundColor: theme.surface,
           borderColor: theme.border,
@@ -286,7 +294,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: Spacing.xs,
     zIndex: 1000,
-    ...Shape.elevation.md,
   },
   dropdownScrollView: {
     width: '100%',

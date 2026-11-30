@@ -5,7 +5,6 @@ import { BorderWidth, Opacity, Shape, Size, Spacing } from '@/src/constants/desi
 import { JOURNAL_ENTRY_MODE_OPTIONS } from '@/src/features/journal/entry/journalEntryMode';
 import type { JournalEntryScreenMode } from '@/src/features/journal/entry/journalEntryPresentation';
 import { useTheme } from '@/src/hooks/use-theme';
-import { withOpacity } from '@/src/design-system/colorMath';
 import { SelectionCheckmark } from '@/src/components/shared/SelectionIndicator';
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -59,12 +58,8 @@ export const JournalEntryModePickerModal = React.memo(function JournalEntryModeP
               style={[
                 styles.optionCard,
                 {
-                  backgroundColor: isSelected
-                    ? withOpacity(theme.primary, Opacity.soft)
-                    : theme.surfaceSecondary,
-                  borderColor: isSelected
-                    ? withOpacity(theme.primary, Opacity.medium)
-                    : 'transparent',
+                  backgroundColor: isSelected ? theme.selected : theme.surfaceSecondary,
+                  borderColor: isSelected ? theme.accentMedium : 'transparent',
                 },
                 isDisabled && styles.disabledCard,
               ]}
@@ -87,9 +82,7 @@ export const JournalEntryModePickerModal = React.memo(function JournalEntryModeP
                   style={[
                     styles.iconWrap,
                     {
-                      backgroundColor: isSelected
-                        ? withOpacity(theme.primary, Opacity.medium)
-                        : withOpacity(theme.text, Opacity.hover),
+                      backgroundColor: isSelected ? theme.accentMedium : theme.neutralFill,
                     },
                   ]}
                 >
@@ -113,10 +106,7 @@ export const JournalEntryModePickerModal = React.memo(function JournalEntryModeP
                     </AppText>
                     {opt.recommended && (
                       <View
-                        style={[
-                          styles.recommendedBadge,
-                          { backgroundColor: withOpacity(theme.text, Opacity.hover) },
-                        ]}
+                        style={[styles.recommendedBadge, { backgroundColor: theme.neutralFill }]}
                       >
                         <AppText variant="caption" weight="semibold" color="secondary">
                           Most common
@@ -157,12 +147,8 @@ export const JournalEntryModePickerModal = React.memo(function JournalEntryModeP
                 surfaceStyle={[
                   styles.helpButton,
                   {
-                    backgroundColor: isSelected
-                      ? withOpacity(theme.primary, Opacity.soft)
-                      : withOpacity(theme.text, Opacity.hover),
-                    borderColor: isSelected
-                      ? withOpacity(theme.primary, Opacity.medium)
-                      : withOpacity(theme.text, Opacity.soft),
+                    backgroundColor: isSelected ? theme.selected : theme.neutralFill,
+                    borderColor: isSelected ? theme.accentMedium : theme.borderSubtle,
                   },
                 ]}
                 accessibilityRole="button"

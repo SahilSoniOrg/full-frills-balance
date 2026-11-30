@@ -1,6 +1,6 @@
 import { AppIcon } from '@/src/components/core/AppIcon';
 import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
-import { Shape, Size, Spacing } from '@/src/constants/design-tokens';
+import { getElevationStyle, Shape, Size, Spacing } from '@/src/constants/design-tokens';
 import { useTheme } from '@/src/hooks/use-theme';
 import type { IconName } from '@/src/types/domainIcons';
 import {
@@ -40,7 +40,7 @@ const VARIANTS: Record<
   surface: (theme, disabled) => ({
     backgroundColor: disabled ? theme.surfaceSecondary : theme.surface,
     iconColor: disabled ? theme.textTertiary : theme.text,
-    elevation: Shape.elevation.sm,
+    elevation: getElevationStyle(theme, 'sm'),
   }),
   clear: (theme, disabled) => ({
     backgroundColor: 'transparent',

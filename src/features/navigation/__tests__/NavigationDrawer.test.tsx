@@ -40,6 +40,7 @@ jest.mock('@/src/hooks/use-theme', () => ({
       onPrimary: '#ffffff',
       overlay: 'rgba(0, 0, 0, 0.4)',
       primary: '#087f5b',
+      shadow: '#000000',
       primaryLight: '#e3f5ec',
       surface: '#ffffff',
       surfaceSecondary: '#eeeeee',

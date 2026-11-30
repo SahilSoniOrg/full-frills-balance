@@ -1,8 +1,6 @@
 import { AppCard, AppText, Badge, ListRow, PersonAvatar } from '@/src/components/core';
-import { Opacity } from '@/src/constants/design-tokens';
 import { useEffectivePrivacyMode } from '@/src/contexts/PrivacyScope';
 import { Stack } from '@/src/design-system';
-import { withOpacity } from '@/src/design-system/colorMath';
 import { useTheme } from '@/src/hooks/use-theme';
 import { formatMoneyAmount } from '@/src/utils/currencyFormatter';
 import type { PeopleListEntry } from '../hooks/usePeopleListViewModel';
@@ -38,7 +36,7 @@ export function PersonCard({ row, fallbackCurrencyCode, onPress }: PersonCardPro
                 ? undefined
                 : {
                     borderWidth: 1,
-                    borderColor: withOpacity(theme.primary, Opacity.medium),
+                    borderColor: theme.accentMedium,
                   }
             }
           />

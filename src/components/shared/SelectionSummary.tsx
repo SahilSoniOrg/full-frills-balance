@@ -12,7 +12,6 @@ import {
   Typography,
 } from '@/src/constants';
 import { Inline } from '@/src/design-system';
-import { withOpacity } from '@/src/design-system/colorMath';
 import type { AccountTypeColorKey } from '@/src/design-system/accountPresentation';
 import {
   flowSignForAmount,
@@ -397,7 +396,7 @@ export function SelectionSummary({
   onDeselectAll,
 }: SelectionSummaryProps) {
   const { selectedCount, selectedSelectableCount, selectableCount, checked } = selection;
-  const { cardStyle, isDark, theme } = useSelectionBarSurface('top');
+  const { cardStyle, theme } = useSelectionBarSurface('top');
   const { height: windowHeight } = useWindowDimensions();
   const maxBreakdownHeight = Math.min(
     BREAKDOWN_MAX_HEIGHT,
@@ -406,8 +405,6 @@ export function SelectionSummary({
   const reduceMotion = useReducedMotion();
   const formatMoney = useMoneyFormat();
   const copy = AppConfig.strings.selection;
-  const innerChipSurface = isDark ? theme.surface : theme.surfaceSecondary;
-
   const {
     countLabel,
     metaLine,
@@ -459,7 +456,7 @@ export function SelectionSummary({
             surfaceStyle={[
               styles.exitChip,
               {
-                backgroundColor: innerChipSurface,
+                backgroundColor: theme.selectionBarChip,
                 borderColor: theme.border,
               },
             ]}
@@ -533,10 +530,8 @@ export function SelectionSummary({
             surfaceStyle={[
               styles.togglePill,
               {
-                backgroundColor: allSelected
-                  ? withOpacity(theme.primary, Opacity.soft)
-                  : innerChipSurface,
-                borderColor: allSelected ? withOpacity(theme.primary, Opacity.muted) : theme.border,
+                backgroundColor: allSelected ? theme.selected : theme.selectionBarChip,
+                borderColor: allSelected ? theme.selectedBorder : theme.border,
                 opacity: toggleDisabled ? Opacity.medium : Opacity.solid,
               },
             ]}

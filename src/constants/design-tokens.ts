@@ -103,7 +103,7 @@
  */
 
 import { Platform } from 'react-native';
-import { withOpacity } from '@/src/design-system/colorMath';
+import { blendColors, getReadableColor, withOpacity } from '@/src/design-system/colorMath';
 
 // === SPACING SCALE ===
 // Based on 4px grid system for consistency
@@ -381,44 +381,61 @@ export const Shape = {
     xxxl: 32,
     full: 9999,
   },
-
-  elevation: {
-    none: {
-      shadowColor: 'transparent',
-      shadowOffset: { width: 0, height: 0 },
-      shadowOpacity: 0,
-      shadowRadius: 0,
-      elevation: 0,
-    } as ElevationStyle,
-    sm: {
-      elevation: 1,
-      boxShadow: `0px 1px 2px ${withOpacity('#000000', Opacity.selection)}`,
-    } as ElevationStyle,
-    md: {
-      elevation: 3,
-      boxShadow: `0px 2px 4px ${withOpacity('#000000', Opacity.shadow)}`,
-    } as ElevationStyle,
-    lg: {
-      elevation: 6,
-      boxShadow: `0px 4px 8px ${withOpacity('#000000', Opacity.hover)}`,
-    } as ElevationStyle,
-    /** Floating selection summary / action bars (top or bottom edge). */
-    selection: {
-      elevation: 14,
-      boxShadow: `0px 10px 24px 2px ${withOpacity('#000000', Opacity.active)}, 0px 3px 8px 0px ${withOpacity('#000000', Opacity.hover)}`,
-    } as ElevationStyle,
-    selectionDark: {
-      elevation: 14,
-      boxShadow: `0px 10px 28px 2px ${withOpacity('#000000', Opacity.heavy)}, 0px 3px 10px 0px ${withOpacity('#000000', Opacity.medium)}`,
-    } as ElevationStyle,
-  },
 } as const;
 
-/** Soft feathered lift behind floating selection bars. */
-export const SelectionEdgeScrim = {
-  light: { peak: Opacity.active, mid: Opacity.selection },
-  dark: { peak: Opacity.medium, mid: Opacity.active },
+/**
+ * Lift levels as Android `elevation`. Shadow colour is a theme role, so the full style
+ * comes from `getElevationStyle(theme, level)`.
+ */
+export const ElevationLevels = {
+  none: 0,
+  sm: 1,
+  md: 3,
+  lg: 6,
+  /** Floating selection summary / action bars (top or bottom edge). */
+  selection: 14,
 } as const;
+
+export type ElevationKey = keyof typeof ElevationLevels;
+
+/** Resolves a lift level to a full style using the theme's shadow roles. */
+export function getElevationStyle(theme: Theme, level: ElevationKey): ElevationStyle {
+  const elevation = ElevationLevels[level];
+  switch (level) {
+    case 'none':
+      return {
+        elevation,
+        shadowColor: 'transparent',
+        shadowOffset: { width: 0, height: 0 },
+        shadowOpacity: 0,
+        shadowRadius: 0,
+      };
+    case 'sm':
+      return {
+        elevation,
+        shadowColor: theme.shadow,
+        boxShadow: `0px 1px 2px ${withOpacity(theme.shadow, Opacity.selection)}`,
+      };
+    case 'md':
+      return {
+        elevation,
+        shadowColor: theme.shadow,
+        boxShadow: `0px 2px 4px ${withOpacity(theme.shadow, Opacity.shadow)}`,
+      };
+    case 'lg':
+      return {
+        elevation,
+        shadowColor: theme.shadow,
+        boxShadow: `0px 4px 8px ${withOpacity(theme.shadow, Opacity.hover)}`,
+      };
+    case 'selection':
+      return {
+        elevation,
+        shadowColor: theme.shadow,
+        boxShadow: `0px 10px 28px 2px ${theme.selectionShadow}, 0px 3px 10px 0px ${theme.selectionShadowSoft}`,
+      };
+  }
+}
 
 // === LANDING PAGE PALETTE (Deep Space) ===
 // Deep Space & Mint Theme
@@ -619,7 +636,8 @@ export const GoldObsidianPalette = {
 } as const;
 
 // === THEME TYPES ===
-export interface Theme {
+/** Base colours every theme defines explicitly, in light and dark. */
+export interface ThemeBase {
   primary: string;
   primaryLight: string;
   success: string;
@@ -652,9 +670,127 @@ export interface Theme {
   onLowContrastSurface: string;
 }
 
+/**
+ * Named roles for states, tints, lines, shadows and selection chrome. Each role is
+ * derived from the base colours by `deriveThemeRoles`; a theme may override any role.
+ * Solid hex where the colour sits on a known surface; rgba where translucency is the point.
+ */
+export interface ThemeRoles {
+  // Accent states, solid on `surface`.
+  /** Selected chip, row, badge or option fill. */
+  selected: string;
+  /** Faint wash behind an active panel or range. */
+  selectedWash: string;
+  /** Subtle accent fill for pills, unselected chips and hovered accent rows. */
+  accentFill: string;
+  /** Accent outline or icon tile at medium strength. */
+  accentMedium: string;
+  /** Strong accent outline on action pills and selected chips. */
+  accentStrong: string;
+  /** Outline for active panels, selected controls and the selection bar. */
+  selectedBorder: string;
+  /** Focused field edge. */
+  focusRing: string;
+  /** Glow behind the selection bar. Transparent in light mode. */
+  accentGlow: string;
+
+  // Neutral lines and fills, solid on `surface`.
+  /** Whisper outline and quiet chip border. */
+  borderSubtle: string;
+  /** Hairline dividers and separators. */
+  borderHairline: string;
+  /** Firm control outline and divider. */
+  borderStrong: string;
+  /** Inset control or panel fill at medium strength. */
+  surfaceMuted: string;
+  /** Deeper inset fill for pills and notes. */
+  surfaceInset: string;
+  /** Hover or pressed fill on neutral controls. */
+  neutralFill: string;
+
+  // Ink drawn on each status tint (its `*Light` token), readable at >= 4.5:1.
+  onPrimaryLight: string;
+  onSuccessLight: string;
+  onWarningLight: string;
+  onErrorLight: string;
+  onAssetLight: string;
+
+  // Elevation and floating selection chrome.
+  /** Base shadow colour. Light themes use a tinted near-black; dark themes use black. */
+  shadow: string;
+  /** Strong layer of the floating selection shadow. */
+  selectionShadow: string;
+  /** Soft layer of the floating selection shadow. */
+  selectionShadowSoft: string;
+  /** Selection-bar edge scrim, nearest the edge. */
+  selectionEdgePeak: string;
+  /** Selection-bar edge scrim, mid-fade. */
+  selectionEdgeMid: string;
+  /** Selection-bar card fill. */
+  selectionBarSurface: string;
+  /** Chip fill inside the selection bar (inverse of the bar fill). */
+  selectionBarChip: string;
+}
+
+export type Theme = ThemeBase & ThemeRoles;
+
+/** A theme as authored: base colours plus optional role overrides. */
+export type ThemeDefinition = ThemeBase & Partial<ThemeRoles>;
+
+const ON_TINT_MIN_RATIO = 4.5;
+
+/**
+ * Derives every role from a theme's base colours. Explicit values on a definition win
+ * (see `resolveThemeDefinition`). Mode only decides which way shadows, scrims and the
+ * selection bar lean: dark mode uses deeper shadows and an inverted selection bar.
+ */
+export function deriveThemeRoles(base: ThemeBase, mode: ThemeMode): ThemeRoles {
+  const dark = mode === 'dark';
+  const onSurface = (color: string, alpha: number) => blendColors(color, base.surface, alpha);
+  const shadow = dark ? '#000000' : blendColors(base.text, '#000000', 0.9);
+  const scrimColor = dark ? base.background : base.text;
+
+  return {
+    selected: onSurface(base.primary, Opacity.soft),
+    selectedWash: onSurface(base.primary, Opacity.selection),
+    accentFill: onSurface(base.primary, Opacity.hover),
+    accentMedium: onSurface(base.primary, Opacity.medium),
+    accentStrong: onSurface(base.primary, Opacity.heavy),
+    selectedBorder: onSurface(base.primary, Opacity.active),
+    focusRing: base.primary,
+    accentGlow: withOpacity(base.primary, dark ? Opacity.shadow : Opacity.none),
+
+    borderSubtle: blendColors(base.border, base.surface, Opacity.active),
+    borderHairline: blendColors(base.border, base.surface, Opacity.medium),
+    borderStrong: blendColors(base.border, base.surface, Opacity.heavy),
+    surfaceMuted: blendColors(base.surfaceSecondary, base.surface, Opacity.medium),
+    surfaceInset: blendColors(base.surfaceSecondary, base.surface, Opacity.heavy),
+    neutralFill: onSurface(base.text, Opacity.hover),
+
+    onPrimaryLight: getReadableColor(base.primary, base.primaryLight, ON_TINT_MIN_RATIO),
+    onSuccessLight: getReadableColor(base.success, base.successLight, ON_TINT_MIN_RATIO),
+    onWarningLight: getReadableColor(base.warning, base.warningLight, ON_TINT_MIN_RATIO),
+    onErrorLight: getReadableColor(base.error, base.errorLight, ON_TINT_MIN_RATIO),
+    onAssetLight: getReadableColor(base.asset, base.assetLight, ON_TINT_MIN_RATIO),
+
+    shadow,
+    selectionShadow: withOpacity(shadow, dark ? Opacity.heavy : Opacity.active),
+    selectionShadowSoft: withOpacity(shadow, dark ? Opacity.medium : Opacity.hover),
+    selectionEdgePeak: withOpacity(scrimColor, dark ? Opacity.medium : Opacity.active),
+    selectionEdgeMid: withOpacity(scrimColor, dark ? Opacity.active : Opacity.selection),
+    selectionBarSurface: dark ? base.surfaceSecondary : base.surface,
+    selectionBarChip: dark ? base.surface : base.surfaceSecondary,
+  };
+}
+
+const resolveThemeDefinition = (definition: ThemeDefinition, mode: ThemeMode): Theme => ({
+  ...deriveThemeRoles(definition, mode),
+  ...definition,
+});
+
 // === SEMANTIC THEME DEFINITIONS ===
 
-const DeepSpaceTheme: { light: Theme; dark: Theme } = {
+const DeepSpaceTheme: { light: ThemeDefinition; dark: ThemeDefinition } = {
   // Light mode uses deep inks of the Deep Space hues. Raw mint (#7DD3A8) is
   // 1.79:1 on white, so it is reserved for dark mode where it reads at 10:1.
   light: {
@@ -723,16 +859,16 @@ const DeepSpaceTheme: { light: Theme; dark: Theme } = {
   },
 };
 
-const IvyTheme: { light: Theme; dark: Theme } = {
+const IvyTheme: { light: ThemeDefinition; dark: ThemeDefinition } = {
   light: {
     primary: IvyPalette.purple,
-    primaryLight: IvyPalette.purpleExtraLight,
+    primaryLight: '#E9E5FD', // Pale violet fill; purpleExtraLight is too strong for a tint
     success: IvyPalette.greenInk,
     successLight: IvyPalette.greenExtraLight,
     warning: IvyPalette.orangeInk,
     warningLight: '#FFE8D6',
     error: IvyPalette.redInk,
-    errorLight: IvyPalette.redExtraLight,
+    errorLight: '#FBE3E3', // Pale red fill; redExtraLight is too strong for a tint
     asset: IvyPalette.blueInk,
     assetLight: IvyPalette.blueExtraLight,
     liability: IvyPalette.orangeInk,
@@ -760,9 +896,9 @@ const IvyTheme: { light: Theme; dark: Theme } = {
     primary: IvyPalette.purpleBright,
     primaryLight: IvyPalette.purpleDark,
     success: IvyPalette.green,
-    successLight: IvyPalette.greenDark,
+    successLight: '#0A3D2B', // Deep green fill for dark mode
     warning: IvyPalette.orange,
-    warningLight: IvyPalette.orangeDark,
+    warningLight: '#4A2412', // Deep amber fill for dark mode
     error: IvyPalette.redBright,
     errorLight: IvyPalette.redDark,
     asset: IvyPalette.blue,
@@ -790,7 +926,7 @@ const IvyTheme: { light: Theme; dark: Theme } = {
   },
 };
 
-const EditorialTheme: { light: Theme; dark: Theme } = {
+const EditorialTheme: { light: ThemeDefinition; dark: ThemeDefinition } = {
   light: {
     primary: EditorialPalette.slateBlueInk,
     primaryLight: EditorialPalette.slateBlueDim,
@@ -799,7 +935,7 @@ const EditorialTheme: { light: Theme; dark: Theme } = {
     warning: EditorialPalette.amberInk,
     warningLight: EditorialPalette.amberDim,
     error: EditorialPalette.red,
-    errorLight: EditorialPalette.redDim,
+    errorLight: '#FADBD8', // Pale red fill; redDim is too strong for a tint
     asset: EditorialPalette.blueInk,
     assetLight: EditorialPalette.blueDim,
     liability: EditorialPalette.amberInk,
@@ -857,7 +993,7 @@ const EditorialTheme: { light: Theme; dark: Theme } = {
   },
 };
 
-const GoldObsidianTheme: { light: Theme; dark: Theme } = {
+const GoldObsidianTheme: { light: ThemeDefinition; dark: ThemeDefinition } = {
   light: {
     primary: GoldObsidianPalette.goldInk,
     primaryLight: '#F7F2E8',
@@ -925,12 +1061,23 @@ const GoldObsidianTheme: { light: Theme; dark: Theme } = {
 };
 
 // === THEME REGISTRY ===
-export const ThemeSchemes: Record<ThemeId, { light: Theme; dark: Theme }> = {
+const ThemeDefinitions: Record<ThemeId, { light: ThemeDefinition; dark: ThemeDefinition }> = {
   [ThemeIds.DEEP_SPACE]: DeepSpaceTheme,
   [ThemeIds.IVY]: IvyTheme,
   [ThemeIds.EDITORIAL]: EditorialTheme,
   [ThemeIds.GOLD_OBSIDIAN]: GoldObsidianTheme,
 };
+
+// Resolved once, so each theme object keeps a stable identity for memo and callback deps.
+export const ThemeSchemes: Record<ThemeId, { light: Theme; dark: Theme }> = Object.fromEntries(
+  (Object.keys(ThemeDefinitions) as ThemeId[]).map(themeId => [
+    themeId,
+    {
+      light: resolveThemeDefinition(ThemeDefinitions[themeId].light, 'light'),
+      dark: resolveThemeDefinition(ThemeDefinitions[themeId].dark, 'dark'),
+    },
+  ]),
+) as Record<ThemeId, { light: Theme; dark: Theme }>;
 
 // Helper to resolve theme colors
 export const getThemeColors = (themeId: ThemeId, mode: ThemeMode): Theme => {
@@ -1031,4 +1178,3 @@ export type OpacityKey = keyof typeof Opacity;
 export type SpacingKey = keyof typeof Spacing;
 export type TypographySize = keyof typeof Typography.sizes;
 export type RadiusKey = keyof typeof Shape.radius;
-export type ElevationKey = keyof typeof Shape.elevation;

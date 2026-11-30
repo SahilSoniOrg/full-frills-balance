@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { AppIcon, AppText, Icon, type IconName } from '@/src/components/core';
-import { AppConfig, Shape, Size, Spacing } from '@/src/constants';
+import { AppConfig, getElevationStyle, Shape, Size, Spacing } from '@/src/constants';
 import { ModalBackdrop } from '@/src/components/overlays/ModalBackdrop';
 import { ModalHost } from '@/src/components/overlays/ModalHost';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
@@ -164,7 +164,7 @@ export function HomeV2PagePicker({
           <View
             style={[
               styles.menu,
-              Shape.elevation.lg,
+              getElevationStyle(theme, 'lg'),
               {
                 left,
                 top,

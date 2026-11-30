@@ -79,7 +79,9 @@ function ToastItemView({ toast }: { toast: ToastItem }) {
         },
       ]}
     >
-      <View style={[styles.toast, { backgroundColor: colors.background }]}>
+      <View
+        style={[styles.toast, { backgroundColor: colors.background, shadowColor: theme.shadow }]}
+      >
         <View style={styles.contentContainer}>
           <AppIcon name={icon} size={Size.iconSm} color={colors.icon} />
           <AppText variant="body" style={[styles.message, { color: colors.text }]}>
@@ -177,7 +179,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     borderRadius: 12,
     gap: Spacing.xs,
-    shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.15,
     shadowRadius: 4,

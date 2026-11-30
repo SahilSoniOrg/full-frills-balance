@@ -8,9 +8,8 @@ import {
   PressScaleTouchable,
 } from '@/src/components/core';
 import { NoticeBanner } from '@/src/components/shared/NoticeBanner';
-import { Opacity, Shape, Size, Spacing } from '@/src/constants/design-tokens';
+import { Shape, Size, Spacing } from '@/src/constants/design-tokens';
 import { Inline, Stack } from '@/src/design-system';
-import { withOpacity } from '@/src/design-system/colorMath';
 import { useTheme } from '@/src/hooks/use-theme';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
@@ -65,7 +64,7 @@ export function SplitPeopleParticipantsBar(props: SplitPeopleParticipantsBarProp
               styles.modeCapsule,
               {
                 backgroundColor: theme.surfaceSecondary,
-                borderColor: withOpacity(theme.border, Opacity.active),
+                borderColor: theme.borderSubtle,
               },
             ]}
           >
@@ -112,12 +111,8 @@ export function SplitPeopleParticipantsBar(props: SplitPeopleParticipantsBarProp
                 surfaceStyle={[
                   styles.chip,
                   {
-                    backgroundColor: selected
-                      ? withOpacity(theme.primary, Opacity.soft)
-                      : theme.surfaceSecondary,
-                    borderColor: selected
-                      ? theme.primary
-                      : withOpacity(theme.border, Opacity.active),
+                    backgroundColor: selected ? theme.selected : theme.surfaceSecondary,
+                    borderColor: selected ? theme.primary : theme.borderSubtle,
                   },
                 ]}
               >
@@ -128,11 +123,7 @@ export function SplitPeopleParticipantsBar(props: SplitPeopleParticipantsBarProp
                     color={selected ? theme.primary : person.color}
                     size={24}
                     maxChars={1}
-                    style={
-                      selected
-                        ? { backgroundColor: withOpacity(theme.primary, Opacity.medium) }
-                        : undefined
-                    }
+                    style={selected ? { backgroundColor: theme.accentMedium } : undefined}
                   />
                   <AppText variant="caption" weight={selected ? 'semibold' : 'medium'}>
                     {person.name}
@@ -149,10 +140,8 @@ export function SplitPeopleParticipantsBar(props: SplitPeopleParticipantsBarProp
               styles.chip,
               styles.quickAddChip,
               {
-                backgroundColor: quickAdd
-                  ? withOpacity(theme.primary, Opacity.soft)
-                  : withOpacity(theme.primary, Opacity.hover),
-                borderColor: withOpacity(theme.primary, Opacity.heavy),
+                backgroundColor: quickAdd ? theme.selected : theme.accentFill,
+                borderColor: theme.accentStrong,
               },
             ]}
           >
@@ -196,8 +185,8 @@ export function SplitPeopleParticipantsBar(props: SplitPeopleParticipantsBarProp
                 surfaceStyle={[
                   styles.addRemainingPill,
                   {
-                    backgroundColor: withOpacity(theme.primary, Opacity.soft),
-                    borderColor: withOpacity(theme.primary, Opacity.heavy),
+                    backgroundColor: theme.selected,
+                    borderColor: theme.accentStrong,
                   },
                 ]}
               >

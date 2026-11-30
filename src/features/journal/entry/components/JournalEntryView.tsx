@@ -9,7 +9,7 @@ import {
 } from '@/src/components/core';
 import { ScreenWithChrome, type ScreenNavChrome } from '@/src/components/layout';
 import { AppConfig } from '@/src/constants';
-import { Opacity, Shape, Size, Spacing } from '@/src/constants/design-tokens';
+import { Shape, Size, Spacing } from '@/src/constants/design-tokens';
 import { Page } from '@/src/design-system';
 import { JournalEntryShell } from '@/src/features/journal/entry/hooks/useJournalEntryShell';
 import { JOURNAL_ENTRY_MODE_OPTIONS } from '@/src/features/journal/entry/journalEntryMode';
@@ -28,7 +28,6 @@ import { SimpleModePanel } from '@/src/features/journal/entry/modes/simple/Simpl
 import { SplitModePanel } from '@/src/features/journal/entry/modes/split/SplitModePanel';
 import { useTheme } from '@/src/hooks/use-theme';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
-import { withOpacity } from '@/src/design-system/colorMath';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { JournalEntryModeInfoModal } from './JournalEntryModeInfoModal';
@@ -328,8 +327,8 @@ export function JournalEntryView(props: JournalEntryShell) {
                 style={[
                   styles.modeBadgePill,
                   {
-                    backgroundColor: withOpacity(theme.primary, Opacity.soft),
-                    borderColor: withOpacity(theme.primary, Opacity.medium),
+                    backgroundColor: theme.selected,
+                    borderColor: theme.accentMedium,
                   },
                 ]}
                 accessibilityRole="button"

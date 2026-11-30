@@ -6,8 +6,7 @@ import { AccountPickerList, CreateAccountIntent } from './AccountPickerList';
 import { BaseAccountPickerModal } from './BaseAccountPickerModal';
 import type { PersonPickerGroup } from './personAccountGrouping';
 import { Icon, AppIcon, AppText, PressScaleTouchable } from '@/src/components/core';
-import { Opacity, Shape, Size, Spacing } from '@/src/constants';
-import { withOpacity } from '@/src/design-system/colorMath';
+import { Shape, Size, Spacing } from '@/src/constants';
 import { useTheme } from '@/src/hooks/use-theme';
 import { StyleSheet } from 'react-native';
 
@@ -65,7 +64,7 @@ export function AccountPickerModal({
           style={[
             styles.noneOption,
             {
-              backgroundColor: withOpacity(theme.primary, Opacity.hover),
+              backgroundColor: theme.accentFill,
               borderColor: theme.primary,
             },
           ]}

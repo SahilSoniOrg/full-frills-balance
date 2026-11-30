@@ -1,5 +1,5 @@
 import { Icon, AppIcon, AppText, PressScaleTouchable } from '@/src/components/core';
-import { AppConfig, Opacity, Shape, Size, Spacing } from '@/src/constants';
+import { AppConfig, getElevationStyle, Opacity, Shape, Size, Spacing } from '@/src/constants';
 import { useTheme } from '@/src/hooks/use-theme';
 import type { PeriodRangeFacts } from '@/src/domain/calendar/dateRanges';
 import { Keyboard, StyleSheet, View } from 'react-native';
@@ -76,7 +76,7 @@ export function PeriodStepper({
         style={[
           styles.navButton,
           { backgroundColor: theme.surface },
-          Shape.elevation.sm,
+          getElevationStyle(theme, 'sm'),
           !canGoPrevious && { opacity: Opacity.muted },
         ]}
         activeOpacity={canGoPrevious ? Opacity.heavy : 1}
@@ -134,7 +134,7 @@ export function PeriodStepper({
         style={[
           styles.navButton,
           { backgroundColor: theme.surface },
-          Shape.elevation.sm,
+          getElevationStyle(theme, 'sm'),
           !canGoNext && { opacity: Opacity.muted },
         ]}
         activeOpacity={canGoNext ? Opacity.heavy : 1}

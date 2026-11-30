@@ -16,9 +16,14 @@ export type ComponentVariant =
   | 'text';
 
 export interface VariantColors {
+  /** Accent colour for text, icons and outlines. */
   main: string;
+  /** Tint fill behind the variant. */
   light: string;
+  /** Ink on a solid `main` fill. */
   contrast: string;
+  /** Ink on the `light` tint. Readable at >= 4.5:1 in every theme. */
+  onLight: string;
 }
 
 /**
@@ -39,18 +44,21 @@ export const getVariantColors = (
         main: theme.primary,
         light: theme.primaryLight,
         contrast: theme.onPrimary,
+        onLight: theme.onPrimaryLight,
       };
     case 'secondary':
       return {
         main: theme.textSecondary,
         light: theme.surfaceSecondary,
         contrast: theme.text,
+        onLight: theme.textSecondary,
       };
     case 'tertiary':
       return {
         main: theme.textTertiary,
         light: theme.surfaceSecondary,
         contrast: theme.text,
+        onLight: theme.textTertiary,
       };
     case 'success':
     case 'equity':
@@ -59,6 +67,7 @@ export const getVariantColors = (
         main: theme.success,
         light: theme.successLight,
         contrast: resolveContrast(theme.success),
+        onLight: theme.onSuccessLight,
       };
     case 'warning':
     case 'liability':
@@ -66,6 +75,7 @@ export const getVariantColors = (
         main: theme.warning,
         light: theme.warningLight,
         contrast: resolveContrast(theme.warning),
+        onLight: theme.onWarningLight,
       };
     case 'error':
     case 'expense':
@@ -73,12 +83,14 @@ export const getVariantColors = (
         main: theme.error,
         light: theme.errorLight,
         contrast: resolveContrast(theme.error),
+        onLight: theme.onErrorLight,
       };
     case 'asset':
       return {
         main: theme.asset,
         light: theme.assetLight,
         contrast: resolveContrast(theme.asset),
+        onLight: theme.onAssetLight,
       };
     case 'text':
     case 'default':
@@ -87,6 +99,7 @@ export const getVariantColors = (
         main: theme.text,
         light: theme.surfaceSecondary,
         contrast: theme.textSecondary,
+        onLight: theme.text,
       };
   }
 };

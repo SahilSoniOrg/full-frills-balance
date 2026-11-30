@@ -11,7 +11,14 @@ import {
 import { DisclosureChevron } from '@/src/components/core/DisclosureChevron';
 import { ModalBackdrop } from '@/src/components/overlays/ModalBackdrop';
 import { coveredInteractionProps } from '@/src/components/shared/coveredInteractionProps';
-import { AppConfig, Shape, Size, Spacing } from '@/src/constants';
+import {
+  AppConfig,
+  ElevationLevels,
+  getElevationStyle,
+  Shape,
+  Size,
+  Spacing,
+} from '@/src/constants';
 import { transactionCaptureStrings } from '@/src/constants/copy/domains/transactionCaptureStrings';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { useObservable } from '@/src/hooks/useObservable';
@@ -445,6 +452,7 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
         <ScrollView
           style={[
             styles.selector,
+            getElevationStyle(theme, 'lg'),
             {
               backgroundColor: theme.surface,
               left: selectorPosition.left,
@@ -584,11 +592,11 @@ const styles = StyleSheet.create({
     borderTopRightRadius: Shape.radius.xxl,
     borderBottomRightRadius: Shape.radius.xxl,
     overflow: 'hidden',
-    elevation: Shape.elevation.selection.elevation,
+    elevation: ElevationLevels.selection,
   },
   selectorBackdrop: {
     zIndex: 10,
-    elevation: Shape.elevation.lg.elevation,
+    elevation: ElevationLevels.lg,
   },
   header: {
     minHeight: Size.touchTarget,
@@ -615,7 +623,7 @@ const styles = StyleSheet.create({
   workplaceSection: {
     position: 'relative',
     zIndex: 20,
-    elevation: Shape.elevation.selection.elevation,
+    elevation: ElevationLevels.selection,
   },
   workplaceSectionTitle: {
     marginTop: Spacing.sm,
@@ -645,7 +653,6 @@ const styles = StyleSheet.create({
     flexGrow: 0,
     borderRadius: Shape.radius.lg,
     zIndex: 30,
-    ...Shape.elevation.lg,
   },
   selectorActions: { gap: Spacing.xs },
   status: { marginTop: Spacing.xs, marginHorizontal: Spacing.sm },

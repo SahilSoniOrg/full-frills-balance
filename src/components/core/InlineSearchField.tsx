@@ -1,7 +1,15 @@
 import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
 import { Icon } from '@/src/types/domainIcons';
 import { AppIcon } from '@/src/components/core/AppIcon';
-import { AppConfig, Opacity, Shape, Size, Spacing, Typography } from '@/src/constants';
+import {
+  AppConfig,
+  getElevationStyle,
+  Opacity,
+  Shape,
+  Size,
+  Spacing,
+  Typography,
+} from '@/src/constants';
 import { useTheme } from '@/src/hooks/use-theme';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { useEaseInLayoutAnimation } from '@/src/hooks/useEaseInLayoutAnimation';
@@ -85,7 +93,11 @@ export const InlineSearchField = ({
     return (
       <PressScaleTouchable
         onPress={handleExpand}
-        style={[styles.iconButton, { backgroundColor: theme.surface }, Shape.elevation.sm]}
+        style={[
+          styles.iconButton,
+          { backgroundColor: theme.surface },
+          getElevationStyle(theme, 'sm'),
+        ]}
         hitSlop={Spacing.sm}
         activeOpacity={Opacity.heavy}
         accessibilityRole="search"
@@ -104,7 +116,7 @@ export const InlineSearchField = ({
           backgroundColor: theme.surface,
           borderColor: theme.border,
         },
-        Shape.elevation.sm,
+        getElevationStyle(theme, 'sm'),
       ]}
     >
       <AppIcon name={Icon.Search} size={Size.sm} color={theme.textSecondary} style={styles.icon} />

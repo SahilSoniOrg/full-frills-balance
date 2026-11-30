@@ -98,7 +98,3 @@ export const REPORT_CHART_LAYOUT = {
   sankeyDefaultHeight: 200,
   sankeyMinLinkWidth: 2,
 } as const;
-
-export const REPORT_CHART_COLORS = {
-  tooltipShadow: '#000',
-} as const;

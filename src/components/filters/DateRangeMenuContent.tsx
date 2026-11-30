@@ -75,8 +75,8 @@ function DatePanelHeader({
               style={[
                 styles.activeBadge,
                 {
-                  backgroundColor: withOpacity(theme.primary, Opacity.soft),
-                  borderColor: withOpacity(theme.primary, Opacity.active),
+                  backgroundColor: theme.selected,
+                  borderColor: theme.selectedBorder,
                 },
               ]}
             >
@@ -92,7 +92,7 @@ function DatePanelHeader({
         <AppText
           variant="caption"
           style={{
-            color: active ? withOpacity(theme.primary, Opacity.high) : theme.textSecondary,
+            color: active ? theme.primary : theme.textSecondary,
             fontFamily: active ? fonts.medium : fonts.regular,
           }}
         >
@@ -157,8 +157,8 @@ export function DateRangeMenuContent({
 
   const getMonthId = (month: number, year: number) => `${year}-${month}`;
   const activePanelStyle = {
-    backgroundColor: withOpacity(theme.primary, Opacity.selection),
-    borderColor: withOpacity(theme.primary, Opacity.active),
+    backgroundColor: theme.selectedWash,
+    borderColor: theme.selectedBorder,
   };
   return (
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
@@ -198,9 +198,7 @@ export function DateRangeMenuContent({
         </View>
       </View>
 
-      <View
-        style={[styles.divider, { backgroundColor: withOpacity(theme.border, Opacity.heavy) }]}
-      />
+      <View style={[styles.divider, { backgroundColor: theme.borderStrong }]} />
 
       <View style={[styles.section, customPanelActive && activePanelStyle]}>
         <DatePanelHeader
@@ -221,12 +219,8 @@ export function DateRangeMenuContent({
             style={[
               styles.inputButton,
               {
-                borderColor: customPanelActive
-                  ? withOpacity(theme.primary, Opacity.muted)
-                  : withOpacity(theme.border, Opacity.medium),
-                backgroundColor: customPanelActive
-                  ? withOpacity(theme.primary, Opacity.selection)
-                  : 'transparent',
+                borderColor: customPanelActive ? theme.selectedBorder : theme.borderHairline,
+                backgroundColor: customPanelActive ? theme.selectedWash : 'transparent',
               },
             ]}
             onPress={onShowStartDate}
@@ -251,12 +245,8 @@ export function DateRangeMenuContent({
             style={[
               styles.inputButton,
               {
-                borderColor: customPanelActive
-                  ? withOpacity(theme.primary, Opacity.muted)
-                  : withOpacity(theme.border, Opacity.medium),
-                backgroundColor: customPanelActive
-                  ? withOpacity(theme.primary, Opacity.selection)
-                  : 'transparent',
+                borderColor: customPanelActive ? theme.selectedBorder : theme.borderHairline,
+                backgroundColor: customPanelActive ? theme.selectedWash : 'transparent',
               },
             ]}
             onPress={onShowEndDate}
@@ -275,9 +265,7 @@ export function DateRangeMenuContent({
         </View>
       </View>
 
-      <View
-        style={[styles.divider, { backgroundColor: withOpacity(theme.border, Opacity.heavy) }]}
-      />
+      <View style={[styles.divider, { backgroundColor: theme.borderStrong }]} />
 
       <View style={[styles.section, rollingPanelActive && activePanelStyle]}>
         <DatePanelHeader
@@ -296,12 +284,8 @@ export function DateRangeMenuContent({
             style={[
               styles.numberInputContainer,
               {
-                backgroundColor: rollingPanelActive
-                  ? withOpacity(theme.primary, Opacity.selection)
-                  : 'transparent',
-                borderColor: rollingPanelActive
-                  ? withOpacity(theme.primary, Opacity.muted)
-                  : withOpacity(theme.border, Opacity.medium),
+                backgroundColor: rollingPanelActive ? theme.selectedWash : 'transparent',
+                borderColor: rollingPanelActive ? theme.selectedBorder : theme.borderHairline,
               },
             ]}
           >
@@ -329,12 +313,8 @@ export function DateRangeMenuContent({
               onChange={unit => onUpdateLastN(lastNValue, unit as 'days' | 'weeks' | 'months')}
               flex
               size="md"
-              trackColor={
-                rollingPanelActive
-                  ? withOpacity(theme.primary, Opacity.hover)
-                  : withOpacity(theme.surfaceSecondary, Opacity.medium)
-              }
-              pillColor={withOpacity(theme.primary, Opacity.active)}
+              trackColor={rollingPanelActive ? theme.accentFill : theme.surfaceMuted}
+              pillColor={theme.selectedBorder}
               activeTextColor={theme.primary}
               inactiveTextColor={theme.textSecondary}
             />
@@ -342,16 +322,14 @@ export function DateRangeMenuContent({
         </View>
       </View>
 
-      <View
-        style={[styles.divider, { backgroundColor: withOpacity(theme.border, Opacity.heavy) }]}
-      />
+      <View style={[styles.divider, { backgroundColor: theme.borderStrong }]} />
 
       <View
         style={[
           styles.allTimePanel,
           allTimeActive && {
-            backgroundColor: withOpacity(theme.primary, Opacity.selection),
-            borderColor: withOpacity(theme.primary, Opacity.active),
+            backgroundColor: theme.selectedWash,
+            borderColor: theme.selectedBorder,
           },
         ]}
       >
@@ -372,8 +350,8 @@ export function DateRangeMenuContent({
                 style={[
                   styles.activeBadge,
                   {
-                    backgroundColor: withOpacity(theme.primary, Opacity.soft),
-                    borderColor: withOpacity(theme.primary, Opacity.active),
+                    backgroundColor: theme.selected,
+                    borderColor: theme.selectedBorder,
                   },
                 ]}
               >
@@ -389,7 +367,7 @@ export function DateRangeMenuContent({
           <AppText
             variant="caption"
             style={{
-              color: allTimeActive ? withOpacity(theme.primary, Opacity.high) : theme.textSecondary,
+              color: allTimeActive ? theme.primary : theme.textSecondary,
               fontFamily: allTimeActive ? fonts.medium : fonts.regular,
             }}
           >

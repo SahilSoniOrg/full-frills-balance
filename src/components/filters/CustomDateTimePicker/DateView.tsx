@@ -1,6 +1,5 @@
 import { Icon, AppText, IconButton, PressScaleTouchable } from '@/src/components/core';
-import { AppConfig, Opacity, Shape, Spacing } from '@/src/constants';
-import { withOpacity } from '@/src/design-system/colorMath';
+import { AppConfig, Shape, Spacing } from '@/src/constants';
 import { useTheme } from '@/src/hooks/use-theme';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
@@ -101,7 +100,7 @@ export function DateView({ date, onChange }: DateViewProps) {
                   styles.dayCell,
                   isToday &&
                     !isSelected && {
-                      backgroundColor: withOpacity(theme.primary, Opacity.soft),
+                      backgroundColor: theme.selected,
                       borderRadius: Shape.radius.md,
                     },
                   isSelected && {

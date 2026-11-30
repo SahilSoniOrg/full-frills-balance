@@ -55,7 +55,7 @@ export function AppButton({
           backgroundColor: disabled ? theme.primaryLight : variantColors.main,
         };
         // Disabled keeps the brand hue on its dim fill (>= 4.5:1) instead of grey-on-grey.
-        textColor = disabled ? theme.primary : variantColors.contrast;
+        textColor = disabled ? theme.onPrimaryLight : variantColors.contrast;
         break;
       case 'destructive':
         variantStyle = {

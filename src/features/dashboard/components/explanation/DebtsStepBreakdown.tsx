@@ -1,6 +1,5 @@
 import { AppText } from '@/src/components/core';
-import { Opacity, Shape, Spacing } from '@/src/constants';
-import { withOpacity } from '@/src/design-system/colorMath';
+import { Shape, Spacing } from '@/src/constants';
 import { SafeToSpendViewModel } from '@/src/features/dashboard/types/SafeToSpendViewModel';
 import { useTheme } from '@/src/hooks/use-theme';
 import React from 'react';
@@ -44,7 +43,7 @@ export const DebtsStepBreakdown = ({
         liabilityCallout: {
           marginTop: Spacing.md,
           padding: Spacing.md,
-          backgroundColor: withOpacity(theme.surfaceSecondary, Opacity.medium),
+          backgroundColor: theme.surfaceMuted,
           borderRadius: Shape.radius.sm,
         },
       }),

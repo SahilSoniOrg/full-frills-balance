@@ -1,9 +1,9 @@
 import {
   ColorKey,
   ElevationKey,
+  getElevationStyle,
   OpacityKey,
   RadiusKey,
-  Shape,
   SpacingKey,
 } from '@/src/constants/design-tokens';
 import { useTheme } from '@/src/hooks/use-theme';
@@ -217,7 +217,7 @@ const BoxInner = forwardRef<View, BoxProps>((initialProps, ref) => {
     };
 
     if (shadow && shadow !== 'none') {
-      const elevationStyle = Shape.elevation[shadow as ElevationKey];
+      const elevationStyle = getElevationStyle(theme, shadow as ElevationKey);
       Object.assign(resolvedStyles, elevationStyle);
     }
 

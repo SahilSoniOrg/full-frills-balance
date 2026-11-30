@@ -1,7 +1,7 @@
 import type { CreateAccountIntent } from '@/src/components/account-selection';
 import type { PersonPickerGroup } from '@/src/components/account-selection/personAccountGrouping';
 import { AppIcon, AppText, Icon, PressScaleTouchable } from '@/src/components/core';
-import { AppConfig, Opacity, Shape, Size, Spacing } from '@/src/constants';
+import { AppConfig, Shape, Size, Spacing } from '@/src/constants';
 import type { RowFx } from '@/src/features/journal/entry/hooks/workplaceRowFx';
 import { SplitAllocationRow } from '@/src/features/journal/entry/components/SplitAllocationRow';
 import {
@@ -9,7 +9,6 @@ import {
   type AllocationStatusTone,
 } from '@/src/features/journal/entry/journalEntryPresentation';
 import { useTheme } from '@/src/hooks/use-theme';
-import { withOpacity } from '@/src/design-system/colorMath';
 import type { AccountRole } from '@/src/types/domainJournal';
 import type { IconName } from '@/src/types/domainIcons';
 import type { AccountId } from '@/src/types/ids';
@@ -62,12 +61,7 @@ export function AllocationActions({
           {strings.equalSplit}
         </AppText>
       </PressScaleTouchable>
-      <View
-        style={[
-          styles.actionDivider,
-          { backgroundColor: withOpacity(theme.border, Opacity.active) },
-        ]}
-      />
+      <View style={[styles.actionDivider, { backgroundColor: theme.borderSubtle }]} />
       <PressScaleTouchable
         onPress={onDistribute}
         disabled={!canDistribute}
@@ -256,10 +250,7 @@ export function AllocationSection({
       <PressScaleTouchable
         onPress={onAdd}
         style={styles.addButtonTouchable}
-        surfaceStyle={[
-          styles.addButton,
-          { borderColor: withOpacity(theme.primary, Opacity.medium) },
-        ]}
+        surfaceStyle={[styles.addButton, { borderColor: theme.accentMedium }]}
         accessibilityRole="button"
         testID={addTestID}
       >

@@ -10,7 +10,6 @@ import type { PlannedJournalMode } from '@/src/services/journal/journalDomainSer
 import { Opacity, Shape, Size, Spacing, Typography } from '@/src/constants/design-tokens';
 import { useKeyboard } from '@/src/design-system/Keyboard';
 import { useTheme } from '@/src/hooks/use-theme';
-import { withOpacity } from '@/src/design-system/colorMath';
 import React from 'react';
 import { Keyboard, StyleSheet, View } from 'react-native';
 
@@ -84,7 +83,7 @@ export const JournalEntrySubmitBar = React.memo(function JournalEntrySubmitBar({
               styles.doneButton,
               {
                 backgroundColor: theme.surfaceSecondary,
-                borderColor: withOpacity(theme.border, 0.7),
+                borderColor: theme.borderStrong,
               },
             ]}
             accessibilityRole="button"
