@@ -41,13 +41,44 @@ Set and commit the app version before starting a release. The release command re
 bun run release --ios --android --web
 ```
 
-Select any combination of `--ios`, `--android`, and `--web`; at least one is required. Use `bun run release --help` for the options. The command checks version mirrors and CLI sign-in, prepares all selected targets in parallel, then asks you to type `publish` before it submits or deploys anything. If any selected build fails, it publishes none. Once confirmed, selected uploads and deployment run concurrently. A publish can partially succeed if another target fails.
+Select at least one of `--ios`, `--android`, and `--web`. The command checks version mirrors and CLI sign-in, then prepares the selected targets in parallel. Once all are ready, type `publish` to start the uploads and deployment. A publish can partially succeed if another target fails.
 
-- Mobile builds use the EAS `production` profile. The command submits the exact build IDs it just built, so it does not depend on `--latest`.
+- Mobile uses the EAS `production` profile and submits the exact build IDs saved in the release checkpoint.
 - iOS uploads to App Store Connect. Apple processing and App Store review remain separate steps.
 - Android uploads to the configured Play **internal** track. Promote it to production in Play Console when ready.
-- Web builds and deploys from a temporary Git worktree pinned to the selected commit. The Vercel project is not connected to Git, so Git pushes do not deploy the site.
-- Mobile requires EAS CLI and EAS sign-in. Web requires Vercel CLI, Vercel sign-in, and this checkout locally linked to the Vercel project with `vercel link`.
+- Web builds and deploys from a Git worktree pinned to the release commit. The coordinator keeps the worktree until the release is complete. The Vercel project is not connected to Git, so Git pushes do not deploy the site.
+- Mobile requires EAS CLI and EAS sign-in. Web uses the repo-pinned Vercel CLI installed by `bun install`. Sign in with `bun run vercel login` and link the checkout with `bun run vercel link`.
+
+#### Resume a release
+
+Each release saves a checkpoint under `release-checkpoints` in the Git common directory. Use the release ID printed by the command.
+
+```bash
+bun run release:status
+bun run release:status <id>
+bun run release:resume <id>
+```
+
+Omit the ID from `release:resume` when exactly one release is unfinished. Resume reuses finished EAS builds and any retained Vercel output. If web preparation failed or the output disappeared, resume builds web from the saved commit. A failed or interrupted EAS build blocks resume. Check its outcome in the EAS dashboard before starting another paid build.
+
+Type `publish` to confirm the remaining targets. A target in `publishing` has an uncertain remote outcome. Check EAS Submit and the destination store for mobile, or the Vercel project for web. After you verify publication, record it with `bun run release:resume <id> --reconcile ios=published`. If you verify that publication did not happen and is safe to retry, use `--reconcile ios=prepared`. Substitute `android` or `web` as needed.
+
+If a killed release leaves a lock, confirm the previous process and its CLI children have stopped. Remove only the empty lock directory identified by the error, then retry.
+
+#### Adopt the existing 1.0.1 release
+
+Adopt the two finished EAS builds from the failed web preparation. Adoption checks EAS metadata and writes a local checkpoint.
+
+```bash
+bun run release:adopt --ios-id 5ece383e-1e11-48c5-9e49-71a522bf0858 --android-id ea20a6ae-487d-4357-8ed0-a937f06e481c --web
+bun run release:status legacy-1.0.1
+```
+
+The legacy checkpoint pins commit `7ffba10082e51d272bcf298a5b723c5cf23d5535`. That commit uses static web prerendering and triggers the browser-storage error. You submitted iOS and Android outside the coordinator. Resuming this checkpoint can submit both again. After you commit the web fix, start a new web-only release:
+
+```bash
+bun run release --web
+```
 
 ---
 
