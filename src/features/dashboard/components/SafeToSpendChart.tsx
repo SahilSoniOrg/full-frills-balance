@@ -18,6 +18,7 @@ import { signColorKey, signPrefix, statusTone } from '@/src/domain/accounting/pr
 
 interface SafeToSpendChartProps {
   projection: SafeToSpendProjection;
+  forecastDays: number;
   safeToSpend: number;
   isOverCommitted: boolean;
   currencyCode: string;
@@ -26,6 +27,7 @@ interface SafeToSpendChartProps {
 
 export const SafeToSpendChart = ({
   projection,
+  forecastDays,
   safeToSpend,
   isOverCommitted,
   currencyCode,
@@ -35,6 +37,12 @@ export const SafeToSpendChart = ({
   const [chartWidth, setChartWidth] = React.useState(0);
   const labels = AppConfig.strings.dashboard.safeToSpendUi;
   const formatSts = useStsMoneyFormat(isLoading);
+  const safeDaysLabel =
+    isOverCommitted || projection.safeDaysCount === undefined
+      ? undefined
+      : projection.safeDaysCount === null
+        ? labels.financiallySecure
+        : `Safe for ${projection.safeDaysCount > AppConfig.defaults.safeToSpendDaysCap ? `${AppConfig.defaults.safeToSpendDaysCap}+` : projection.safeDaysCount} d`;
 
   const { trackChartPoint } = useDashboardFeatureActions();
   const analyticsTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -49,6 +57,13 @@ export const SafeToSpendChart = ({
 
   const historyPoints = projection?.history || [];
   const projectionPoints = projection?.projection || [];
+  const safeToSpendCrossing = projectionPoints.slice(1).find((point, index) => {
+    const previous = projectionPoints[index];
+    return (previous.value - safeToSpend) * (point.value - safeToSpend) <= 0;
+  });
+  const safeToSpendCrossingDate = safeToSpendCrossing
+    ? dayjs(safeToSpendCrossing.timestamp).format('MMM D')
+    : 'Not reached';
 
   type SafeToSpendChartPoint = SafeToSpendDataPoint & { x: number; y: number; isHistory: boolean };
   const data: SafeToSpendChartPoint[] = [
@@ -56,7 +71,7 @@ export const SafeToSpendChart = ({
     ...projectionPoints.map(p => ({ ...p, x: p.timestamp, y: p.value, isHistory: false })),
   ];
   const accessibilitySummary = buildLineChartAccessibilitySummary({
-    chartName: `${AppConfig.defaults.safeToSpendDays}-day Safe to Spend projection`,
+    chartName: `${labels.cashBalanceChart(forecastDays)}. ${labels.chartTimeline}`,
     data,
     formatValue: value => formatSts(value, currencyCode),
     formatDate: timestamp => dayjs(timestamp).format('MMM D'),
@@ -65,9 +80,7 @@ export const SafeToSpendChart = ({
   const minX =
     data.length > 0 ? Math.min(...data.map(d => d.x)) : dayjs().subtract(7, 'day').valueOf();
   const maxX =
-    data.length > 0
-      ? Math.max(...data.map(d => d.x))
-      : dayjs().add(AppConfig.defaults.safeToSpendDays, 'day').valueOf();
+    data.length > 0 ? Math.max(...data.map(d => d.x)) : dayjs().add(forecastDays, 'day').valueOf();
 
   const isCompactHeader = chartWidth > 0 && chartWidth < 360;
   const tickCount = AppConfig.defaults.chartTickCount;
@@ -84,7 +97,7 @@ export const SafeToSpendChart = ({
         zeroLine,
         {
           value: safeToSpend,
-          label: `${AppConfig.strings.dashboard.safeToSpendTitle}: ${formatSts(safeToSpend, currencyCode)}`,
+          label: `Safe to spend · ${safeToSpendCrossingDate}`,
           color: theme.primary,
           strokeDasharray: '4,4',
         },
@@ -100,7 +113,7 @@ export const SafeToSpendChart = ({
     >
       <View style={[styles.chartHeader, isCompactHeader ? styles.chartHeaderCompact : null]}>
         <AppText variant="body" weight="medium">
-          {`Projection (${AppConfig.defaults.safeToSpendDays}-day)`}
+          {labels.cashBalanceChart(forecastDays)}
         </AppText>
         {!isOverCommitted &&
           projection?.safeDaysCount !== null &&
@@ -125,11 +138,7 @@ export const SafeToSpendChart = ({
                 color={theme.success}
               />
               <AppText variant="caption" weight="bold" color="success">
-                Safe for{' '}
-                {projection.safeDaysCount > AppConfig.defaults.safeToSpendDaysCap
-                  ? `${AppConfig.defaults.safeToSpendDaysCap}+`
-                  : projection.safeDaysCount}{' '}
-                {projection.safeDaysCount === 1 ? 'd' : 'd'}
+                {safeDaysLabel}
               </AppText>
             </View>
           )}
@@ -224,7 +233,8 @@ export const SafeToSpendChart = ({
                 <Stack gap="xs">
                   <Inline justifyContent="space-between" alignItems="center">
                     <AppText variant="caption" color="secondary">
-                      {dayjs(point.x).format('MMM D, YYYY')}
+                      {dayjs(point.x).format('MMM D, YYYY')} ·{' '}
+                      {point.isHistory ? labels.chartHistory : labels.chartForecast}
                     </AppText>
                     {!point.isHistory && (
                       <AppIcon

@@ -92,6 +92,7 @@ export const SafeToSpendCard = (props: SafeToSpendCardProps) => {
     showChart && hasProjectionData ? (
       <SafeToSpendChart
         projection={projection}
+        forecastDays={viewModel.safeToSpendDays}
         safeToSpend={safeToSpend}
         isOverCommitted={isOverCommitted}
         currencyCode={currencyCode}

@@ -243,6 +243,10 @@ export const UI_STRINGS = {
     },
     safeToSpendUi: {
       forecastUnavailable: 'Forecast unavailable. Your spending amount could not be calculated.',
+      cashBalanceChart: (days: number) => `Cash balance (${days}-day forecast)`,
+      chartTimeline: 'History · Today · Forecast',
+      chartHistory: 'History',
+      chartForecast: 'Forecast',
       forecastStale: 'Showing the last available forecast. The latest refresh failed.',
       safePrefix: 'Safe to Spend:',
       committedPrefix: 'Reserved:',
