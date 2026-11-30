@@ -4,16 +4,17 @@
  * Catches JavaScript errors in child component tree and displays fallback UI.
  * Logs errors via the logger utility.
  *
- * Note: Uses Palette directly since class components can't use hooks.
- * This is intentional - the error boundary must work even when context fails.
+ * Note: Class components can't use hooks or contexts, so the fallback reads the
+ * device colour scheme and the Deep Space tokens directly. This is intentional -
+ * the error boundary must work even when context fails.
  */
 
-import { Palette, Shape, Spacing, Typography } from '@/src/constants';
+import { Shape, Spacing, ThemeIds, ThemeSchemes, Typography, type Theme } from '@/src/constants';
 import { analytics } from '@/src/services/analytics';
 import { BugReportService } from '@/src/services/BugReportService';
 import { logger } from '@/src/services/observability/logger';
 import React, { Component, ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Appearance, Pressable, StyleSheet, Text, View } from 'react-native';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -23,6 +24,12 @@ interface ErrorBoundaryProps {
 interface ErrorBoundaryState {
   hasError: boolean;
   error: Error | null;
+}
+
+/** Device scheme at render time; anything other than light falls back to dark. */
+function getFallbackTheme(): Theme {
+  const mode = Appearance.getColorScheme() === 'light' ? 'light' : 'dark';
+  return ThemeSchemes[ThemeIds.DEEP_SPACE][mode];
 }
 
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
@@ -52,30 +59,41 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         return this.props.fallback;
       }
 
+      const theme = getFallbackTheme();
+
       return (
-        <View style={styles.container}>
-          <Text style={[styles.emoji]}>😕</Text>
-          <Text style={[styles.title]}>Something went wrong</Text>
-          <Text style={[styles.message]}>An unexpected error occurred. Please try again.</Text>
+        <View style={[styles.container, { backgroundColor: theme.background }]}>
+          <Text style={[styles.emoji, { color: theme.text }]}>😕</Text>
+          <Text style={[styles.title, { color: theme.text }]}>Something went wrong</Text>
+          <Text style={[styles.message, { color: theme.textSecondary }]}>
+            An unexpected error occurred. Please try again.
+          </Text>
           {__DEV__ && this.state.error && (
-            <Text style={[styles.errorDetails]}>{this.state.error.message}</Text>
+            <Text
+              style={[styles.errorDetails, { color: theme.error, backgroundColor: theme.surface }]}
+            >
+              {this.state.error.message}
+            </Text>
           )}
-          <Pressable style={styles.button} onPress={this.handleReset}>
-            <Text style={[styles.buttonText]}>Try Again</Text>
+          <Pressable
+            style={[styles.button, { backgroundColor: theme.primary }]}
+            onPress={this.handleReset}
+          >
+            <Text style={[styles.buttonText, { color: theme.onPrimary }]}>Try Again</Text>
           </Pressable>
 
           <Pressable
-            style={[styles.button, styles.secondaryButton]}
+            style={[styles.button, styles.secondaryButton, { borderColor: theme.border }]}
             onPress={() => BugReportService.shareReport(this.state.error || undefined)}
           >
-            <Text style={[styles.buttonText, styles.secondaryButtonText]}>Report Bug</Text>
+            <Text style={[styles.buttonText, { color: theme.textSecondary }]}>Report Bug</Text>
           </Pressable>
 
           <Pressable
-            style={[styles.button, styles.secondaryButton]}
+            style={[styles.button, styles.secondaryButton, { borderColor: theme.border }]}
             onPress={() => BugReportService.saveReport(this.state.error || undefined)}
           >
-            <Text style={[styles.buttonText, styles.secondaryButtonText]}>Save Report</Text>
+            <Text style={[styles.buttonText, { color: theme.textSecondary }]}>Save Report</Text>
           </Pressable>
         </View>
       );
@@ -91,56 +109,44 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     padding: Spacing.xxl,
-    backgroundColor: Palette.background, // Use background token
   },
   emoji: {
     fontSize: Typography.sizes.hero,
     marginBottom: Spacing.lg,
-    color: Palette.textPrimary, // Explicit color
   },
   title: {
     fontSize: Typography.sizes.xxl,
     fontFamily: Typography.fonts.heading,
-    color: Palette.textPrimary,
     marginBottom: Spacing.sm,
     textAlign: 'center',
   },
   message: {
     fontSize: Typography.sizes.base,
     fontFamily: Typography.fonts.regular,
-    color: Palette.textSecondary,
     textAlign: 'center',
     marginBottom: Spacing.xxl,
   },
   errorDetails: {
     fontSize: Typography.sizes.xs,
     fontFamily: Typography.fonts.regular,
-    color: Palette.red,
     textAlign: 'center',
     marginBottom: Spacing.xxl,
     padding: Spacing.md,
-    backgroundColor: Palette.surface,
     borderRadius: Shape.radius.sm,
     maxWidth: '100%',
   },
   button: {
-    backgroundColor: Palette.mint,
     paddingHorizontal: Spacing.xxxl,
     paddingVertical: Spacing.md,
     borderRadius: Shape.radius.sm,
   },
   buttonText: {
-    color: Palette.surface, // Dark text on mint
     fontSize: Typography.sizes.base,
     fontFamily: Typography.fonts.subheading,
   },
   secondaryButton: {
     backgroundColor: 'transparent',
     borderWidth: 1,
-    borderColor: Palette.surfaceHighlight,
     marginTop: Spacing.md,
-  },
-  secondaryButtonText: {
-    color: Palette.textSecondary,
   },
 });
