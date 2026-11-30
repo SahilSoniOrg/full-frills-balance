@@ -91,10 +91,11 @@
  * CHANGE POLICY
  * ========================================
  *
- * - Design system API is frozen for now
- * - No new variants, props, or tokens without a concrete use case
+ * - Add a named semantic token when a real use needs a colour the theme doesn't
+ *   name, rather than deriving it ad hoc (withOpacity, blend, mode checks)
+ * - Every theme defines every token, in light and dark, at readable contrast
+ * - No new component variants or props without a concrete use case
  * - Any proposed change must improve the design preview screen
- * - If a change can't justify itself visually, it doesn't ship
  *
  * ========================================
  * DESIGN TOKENS
