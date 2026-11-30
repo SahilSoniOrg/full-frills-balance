@@ -18,6 +18,7 @@ type Props = {
     amount: number;
     currencyCode: string;
     exchangeRate?: number;
+    role?: 'receivable' | 'payable';
   }[];
   repaymentAllocationCount?: number;
   visible: boolean;
@@ -90,8 +91,25 @@ export function WeAreSettledPreviewModal({
               <ListRow
                 key={b.currencyCode}
                 leading={<IconTile icon={Icon.Bank} tint="primary" />}
-                title={`${b.currencyCode} Net: ${formatAmount(b.net, b.currencyCode)}`}
-                subtitle={`${personName} owes you: ${formatAmount(b.owedToYou, b.currencyCode)} · You owe ${personName}: ${formatAmount(b.youOwe, b.currencyCode)}`}
+                title={
+                  <AppText
+                    variant="body"
+                    color={b.net > 0 ? 'income' : b.net < 0 ? 'expense' : 'text'}
+                  >
+                    {b.currencyCode} Net: {formatAmount(b.net, b.currencyCode)}
+                  </AppText>
+                }
+                subtitle={
+                  <AppText variant="caption" color="secondary">
+                    <AppText variant="caption" color="income">
+                      {personName} owes you: {formatAmount(b.owedToYou, b.currencyCode)}
+                    </AppText>
+                    {' · '}
+                    <AppText variant="caption" color="expense">
+                      You owe {personName}: {formatAmount(b.youOwe, b.currencyCode)}
+                    </AppText>
+                  </AppText>
+                }
                 wrap
               />
             ))}
@@ -120,7 +138,21 @@ export function WeAreSettledPreviewModal({
               <ListRow
                 key={`${line.accountName}-${index}`}
                 title={line.accountName}
-                subtitle={`${formatAmount(line.amount, line.currencyCode)}${line.exchangeRate ? ` · Rate ${line.exchangeRate}` : ''}`}
+                subtitle={
+                  <AppText
+                    variant="caption"
+                    color={
+                      line.role === 'receivable'
+                        ? 'income'
+                        : line.role === 'payable'
+                          ? 'expense'
+                          : 'secondary'
+                    }
+                  >
+                    {formatAmount(line.amount, line.currencyCode)}
+                    {line.exchangeRate ? ` · Rate ${line.exchangeRate}` : ''}
+                  </AppText>
+                }
               />
             ))}
             {closingResidual > 0 ? (

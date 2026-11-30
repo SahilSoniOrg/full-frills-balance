@@ -23,6 +23,7 @@ import { Layout, Size, Spacing } from '@/src/constants/design-tokens';
 import { useEffectivePrivacyMode, withPrivacyScope } from '@/src/contexts/PrivacyScope';
 import { Box, Inline, Stack } from '@/src/design-system';
 import { formatMoneyAmount } from '@/src/utils/currencyFormatter';
+import { AccountType } from '@/src/types/enums';
 import { buildPersonAccountDisplayLabels } from '@/src/presentation/mappers/personAccountDisplayLabels';
 import { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -483,6 +484,12 @@ function PersonDetailsScreenContent() {
               ? [
                   {
                     accountName: personAccountLabels.get(line.accountId)?.account ?? account.name,
+                    role:
+                      account.accountType === AccountType.ASSET
+                        ? ('receivable' as const)
+                        : account.accountType === AccountType.LIABILITY
+                          ? ('payable' as const)
+                          : undefined,
                     amount: line.amount,
                     currencyCode: line.currencyCode ?? vm.workplaceCurrency,
                     exchangeRate: line.exchangeRate,
