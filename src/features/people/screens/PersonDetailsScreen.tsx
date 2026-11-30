@@ -42,23 +42,43 @@ function PersonDetailsScreenContent() {
     () => detail?.openItems.filter(entry => entry.remainder > 0) ?? [],
     [detail],
   );
-  const openItemsMirrorHero = useMemo(() => {
-    if (!detail || openItems.length !== 1) return false;
-    const entry = openItems[0]!;
-    const active = detail.balanceSummary.currencies.filter(
-      balance => balance.owedToYou !== 0 || balance.youOwe !== 0 || balance.net !== 0,
-    );
-    if (active.length !== 1) return false;
-    const balance = active[0]!;
-    const heroAmount =
-      balance.owedToYou !== 0 && balance.youOwe === 0
-        ? balance.owedToYou
-        : balance.youOwe !== 0 && balance.owedToYou === 0
-          ? balance.youOwe
-          : Math.abs(balance.net);
-    return entry.item.currencyCode === balance.currencyCode && entry.remainder === heroAmount;
-  }, [detail, openItems]);
-  const showOpenItems = openItems.length > 1 || (openItems.length === 1 && !openItemsMirrorHero);
+  const allocationOpenItems = useMemo(
+    () => openItems.filter(entry => entry.item.accountId === vm.allocateTarget?.accountId),
+    [openItems, vm.allocateTarget?.accountId],
+  );
+  const historyItems = useMemo(() => {
+    if (!detail) return vm.journalItems;
+    const itemsByJournal = new Map<string, typeof detail.openItems>();
+    for (const entry of detail.openItems) {
+      const items = itemsByJournal.get(entry.item.originatingJournalId) ?? [];
+      items.push(entry);
+      itemsByJournal.set(entry.item.originatingJournalId, items);
+    }
+    return vm.journalItems.map(row => {
+      const entries = row.selectionId ? itemsByJournal.get(row.selectionId) : undefined;
+      if (!row.cardProps || !entries?.length) return row;
+      const contextBadges = entries.map(({ item, remainder }) => {
+        const format = (amount: number) => {
+          const formatted = formatMoneyAmount(amount, item.currencyCode, isPrivacyMode);
+          return item.currencyCode === row.cardProps?.currencyCode || isPrivacyMode
+            ? formatted
+            : `${formatted} ${item.currencyCode}`;
+        };
+        const direction =
+          item.direction === 'payable'
+            ? 'You owe'
+            : item.direction === 'receivable'
+              ? `${detail.person.name} owes you`
+              : 'Remaining';
+        const label =
+          remainder <= 0
+            ? `Settled · ${format(item.originalAmount)}`
+            : `${direction} ${format(remainder)}${remainder < item.originalAmount ? ` of ${format(item.originalAmount)}` : ''}`;
+        return { id: item.id, label };
+      });
+      return { ...row, cardProps: { ...row.cardProps, contextBadges } };
+    });
+  }, [detail, isPrivacyMode, vm.journalItems]);
 
   const chrome = buildDetailNavChrome({
     phase,
@@ -170,34 +190,32 @@ function PersonDetailsScreenContent() {
         />
       ) : null}
 
-      {showOpenItems ? (
-        <ListGroup header="OPEN ITEMS">
-          {openItems.map(entry => (
-            <PersonOpenItemRow
-              key={entry.item.id}
-              remainder={entry.remainder}
-              originalAmount={entry.item.originalAmount}
-              currencyCode={entry.item.currencyCode}
-              isPrivacyMode={isPrivacyMode}
-              showProgress
-            />
-          ))}
-        </ListGroup>
-      ) : null}
-
       {detail.unallocatedRepayments.length > 0 ? (
         <ListGroup header="UNALLOCATED REPAYMENTS">
-          {detail.unallocatedRepayments.map(repayment => (
-            <ListRow
-              key={`${repayment.journalId}-${repayment.accountId}`}
-              leading={<IconTile icon={Icon.Wallet} tint="primary" />}
-              title={formatMoneyAmount(repayment.amount, repayment.currencyCode, isPrivacyMode)}
-              subtitle="Not yet applied to an open item"
-              trailing={
-                openItems.length > 0 ? (
+          {detail.unallocatedRepayments.map(repayment => {
+            const hasMatchingItem = openItems.some(
+              entry => entry.item.accountId === repayment.accountId,
+            );
+            const accountName = detail.linkedAccounts.find(
+              linked => linked.account.id === repayment.accountId,
+            )?.account.name;
+            return (
+              <ListRow
+                key={`${repayment.journalId}-${repayment.accountId}`}
+                leading={<IconTile icon={Icon.Wallet} tint="primary" />}
+                title={formatMoneyAmount(repayment.amount, repayment.currencyCode, isPrivacyMode)}
+                subtitle={
+                  hasMatchingItem
+                    ? 'Not yet applied to an open item'
+                    : accountName
+                      ? `No open items in ${accountName}`
+                      : 'No open items for this account'
+                }
+                trailing={
                   <AppButton
                     size="sm"
                     variant="outline"
+                    disabled={!hasMatchingItem}
                     onPress={() =>
                       vm.setAllocateTarget({
                         accountId: repayment.accountId,
@@ -208,10 +226,10 @@ function PersonDetailsScreenContent() {
                   >
                     Apply
                   </AppButton>
-                ) : undefined
-              }
-            />
-          ))}
+                }
+              />
+            );
+          })}
         </ListGroup>
       ) : null}
 
@@ -274,7 +292,7 @@ function PersonDetailsScreenContent() {
     <ScreenWithChrome chrome={chrome} scrollable={false}>
       <View style={styles.container}>
         <JournalEntryListView
-          items={vm.journalItems}
+          items={historyItems}
           isLoading={vm.isLoadingActivity}
           isLoadingMore={vm.isLoadingMoreActivity}
           error={vm.activityError}
@@ -364,10 +382,9 @@ function PersonDetailsScreenContent() {
         position="bottomSheet"
         fixedHeight={false}
       >
-        <ListGroup>
-          {openItems
-            .filter(entry => entry.item.accountId === vm.allocateTarget?.accountId)
-            .map(entry => (
+        {allocationOpenItems.length > 0 ? (
+          <ListGroup>
+            {allocationOpenItems.map(entry => (
               <PersonOpenItemRow
                 key={entry.item.id}
                 remainder={entry.remainder}
@@ -378,7 +395,13 @@ function PersonDetailsScreenContent() {
                 onPress={() => void vm.onApplyUnassigned(entry.item.id)}
               />
             ))}
-        </ListGroup>
+          </ListGroup>
+        ) : (
+          <EmptyStateView
+            title="No matching open items"
+            subtitle="There are no outstanding items for this account."
+          />
+        )}
       </ModalSurface>
 
       <ModalSurface

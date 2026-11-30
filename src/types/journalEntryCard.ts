@@ -45,6 +45,7 @@ export interface JournalEntryCardProps {
   isSelected?: boolean;
   isSelectionModeActive?: boolean;
   notes?: string;
+  contextBadges?: readonly { id: string; label: string }[];
   onPress?: () => void;
   onLongPress?: () => void;
   overlay?: ReactNode;

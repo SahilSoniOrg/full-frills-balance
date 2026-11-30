@@ -9,6 +9,7 @@ import { useTheme } from '@/src/hooks/use-theme';
 import { formatClockTime, formatDate } from '@/src/utils/dateFormatting';
 import { EntryCardLayout } from './EntryCardLayout';
 import { JournalAccountFlow } from './JournalAccountFlow';
+import { Inline } from '@/src/design-system';
 import type { JournalEntryCardProps, JournalEntryLeg } from '@/src/types/journalEntryCard';
 import { memo, useMemo } from 'react';
 import { Keyboard, StyleSheet, View } from 'react-native';
@@ -30,6 +31,7 @@ const JournalEntryCardComponent = ({
   isSelected,
   isSelectionModeActive,
   notes,
+  contextBadges,
   onPress,
   onLongPress,
   overlay,
@@ -74,11 +76,24 @@ const JournalEntryCardComponent = ({
     ...accountLabels,
     formattedDate,
     notes,
+    ...(contextBadges?.map(badge => badge.label) ?? []),
   ]
     .filter(Boolean)
     .join('. ');
   const accessibilityState = isSelected == null ? undefined : { selected: isSelected };
   const showSelectionIndicator = overlay == null && (isSelected || isSelectionModeActive);
+  const typeBadge = presentation.showTypeBadge ? (
+    <Badge
+      testID="transaction-type-badge"
+      variant="default"
+      size="sm"
+      backgroundColor={withOpacity(typeColor, typeBadgeOpacity)}
+      textColor={typeBadgeTextColor}
+      style={styles.typeBadge}
+    >
+      {presentation.label}
+    </Badge>
+  ) : undefined;
 
   const body = (
     <AppCard
@@ -119,18 +134,16 @@ const JournalEntryCardComponent = ({
           ) : undefined
         }
         badge={
-          presentation.showTypeBadge ? (
-            <Badge
-              testID="transaction-type-badge"
-              variant="default"
-              size="sm"
-              backgroundColor={withOpacity(typeColor, typeBadgeOpacity)}
-              textColor={typeBadgeTextColor}
-              style={styles.typeBadge}
-            >
-              {presentation.label}
-            </Badge>
-          ) : undefined
+          contextBadges?.length ? (
+            <Inline gap="xs" flexWrap="wrap">
+              {typeBadge}
+              {contextBadges?.map(badge => (
+                <Badge key={badge.id} variant="default" size="sm" style={styles.typeBadge}>
+                  {badge.label}
+                </Badge>
+              ))}
+            </Inline>
+          ) : typeBadge
         }
         footer={
           <JournalAccountFlow
