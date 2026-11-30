@@ -15,9 +15,9 @@ interface AppearanceSettingsViewProps {
 }
 
 const MODE_OPTIONS = [
-  { id: 'system', label: 'System' },
-  { id: 'light', label: 'Light' },
-  { id: 'dark', label: 'Dark' },
+  { id: 'system', label: AppConfig.strings.settings.appearance.modeSystem },
+  { id: 'light', label: AppConfig.strings.settings.appearance.modeLight },
+  { id: 'dark', label: AppConfig.strings.settings.appearance.modeDark },
 ] as const;
 
 export function AppearanceSettingsView({ vm }: AppearanceSettingsViewProps) {
@@ -30,7 +30,7 @@ export function AppearanceSettingsView({ vm }: AppearanceSettingsViewProps) {
           icon={Icon.Sliders}
           focusId="mode"
           title={AppConfig.strings.settings.appearance.modeTitle}
-          subtitle="Choose how the selected theme follows your device."
+          subtitle={AppConfig.strings.settings.appearance.modeDesc}
         >
           <AppSegmentedControl
             options={MODE_OPTIONS}

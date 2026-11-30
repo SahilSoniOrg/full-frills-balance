@@ -1,8 +1,17 @@
 import { ListRow, Icon, AppText, ListGroup } from '@/src/components/core';
 import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
-import { AppConfig, ThemeId, ThemeIds, ThemeSchemes, Opacity } from '@/src/constants';
+import {
+  AppConfig,
+  BorderWidth,
+  Opacity,
+  Size,
+  Spacing,
+  ThemeId,
+  ThemeIds,
+  ThemeSchemes,
+} from '@/src/constants';
 import { SelectionIndicator } from '@/src/components/shared/SelectionIndicator';
-import { Box, Stack } from '@/src/design-system';
+import { Box, Inline, Stack } from '@/src/design-system';
 import { useTheme } from '@/src/hooks/use-theme';
 import { StyleSheet, View } from 'react-native';
 import { withOpacity } from '@/src/design-system/colorMath';
@@ -48,14 +57,14 @@ export function ThemeSelectorView({ themeId, setThemeId }: ThemeSelectorViewProp
           subtitle={AppConfig.strings.settings.appearance.themeDesc}
         />
         <Box paddingHorizontal="md" marginTop="md">
-          <View style={styles.grid}>
+          <Inline wrap gap="md">
             {THEME_OPTIONS.map(option => {
               const selected = themeId === option.id;
               const light = ThemeSchemes[option.id].light;
               const dark = ThemeSchemes[option.id].dark;
 
-              const bg = selected ? light.primaryLight : theme.surface;
-              const textColor = onContrast(bg);
+              const bgKey = selected ? 'primaryLight' : 'surface';
+              const textColor = onContrast(theme[bgKey]);
 
               return (
                 <PressScaleTouchable
@@ -64,56 +73,59 @@ export function ThemeSelectorView({ themeId, setThemeId }: ThemeSelectorViewProp
                   onPress={() => setThemeId(option.id)}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
-                  style={[
-                    styles.tile,
-                    {
-                      backgroundColor: bg,
-                      borderColor: selected ? theme.primary : theme.border,
-                    },
-                  ]}
+                  style={styles.tile}
                 >
-                  <View style={styles.swatchRail}>
-                    {[dark.background, dark.surface, dark.primary, light.background].map(
-                      (color, index) => (
-                        <View
-                          key={`${option.id}-${index}`}
-                          style={[
-                            styles.swatch,
-                            {
-                              backgroundColor: color,
-                              borderColor: theme.border,
-                            },
-                          ]}
-                        />
-                      ),
-                    )}
-                  </View>
+                  <Box
+                    flex={1}
+                    padding="md"
+                    borderRadius="lg"
+                    borderWidth={BorderWidth.thin}
+                    background={bgKey}
+                    borderColor={selected ? 'primary' : 'border'}
+                    justifyContent="space-between"
+                  >
+                    <Inline gap="sm" marginBottom="md">
+                      {[dark.background, dark.surface, dark.primary, light.background].map(
+                        (color, index) => (
+                          <Box
+                            key={`${option.id}-${index}`}
+                            width={Size.sm}
+                            height={Size.sm}
+                            borderRadius="full"
+                            borderWidth={BorderWidth.thin}
+                            borderColor="border"
+                            style={{ backgroundColor: color }}
+                          />
+                        ),
+                      )}
+                    </Inline>
 
-                  <View style={styles.tileText}>
-                    <AppText
-                      variant="body"
-                      weight="semibold"
-                      numberOfLines={1}
-                      style={{ color: textColor }}
-                    >
-                      {option.label}
-                    </AppText>
-                    <AppText
-                      variant="caption"
-                      numberOfLines={1}
-                      style={{ color: withOpacity(textColor, Opacity.heavy) }}
-                    >
-                      {option.desc}
-                    </AppText>
-                  </View>
+                    <Box paddingRight="xl">
+                      <AppText
+                        variant="body"
+                        weight="semibold"
+                        numberOfLines={1}
+                        style={{ color: textColor }}
+                      >
+                        {option.label}
+                      </AppText>
+                      <AppText
+                        variant="caption"
+                        numberOfLines={1}
+                        style={{ color: withOpacity(textColor, Opacity.heavy) }}
+                      >
+                        {option.desc}
+                      </AppText>
+                    </Box>
 
-                  <View style={styles.check}>
-                    <SelectionIndicator selected={selected} size={22} />
-                  </View>
+                    <View style={styles.check}>
+                      <SelectionIndicator selected={selected} size={Size.md} />
+                    </View>
+                  </Box>
                 </PressScaleTouchable>
               );
             })}
-          </View>
+          </Inline>
         </Box>
       </Stack>
     </ListGroup>
@@ -121,36 +133,13 @@ export function ThemeSelectorView({ themeId, setThemeId }: ThemeSelectorViewProp
 }
 
 const styles = StyleSheet.create({
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
   tile: {
     width: '48%',
     minHeight: 118,
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 12,
-    justifyContent: 'space-between',
-  },
-  swatchRail: {
-    flexDirection: 'row',
-    gap: 6,
-    marginBottom: 14,
-  },
-  swatch: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 1,
-  },
-  tileText: {
-    paddingRight: 20,
   },
   check: {
     position: 'absolute',
-    right: 10,
-    bottom: 10,
+    right: Spacing.md,
+    bottom: Spacing.md,
   },
 });
