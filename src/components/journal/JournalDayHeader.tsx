@@ -1,4 +1,4 @@
-import { MoneyText } from '@/src/components/shared/MoneyText';
+import { ListSectionAmount } from '@/src/components/shared/ListSectionAmount';
 import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
 import { Icon, Badge } from '@/src/components/core';
 import { AppConfig, Spacing } from '@/src/constants';
@@ -8,11 +8,6 @@ import { useHourCyclePrefs } from '@/src/hooks/useHourCyclePrefs';
 import { useTheme } from '@/src/hooks/use-theme';
 import { formatDaySeparator, formatReconciledTime } from '@/src/utils/dateFormatting';
 import { StyleSheet } from 'react-native';
-import {
-  flowSignForAmount,
-  signColorKey,
-  signPrefix,
-} from '@/src/domain/accounting/presentationPolicy';
 
 export interface JournalDayHeaderProps {
   date: number;
@@ -40,7 +35,6 @@ export function JournalDayHeader({
 
   const hasStats = count !== undefined && netAmount !== undefined;
   const subtitle = hasStats ? AppConfig.strings.journal.transactionCount(count) : undefined;
-  const netSign = flowSignForAmount(netAmount ?? 0);
 
   return (
     <ListSectionHeader
@@ -66,14 +60,7 @@ export function JournalDayHeader({
       }
       amount={
         hasStats && count > 1 && netAmount !== 0 && currencyCode ? (
-          <MoneyText
-            amount={Math.abs(netAmount)}
-            currencyCode={currencyCode}
-            prefix={signPrefix(netSign) || undefined}
-            variant="caption"
-            weight="semibold"
-            style={{ color: netSign === 0 ? theme.textSecondary : theme[signColorKey(netSign)] }}
-          />
+          <ListSectionAmount kind="netFlow" amount={netAmount} currencyCode={currencyCode} />
         ) : null
       }
     />

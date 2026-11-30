@@ -7,11 +7,11 @@ import {
   LoadingView,
   PressScaleTouchable,
 } from '@/src/components/core';
+import { ListSectionAmount } from '@/src/components/shared/ListSectionAmount';
 import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
 import { MoneyText } from '@/src/components/shared/MoneyText';
 import { useMoneyFormat } from '@/src/components/shared/moneyFormat';
 import { AppConfig, Layout, Size, Spacing } from '@/src/constants';
-import { flowSignForAmount, signColorKey } from '@/src/domain/accounting/presentationPolicy';
 import { PlannedPaymentCard } from '@/src/features/planned-payments/components/PlannedPaymentCard';
 import { PlannedPaymentMonthSummary } from '@/src/features/planned-payments/components/PlannedPaymentMonthSummary';
 import type {
@@ -195,15 +195,10 @@ export function PlannedPaymentListView({
                 mainCurrency.count > 0 || otherCurrencyCount > 0 ? (
                   <View style={styles.subtotal}>
                     {mainCurrency.count > 0 && (
-                      <MoneyText
+                      <ListSectionAmount
+                        kind="outgoing"
                         amount={mainCurrency.amount}
                         currencyCode={mainCurrency.currencyCode}
-                        formatStyle="compact"
-                        variant="bodySmall"
-                        weight="semibold"
-                        style={{
-                          color: theme[signColorKey(flowSignForAmount(-mainCurrency.amount))],
-                        }}
                       />
                     )}
                     {otherCurrencyCount > 0 &&
@@ -214,14 +209,11 @@ export function PlannedPaymentListView({
                             <AppText variant="caption" color="secondary">
                               {total.currencyCode}
                             </AppText>
-                            <MoneyText
+                            <ListSectionAmount
+                              kind="outgoing"
+                              secondaryCurrency
                               amount={total.amount}
                               currencyCode={total.currencyCode}
-                              formatStyle="compact"
-                              variant="caption"
-                              style={{
-                                color: theme[signColorKey(flowSignForAmount(-total.amount))],
-                              }}
                             />
                           </View>
                         ))}

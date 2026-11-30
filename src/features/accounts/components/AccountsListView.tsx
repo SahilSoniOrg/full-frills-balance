@@ -1,5 +1,5 @@
 import { LIST_SELECTION_LONG_PRESS_MS } from '@/src/constants/gesture-constants';
-import { MoneyText } from '@/src/components/shared/MoneyText';
+import { ListSectionAmount } from '@/src/components/shared/ListSectionAmount';
 import { CashFlowCard } from '@/src/components/shared/CashFlowCard';
 import {
   MetricListBody,
@@ -152,13 +152,11 @@ export function AccountsListView({
           trailing={selectionTrailing}
           hideChevron={selectionTrailing != null}
           amount={
-            <MoneyText
+            <ListSectionAmount
+              kind="accountTotal"
               amount={section.total}
               currencyCode={currencyCode}
-              formatStyle="short"
-              variant="body"
-              weight="bold"
-              style={{ color: section.totalColor }}
+              color={section.totalColor}
             />
           }
         />
