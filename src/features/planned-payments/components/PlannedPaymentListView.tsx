@@ -11,6 +11,7 @@ import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
 import { MoneyText } from '@/src/components/shared/MoneyText';
 import { useMoneyFormat } from '@/src/components/shared/moneyFormat';
 import { AppConfig, Layout, Size, Spacing } from '@/src/constants';
+import { flowSignForAmount, signColorKey } from '@/src/domain/accounting/presentationPolicy';
 import { PlannedPaymentCard } from '@/src/features/planned-payments/components/PlannedPaymentCard';
 import { PlannedPaymentMonthSummary } from '@/src/features/planned-payments/components/PlannedPaymentMonthSummary';
 import type {
@@ -180,6 +181,7 @@ export function PlannedPaymentListView({
               />
             );
           }
+          const { mainCurrency, otherCurrencyCount, perCurrency } = group.outgoing;
           return (
             <ListSectionHeader
               title={title}
@@ -190,23 +192,23 @@ export function PlannedPaymentListView({
                 ) : undefined
               }
               amount={
-                group.outgoing.mainCurrency.count > 0 || group.outgoing.otherCurrencyCount > 0 ? (
+                mainCurrency.count > 0 || otherCurrencyCount > 0 ? (
                   <View style={styles.subtotal}>
-                    {group.outgoing.mainCurrency.count > 0 && (
+                    {mainCurrency.count > 0 && (
                       <MoneyText
-                        amount={group.outgoing.mainCurrency.amount}
-                        currencyCode={group.outgoing.mainCurrency.currencyCode}
+                        amount={mainCurrency.amount}
+                        currencyCode={mainCurrency.currencyCode}
                         formatStyle="compact"
                         variant="bodySmall"
                         weight="semibold"
-                        color="secondary"
+                        style={{
+                          color: theme[signColorKey(flowSignForAmount(-mainCurrency.amount))],
+                        }}
                       />
                     )}
-                    {group.outgoing.otherCurrencyCount > 0 &&
-                      group.outgoing.perCurrency
-                        .filter(
-                          total => total.currencyCode !== group.outgoing.mainCurrency.currencyCode,
-                        )
+                    {otherCurrencyCount > 0 &&
+                      perCurrency
+                        .filter(total => total.currencyCode !== mainCurrency.currencyCode)
                         .map(total => (
                           <View key={total.currencyCode} style={styles.currencySubtotal}>
                             <AppText variant="caption" color="secondary">
@@ -217,7 +219,9 @@ export function PlannedPaymentListView({
                               currencyCode={total.currencyCode}
                               formatStyle="compact"
                               variant="caption"
-                              color="secondary"
+                              style={{
+                                color: theme[signColorKey(flowSignForAmount(-total.amount))],
+                              }}
                             />
                           </View>
                         ))}
