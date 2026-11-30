@@ -45,9 +45,9 @@ export function MetricBreakdownRow({
           paddingVertical="md"
           style={styles.chip}
         >
-          <Inline gap="sm" align="center" style={styles.chipInner}>
+          <Inline gap="sm" align="flex-start" style={styles.chipInner}>
             <View style={[styles.chipDot, { backgroundColor: dotColor }]} />
-            <Stack gap="none" style={styles.chipCopy}>
+            <Stack gap="xs" style={styles.chipCopy}>
               <AppText variant="caption" color="secondary" numberOfLines={1}>
                 {label}
               </AppText>
@@ -56,9 +56,15 @@ export function MetricBreakdownRow({
                 currencyCode={currencyCode}
                 formatStyle="compact"
                 loading={isLoading}
-                variant="bodySmall"
+                variant="heading"
                 weight="semibold"
                 color={moneyColor}
+                fit={{
+                  maxFontSize: Typography.roles.heading.fontSize,
+                  minFontSize: Typography.sizes.sm,
+                  lineHeightRatio:
+                    Typography.roles.heading.lineHeight / Typography.roles.heading.fontSize,
+                }}
               />
             </Stack>
           </Inline>
@@ -171,6 +177,7 @@ const styles = StyleSheet.create({
     height: Spacing.sm,
     borderRadius: Shape.radius.full,
     flexShrink: 0,
+    marginTop: Spacing.xs,
   },
   legendItem: {
     flexDirection: 'row',

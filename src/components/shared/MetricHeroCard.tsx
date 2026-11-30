@@ -1,6 +1,6 @@
 import { MoneyText } from '@/src/components/shared/MoneyText';
 import { AppText } from '@/src/components/core';
-import { Spacing } from '@/src/constants';
+import { Spacing, Typography } from '@/src/constants';
 import { Inline, Stack } from '@/src/design-system';
 import type { ComponentVariant } from '@/src/design-system/variants';
 import { type ReactNode } from 'react';
@@ -59,7 +59,12 @@ export function MetricHeroCard({
             formatStyle="compact"
             prefix={prefix}
             loading={isLoading}
-            variant="heading"
+            variant="title"
+            fit={{
+              maxFontSize: Typography.roles.title.fontSize,
+              minFontSize: Typography.sizes.xl,
+              lineHeightRatio: Typography.roles.title.lineHeight / Typography.roles.title.fontSize,
+            }}
             style={[amountStyle, amountColor ? { color: amountColor } : null]}
           />
         </Stack>
