@@ -1,6 +1,5 @@
 import { AppConfig } from '@/src/constants/app-config';
 import { Animation } from '@/src/constants';
-import { REPORT_CHART_COLOR_KEYS } from '@/src/constants/report-constants';
 import { accountQueries } from '@/src/services/accounts/accountQueries';
 import {
   observeWorkplaceActiveTransactionCount,
@@ -27,7 +26,7 @@ import { combineLatest, map } from 'rxjs';
 import { colorizeBreakdownItems } from './reportBreakdownColors';
 
 export function useReports(workplaceId: WorkplaceId, currencyCode: string) {
-  const { theme } = useTheme();
+  const { categorical } = useTheme();
   const targetCurrency = currencyCode;
 
   const [periodFilter, setPeriodFilter] = useState<PeriodFilter>({
@@ -204,20 +203,20 @@ export function useReports(workplaceId: WorkplaceId, currencyCode: string) {
     ...snapshotData,
   };
 
-  const expenses = useMemo(() => {
-    const colors = REPORT_CHART_COLOR_KEYS.expense.map(colorKey => theme[colorKey]);
-    return colorizeBreakdownItems(data.expenseBreakdown, colors);
-  }, [data.expenseBreakdown, theme]);
+  const expenses = useMemo(
+    () => colorizeBreakdownItems(data.expenseBreakdown, categorical),
+    [data.expenseBreakdown, categorical],
+  );
 
-  const expenseCategories = useMemo(() => {
-    const colors = REPORT_CHART_COLOR_KEYS.expense.map(colorKey => theme[colorKey]);
-    return colorizeBreakdownItems(data.expenseCategoryBreakdown, colors);
-  }, [data.expenseCategoryBreakdown, theme]);
+  const expenseCategories = useMemo(
+    () => colorizeBreakdownItems(data.expenseCategoryBreakdown, categorical),
+    [data.expenseCategoryBreakdown, categorical],
+  );
 
-  const incomeCategories = useMemo(() => {
-    const colors = REPORT_CHART_COLOR_KEYS.income.map(colorKey => theme[colorKey]);
-    return colorizeBreakdownItems(data.incomeCategoryBreakdown, colors);
-  }, [data.incomeCategoryBreakdown, theme]);
+  const incomeCategories = useMemo(
+    () => colorizeBreakdownItems(data.incomeCategoryBreakdown, categorical),
+    [data.incomeCategoryBreakdown, categorical],
+  );
 
   const updateFilter = useCallback(
     (

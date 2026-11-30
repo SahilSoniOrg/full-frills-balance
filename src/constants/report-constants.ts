@@ -1,21 +1,4 @@
-import { Opacity, Theme } from '@/src/constants/design-tokens';
-
-export const REPORT_CHART_COLOR_KEYS = {
-  expense: [
-    'error',
-    'warning',
-    'errorLight',
-    'primaryLight',
-    'expense',
-  ] as const satisfies readonly (keyof Theme)[],
-  income: [
-    'success',
-    'primary',
-    'successLight',
-    'asset',
-    'income',
-  ] as const satisfies readonly (keyof Theme)[],
-} as const;
+import { Opacity } from '@/src/constants/design-tokens';
 
 export const REPORT_CHART_LAYOUT = {
   netWorthChartHeight: 180,

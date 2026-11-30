@@ -1,5 +1,6 @@
 import {
   ColorKey,
+  getCategoricalColors,
   getContextualTokens,
   getFontTheme,
   getThemeColors,
@@ -41,6 +42,7 @@ export function useTheme() {
 
   // Resolve dynamic theme and fonts
   const theme = getThemeColors(resolvedThemeId, themeMode);
+  const categorical = getCategoricalColors(resolvedThemeId, themeMode);
   const fonts = resolvedFontId ? getFontTheme(resolvedFontId) : SYSTEM_FONTS;
   const tokens = getContextualTokens(theme);
 
@@ -96,6 +98,8 @@ export function useTheme() {
 
   return {
     theme,
+    /** Eight categorical series colours for this theme and mode, in series order. */
+    categorical,
     themeMode,
     themeId: resolvedThemeId,
     fonts,

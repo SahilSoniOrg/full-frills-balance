@@ -499,6 +499,12 @@ export const DeepSpacePalette = {
   purpleInk: '#7E3AA8',
   highContrastText: '#FAFAFA',
   lowContrastText: '#111114',
+  // Categorical series, eight per mode. Slots 1-4 sit well away from the semantic good/bad
+  // hues, so the first categories never read as income, expense or error.
+  categorical: {
+    light: ['#027493', '#724AAB', '#A23E7C', '#2F60B2', '#BC4C31', '#628202', '#A17904', '#02736E'],
+    dark: ['#58CEF8', '#C9ACFF', '#F59ECF', '#98BFFE', '#FFA28A', '#ACCB73', '#F1C45E', '#67D2CC'],
+  },
 } as const;
 
 // === IVY PALETTE ===
@@ -545,17 +551,11 @@ export const IvyPalette = {
   yellow: '#F5D018',
   highContrastText: '#FAFAFC',
   lowContrastText: '#1C1C1F',
+  categorical: {
+    light: ['#00768A', '#7235D0', '#A61B86', '#0559D2', '#C54300', '#3E7B00', '#8A7304', '#037465'],
+    dark: ['#11CDED', '#BDA7FE', '#FD88D9', '#8EB8FE', '#FE9975', '#8CD55E', '#F4CE23', '#0FD4BB'],
+  },
 } as const;
-
-/** Categorical phrase identities. Red is reserved for phrases beyond the allowed six. */
-export const MatcherPhraseColors = [
-  DeepSpacePalette.mint,
-  DeepSpacePalette.blue,
-  DeepSpacePalette.purple,
-  DeepSpacePalette.orange,
-  IvyPalette.yellow,
-  '#22D3EE', // Cyan keeps the sixth phrase distinct from mint and blue.
-] as const;
 
 // === EDITORIAL PALETTE ===
 // Slate and off-white: calm, professional, warm.
@@ -602,6 +602,10 @@ export const EditorialPalette = {
   purpleBright: '#C39BD3',
   highContrastText: '#ECF0F1',
   lowContrastText: '#1C2833',
+  categorical: {
+    light: ['#2266A4', '#814A8D', '#057176', '#7E5E01', '#3D3C86', '#9A4729', '#626A03', '#9B424D'],
+    dark: ['#73B6FA', '#D398E0', '#30C8CF', '#D4AB4F', '#8489DA', '#F29676', '#AFBA5C', '#F39098'],
+  },
 } as const;
 
 // === GOLD OBSIDIAN PALETTE ===
@@ -648,6 +652,10 @@ export const GoldObsidianPalette = {
   purpleBright: '#A97ACD',
   highContrastText: '#F0EDE8',
   lowContrastText: '#1C1917',
+  categorical: {
+    light: ['#335AA6', '#6A499B', '#006C6C', '#8E3A6E', '#775801', '#97400D', '#4E6801', '#077FA8'],
+    dark: ['#9BBEFF', '#C9ACFF', '#44D6D6', '#F59ECF', '#E1B75C', '#FEA47C', '#ACCB73', '#A6E1FE'],
+  },
 } as const;
 
 // === THEME TYPES ===
@@ -782,12 +790,29 @@ export type ThemeTones = Pick<
   | 'overlay'
 >;
 
+/**
+ * Eight categorical series colours for one mode, in series order. Deliberately a tuple, not a
+ * list of semantic keys: categories get their own hues, not income, expense or status colours.
+ */
+export type CategoricalColors = readonly [
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+];
+
 /** A theme as authored: tones per mode, the font it arrives with, and rare exceptions. */
 export interface ThemeSpec {
   /** Typography a theme arrives with when the user picks it. The font setting can still change it. */
   fontId: FontId;
   light: ThemeTones;
   dark: ThemeTones;
+  /** Categorical series palette per mode. Kept apart from `Theme`, whose values are single colours. */
+  categorical: { light: CategoricalColors; dark: CategoricalColors };
   /** Per-mode departures from the shared mapping. Each one needs a reason next to it. */
   overrides?: { light?: Partial<ThemeDefinition>; dark?: Partial<ThemeDefinition> };
 }
@@ -904,6 +929,7 @@ const neutralTones = (palette: {
 
 const DeepSpaceSpec: ThemeSpec = {
   fontId: FontIds.DEEP_SPACE,
+  categorical: DeepSpacePalette.categorical,
   // Light mode uses deep inks of the Deep Space hues. Raw mint (#7DD3A8) is
   // 1.79:1 on white, so it is reserved for dark mode where it reads at 10:1.
   light: {
@@ -946,6 +972,7 @@ const DeepSpaceSpec: ThemeSpec = {
 
 const IvySpec: ThemeSpec = {
   fontId: FontIds.IVY,
+  categorical: IvyPalette.categorical,
   light: {
     ...neutralTones(IvyPalette.light),
     primary: IvyPalette.purple,
@@ -990,6 +1017,7 @@ const IvySpec: ThemeSpec = {
 
 const EditorialSpec: ThemeSpec = {
   fontId: FontIds.EDITORIAL,
+  categorical: EditorialPalette.categorical,
   light: {
     ...neutralTones(EditorialPalette.light),
     primary: EditorialPalette.slateBlueInk,
@@ -1030,6 +1058,7 @@ const EditorialSpec: ThemeSpec = {
 
 const GoldObsidianSpec: ThemeSpec = {
   fontId: FontIds.DEEP_SPACE, // Serif display heading suits the obsidian palette; no font of its own
+  categorical: GoldObsidianPalette.categorical,
   light: {
     ...neutralTones(GoldObsidianPalette.light),
     primary: GoldObsidianPalette.goldInk,
@@ -1110,6 +1139,12 @@ export const getThemeDefaultFontId = (themeId: ThemeId): FontId =>
 export const getThemeColors = (themeId: ThemeId, mode: ThemeMode): Theme => {
   const scheme = ThemeSchemes[themeId] || ThemeSchemes[ThemeIds.DEEP_SPACE];
   return scheme[mode];
+};
+
+/** Categorical series colours for a theme and mode. Palette constants, so identity is stable. */
+export const getCategoricalColors = (themeId: ThemeId, mode: ThemeMode): CategoricalColors => {
+  const spec = ThemeSpecs[themeId] || ThemeSpecs[ThemeIds.DEEP_SPACE];
+  return spec.categorical[mode];
 };
 
 // === CONTEXTUAL TOKENS ===

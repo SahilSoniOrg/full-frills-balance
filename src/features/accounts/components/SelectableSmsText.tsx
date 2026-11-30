@@ -1,6 +1,6 @@
 import { AppText, PressScaleTouchable } from '@/src/components/core';
-import { AppConfig, MatcherPhraseColors, Opacity, Size, Spacing } from '@/src/constants';
-import type { Theme } from '@/src/constants/design-tokens';
+import { AppConfig, Opacity, Size, Spacing } from '@/src/constants';
+import type { CategoricalColors, Theme } from '@/src/constants/design-tokens';
 import { accountMatcherStrings as copy } from '@/src/constants/copy/domains/accountMatcherStrings';
 import type { SmsTextSpan } from '@/src/services/journal/smsTextSpans';
 import {
@@ -14,8 +14,13 @@ import { blendColors, getReadableColor } from '@/src/design-system/colorMath';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-function phraseHighlight(theme: Theme, index: number) {
-  const accent = MatcherPhraseColors[index] ?? theme.error;
+/**
+ * Each phrase takes the next categorical colour. Phrases past the allowed count take the
+ * error colour, so red only ever marks an overflow.
+ */
+function phraseHighlight(theme: Theme, categorical: CategoricalColors, index: number) {
+  const withinLimit = index < AppConfig.input.sms.maxAccountMatcherFragments;
+  const accent = (withinLimit ? categorical[index] : undefined) ?? theme.error;
   const backgroundColor = blendColors(accent, theme.surfaceSecondary, Opacity.active);
   return { backgroundColor, color: getReadableColor(accent, backgroundColor) };
 }
@@ -31,7 +36,7 @@ export function SelectableSmsText({
   onChange: (spans: SmsTextSpan[]) => void;
   privateMode?: boolean;
 }) {
-  const { theme } = useTheme();
+  const { theme, categorical } = useTheme();
   const [originalBody, setOriginalBody] = useState<string | null>(null);
   const tokens = tokenizeSmsWords(body);
   const selectedIndexes = selectedSmsWordIndexes(tokens, selectedSpans);
@@ -105,7 +110,7 @@ export function SelectableSmsText({
             );
           }
           const highlight = chunk.highlighted
-            ? phraseHighlight(theme, phraseIndices.get(chunk.start) ?? 0)
+            ? phraseHighlight(theme, categorical, phraseIndices.get(chunk.start) ?? 0)
             : undefined;
           return (
             <AppText
@@ -187,7 +192,7 @@ export function SmsPhraseList({
   phrases: readonly string[];
   privateMode: boolean;
 }) {
-  const { theme } = useTheme();
+  const { theme, categorical } = useTheme();
   if (privateMode) return <AppText variant="bodySmall">{copy.privateMessage}</AppText>;
   return (
     <View style={styles.phrases}>
@@ -197,7 +202,11 @@ export function SmsPhraseList({
             {index + 1}
           </AppText>
           <AppText variant="bodySmall" style={styles.phraseText}>
-            <AppText variant="bodySmall" weight="semibold" style={phraseHighlight(theme, index)}>
+            <AppText
+              variant="bodySmall"
+              weight="semibold"
+              style={phraseHighlight(theme, categorical, index)}
+            >
               {phrase}
             </AppText>
           </AppText>
@@ -216,7 +225,7 @@ export function SmsBodyPreview({
   spans: readonly SmsTextSpan[];
   privateMode?: boolean;
 }) {
-  const { theme } = useTheme();
+  const { theme, categorical } = useTheme();
   if (privateMode) return <AppText variant="bodySmall">{copy.privateMessage}</AppText>;
 
   const phraseIndices = new Map(spans.map((span, index) => [span.start, index]));
@@ -228,7 +237,7 @@ export function SmsBodyPreview({
           variant="bodySmall"
           style={
             chunk.highlighted
-              ? phraseHighlight(theme, phraseIndices.get(chunk.start) ?? 0)
+              ? phraseHighlight(theme, categorical, phraseIndices.get(chunk.start) ?? 0)
               : undefined
           }
           weight={chunk.highlighted ? 'semibold' : 'regular'}

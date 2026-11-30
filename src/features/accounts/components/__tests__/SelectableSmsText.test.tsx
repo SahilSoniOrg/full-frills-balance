@@ -2,6 +2,8 @@ import { fireEvent, render } from '@testing-library/react-native';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { SelectableSmsText } from '../SelectableSmsText';
+import { getCategoricalColors, Opacity, ThemeIds } from '@/src/constants/design-tokens';
+import { blendColors } from '@/src/design-system/colorMath';
 import type { SmsTextSpan } from '@/src/services/journal/smsTextSpans';
 
 jest.mock('@/src/components/core', () => {
@@ -15,12 +17,18 @@ jest.mock('@/src/components/core', () => {
   };
 });
 
-jest.mock('@/src/hooks/use-theme', () => ({
-  useTheme: () => ({
-    theme: { surfaceSecondary: '#222222', error: '#EB5757' },
-    getVariantColors: () => ({ main: '#00aa88' }),
-  }),
-}));
+jest.mock('@/src/hooks/use-theme', () => {
+  const { getCategoricalColors, ThemeIds } = jest.requireActual(
+    '@/src/constants/design-tokens',
+  ) as typeof import('@/src/constants/design-tokens');
+  return {
+    useTheme: () => ({
+      theme: { surfaceSecondary: '#222222', error: '#EB5757' },
+      categorical: getCategoricalColors(ThemeIds.DEEP_SPACE, 'dark'),
+      getVariantColors: () => ({ main: '#00aa88' }),
+    }),
+  };
+});
 
 function ControlledSelectableText({ initialSpans = [] }: { initialSpans?: SmsTextSpan[] }) {
   const [spans, setSpans] = useState<SmsTextSpan[]>(initialSpans);
@@ -113,6 +121,11 @@ describe('SelectableSmsText', () => {
     );
     expect(new Set(fills.slice(0, 6)).size).toBe(6);
     expect(fills.slice(0, 6)).not.toContain(fills[6]);
+    // Phrases take the first six categorical colours in order; the seventh falls back to error.
+    const palette = getCategoricalColors(ThemeIds.DEEP_SPACE, 'dark');
+    const tint = (colour: string) => blendColors(colour, '#222222', Opacity.active);
+    expect(fills.slice(0, 6)).toEqual(palette.slice(0, 6).map(tint));
+    expect(fills[6]).toBe(tint('#EB5757'));
     expect(screen.getByText('7 / 6 phrases')).toBeTruthy();
     expect(screen.getByTestId('sms-phrase-limit-error').props.accessibilityRole).toBe('alert');
   });

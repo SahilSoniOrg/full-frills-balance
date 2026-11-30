@@ -169,6 +169,22 @@ function InkOnTintSwatch({ ink, tint }: { ink: ColorKey; tint: ColorKey }) {
   );
 }
 
+function CategoricalSwatches() {
+  const { categorical } = useTheme();
+  return (
+    <Inline gap="md" flexWrap="wrap">
+      {categorical.map((color, index) => (
+        <Stack key={color} gap="xs">
+          <ColoredDot color={color} size={Size.xl} />
+          <AppText variant="caption" color="secondary">
+            {index + 1}
+          </AppText>
+        </Stack>
+      ))}
+    </Inline>
+  );
+}
+
 export default function DesignPreviewScreen() {
   const systemColorScheme = useColorScheme();
   const { fontId: savedFontId } = useThemePrefs();
@@ -637,6 +653,9 @@ export default function DesignPreviewScreen() {
                   <InkOnTintSwatch key={pair.ink} ink={pair.ink} tint={pair.tint} />
                 ))}
               </Inline>
+
+              <AppText variant="subheading">Categorical series</AppText>
+              <CategoricalSwatches />
 
               <AppText variant="subheading">Elevation</AppText>
               <Inline gap="md" flexWrap="wrap">

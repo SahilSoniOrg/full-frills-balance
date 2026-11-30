@@ -22,7 +22,17 @@ jest.mock('@/src/hooks/useObservable', () => ({
     error: null,
   }),
 }));
-jest.mock('@/src/hooks/use-theme', () => ({ useTheme: () => ({ theme: {} }) }));
+jest.mock('@/src/hooks/use-theme', () => {
+  const { getCategoricalColors, ThemeIds } = jest.requireActual(
+    '@/src/constants/design-tokens',
+  ) as typeof import('@/src/constants/design-tokens');
+  return {
+    useTheme: () => ({
+      theme: {},
+      categorical: getCategoricalColors(ThemeIds.DEEP_SPACE, 'dark'),
+    }),
+  };
+});
 jest.mock('@/src/services/reactive/reactiveWorkplaceObserves', () => {
   const { of } = jest.requireActual('rxjs');
   return {
