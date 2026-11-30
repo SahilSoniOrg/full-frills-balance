@@ -135,11 +135,7 @@ export function PlannedPaymentListView({
   }
 
   if (isLoading && listData.groups.every(group => group.rows.length === 0)) {
-    return (
-      <View style={styles.loadingContainer}>
-        <LoadingView loading text={AppConfig.strings.common.loading} />
-      </View>
-    );
+    return <LoadingView loading text={AppConfig.strings.common.loading} />;
   }
 
   return (
@@ -301,7 +297,6 @@ export function PlannedPaymentListView({
 }
 
 const styles = StyleSheet.create({
-  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   listContent: {
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.sm,

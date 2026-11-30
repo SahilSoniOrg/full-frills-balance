@@ -4,7 +4,7 @@ import type { MissingRateQuote } from '@/src/services/reports-v2/types/result';
 import { showIncompleteFxDetails } from '@/src/services/currency/incompleteFxDetails';
 import { AppConfig, Layout, Spacing } from '@/src/constants';
 import { FlashList } from '@shopify/flash-list';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { BudgetItem } from '../types';
 import { BudgetCard } from './BudgetCard';
 import { BudgetListSummary } from './BudgetListSummary';
@@ -43,11 +43,7 @@ export function BudgetListView({
   }
 
   if (isLoading && items.length === 0) {
-    return (
-      <View style={styles.loadingContainer}>
-        <LoadingView loading={true} text={AppConfig.strings.common.loading} />
-      </View>
-    );
+    return <LoadingView loading={true} text={AppConfig.strings.common.loading} />;
   }
 
   return (
@@ -94,11 +90,6 @@ export function BudgetListView({
 }
 
 const styles = StyleSheet.create({
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
   listContent: {
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.sm,

@@ -3,6 +3,7 @@ import { SelectionPickerSheet } from '@/src/components/filters/SelectionPickerSh
 import { accountFormStrings as copy } from '@/src/constants/copy/domains/accountFormStrings';
 import { Opacity } from '@/src/constants/design-tokens';
 import { Box } from '@/src/design-system';
+import { getAccountTypeColorKey } from '@/src/design-system/accountPresentation';
 import {
   getAccountTypeDescription,
   getAccountTypeIcon,
@@ -38,7 +39,7 @@ export function AccountTypeSheet({
         ? CATEGORY_TYPES
         : ACCOUNT_TYPES;
     return types.map(type => {
-      const color = typeColor(type, theme);
+      const color = theme[getAccountTypeColorKey(type)];
       return {
         id: type,
         label: copy.typeNames[type],
@@ -75,19 +76,4 @@ export function AccountTypeSheet({
       closeTestID="account-type-close"
     />
   );
-}
-
-function typeColor(type: AccountType, theme: ReturnType<typeof useTheme>['theme']): string {
-  switch (type) {
-    case AccountType.ASSET:
-      return theme.asset;
-    case AccountType.LIABILITY:
-      return theme.liability;
-    case AccountType.EQUITY:
-      return theme.equity;
-    case AccountType.INCOME:
-      return theme.income;
-    case AccountType.EXPENSE:
-      return theme.expense;
-  }
 }
