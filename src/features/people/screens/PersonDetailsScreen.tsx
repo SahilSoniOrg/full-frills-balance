@@ -474,15 +474,22 @@ function PersonDetailsScreenContent() {
           summary={detail.balanceSummary}
           workplaceCurrency={vm.workplaceCurrency}
           closingResidual={vm.settledPreview.closingResidual}
-          closingLines={vm.settledPreview.plan?.lines.map(line => ({
-            accountName:
-              personAccountLabels.get(line.accountId)?.account ??
-              detail.linkedAccounts.find(link => link.account.id === line.accountId)?.account
-                .name ?? vm.settledPreview!.forgivenAccountName,
-            amount: line.amount,
-            currencyCode: line.currencyCode ?? vm.workplaceCurrency,
-            exchangeRate: line.exchangeRate,
-          }))}
+          repaymentAllocationCount={vm.settledPreview.plan?.repaymentAllocations.length ?? 0}
+          closingLines={vm.settledPreview.plan?.lines.flatMap(line => {
+            const account = detail.linkedAccounts.find(
+              link => link.account.id === line.accountId,
+            )?.account;
+            return account
+              ? [
+                  {
+                    accountName: personAccountLabels.get(line.accountId)?.account ?? account.name,
+                    amount: line.amount,
+                    currencyCode: line.currencyCode ?? vm.workplaceCurrency,
+                    exchangeRate: line.exchangeRate,
+                  },
+                ]
+              : [];
+          })}
           forgivenAccountName={vm.settledPreview.forgivenAccountName}
           forgivenAccountType={vm.settledPreview.forgivenAccountType}
           blockedReason={vm.settledPreview.blockedReason}

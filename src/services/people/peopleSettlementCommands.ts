@@ -27,10 +27,15 @@ import { currencyReadService } from '@/src/services/currency-read-service';
 import { preferences } from '@/src/services/preferences';
 import { JournalStatus } from '@/src/types/enums';
 import type { AccountId, JournalId, OpenItemId, PersonId, WorkplaceId } from '@/src/types/ids';
-import { asAccountId } from '@/src/types/ids';
+import { asAccountId, asSettlementAllocationId } from '@/src/types/ids';
 import type { JournalWriteLine } from '@/src/types/journalWrite';
 import { ensurePersonAccountInSession } from './peopleLifecycleCommands';
-import { asDomainItems, asDomainAllocations, repaymentCandidates } from './peopleReadService';
+import {
+  asDomainItems,
+  asDomainAllocations,
+  listAvailableRepayments,
+  repaymentCandidates,
+} from './peopleReadService';
 import { debtAccountRole, readPersonLedgerBalance } from './peopleLedgerReads';
 import {
   availableRepaymentMinorUnits,
@@ -77,12 +82,24 @@ export interface ExecuteWeAreSettledInput {
   expectedPlan?: {
     lines: readonly JournalWriteLine[];
     allocations: readonly { openItemId: string; amount: number }[];
+    repaymentAllocations: readonly {
+      openItemId: string;
+      accountId: string;
+      settlementJournalId: string;
+      amount: number;
+    }[];
   };
 }
 
 function settlementPlanKey(plan: {
   lines: readonly JournalWriteLine[];
   allocations: readonly { openItemId: string; amount: number }[];
+  repaymentAllocations: readonly {
+    openItemId: string;
+    accountId: string;
+    settlementJournalId: string;
+    amount: number;
+  }[];
 }): string {
   return JSON.stringify({
     lines: plan.lines
@@ -95,6 +112,9 @@ function settlementPlanKey(plan: {
       ])
       .sort(),
     allocations: plan.allocations.map(a => [a.openItemId, a.amount]).sort(),
+    repaymentAllocations: plan.repaymentAllocations
+      .map(a => [a.settlementJournalId, a.accountId, a.openItemId, a.amount])
+      .sort(),
   });
 }
 
@@ -146,7 +166,18 @@ async function readSettlementFacts(workplaceId: WorkplaceId, personId: PersonId)
         }),
       ),
   );
-  return { accounts, items: domainItems, activeAllocations, states, roles, precisionByCurrency };
+  const repayments = states.some(state => state.hasNegativeUnassignedRemainder)
+    ? await listAvailableRepayments(workplaceId, accounts, allocations, precisionByCurrency)
+    : [];
+  return {
+    accounts,
+    items: domainItems,
+    activeAllocations,
+    states,
+    roles,
+    precisionByCurrency,
+    repayments,
+  };
 }
 
 function buildClosingPlan(
@@ -154,10 +185,60 @@ function buildClosingPlan(
   workplaceCurrency: string,
   exchangeRateByCurrency: ReadonlyMap<string, number>,
 ) {
-  return planWeAreSettled({
+  const activeAllocations = [...facts.activeAllocations];
+  const repaymentAllocations: {
+    openItemId: OpenItemId;
+    accountId: AccountId;
+    settlementJournalId: JournalId;
+    amount: number;
+  }[] = [];
+  for (const state of facts.states) {
+    if (!state.hasNegativeUnassignedRemainder) continue;
+    const precision =
+      facts.precisionByCurrency.get(state.currencyCode) ?? getCurrencyPrecision(state.currencyCode);
+    let remaining = -toMinorUnits(state.unassignedBalance, precision);
+    for (const repayment of facts.repayments.filter(row => row.accountId === state.accountId)) {
+      if (remaining <= 0) break;
+      const amountMinor = Math.min(remaining, toMinorUnits(repayment.amount, precision));
+      const result = allocatePersonRepaymentMinorUnits({
+        amountMinor,
+        items: facts.items
+          .filter(item => item.accountId === state.accountId)
+          .map(item => ({
+            openItemId: item.id,
+            availableMinor: Math.max(
+              0,
+              toMinorUnits(openItemRemainder(item, activeAllocations, precision), precision),
+            ),
+            journalDate: item.journalDate ?? item.createdAt ?? 0,
+            createdAt: item.createdAt ?? 0,
+            id: item.id,
+          })),
+      });
+      for (const allocation of result.allocations) {
+        const amount = fromMinorUnits(allocation.amountMinor, precision);
+        repaymentAllocations.push({
+          openItemId: allocation.openItemId,
+          accountId: state.accountId,
+          settlementJournalId: repayment.journalId,
+          amount,
+        });
+        activeAllocations.push({
+          id: asSettlementAllocationId(`preview-${repaymentAllocations.length}`),
+          openItemId: allocation.openItemId,
+          journalId: repayment.journalId,
+          amount,
+          active: true,
+          kind: 'repayment',
+        });
+        remaining -= allocation.amountMinor;
+      }
+    }
+  }
+  const plan = planWeAreSettled({
     accounts: facts.states,
     items: facts.items,
-    activeAllocations: facts.activeAllocations,
+    activeAllocations,
     roles: facts.roles,
     precisionByCurrency: facts.precisionByCurrency,
     workplaceCurrency,
@@ -165,6 +246,7 @@ function buildClosingPlan(
     incomeAccountId: pendingIncomeId,
     exchangeRateByCurrency,
   });
+  return { ...plan, repaymentAllocations };
 }
 
 export async function previewPersonSettlement(
@@ -195,7 +277,10 @@ export async function previewPersonSettlement(
       closingResidual: residual?.amount ?? 0,
       forgivenAccountType:
         residual?.accountId === pendingIncomeId ? ('Income' as const) : ('Expense' as const),
-      blockedReason: plan.lines.length < 2 ? 'Nothing open to close' : undefined,
+      blockedReason:
+        plan.lines.length < 2 && plan.repaymentAllocations.length === 0
+          ? 'Nothing open to close'
+          : undefined,
     };
   } catch (error) {
     return {
@@ -203,7 +288,12 @@ export async function previewPersonSettlement(
       plan: undefined,
       closingResidual: 0,
       forgivenAccountType: 'Expense' as const,
-      blockedReason: error instanceof Error ? error.message : 'Cannot preview settlement',
+      blockedReason:
+        error instanceof Error && error.message === 'negative unassigned balance'
+          ? 'Some repayments could not be matched to open items. Review the entries before closing.'
+          : error instanceof Error
+            ? error.message
+            : 'Cannot preview settlement',
     };
   }
 }
@@ -617,8 +707,32 @@ export async function executeWeAreSettled(
       );
     }
 
-    if (plan.lines.length < 2) {
+    if (plan.lines.length < 2 && plan.repaymentAllocations.length === 0) {
       throw new Error('Nothing to settle for this person');
+    }
+
+    if (plan.repaymentAllocations.length > 0) {
+      await personWriteRepository.createSettlementAllocationsInSession(
+        session,
+        workplaceId,
+        plan.repaymentAllocations.map(allocation => ({
+          personId: input.personId,
+          openItemId: allocation.openItemId,
+          settlementJournalId: allocation.settlementJournalId,
+          accountId: allocation.accountId,
+          allocationKind: 'repayment' as const,
+          amount: allocation.amount,
+        })),
+      );
+    }
+
+    if (plan.lines.length < 2) {
+      const journal = await journalQueryRepository.find(
+        workplaceId,
+        plan.repaymentAllocations[0]!.settlementJournalId,
+      );
+      if (!journal) throw new Error('Repayment journal is no longer available');
+      return journal;
     }
 
     let resolvedExpenseId: AccountId | undefined;

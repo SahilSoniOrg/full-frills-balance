@@ -19,6 +19,7 @@ type Props = {
     currencyCode: string;
     exchangeRate?: number;
   }[];
+  repaymentAllocationCount?: number;
   visible: boolean;
   isConfirming?: boolean;
   personName: string;
@@ -38,6 +39,7 @@ export function WeAreSettledPreviewModal({
   isConfirming = false,
   personName,
   closingLines = [],
+  repaymentAllocationCount = 0,
   summary,
   workplaceCurrency,
   closingResidual,
@@ -106,26 +108,36 @@ export function WeAreSettledPreviewModal({
           </Inline>
         ) : null}
 
-        <ListGroup header="CLOSING ADJUSTMENT">
-          {closingLines.map((line, index) => (
-            <ListRow
-              key={`${line.accountName}-${index}`}
-              title={line.accountName}
-              subtitle={`${formatAmount(line.amount, line.currencyCode)}${line.exchangeRate ? ` · Rate ${line.exchangeRate}` : ''}`}
-            />
-          ))}
-          <ListRow
-            leading={
-              <IconTile
-                icon={forgivenAccountType === 'Income' ? Icon.ArrowUp : Icon.ArrowDown}
-                tint={forgivenAccountType === 'Income' ? 'income' : 'expense'}
+        {repaymentAllocationCount > 0 ? (
+          <AppText variant="caption" color="secondary">
+            Existing repayments will be applied to outstanding items before closing balances.
+          </AppText>
+        ) : null}
+
+        {!blockedReason && closingLines.length > 0 ? (
+          <ListGroup header="CLOSING ADJUSTMENT">
+            {closingLines.map((line, index) => (
+              <ListRow
+                key={`${line.accountName}-${index}`}
+                title={line.accountName}
+                subtitle={`${formatAmount(line.amount, line.currencyCode)}${line.exchangeRate ? ` · Rate ${line.exchangeRate}` : ''}`}
               />
-            }
-            title={`Closing residual (${workplaceCurrency})`}
-            subtitle={`${formatAmount(closingResidual, workplaceCurrency)} forgiven to ${forgivenAccountName} (${forgivenAccountType})`}
-            wrap
-          />
-        </ListGroup>
+            ))}
+            {closingResidual > 0 ? (
+              <ListRow
+                leading={
+                  <IconTile
+                    icon={forgivenAccountType === 'Income' ? Icon.ArrowUp : Icon.ArrowDown}
+                    tint={forgivenAccountType === 'Income' ? 'income' : 'expense'}
+                  />
+                }
+                title={`Closing residual (${workplaceCurrency})`}
+                subtitle={`${formatAmount(closingResidual, workplaceCurrency)} written off to ${forgivenAccountName}`}
+                wrap
+              />
+            ) : null}
+          </ListGroup>
+        ) : null}
 
         {blockedReason ? (
           <View accessibilityRole="alert">

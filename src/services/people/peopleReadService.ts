@@ -196,7 +196,7 @@ function projectPerson(
   return { linkedAccounts, openItems, balanceSummary };
 }
 
-async function listAvailableRepayments(
+export async function listAvailableRepayments(
   workplaceId: WorkplaceId,
   accounts: readonly Account[],
   allocations: Awaited<ReturnType<typeof personQueryRepository.listSettlementAllocations>>,
