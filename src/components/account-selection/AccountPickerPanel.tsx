@@ -168,24 +168,21 @@ export function AccountPickerPanel({
     id: AccountId;
     version: number;
   } | null>(null);
+  const committedPersonAccount = useRef<typeof pendingPersonAccount>(null);
   useEffect(() => {
     selectionVersion.current += 1;
     return () => {
       selectionVersion.current += 1;
+      resolvingPerson.current = false;
     };
   }, [activeSide, expansionPosition, personAccountRole, workplace?.workplaceId]);
 
   useEffect(() => {
-    if (!pendingPersonAccount) return;
-    if (pendingPersonAccount.version !== selectionVersion.current) {
-      resolvingPerson.current = false;
-      setPendingPersonAccount(null);
-      return;
-    }
+    if (!pendingPersonAccount || pendingPersonAccount === committedPersonAccount.current) return;
+    if (pendingPersonAccount.version !== selectionVersion.current) return;
     if (!accounts.some(item => item.id === pendingPersonAccount.id)) return;
+    committedPersonAccount.current = pendingPersonAccount;
     resolvingPerson.current = false;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setPendingPersonAccount(null);
     commitSelect(pendingPersonAccount.id);
   }, [
     accounts,
@@ -225,12 +222,10 @@ export function AccountPickerPanel({
         );
         if (version === selectionVersion.current) {
           setPendingPersonAccount({ id: selected.id, version });
-        } else {
-          resolvingPerson.current = false;
         }
       } catch (error) {
-        resolvingPerson.current = false;
         if (version === selectionVersion.current) {
+          resolvingPerson.current = false;
           showErrorAlert(error instanceof Error ? error.message : 'Could not select this person.');
         }
       }

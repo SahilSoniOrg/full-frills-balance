@@ -313,9 +313,13 @@ describe('People screens', () => {
 
   it('flags a balance below zero and hides repayments with no open items', async () => {
     mockParams = { personId: mockPersonAri.id };
-    const getPersonDetail = jest.spyOn(peopleReadService, 'getPersonDetail');
-    const detail = await getPersonDetail(mockWorkplaceId, mockPersonAri.id, 'INR');
+    const detail = await peopleReadService.getPersonDetail(
+      mockWorkplaceId,
+      mockPersonAri.id,
+      'INR',
+    );
     if (!detail) throw new Error('Expected a person detail fixture');
+    const getPersonDetail = jest.spyOn(peopleReadService, 'getPersonDetail');
     getPersonDetail.mockResolvedValue({
       ...detail,
       linkedAccounts: detail.linkedAccounts.map(linked => ({
