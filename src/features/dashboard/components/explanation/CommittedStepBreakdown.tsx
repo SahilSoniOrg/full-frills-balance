@@ -1,10 +1,11 @@
-import { Icon, AppIcon, AppText, PressScaleTouchable } from '@/src/components/core';
-import { Opacity, Size, Spacing } from '@/src/constants';
+import { Icon, AppText } from '@/src/components/core';
+import { Spacing } from '@/src/constants';
 import { useDashboardFeatureActions } from '@/src/features/dashboard/hooks/useDashboardFeatureActions';
 import { SafeToSpendViewModel } from '@/src/features/dashboard/types/SafeToSpendViewModel';
 import { useTheme } from '@/src/hooks/use-theme';
 import { StyleSheet, View } from 'react-native';
 import { signPrefix } from '@/src/domain/accounting/presentationPolicy';
+import { BreakdownDetailRow } from './BreakdownDetailRow';
 
 interface CommittedStepBreakdownProps {
   committed: SafeToSpendViewModel['committed'];
@@ -55,49 +56,35 @@ export const CommittedStepBreakdown = ({
                       : 'Transfer';
 
                 return (
-                  <PressScaleTouchable
+                  <BreakdownDetailRow
                     key={di}
-                    style={styles.detailRow}
-                    onPress={() => {
-                      if (det.type === 'PLANNED_PAYMENT') {
-                        openPlannedPayment(det.id, 'committed_breakdown');
-                      }
-                    }}
-                    disabled={det.type !== 'PLANNED_PAYMENT'}
-                    activeOpacity={Opacity.heavy}
-                  >
-                    <View style={styles.detailContent}>
-                      <AppText variant="caption" weight="bold">
-                        {det.name}
+                    layout="committed"
+                    title={det.name}
+                    metadata={
+                      det.dayOffset !== undefined
+                        ? `Day ${det.dayOffset} • ${detailTypeLabel}`
+                        : detailTypeLabel
+                    }
+                    icon={
+                      det.type === 'BUDGET'
+                        ? Icon.PieChart
+                        : det.type === 'PLANNED_PAYMENT'
+                          ? Icon.Calendar
+                          : Icon.Refresh
+                    }
+                    iconColor={theme.textSecondary}
+                    statusLabel={isPostIncome ? `• ${labels.waitingForIncome}` : undefined}
+                    onPress={
+                      det.type === 'PLANNED_PAYMENT'
+                        ? () => openPlannedPayment(det.id, 'committed_breakdown')
+                        : undefined
+                    }
+                    amount={
+                      <AppText variant="caption" color="secondary" tabular>
+                        {formatSts(det.amount, currencyCode)}
                       </AppText>
-                      <View style={styles.badgeRow}>
-                        <AppIcon
-                          name={
-                            det.type === 'BUDGET'
-                              ? Icon.PieChart
-                              : det.type === 'PLANNED_PAYMENT'
-                                ? Icon.Calendar
-                                : Icon.Refresh
-                          }
-                          size={Size.xxs}
-                          color={theme.textSecondary}
-                        />
-                        <AppText variant="caption" color="secondary">
-                          {det.dayOffset !== undefined
-                            ? `Day ${det.dayOffset} • ${detailTypeLabel}`
-                            : detailTypeLabel}
-                        </AppText>
-                        {isPostIncome && (
-                          <AppText variant="caption" color="success">
-                            • {labels.waitingForIncome}
-                          </AppText>
-                        )}
-                      </View>
-                    </View>
-                    <AppText variant="caption" color="secondary" tabular>
-                      {formatSts(det.amount, currencyCode)}
-                    </AppText>
-                  </PressScaleTouchable>
+                    }
+                  />
                 );
               })}
           </View>
@@ -122,21 +109,5 @@ const styles = StyleSheet.create({
   detailsList: {
     gap: Spacing.sm,
     paddingLeft: Spacing.sm,
-  },
-  detailRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: Spacing.sm,
-  },
-  detailContent: {
-    flex: 1,
-    gap: Spacing.xs,
-  },
-  badgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: Spacing.xs,
   },
 });
