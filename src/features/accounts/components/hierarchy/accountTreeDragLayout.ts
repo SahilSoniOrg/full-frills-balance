@@ -1,11 +1,10 @@
-import { Spacing, Typography } from '@/src/constants';
+import { Size } from '@/src/constants';
 import type { AccountId } from '@/src/types/ids';
 import type { FlattenedAccountTreeRow } from '@/src/services/accounts/accountTreeProjection';
 import type { AccountTreeDropKind } from '@/src/services/accounts/accountTreeTargets';
 
 export const ACCOUNT_TREE_ROW_MIN_HEIGHT = 56;
-export const ACCOUNT_TREE_SECTION_HEADER_HEIGHT =
-  Spacing.lg + Math.round(Typography.sizes.xs * Typography.lineHeights.tight) + Spacing.sm;
+export const ACCOUNT_TREE_SECTION_HEADER_HEIGHT = Size.touchTarget;
 
 export interface AccountTreeVisualHover {
   hoveredAccountId: AccountId;

@@ -238,7 +238,7 @@ export function SelectableGrid({
       keyExtractor={(row: SelectableItem[]) => row.map(item => item.id).join('-')}
       renderSectionHeader={({ section }) => (
         <Box paddingTop="md" paddingBottom="xs" background="background">
-          <ListSectionHeader title={section.title} showChevron={false} />
+          <ListSectionHeader title={section.title} />
         </Box>
       )}
     />

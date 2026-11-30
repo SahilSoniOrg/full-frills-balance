@@ -92,6 +92,7 @@ export const accountMatcherStrings = {
   noMatchers: 'No matchers have been added.',
   noPendingProposals: 'No pending suggestions.',
   pendingProposals: 'Suggestions',
+  proposalCount: (count: number) => (count === 1 ? '1 suggestion' : `${count} suggestions`),
   suppressedProposals: 'Dismissed suggestions',
   proposalEvidence: (messages: number, journals: number) =>
     `${messages} linked message${messages === 1 ? '' : 's'} · ${journals} journal${journals === 1 ? '' : 's'}`,

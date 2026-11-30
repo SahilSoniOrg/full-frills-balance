@@ -10,7 +10,6 @@ const ALLOWED = new Set([
   'components/core/ListRow.tsx',
   'components/filters/DateRangeTrigger.tsx',
   'components/filters/CustomDateTimePicker/DateView.tsx',
-  'components/journal/JournalDayHeader.tsx',
   'components/shared/PeriodStepper.tsx',
   'components/shared/ListSectionHeader.tsx',
   'components/forms/schedule/ScheduleField.tsx',

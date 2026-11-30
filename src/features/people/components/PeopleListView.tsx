@@ -5,6 +5,7 @@ import {
   metricListSectionHeaderStyles,
 } from '@/src/components/shared/MetricListBody';
 import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
+import { AppConfig } from '@/src/constants';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { useCallback, useMemo } from 'react';
 import type { PeopleListEntry } from '../hooks/usePeopleListViewModel';
@@ -72,7 +73,7 @@ export function PeopleListView({
         return (
           <ListSectionHeader
             title="People"
-            count={item.count}
+            subtitle={AppConfig.strings.common.personCount(item.count)}
             style={[metricListSectionHeaderStyles.container, metricListSectionHeaderStyles.first]}
           />
         );

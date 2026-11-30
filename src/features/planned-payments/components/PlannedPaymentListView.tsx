@@ -184,7 +184,6 @@ export function PlannedPaymentListView({
             <ListSectionHeader
               title={title}
               style={styles.sectionHeading}
-              showChevron={false}
               leading={
                 group.key === 'overdue' ? (
                   <AppIcon name={Icon.Alert} size={Size.iconXs} color="textSecondary" />

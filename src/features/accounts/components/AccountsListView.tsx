@@ -70,14 +70,6 @@ export function AccountsListView({
   const rows = useMemo(() => buildAccountListRows(sections), [sections]);
   const keyExtractor = useCallback((item: AccountListRow) => item.key, []);
 
-  const handleToggleSection = useCallback(
-    (title: string) => {
-      // LayoutAnimation requires disabling recycling, recreating cards on every toggle.
-      onToggleSection(title);
-    },
-    [onToggleSection],
-  );
-
   const renderItem = useCallback(
     ({ item, section }: { item: AccountCardViewModel; section: AccountSectionViewModel }) => {
       if (section.isCollapsed) return null;
@@ -137,10 +129,15 @@ export function AccountsListView({
 
       return (
         <ListSectionHeader
+          size="lg"
           title={section.title}
-          count={section.count}
+          subtitle={
+            activeTab === 'categories'
+              ? AppConfig.strings.accounts.categoryCount(section.count)
+              : AppConfig.strings.accounts.accountCount(section.count)
+          }
           expanded={!section.isCollapsed}
-          onToggle={() => handleToggleSection(section.title)}
+          onToggle={() => onToggleSection(section.title)}
           onLongPress={() => {
             Keyboard.dismiss();
             onToggleSectionSelect(sectionAccountIds);
@@ -153,6 +150,7 @@ export function AccountsListView({
           ]}
           testID={`section-control-${section.title.toLowerCase()}`}
           trailing={selectionTrailing}
+          hideChevron={selectionTrailing != null}
           amount={
             <MoneyText
               amount={section.total}
@@ -167,9 +165,10 @@ export function AccountsListView({
       );
     },
     [
+      activeTab,
       currencyCode,
-      handleToggleSection,
       isSelectionModeActive,
+      onToggleSection,
       onToggleSectionSelect,
       selectedAccountIds,
     ],

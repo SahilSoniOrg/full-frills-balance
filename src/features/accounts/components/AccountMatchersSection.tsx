@@ -190,8 +190,7 @@ export function AccountMatchersSectionView({
         <View style={styles.suggestions}>
           <ListSectionHeader
             title={copy.pendingProposals}
-            count={proposals.length}
-            showChevron={false}
+            subtitle={copy.proposalCount(proposals.length)}
             style={styles.subheader}
             testID="account-matcher-proposals-title"
           />

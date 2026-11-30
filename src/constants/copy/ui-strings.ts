@@ -43,6 +43,7 @@ export const UI_STRINGS = {
     },
   },
   common: {
+    personCount: (count: number) => (count === 1 ? '1 person' : `${count} people`),
     listLoadError: 'Could not load entries',
     listLoadErrorSubtitle: 'Try again to reload this list.',
     retry: 'Retry',
@@ -909,6 +910,8 @@ export const UI_STRINGS = {
     emptySubtitle: 'Create your first account to get started.',
     emptyCategoriesTitle: 'No categories yet',
     emptyCategoriesSubtitle: 'Create your first category to get started.',
+    accountCount: (count: number) => (count === 1 ? '1 account' : `${count} accounts`),
+    categoryCount: (count: number) => (count === 1 ? '1 category' : `${count} categories`),
     types: {
       asset: 'Asset',
       liability: 'Liability',

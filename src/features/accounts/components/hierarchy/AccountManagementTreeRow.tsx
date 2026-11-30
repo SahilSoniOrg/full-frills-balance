@@ -265,7 +265,8 @@ export function AccountManagementTreeRow({
     <View onLayout={recordLayout}>
       {row.sectionLabel && row.accountType && (
         <ListSectionHeader
-          variant="compact"
+          size="sm"
+          pressFeedback={false}
           title={row.sectionLabel}
           expanded={!row.isSectionCollapsed}
           onToggle={() => onToggleTypeSection(row.accountType!)}

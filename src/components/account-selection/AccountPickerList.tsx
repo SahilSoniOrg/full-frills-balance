@@ -277,6 +277,10 @@ export function AccountPickerList(props: AccountPickerListProps) {
   const renderSectionHeader = useCallback(
     ({ section }: { section: DisplaySection }) => {
       const { title, accountCount, type, key } = section;
+      const subtitle =
+        key === 'people'
+          ? AppConfig.strings.common.personCount(accountCount)
+          : AppConfig.strings.accounts.accountCount(accountCount);
       const isCollapsed = collapsedSections.has(key) && !isSearchMode;
       const createAction =
         onCreateRequest && !isSearchMode ? (
@@ -297,14 +301,14 @@ export function AccountPickerList(props: AccountPickerListProps) {
 
       return (
         <ListSectionHeader
+          size="sm"
           title={title}
-          count={accountCount}
+          subtitle={subtitle}
           expanded={!isCollapsed}
           onToggle={() => toggleSection(key)}
           leading={<ColoredDot color={accountSectionDotColor(section, theme)} rounded={false} />}
-          showChevron={!isSearchMode}
-          actions={createAction}
-          accessibilityLabel={`${title}, ${accountCount} accounts`}
+          hideChevron={isSearchMode}
+          trailing={createAction}
           accessibilityHint={isCollapsed ? 'Expand section' : 'Collapse section'}
           style={[styles.sectionHeader, { backgroundColor: theme.background }]}
         />
@@ -483,7 +487,7 @@ const styles = StyleSheet.create({
   },
   list: { flex: 1, minHeight: 0, width: '100%' },
   listContent: { flexGrow: 1, paddingBottom: Spacing.xl },
-  sectionHeader: { paddingVertical: Spacing.sm, paddingHorizontal: Spacing.lg },
+  sectionHeader: { paddingHorizontal: Spacing.lg },
   footer: {
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.md,

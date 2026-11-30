@@ -1,6 +1,7 @@
 import { AccountPickerPill } from './AccountPickerList';
 import { ColoredDot } from '@/src/components/core/ColoredDot';
 import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
+import { AppConfig } from '@/src/constants';
 import { NewPersonActionPill } from './NewPersonActionPill';
 import { AppIcon, AppText, Icon, PressScaleTouchable } from '@/src/components/core';
 import {
@@ -45,6 +46,10 @@ export function AccountPickerSection({
 }) {
   const { theme } = useTheme();
   const count = section.data.length + peopleWithoutEligibleAccounts.length;
+  const subtitle =
+    section.key === 'people'
+      ? AppConfig.strings.common.personCount(count)
+      : AppConfig.strings.accounts.accountCount(count);
   return (
     <View
       style={[
@@ -56,16 +61,18 @@ export function AccountPickerSection({
       ]}
     >
       <ListSectionHeader
+        size="sm"
         title={section.title}
-        count={count}
+        subtitle={subtitle}
         expanded={!collapsed}
         onToggle={() => toggleSection(section.key)}
         leading={<ColoredDot color={accountSectionDotColor(section, theme)} rounded={false} />}
-        actions={
-          onCreatePersonRequest ? <NewPersonActionPill onPress={onCreatePersonRequest} /> : undefined
+        trailing={
+          onCreatePersonRequest ? (
+            <NewPersonActionPill onPress={onCreatePersonRequest} />
+          ) : undefined
         }
         style={styles.sectionTouchable}
-        accessibilityLabel={`${section.title}, ${count} ${section.key === 'people' ? 'people' : 'accounts'}, ${collapsed ? 'collapsed' : 'expanded'}`}
         accessibilityHint={collapsed ? 'Expand section' : 'Collapse section'}
       />
       {children}
@@ -89,7 +96,10 @@ function PersonPickerPills({
           accessibilityRole="button"
           accessibilityLabel={person.personName}
           onPress={() => onSelectPerson(person)}
-          surfaceStyle={[styles.personPill, { borderColor: withOpacity(theme.transfer, Opacity.muted) }]}
+          surfaceStyle={[
+            styles.personPill,
+            { borderColor: withOpacity(theme.transfer, Opacity.muted) },
+          ]}
           testID={`account-picker-person-${person.personId}`}
         >
           <AppIcon name={Icon.User} size={Size.iconXs} color={theme.transfer} />
@@ -186,15 +196,21 @@ export function AccountPickerRecycledList({
           index={item.sectionIndex}
           collapsed={item.collapsed}
           toggleSection={toggleSection}
-          onCreatePersonRequest={
-            item.section.key === 'people' ? onCreatePersonRequest : undefined
-          }
+          onCreatePersonRequest={item.section.key === 'people' ? onCreatePersonRequest : undefined}
           peopleWithoutEligibleAccounts={
             item.section.key === 'people' ? peopleWithoutEligibleAccounts : undefined
           }
         />
       ),
-    [onSelect, selectedAccountId, toggleSection, peopleGroups, onCreatePersonRequest, peopleWithoutEligibleAccounts, onSelectPerson],
+    [
+      onSelect,
+      selectedAccountId,
+      toggleSection,
+      peopleGroups,
+      onCreatePersonRequest,
+      peopleWithoutEligibleAccounts,
+      onSelectPerson,
+    ],
   );
 
   return (
