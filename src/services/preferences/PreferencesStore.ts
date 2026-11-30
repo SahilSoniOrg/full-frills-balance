@@ -1,4 +1,4 @@
-import { FontIds, ThemeIds } from '@/src/constants/design-tokens';
+import { FontIds, isThemeId } from '@/src/constants/design-tokens';
 import { ShareFormat } from '@/src/types/sharing';
 import { logger } from '@/src/services/observability/logger';
 import { BehaviorSubject, Observable } from 'rxjs';
@@ -93,7 +93,7 @@ export class PreferencesStore {
     ) {
       delete sanitized.hourCyclePreference;
     }
-    if (sanitized.themeId && !Object.values(ThemeIds).includes(sanitized.themeId)) {
+    if (sanitized.themeId && !isThemeId(sanitized.themeId)) {
       delete sanitized.themeId;
     }
     if (sanitized.fontId && !Object.values(FontIds).includes(sanitized.fontId)) {

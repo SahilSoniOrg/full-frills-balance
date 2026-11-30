@@ -4,6 +4,8 @@ import {
   getElevationStyle,
   OpacityKey,
   RadiusKey,
+  Shape,
+  Spacing,
   SpacingKey,
 } from '@/src/constants/design-tokens';
 import { useTheme } from '@/src/hooks/use-theme';
@@ -151,31 +153,39 @@ const BoxInner = forwardRef<View, BoxProps>((initialProps, ref) => {
 
   const { children, ...finalRestProps } = restProps;
 
-  const { theme } = useTheme();
+  const { theme, shape, spacing, getElevationStyle: resolveElevation } = useTheme();
+  const radiusScale = shape?.radius ?? Shape.radius;
+  const spacingScale = spacing ?? Spacing;
 
   const boxStyles = useMemo(() => {
     const resolvedStyles: ViewStyle = {
-      padding: resolvePaddingSpacing(padding),
-      paddingHorizontal: resolvePaddingSpacing(paddingHorizontal),
-      paddingVertical: resolvePaddingSpacing(paddingVertical),
-      paddingTop: resolvePaddingSpacing(paddingTop),
-      paddingRight: resolvePaddingSpacing(paddingRight),
-      paddingBottom: resolvePaddingSpacing(paddingBottom),
-      paddingLeft: resolvePaddingSpacing(paddingLeft),
+      padding: resolvePaddingSpacing(padding, spacingScale),
+      paddingHorizontal: resolvePaddingSpacing(paddingHorizontal, spacingScale),
+      paddingVertical: resolvePaddingSpacing(paddingVertical, spacingScale),
+      paddingTop: resolvePaddingSpacing(paddingTop, spacingScale),
+      paddingRight: resolvePaddingSpacing(paddingRight, spacingScale),
+      paddingBottom: resolvePaddingSpacing(paddingBottom, spacingScale),
+      paddingLeft: resolvePaddingSpacing(paddingLeft, spacingScale),
 
-      margin: resolveMarginSpacing(margin) as ViewStyle['margin'],
-      marginHorizontal: resolveMarginSpacing(marginHorizontal) as ViewStyle['marginHorizontal'],
-      marginVertical: resolveMarginSpacing(marginVertical) as ViewStyle['marginVertical'],
-      marginTop: resolveMarginSpacing(marginTop) as ViewStyle['marginTop'],
-      marginRight: resolveMarginSpacing(marginRight) as ViewStyle['marginRight'],
-      marginBottom: resolveMarginSpacing(marginBottom) as ViewStyle['marginBottom'],
-      marginLeft: resolveMarginSpacing(marginLeft) as ViewStyle['marginLeft'],
+      margin: resolveMarginSpacing(margin, spacingScale) as ViewStyle['margin'],
+      marginHorizontal: resolveMarginSpacing(
+        marginHorizontal,
+        spacingScale,
+      ) as ViewStyle['marginHorizontal'],
+      marginVertical: resolveMarginSpacing(
+        marginVertical,
+        spacingScale,
+      ) as ViewStyle['marginVertical'],
+      marginTop: resolveMarginSpacing(marginTop, spacingScale) as ViewStyle['marginTop'],
+      marginRight: resolveMarginSpacing(marginRight, spacingScale) as ViewStyle['marginRight'],
+      marginBottom: resolveMarginSpacing(marginBottom, spacingScale) as ViewStyle['marginBottom'],
+      marginLeft: resolveMarginSpacing(marginLeft, spacingScale) as ViewStyle['marginLeft'],
 
-      borderRadius: resolveRadius(borderRadius),
-      borderTopLeftRadius: resolveRadius(borderTopLeftRadius),
-      borderTopRightRadius: resolveRadius(borderTopRightRadius),
-      borderBottomLeftRadius: resolveRadius(borderBottomLeftRadius),
-      borderBottomRightRadius: resolveRadius(borderBottomRightRadius),
+      borderRadius: resolveRadius(borderRadius, radiusScale),
+      borderTopLeftRadius: resolveRadius(borderTopLeftRadius, radiusScale),
+      borderTopRightRadius: resolveRadius(borderTopRightRadius, radiusScale),
+      borderBottomLeftRadius: resolveRadius(borderBottomLeftRadius, radiusScale),
+      borderBottomRightRadius: resolveRadius(borderBottomRightRadius, radiusScale),
 
       backgroundColor: unsafe_backgroundRaw
         ? resolveThemeColor(theme, unsafe_backgroundRaw, backgroundOpacity)
@@ -189,7 +199,7 @@ const BoxInner = forwardRef<View, BoxProps>((initialProps, ref) => {
       flexGrow,
       flexShrink,
       flexBasis,
-      gap: resolvePaddingSpacing(gap),
+      gap: resolvePaddingSpacing(gap, spacingScale),
       alignSelf,
 
       width,
@@ -217,13 +227,18 @@ const BoxInner = forwardRef<View, BoxProps>((initialProps, ref) => {
     };
 
     if (shadow && shadow !== 'none') {
-      const elevationStyle = getElevationStyle(theme, shadow as ElevationKey);
+      const elevationStyle = resolveElevation
+        ? resolveElevation(shadow as ElevationKey)
+        : getElevationStyle(theme, shadow as ElevationKey);
       Object.assign(resolvedStyles, elevationStyle);
     }
 
     return resolvedStyles;
   }, [
     theme,
+    radiusScale,
+    spacingScale,
+    resolveElevation,
     padding,
     paddingHorizontal,
     paddingVertical,

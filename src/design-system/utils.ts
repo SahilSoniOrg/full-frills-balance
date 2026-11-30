@@ -2,9 +2,11 @@ import {
   Opacity,
   OpacityKey,
   RadiusKey,
+  type RadiusScale,
   Shape,
   Spacing,
   SpacingKey,
+  type SpacingScale,
   Theme,
 } from '@/src/constants/design-tokens';
 import { withOpacity } from '@/src/design-system/colorMath';
@@ -14,10 +16,13 @@ import { type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 /**
  * Common spacing resolver (Padding cannot be 'auto' in semantics)
  */
-export function resolvePaddingSpacing(value: SpacingKey | number | undefined): number | undefined {
+export function resolvePaddingSpacing(
+  value: SpacingKey | number | undefined,
+  scale: SpacingScale = Spacing,
+): number | undefined {
   if (value === undefined) return undefined;
   if (typeof value === 'number') return value;
-  return Spacing[value as SpacingKey];
+  return scale[value as SpacingKey];
 }
 
 /**
@@ -25,17 +30,21 @@ export function resolvePaddingSpacing(value: SpacingKey | number | undefined): n
  */
 export function resolveMarginSpacing(
   value: SpacingKey | number | 'auto' | undefined,
+  scale: SpacingScale = Spacing,
 ): number | string | undefined {
   if (value === undefined) return undefined;
   if (value === 'auto') return 'auto';
   if (typeof value === 'number') return value;
-  return Spacing[value as SpacingKey];
+  return scale[value as SpacingKey];
 }
 
-export function resolveRadius(value: RadiusKey | number | undefined): number | undefined {
+export function resolveRadius(
+  value: RadiusKey | number | undefined,
+  scale: RadiusScale = Shape.radius,
+): number | undefined {
   if (value === undefined) return undefined;
   if (typeof value === 'number') return value;
-  return Shape.radius[value];
+  return scale[value];
 }
 
 export function resolveThemeColor(

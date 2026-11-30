@@ -83,9 +83,25 @@ describe.each(THEME_MODES)('%s %s contrast', (themeId, mode) => {
     });
   }
 
-  it('keeps surface distinct from background', () => {
+  it('keeps surface roles distinct from background', () => {
     expect(theme.surface).not.toBe(theme.background);
+    expect(theme.surfaceSecondary).not.toBe(theme.surface);
+    expect(theme.surfaceSecondary).not.toBe(theme.background);
   });
+
+  if (mode === 'dark') {
+    it('keeps dark surface elevation ladder rising in luminance', () => {
+      expect(getLuminance(theme.background)).toBeLessThan(getLuminance(theme.surface));
+      expect(getLuminance(theme.surface)).toBeLessThan(getLuminance(theme.surfaceMuted));
+      expect(getLuminance(theme.surfaceMuted)).toBeLessThan(getLuminance(theme.surfaceInset));
+      expect(getLuminance(theme.surfaceInset)).toBeLessThan(getLuminance(theme.surfaceSecondary));
+    });
+
+    it('keeps dark border above elevated surfaceSecondary', () => {
+      expect(theme.border).not.toBe(theme.surfaceSecondary);
+      expect(getLuminance(theme.border)).toBeGreaterThan(getLuminance(theme.surfaceSecondary));
+    });
+  }
 
   it('keeps border contrast monotonically increasing through borderStrong', () => {
     const subtleRatio = ratio(theme.borderSubtle, theme.surface);

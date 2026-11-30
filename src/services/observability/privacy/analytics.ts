@@ -1,5 +1,5 @@
 import { COMMON_CURRENCIES } from '@/src/constants/currency-definitions';
-import { FontIds, ThemeIds } from '@/src/constants/design-tokens';
+import { FontIds, getThemeCatalog } from '@/src/constants/design-tokens';
 import { sanitizeScreenName } from './routes';
 import {
   FEATURE_EVENT_CATALOG,
@@ -160,7 +160,7 @@ const PAYMENT_INTERVALS = new Set(Object.values(PlannedPaymentInterval));
 
 const PAYMENT_STATUSES = new Set(Object.values(PlannedPaymentStatus));
 
-const THEME_IDS = new Set(Object.values(ThemeIds));
+const THEME_IDS = new Set(getThemeCatalog().map(entry => entry.id));
 
 const FONT_IDS = new Set(Object.values(FontIds));
 

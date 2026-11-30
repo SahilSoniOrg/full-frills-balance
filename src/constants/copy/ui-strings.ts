@@ -4,6 +4,7 @@ import { journalDetailsStrings } from './domains/journalDetailsStrings';
 import { budgetDetailRedesignStrings } from './domains/budgetDetailRedesignStrings';
 import { plannedListRedesignStrings } from './domains/plannedListRedesignStrings';
 import { plannedDetailRedesignStrings } from './domains/plannedDetailRedesignStrings';
+import { ThemeIds, type ThemeId } from '@/src/constants/design-tokens';
 import type { AuditEntityType } from '@/src/types/enums';
 
 export const UI_STRINGS = {
@@ -583,22 +584,24 @@ export const UI_STRINGS = {
       hourCycleHintSystem24: 'System(24 hour)',
       hourCycleHint12: '12 Hour',
       hourCycleHint24: '24 Hour',
-      deepSpace: {
-        label: 'Deep Space',
-        desc: 'Mint on obsidian, calm authority',
-      },
-      ivy: {
-        label: 'Ivy',
-        desc: 'White with purple, clean precision',
-      },
-      editorial: {
-        label: 'Editorial',
-        desc: 'Slate, warm, professional',
-      },
-      goldObsidian: {
-        label: 'Gold Obsidian',
-        desc: 'Gold on obsidian, warm elegance',
-      },
+      themes: {
+        [ThemeIds.DEEP_SPACE]: {
+          label: 'Deep Space',
+          desc: 'Mint on obsidian, calm authority',
+        },
+        [ThemeIds.GOLD_OBSIDIAN]: {
+          label: 'Gold Obsidian',
+          desc: 'Gold on obsidian, warm elegance',
+        },
+        [ThemeIds.IVY]: {
+          label: 'Ivy',
+          desc: 'White with purple, clean precision',
+        },
+        [ThemeIds.EDITORIAL]: {
+          label: 'Editorial',
+          desc: 'Slate, warm, professional',
+        },
+      } satisfies Record<ThemeId, { label: string; desc: string }>,
       serifSans: {
         label: 'Serif & Sans',
         desc: 'Elegant serif with clean sans',

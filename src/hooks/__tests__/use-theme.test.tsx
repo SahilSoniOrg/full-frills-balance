@@ -1,4 +1,4 @@
-import { ThemeIds, ThemeSchemes } from '@/src/constants/design-tokens';
+import { Shape, Spacing, ThemeIds, ThemeSchemes } from '@/src/constants/design-tokens';
 import { ResolvedThemeProvider } from '@/src/contexts/ThemeContext';
 import { ThemeOverride } from '@/src/contexts/UIContext';
 import { useTheme } from '@/src/hooks/use-theme';
@@ -66,7 +66,28 @@ describe('useTheme', () => {
     provided.rerender({});
     expect(provided.result.current).toBe(firstProvided);
     expect(provided.result.current.tokens).toBe(firstProvided.tokens);
+    expect(provided.result.current.shape).toBe(firstProvided.shape);
+    expect(provided.result.current.spacing).toBe(firstProvided.spacing);
+    expect(provided.result.current.elevation).toBe(firstProvided.elevation);
+    expect(provided.result.current.getElevationStyle).toBe(firstProvided.getElevationStyle);
     expect(provided.result.current.blend).toBe(firstProvided.blend);
+  });
+
+  it('exposes resolved shape, spacing density, and elevation helper', () => {
+    const { result } = renderHook(() => useTheme());
+    expect(result.current.shape.radius).toEqual(Shape.radius);
+    expect(result.current.spacing).toEqual(Spacing);
+    expect(result.current.spacingDensity).toBe(1);
+    expect(result.current.getElevationStyle('md')).toEqual(
+      expect.objectContaining({
+        elevation: result.current.elevation.md.elevation,
+        shadowColor: result.current.theme.shadow,
+        boxShadow: expect.any(String),
+        shadowOffset: { width: 0, height: result.current.elevation.md.offsetY },
+        shadowOpacity: result.current.elevation.md.opacity,
+        shadowRadius: result.current.elevation.md.radius,
+      }),
+    );
   });
 
   it('resolves theme prefs once inside ResolvedThemeProvider across many consumers', () => {

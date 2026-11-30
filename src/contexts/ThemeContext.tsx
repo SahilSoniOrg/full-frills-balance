@@ -2,12 +2,19 @@ import {
   type CategoricalColors,
   type ColorKey,
   type ContextualTokens,
+  type ElevationKey,
+  type ElevationMetric,
+  type ElevationStyle,
   type FontId,
   type FontTheme,
   getCategoricalColors,
   getContextualTokens,
+  getElevationStyle,
   getFontTheme,
   getThemeColors,
+  getThemeDesign,
+  type RadiusScale,
+  type SpacingScale,
   type Theme,
   type ThemeId,
   type ThemeMode,
@@ -38,6 +45,11 @@ export type ResolvedThemeValue = {
   themeId: ThemeId;
   fonts: FontTheme;
   tokens: ContextualTokens;
+  shape: { radius: RadiusScale };
+  spacing: SpacingScale;
+  spacingDensity: number;
+  elevation: Record<ElevationKey, ElevationMetric>;
+  getElevationStyle: (level: ElevationKey) => ElevationStyle;
   onContrast: (colorOrToken: string | ColorKey) => string;
   blend: (color: string, alpha: number) => string;
   getVariantColors: (variant: ComponentVariant) => VariantColors;
@@ -76,9 +88,15 @@ export function useResolveThemeValue(): ResolvedThemeValue {
       : null;
 
   const theme = getThemeColors(resolvedThemeId, themeMode);
+  const design = getThemeDesign(resolvedThemeId);
   const categorical = getCategoricalColors(resolvedThemeId, themeMode);
   const fonts = resolvedFontId ? getFontTheme(resolvedFontId) : SYSTEM_FONTS;
   const tokens = useMemo(() => getContextualTokens(theme), [theme]);
+  const shape = useMemo(() => ({ radius: design.radius }), [design.radius]);
+  const resolveElevationStyle = useCallback(
+    (level: ElevationKey) => getElevationStyle(theme, level, design.elevation),
+    [theme, design.elevation],
+  );
 
   const onContrastRaw = useMemo(() => {
     return (color: string) => {
@@ -134,6 +152,11 @@ export function useResolveThemeValue(): ResolvedThemeValue {
       themeId: resolvedThemeId,
       fonts,
       tokens,
+      shape,
+      spacing: design.spacing,
+      spacingDensity: design.spacingDensity,
+      elevation: design.elevation,
+      getElevationStyle: resolveElevationStyle,
       onContrast,
       blend,
       getVariantColors: resolveVariantColors,
@@ -145,6 +168,11 @@ export function useResolveThemeValue(): ResolvedThemeValue {
       resolvedThemeId,
       fonts,
       tokens,
+      shape,
+      design.spacing,
+      design.spacingDensity,
+      design.elevation,
+      resolveElevationStyle,
       onContrast,
       blend,
       resolveVariantColors,

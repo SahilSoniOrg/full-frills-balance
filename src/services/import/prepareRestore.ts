@@ -1,5 +1,5 @@
 import { AppConfig } from '@/src/constants/app-config';
-import { ThemeIds, FontIds } from '@/src/constants/design-tokens';
+import { FontIds, isThemeId } from '@/src/constants/design-tokens';
 import { batchImportDataFromCanonical } from '@/src/services/import/canonicalImportAdapter';
 import { validateImportedData } from '@/src/services/import/validateImportedData';
 import type {
@@ -44,7 +44,7 @@ function validThemeId(
     ? V
     : never
   : never {
-  return typeof value === 'string' && Object.values(ThemeIds).includes(value as never);
+  return isThemeId(value);
 }
 
 function validFontId(

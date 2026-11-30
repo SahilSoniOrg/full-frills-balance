@@ -1,4 +1,4 @@
-import { FontIds, ThemeIds, type FontId, type ThemeId } from '@/src/constants/design-tokens';
+import { FontIds, parseThemeId, type FontId } from '@/src/constants/design-tokens';
 import type { WorkplaceId } from '@/src/types/ids';
 import { asWorkplaceId } from '@/src/types/ids';
 import type { ImportStats } from './types';
@@ -18,12 +18,6 @@ function optionalNonEmptyString(value: unknown): string | undefined {
 
 function isNonNegativeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0;
-}
-
-function parseThemeId(value: unknown): ThemeId | undefined {
-  return typeof value === 'string' && Object.values(ThemeIds).includes(value as ThemeId)
-    ? (value as ThemeId)
-    : undefined;
 }
 
 function parseFontId(value: unknown): FontId | undefined {

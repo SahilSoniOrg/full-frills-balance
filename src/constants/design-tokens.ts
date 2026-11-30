@@ -360,11 +360,11 @@ export const getFontTheme = (fontId: FontId): FontTheme => {
 
 export interface ElevationStyle {
   elevation: number;
-  boxShadow?: string;
-  shadowColor?: string;
-  shadowOffset?: { width: number; height: number };
-  shadowOpacity?: number;
-  shadowRadius?: number;
+  boxShadow: string;
+  shadowColor: string;
+  shadowOffset: { width: number; height: number };
+  shadowOpacity: number;
+  shadowRadius: number;
 }
 
 // === RADIUS & ELEVATION ===
@@ -383,6 +383,36 @@ export const Shape = {
   },
 } as const;
 
+export type RadiusScale = Record<RadiusKey, number>;
+export type SpacingScale = Record<SpacingKey, number>;
+
+export interface ElevationMetric {
+  elevation: number;
+  offsetY: number;
+  radius: number;
+  opacity: number;
+}
+
+export type ElevationOverride = Partial<ElevationMetric>;
+
+export interface ThemeTokenOverrides {
+  /** Override individual radius tokens (defaults to `Shape.radius`). */
+  radius?: Partial<RadiusScale>;
+  /** Multiplier applied to spacing scale tokens (`xs`..`xxxxl`). Defaults to 1. */
+  spacingDensity?: number;
+  /** Explicit spacing overrides applied after `spacingDensity`. */
+  spacing?: Partial<SpacingScale>;
+  /** Tune elevation metrics per level (defaults to `DEFAULT_ELEVATION_SPECS`). */
+  elevation?: Partial<Record<ElevationKey, ElevationOverride>>;
+}
+
+export interface ResolvedThemeDesign {
+  radius: RadiusScale;
+  spacing: SpacingScale;
+  spacingDensity: number;
+  elevation: Record<ElevationKey, ElevationMetric>;
+}
+
 /**
  * Lift levels as Android `elevation`. Shadow colour is a theme role, so the full style
  * comes from `getElevationStyle(theme, level)`.
@@ -398,43 +428,54 @@ export const ElevationLevels = {
 
 export type ElevationKey = keyof typeof ElevationLevels;
 
-/** Resolves a lift level to a full style using the theme's shadow roles. */
-export function getElevationStyle(theme: Theme, level: ElevationKey): ElevationStyle {
-  const elevation = ElevationLevels[level];
-  switch (level) {
-    case 'none':
-      return {
-        elevation,
-        shadowColor: 'transparent',
-        shadowOffset: { width: 0, height: 0 },
-        shadowOpacity: 0,
-        shadowRadius: 0,
-      };
-    case 'sm':
-      return {
-        elevation,
-        shadowColor: theme.shadow,
-        boxShadow: `0px 1px 2px ${withOpacity(theme.shadow, Opacity.selection)}`,
-      };
-    case 'md':
-      return {
-        elevation,
-        shadowColor: theme.shadow,
-        boxShadow: `0px 2px 4px ${withOpacity(theme.shadow, Opacity.shadow)}`,
-      };
-    case 'lg':
-      return {
-        elevation,
-        shadowColor: theme.shadow,
-        boxShadow: `0px 4px 8px ${withOpacity(theme.shadow, Opacity.hover)}`,
-      };
-    case 'selection':
-      return {
-        elevation,
-        shadowColor: theme.shadow,
-        boxShadow: `0px 10px 28px 2px ${theme.selectionShadow}, 0px 3px 10px 0px ${theme.selectionShadowSoft}`,
-      };
+export const DEFAULT_ELEVATION_SPECS: Record<ElevationKey, ElevationMetric> = {
+  none: { elevation: ElevationLevels.none, offsetY: 0, radius: 0, opacity: 0 },
+  sm: { elevation: ElevationLevels.sm, offsetY: 1, radius: 2, opacity: Opacity.selection },
+  md: { elevation: ElevationLevels.md, offsetY: 2, radius: 4, opacity: Opacity.shadow },
+  lg: { elevation: ElevationLevels.lg, offsetY: 4, radius: 8, opacity: Opacity.hover },
+  selection: {
+    elevation: ElevationLevels.selection,
+    offsetY: 10,
+    radius: 28,
+    opacity: Opacity.active,
+  },
+};
+
+/** Resolves a lift level to a complete cross-platform style using the theme's shadow roles. */
+export function getElevationStyle(
+  theme: Theme,
+  level: ElevationKey,
+  elevationSpecs: Record<ElevationKey, ElevationMetric> = DEFAULT_ELEVATION_SPECS,
+): ElevationStyle {
+  const metric = elevationSpecs[level];
+  if (level === 'none' || (metric.elevation === 0 && metric.radius === 0 && metric.opacity === 0)) {
+    return {
+      elevation: 0,
+      boxShadow: 'none',
+      shadowColor: 'transparent',
+      shadowOffset: { width: 0, height: 0 },
+      shadowOpacity: 0,
+      shadowRadius: 0,
+    };
   }
+  if (level === 'selection') {
+    return {
+      elevation: metric.elevation,
+      boxShadow: `0px ${metric.offsetY}px ${metric.radius}px 2px ${theme.selectionShadow}, 0px 3px 10px 0px ${theme.selectionShadowSoft}`,
+      shadowColor: theme.shadow,
+      shadowOffset: { width: 0, height: metric.offsetY },
+      shadowOpacity: metric.opacity,
+      shadowRadius: Math.round(metric.radius / 2),
+    };
+  }
+  return {
+    elevation: metric.elevation,
+    boxShadow: `0px ${metric.offsetY}px ${metric.radius}px ${withOpacity(theme.shadow, metric.opacity)}`,
+    shadowColor: theme.shadow,
+    shadowOffset: { width: 0, height: metric.offsetY },
+    shadowOpacity: metric.opacity,
+    shadowRadius: metric.radius,
+  };
 }
 
 // === COLOUR PALETTES ===
@@ -474,7 +515,7 @@ export const DeepSpacePalette = {
     background: '#0A0A0C',
     surface: '#14141A',
     surfaceRaised: '#1E1E26',
-    border: '#1E1E26',
+    border: '#2A2A35',
     text: '#F0ECE4', // Bone
     textMuted: '#8A8694', // Muted lavender grey
     textFaint: '#888888',
@@ -624,7 +665,7 @@ export const GoldObsidianPalette = {
     background: '#0A0C10', // Obsidian
     surface: '#16181D',
     surfaceRaised: '#24272E',
-    border: '#24272E',
+    border: '#30343D',
     text: '#F0EDE8', // Bone
     textMuted: '#8F8D88',
     textFaint: '#8D8D8D',
@@ -807,6 +848,8 @@ export type CategoricalColors = readonly [
 
 /** A theme as authored: tones per mode, the font it arrives with, and rare exceptions. */
 export interface ThemeSpec {
+  /** Display order in theme pickers. */
+  order: number;
   /** Typography a theme arrives with when the user picks it. The font setting can still change it. */
   fontId: FontId;
   light: ThemeTones;
@@ -815,6 +858,8 @@ export interface ThemeSpec {
   categorical: { light: CategoricalColors; dark: CategoricalColors };
   /** Per-mode departures from the shared mapping. Each one needs a reason next to it. */
   overrides?: { light?: Partial<ThemeDefinition>; dark?: Partial<ThemeDefinition> };
+  /** Optional shape, spacing density, and elevation tuning overrides (defaults to global tokens). */
+  tokens?: ThemeTokenOverrides;
 }
 
 /**
@@ -928,6 +973,7 @@ const neutralTones = (palette: {
 });
 
 const DeepSpaceSpec: ThemeSpec = {
+  order: 1,
   fontId: FontIds.DEEP_SPACE,
   categorical: DeepSpacePalette.categorical,
   // Light mode uses deep inks of the Deep Space hues. Raw mint (#7DD3A8) is
@@ -971,6 +1017,7 @@ const DeepSpaceSpec: ThemeSpec = {
 };
 
 const IvySpec: ThemeSpec = {
+  order: 3,
   fontId: FontIds.IVY,
   categorical: IvyPalette.categorical,
   light: {
@@ -1016,6 +1063,7 @@ const IvySpec: ThemeSpec = {
 };
 
 const EditorialSpec: ThemeSpec = {
+  order: 4,
   fontId: FontIds.EDITORIAL,
   categorical: EditorialPalette.categorical,
   light: {
@@ -1057,6 +1105,7 @@ const EditorialSpec: ThemeSpec = {
 };
 
 const GoldObsidianSpec: ThemeSpec = {
+  order: 2,
   fontId: FontIds.DEEP_SPACE, // Serif display heading suits the obsidian palette; no font of its own
   categorical: GoldObsidianPalette.categorical,
   light: {
@@ -1120,6 +1169,53 @@ const resolveThemeSpec = (spec: ThemeSpec, mode: ThemeMode): Theme => {
   return { ...deriveThemeRoles(definition, mode), ...definition };
 };
 
+/** Resolves optional non-color token overrides on a ThemeSpec, falling back to globals. */
+export function resolveThemeDesign(spec: Pick<ThemeSpec, 'tokens'>): ResolvedThemeDesign {
+  const overrides = spec.tokens;
+  const radius: RadiusScale = overrides?.radius
+    ? { ...Shape.radius, ...overrides.radius }
+    : Shape.radius;
+
+  const spacingDensity =
+    overrides?.spacingDensity !== undefined &&
+    Number.isFinite(overrides.spacingDensity) &&
+    overrides.spacingDensity > 0
+      ? overrides.spacingDensity
+      : 1;
+
+  let spacing: SpacingScale = Spacing;
+  if (spacingDensity !== 1 || overrides?.spacing) {
+    const scaledEntries = (Object.keys(Spacing) as SpacingKey[]).map(key => {
+      const base = Spacing[key];
+      const scaled =
+        key === 'none' || key === 'full' || spacingDensity === 1
+          ? base
+          : Math.round(base * spacingDensity);
+      return [key, scaled] as const;
+    });
+    spacing = {
+      ...(Object.fromEntries(scaledEntries) as SpacingScale),
+      ...overrides?.spacing,
+    };
+  }
+
+  let elevation: Record<ElevationKey, ElevationMetric> = DEFAULT_ELEVATION_SPECS;
+  if (overrides?.elevation) {
+    const entries = (Object.keys(DEFAULT_ELEVATION_SPECS) as ElevationKey[]).map(key => [
+      key,
+      { ...DEFAULT_ELEVATION_SPECS[key], ...overrides.elevation?.[key] },
+    ]);
+    elevation = Object.fromEntries(entries) as Record<ElevationKey, ElevationMetric>;
+  }
+
+  return {
+    radius,
+    spacing,
+    spacingDensity,
+    elevation,
+  };
+}
+
 // Resolved once, so each theme object keeps a stable identity for memo and callback deps.
 export const ThemeSchemes: Record<ThemeId, { light: Theme; dark: Theme }> = Object.fromEntries(
   (Object.keys(ThemeSpecs) as ThemeId[]).map(themeId => [
@@ -1131,6 +1227,40 @@ export const ThemeSchemes: Record<ThemeId, { light: Theme; dark: Theme }> = Obje
   ]),
 ) as Record<ThemeId, { light: Theme; dark: Theme }>;
 
+export const ThemeDesignSchemes: Record<ThemeId, ResolvedThemeDesign> = Object.fromEntries(
+  (Object.keys(ThemeSpecs) as ThemeId[]).map(themeId => [
+    themeId,
+    resolveThemeDesign(ThemeSpecs[themeId]),
+  ]),
+) as Record<ThemeId, ResolvedThemeDesign>;
+
+export interface ThemeCatalogEntry {
+  id: ThemeId;
+  fontId: FontId;
+  order: number;
+}
+
+const THEME_CATALOG: readonly ThemeCatalogEntry[] = (Object.keys(ThemeSpecs) as ThemeId[])
+  .map(id => ({
+    id,
+    fontId: ThemeSpecs[id].fontId,
+    order: ThemeSpecs[id].order,
+  }))
+  .sort((a, b) => a.order - b.order);
+
+const VALID_THEME_ID_SET: ReadonlySet<string> = new Set(THEME_CATALOG.map(entry => entry.id));
+
+/** Ordered theme catalog derived from `ThemeSpecs`. */
+export const getThemeCatalog = (): readonly ThemeCatalogEntry[] => THEME_CATALOG;
+
+/** Validates whether an unknown value is a registered `ThemeId`. */
+export const isThemeId = (value: unknown): value is ThemeId =>
+  typeof value === 'string' && VALID_THEME_ID_SET.has(value);
+
+/** Parses an unknown value into a registered `ThemeId`, or returns `undefined`. */
+export const parseThemeId = (value: unknown): ThemeId | undefined =>
+  isThemeId(value) ? value : undefined;
+
 /** The typography a theme arrives with. The font setting can still change it afterwards. */
 export const getThemeDefaultFontId = (themeId: ThemeId): FontId =>
   (ThemeSpecs[themeId] || ThemeSpecs[ThemeIds.DEEP_SPACE]).fontId;
@@ -1140,6 +1270,10 @@ export const getThemeColors = (themeId: ThemeId, mode: ThemeMode): Theme => {
   const scheme = ThemeSchemes[themeId] || ThemeSchemes[ThemeIds.DEEP_SPACE];
   return scheme[mode];
 };
+
+/** Resolved shape, spacing density, and elevation tuning for a theme. */
+export const getThemeDesign = (themeId: ThemeId): ResolvedThemeDesign =>
+  ThemeDesignSchemes[themeId] || ThemeDesignSchemes[ThemeIds.DEEP_SPACE];
 
 /** Categorical series colours for a theme and mode. Palette constants, so identity is stable. */
 export const getCategoricalColors = (themeId: ThemeId, mode: ThemeMode): CategoricalColors => {
