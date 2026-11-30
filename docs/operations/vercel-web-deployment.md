@@ -10,7 +10,7 @@ This document describes the web deployment architecture, GoDaddy DNS routing, Ve
 - **Deployment Platform:** [Vercel](https://vercel.com)
 - **Vercel Project:** `full-frills-balance` (`prj_leHXy6R2otAvPe5iUxgnINVRQu6T`)
 - **DNS Registrar:** GoDaddy (`sahilsoni.in`)
-- **Build Output:** Static Single Page Application (SPA) exported via Expo Web Metro bundler.
+- **Build Output:** Client-rendered Single Page Application (SPA) exported via Expo Web Metro bundler.
 
 ---
 
@@ -69,6 +69,8 @@ The [`vercel.json`](../../vercel.json) file at the project root manages the buil
   ]
 }
 ```
+
+`app.config.ts` sets `web.output` to `single`, which emits one `index.html` shell without prerendering routes in Node. Vercel rewrites client-side routes to that shell.
 
 > **Note on SPA Rewrites:** Do not enable `"cleanUrls": true` alongside SPA rewrites (`"source": "/(.*)", "destination": "/index.html"`), as clean URLs strip `.html` and can create redirect loops or 404s when attempting to serve `index.html` for deep routes.
 
