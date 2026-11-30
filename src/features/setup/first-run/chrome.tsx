@@ -1,8 +1,9 @@
 import { AppText } from '@/src/components/core';
 import { MoneyText } from '@/src/components/shared/MoneyText';
-import { AppConfig, ChromeMotion, Typography } from '@/src/constants';
+import { ChromeMotion, Typography } from '@/src/constants';
 import { ONBOARDING_STRINGS as copy } from '@/src/constants/copy/domains/onboardingStrings';
-import { Box, Page, SetupProgressBar, Stack, usePageKeyboard } from '@/src/design-system';
+import { Box, Stack, usePageKeyboard } from '@/src/design-system';
+import { SetupPageFrame } from '@/src/features/setup/components/SetupPageFrame';
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion';
 import { MotiView } from 'moti';
 import type { ReactNode } from 'react';
@@ -27,29 +28,18 @@ export function OnboardingChrome({
   readonly children: ReactNode;
 }) {
   return (
-    <Page testID={testID} edges={['top', 'bottom']} keyboardAvoiding>
-      <Box flex={1} minHeight={0}>
-        <Box paddingHorizontal="lg" paddingTop={0} paddingBottom="sm" flex={1}>
-          <Box
-            maxWidth={AppConfig.layout.maxContentWidth}
-            width="100%"
-            style={{ alignSelf: 'center' }}
-            flex={1}
-            minHeight={0}
-          >
-            {stage ? (
-              <Box paddingTop="lg" paddingBottom="sm">
-                <SetupProgressBar label={stage.label} current={stage.current} total={stage.total} />
-              </Box>
-            ) : null}
-            {header ? <Box flexShrink={0}>{header}</Box> : null}
-            <Box flex={1} minHeight={0} overflow="hidden">
-              {children}
-            </Box>
-          </Box>
-        </Box>
+    <SetupPageFrame
+      testID={testID}
+      edges={['top', 'bottom']}
+      keyboardAvoiding
+      progress={stage ?? undefined}
+      minHeight={0}
+    >
+      {header ? <Box flexShrink={0}>{header}</Box> : null}
+      <Box flex={1} minHeight={0} overflow="hidden">
+        {children}
       </Box>
-    </Page>
+    </SetupPageFrame>
   );
 }
 

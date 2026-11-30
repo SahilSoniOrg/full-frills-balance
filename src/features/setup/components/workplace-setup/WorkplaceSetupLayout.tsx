@@ -1,6 +1,6 @@
 import { AppButton } from '@/src/components/core';
-import { AppConfig } from '@/src/constants';
-import { Box, Page, SetupProgressBar } from '@/src/design-system';
+import { Box } from '@/src/design-system';
+import { SetupPageFrame } from '@/src/features/setup/components/SetupPageFrame';
 import { ONBOARDING_STRINGS as copy } from '@/src/constants/copy/domains/onboardingStrings';
 import React from 'react';
 
@@ -28,31 +28,22 @@ export function WorkplaceSetupLayout({
   testID,
 }: WorkplaceSetupLayoutProps) {
   return (
-    <Page testID={testID} edges={edges} keyboardAvoiding={keyboardAvoiding}>
-      <Box flex={1}>
-        <Box paddingHorizontal="lg" paddingTop={0} paddingBottom="sm" flex={1}>
-          <Box
-            maxWidth={AppConfig.layout.maxContentWidth}
-            width="100%"
-            style={{ alignSelf: 'center' }}
-            flex={1}
-          >
-            <Box paddingTop="lg" paddingBottom="sm">
-              <SetupProgressBar
-                label={copy.stageProgress(currentStep, totalSteps, stepName)}
-                current={currentStep}
-                total={totalSteps}
-              />
-            </Box>
-            <Box flex={1}>{children}</Box>
-            {backAction ? (
-              <AppButton variant="ghost" onPress={backAction} disabled={backDisabled}>
-                {copy.back}
-              </AppButton>
-            ) : null}
-          </Box>
-        </Box>
-      </Box>
-    </Page>
+    <SetupPageFrame
+      testID={testID}
+      edges={edges}
+      keyboardAvoiding={keyboardAvoiding}
+      progress={{
+        label: copy.stageProgress(currentStep, totalSteps, stepName),
+        current: currentStep,
+        total: totalSteps,
+      }}
+    >
+      <Box flex={1}>{children}</Box>
+      {backAction ? (
+        <AppButton variant="ghost" onPress={backAction} disabled={backDisabled}>
+          {copy.back}
+        </AppButton>
+      ) : null}
+    </SetupPageFrame>
   );
 }
