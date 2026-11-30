@@ -233,7 +233,7 @@ function ensureAndroidWidgetReceivers(manifest) {
     $: {
       'android:name': '.WidgetWorkplaceConfigActivity',
       'android:exported': 'true',
-      'android:theme': '@android:style/Theme.Material.Light.Dialog.Alert',
+      'android:theme': '@style/Theme.AppCompat.DayNight.Dialog.Alert',
     },
     'intent-filter': [
       {

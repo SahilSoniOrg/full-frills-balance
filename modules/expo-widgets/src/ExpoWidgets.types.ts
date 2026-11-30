@@ -7,6 +7,8 @@ export type SafeToSpendSnapshot = {
   updatedAt: number;
 };
 
+export type WidgetThemeAppearance = 'system' | 'light' | 'dark';
+
 export type WidgetThemeSnapshot = {
   themeId: string;
   themeMode: 'light' | 'dark';
@@ -20,11 +22,18 @@ export type WidgetThemeSnapshot = {
   transferAccentColor: string;
 };
 
+export type WidgetThemeSchemes = {
+  light: WidgetThemeSnapshot;
+  dark: WidgetThemeSnapshot;
+};
+
 export type WidgetDataSnapshot = {
   workplaceId?: string;
   workplaces?: { id: string; name: string }[];
   safeToSpendByWorkplace?: Record<string, SafeToSpendSnapshot>;
   safeToSpend?: SafeToSpendSnapshot;
   theme?: WidgetThemeSnapshot;
+  themePreference?: WidgetThemeAppearance;
+  themeSchemes?: WidgetThemeSchemes;
   isPrivacyEnabled?: boolean;
 };

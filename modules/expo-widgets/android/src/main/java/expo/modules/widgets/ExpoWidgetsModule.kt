@@ -65,6 +65,8 @@ class ExpoWidgetsModule : Module() {
     val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     val safeToSpend = snapshot["safeToSpend"] as? Map<*, *>
     val theme = snapshot["theme"] as? Map<*, *>
+    val themeSchemes = snapshot["themeSchemes"] as? Map<*, *>
+    val themePreference = (snapshot["themePreference"] as? String)?.takeIf(String::isNotBlank)
     val workplaceId = (snapshot["workplaceId"] as? String)?.takeIf(String::isNotBlank)
     val workplaces = snapshot["workplaces"] as? List<*>
     val providedWorkplaceSnapshots = snapshot["safeToSpendByWorkplace"] as? Map<*, *>
@@ -147,9 +149,39 @@ class ExpoWidgetsModule : Module() {
         putString(KEY_THEME_EXPENSE_ACCENT_COLOR, theme["expenseAccentColor"] as? String ?: "")
         putString(KEY_THEME_TRANSFER_ACCENT_COLOR, theme["transferAccentColor"] as? String ?: "")
       }
+
+      if (themeSchemes != null) {
+        (themeSchemes["light"] as? Map<*, *>)?.let { putString(KEY_THEME_LIGHT, themeJson(it).toString()) }
+          ?: remove(KEY_THEME_LIGHT)
+        (themeSchemes["dark"] as? Map<*, *>)?.let { putString(KEY_THEME_DARK, themeJson(it).toString()) }
+          ?: remove(KEY_THEME_DARK)
+      } else if (theme == null) {
+        remove(KEY_THEME_LIGHT)
+        remove(KEY_THEME_DARK)
+      }
+
+      if (themePreference != null) {
+        putString(KEY_THEME_PREFERENCE, themePreference)
+      } else if (theme == null && themeSchemes == null) {
+        remove(KEY_THEME_PREFERENCE)
+      }
+
       remove(KEY_LEGACY_THEME_BACKGROUND_END)
       putBoolean(KEY_IS_PRIVACY_ENABLED, snapshot["isPrivacyEnabled"] as? Boolean ?: false)
     }.apply()
+  }
+
+  private fun themeJson(theme: Map<*, *>): JSONObject = JSONObject().apply {
+    put("themeId", theme["themeId"] as? String ?: "")
+    put("themeMode", theme["themeMode"] as? String ?: "")
+    put("backgroundStartColor", theme["backgroundStartColor"] as? String ?: "")
+    put("titleColor", theme["titleColor"] as? String ?: "")
+    put("primaryTextColor", theme["primaryTextColor"] as? String ?: "")
+    put("secondaryTextColor", theme["secondaryTextColor"] as? String ?: "")
+    put("actionIconColor", theme["actionIconColor"] as? String ?: "")
+    put("incomeAccentColor", theme["incomeAccentColor"] as? String ?: "")
+    put("expenseAccentColor", theme["expenseAccentColor"] as? String ?: "")
+    put("transferAccentColor", theme["transferAccentColor"] as? String ?: "")
   }
 
   private fun safeToSpendJson(snapshot: Map<*, *>): JSONObject = JSONObject().apply {
@@ -199,6 +231,9 @@ class ExpoWidgetsModule : Module() {
     private const val KEY_SAFE_TO_SPEND_UPDATED_AT = "safe_to_spend_updated_at"
     private const val KEY_THEME_ID = "widget_theme_id"
     private const val KEY_THEME_MODE = "widget_theme_mode"
+    private const val KEY_THEME_PREFERENCE = "widget_theme_preference"
+    private const val KEY_THEME_LIGHT = "widget_theme_light"
+    private const val KEY_THEME_DARK = "widget_theme_dark"
     private const val KEY_THEME_BACKGROUND_START = "widget_theme_background_start"
     private const val KEY_LEGACY_THEME_BACKGROUND_END = "widget_theme_background_end"
     private const val KEY_THEME_TITLE_COLOR = "widget_theme_title_color"

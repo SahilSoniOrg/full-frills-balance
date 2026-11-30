@@ -1,5 +1,11 @@
 import { AppConfig } from '@/src/constants';
-import { Theme } from '@/src/constants/design-tokens';
+import {
+  getThemeColors,
+  isThemeId,
+  Theme,
+  ThemeIds,
+  type ThemeMode,
+} from '@/src/constants/design-tokens';
 import { useAppLock } from '@/src/contexts/app-shell/AppLockProvider';
 import { useAppReady } from '@/src/contexts/app-shell/appReady';
 import { usePrivacyPrefs } from '@/src/hooks/usePrivacyPrefs';
@@ -22,6 +28,8 @@ import { EMPTY } from 'rxjs';
 import { WorkplaceId } from '@/src/types/ids';
 import type {
   WidgetDataSnapshot,
+  WidgetThemeAppearance,
+  WidgetThemeSchemes,
   WidgetThemeSnapshot,
 } from '@/modules/expo-widgets/src/ExpoWidgets.types';
 import { widgetProjectionService } from '@/src/services/widgets/WidgetProjectionService';
@@ -74,7 +82,7 @@ function mixHexColors(base: string, overlay: string, overlayWeight: number) {
   });
 }
 
-function buildWidgetThemeSnapshot(
+export function buildWidgetThemeSnapshot(
   themeId: string,
   themeMode: 'light' | 'dark',
   theme: Theme,
@@ -99,8 +107,26 @@ function buildWidgetThemeSnapshot(
   };
 }
 
+export function buildWidgetThemeSchemes(
+  themeId: string,
+  activeMode?: ThemeMode,
+  activeTheme?: Theme,
+): WidgetThemeSchemes {
+  const resolvedThemeId = isThemeId(themeId) ? themeId : ThemeIds.DEEP_SPACE;
+  const lightTheme =
+    activeMode === 'light' && activeTheme ? activeTheme : getThemeColors(resolvedThemeId, 'light');
+  const darkTheme =
+    activeMode === 'dark' && activeTheme ? activeTheme : getThemeColors(resolvedThemeId, 'dark');
+
+  return {
+    light: buildWidgetThemeSnapshot(themeId, 'light', lightTheme),
+    dark: buildWidgetThemeSnapshot(themeId, 'dark', darkTheme),
+  };
+}
+
 export function useWidgetSync(workplaceId: WorkplaceId, defaultCurrencyCode: string) {
-  const { themeId } = useThemePrefs();
+  const { themeId, themePreference: rawThemePreference } = useThemePrefs();
+  const themePreference: WidgetThemeAppearance = rawThemePreference ?? 'system';
   const { isWidgetPrivacyEnabled } = usePrivacyPrefs();
   const { isAppCurrentlyLocked } = useAppLock();
   const { isAppReady } = useAppReady();
@@ -202,12 +228,15 @@ export function useWidgetSync(workplaceId: WorkplaceId, defaultCurrencyCode: str
         };
       }
 
+      const themeSchemes = buildWidgetThemeSchemes(themeId, themeMode, theme);
       const snapshot: WidgetDataSnapshot = {
         workplaceId,
         workplaces: workplaces.map(workplace => ({ id: workplace.id, name: workplace.name })),
         safeToSpendByWorkplace,
         safeToSpend: safeToSpendByWorkplace[workplaceId],
-        theme: buildWidgetThemeSnapshot(themeId, themeMode, theme),
+        theme: themeSchemes[themeMode],
+        themePreference,
+        themeSchemes,
         isPrivacyEnabled: isWidgetPrivacyEnabled,
       };
 
@@ -240,6 +269,7 @@ export function useWidgetSync(workplaceId: WorkplaceId, defaultCurrencyCode: str
     theme.transfer,
     themeId,
     themeMode,
+    themePreference,
     isWidgetPrivacyEnabled,
     isAppCurrentlyLocked,
     safeToSpend,

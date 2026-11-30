@@ -128,7 +128,37 @@ struct WidgetThemeSnapshot {
   let expenseAccentColor: Color
   let transferAccentColor: Color
 
-  static func load() -> WidgetThemeSnapshot? {
+  static func from(dictionary: [String: Any]?) -> WidgetThemeSnapshot? {
+    guard
+      let dictionary,
+      let themeId = dictionary["themeId"] as? String,
+      let backgroundStart = Color(hexString: dictionary["backgroundStartColor"] as? String),
+      let titleColor = Color(hexString: dictionary["titleColor"] as? String),
+      let primaryTextColor = Color(hexString: dictionary["primaryTextColor"] as? String),
+      let secondaryTextColor = Color(hexString: dictionary["secondaryTextColor"] as? String),
+      let actionIconColor = Color(hexString: dictionary["actionIconColor"] as? String),
+      let incomeAccentColor = Color(hexString: dictionary["incomeAccentColor"] as? String),
+      let expenseAccentColor = Color(hexString: dictionary["expenseAccentColor"] as? String),
+      let transferAccentColor = Color(hexString: dictionary["transferAccentColor"] as? String)
+    else {
+      return nil
+    }
+
+    return WidgetThemeSnapshot(
+      themeId: themeId,
+      themeMode: dictionary["themeMode"] as? String ?? "dark",
+      backgroundStartColor: backgroundStart,
+      titleColor: titleColor,
+      primaryTextColor: primaryTextColor,
+      secondaryTextColor: secondaryTextColor,
+      actionIconColor: actionIconColor,
+      incomeAccentColor: incomeAccentColor,
+      expenseAccentColor: expenseAccentColor,
+      transferAccentColor: transferAccentColor
+    )
+  }
+
+  static func loadLegacy() -> WidgetThemeSnapshot? {
     guard let defaults = UserDefaults(suiteName: appGroupId) else {
       return nil
     }
@@ -161,7 +191,20 @@ struct WidgetThemeSnapshot {
     )
   }
 
-  static let fallback = WidgetThemeSnapshot(
+  static let fallbackLight = WidgetThemeSnapshot(
+    themeId: "deep-space",
+    themeMode: "light",
+    backgroundStartColor: .white,
+    titleColor: Color(hex: 0x16734C),
+    primaryTextColor: Color(hex: 0x1A1A1E),
+    secondaryTextColor: Color(hex: 0x5E5E64),
+    actionIconColor: Color(hex: 0x16734C),
+    incomeAccentColor: Color(hex: 0xD5E7DF),
+    expenseAccentColor: Color(hex: 0xF2DADA),
+    transferAccentColor: Color(hex: 0xEAE0F1)
+  )
+
+  static let fallbackDark = WidgetThemeSnapshot(
     themeId: "deep-space",
     themeMode: "dark",
     backgroundStartColor: Color(hex: 0x1E1E26),
@@ -173,6 +216,47 @@ struct WidgetThemeSnapshot {
     expenseAccentColor: Color(hex: 0xFDE5E3),
     transferAccentColor: Color(hex: 0xE6F4FE)
   )
+}
+
+struct WidgetThemeBundle {
+  let preference: String
+  let light: WidgetThemeSnapshot?
+  let dark: WidgetThemeSnapshot?
+  let legacy: WidgetThemeSnapshot?
+
+  static func load() -> WidgetThemeBundle {
+    guard let defaults = UserDefaults(suiteName: appGroupId) else {
+      return .fallback
+    }
+    return WidgetThemeBundle(
+      preference: defaults.string(forKey: "widget_theme_preference") ?? "system",
+      light: WidgetThemeSnapshot.from(dictionary: defaults.dictionary(forKey: "widget_theme_light")),
+      dark: WidgetThemeSnapshot.from(dictionary: defaults.dictionary(forKey: "widget_theme_dark")),
+      legacy: WidgetThemeSnapshot.loadLegacy()
+    )
+  }
+
+  static let fallback = WidgetThemeBundle(
+    preference: "system",
+    light: nil,
+    dark: nil,
+    legacy: nil
+  )
+
+  func resolve(for colorScheme: ColorScheme) -> WidgetThemeSnapshot {
+    let resolvedMode: String
+    switch preference {
+    case "light", "dark":
+      resolvedMode = preference
+    default:
+      resolvedMode = colorScheme == .light ? "light" : "dark"
+    }
+
+    if resolvedMode == "light" {
+      return light ?? legacy ?? .fallbackLight
+    }
+    return dark ?? legacy ?? .fallbackDark
+  }
 }
 
 @available(iOSApplicationExtension 17.0, *)
@@ -235,7 +319,7 @@ struct JournalLauncherEntry: TimelineEntry {
   let date: Date
   let safeToSpend: SafeToSpendSnapshot?
   let workplaceId: String?
-  let theme: WidgetThemeSnapshot
+  let theme: WidgetThemeBundle
   let isPrivacyEnabled: Bool
 }
 
@@ -285,7 +369,7 @@ struct JournalLauncherProvider: TimelineProvider {
         date: Date(),
         safeToSpend: snapshot,
         workplaceId: snapshot?.workplaceId ?? SafeToSpendSnapshot.resolveWorkplaceId(),
-        theme: WidgetThemeSnapshot.load() ?? .fallback,
+        theme: WidgetThemeBundle.load(),
         isPrivacyEnabled: defaults?.bool(forKey: "widget_is_privacy_enabled") ?? false
       )
     )
@@ -300,7 +384,7 @@ struct JournalLauncherProvider: TimelineProvider {
           date: Date(),
           safeToSpend: snapshot,
           workplaceId: snapshot?.workplaceId ?? SafeToSpendSnapshot.resolveWorkplaceId(),
-          theme: WidgetThemeSnapshot.load() ?? .fallback,
+          theme: WidgetThemeBundle.load(),
           isPrivacyEnabled: defaults?.bool(forKey: "widget_is_privacy_enabled") ?? false
         )
       )
@@ -333,7 +417,7 @@ struct ConfigurableJournalLauncherProvider: AppIntentTimelineProvider {
       date: Date(),
       safeToSpend: snapshot,
       workplaceId: snapshot?.workplaceId ?? SafeToSpendSnapshot.resolveWorkplaceId(workplaceId: workplaceId),
-      theme: WidgetThemeSnapshot.load() ?? .fallback,
+      theme: WidgetThemeBundle.load(),
       isPrivacyEnabled: defaults?.bool(forKey: "widget_is_privacy_enabled") ?? false
     )
   }
@@ -341,7 +425,12 @@ struct ConfigurableJournalLauncherProvider: AppIntentTimelineProvider {
 
 struct JournalLauncherWidgetView: View {
   @Environment(\.widgetFamily) private var family
+  @Environment(\.colorScheme) private var colorScheme
   var entry: JournalLauncherProvider.Entry
+
+  private var resolvedTheme: WidgetThemeSnapshot {
+    entry.theme.resolve(for: colorScheme)
+  }
 
   var body: some View {
     widgetContent
@@ -350,7 +439,7 @@ struct JournalLauncherWidgetView: View {
 
   @ViewBuilder
   private var widgetContent: some View {
-    let theme = entry.theme
+    let theme = resolvedTheme
     let content = Group {
       switch family {
       case .systemSmall:
@@ -386,7 +475,7 @@ struct JournalLauncherWidgetView: View {
       if let workplaceName {
         Text("For \(workplaceName)")
           .font(.system(size: 10, weight: .semibold, design: .rounded))
-          .foregroundStyle(entry.theme.secondaryTextColor)
+          .foregroundStyle(resolvedTheme.secondaryTextColor)
           .lineLimit(1)
           .minimumScaleFactor(0.75)
       }
@@ -415,7 +504,7 @@ struct JournalLauncherWidgetView: View {
       safeToSpendPanel(amountFontSize: 32, titleSize: 12, subtitleSize: 12)
 
       Divider()
-        .overlay(entry.theme.secondaryTextColor.opacity(0.18))
+        .overlay(resolvedTheme.secondaryTextColor.opacity(0.18))
 
       launcherActions(spacing: 10, iconSize: 46, titleSize: 10, containerSpacing: 12, showsHeading: true)
     }
@@ -432,14 +521,14 @@ struct JournalLauncherWidgetView: View {
       if showsHeading {
         Text("Add transaction")
           .font(.system(size: 11, weight: .semibold, design: .rounded))
-          .foregroundStyle(entry.theme.secondaryTextColor)
+          .foregroundStyle(resolvedTheme.secondaryTextColor)
       }
 
       HStack(spacing: spacing) {
         actionLink(
           title: "Income",
           systemImage: "arrow.down.left.circle.fill",
-          accent: entry.theme.incomeAccentColor,
+          accent: resolvedTheme.incomeAccentColor,
           destination: widgetLaunchURL(incomeLaunchURL, workplaceId: entry.workplaceId),
           iconSize: iconSize,
           titleSize: titleSize
@@ -447,7 +536,7 @@ struct JournalLauncherWidgetView: View {
         actionLink(
           title: "Expense",
           systemImage: "arrow.up.right.circle.fill",
-          accent: entry.theme.expenseAccentColor,
+          accent: resolvedTheme.expenseAccentColor,
           destination: widgetLaunchURL(expenseLaunchURL, workplaceId: entry.workplaceId),
           iconSize: iconSize,
           titleSize: titleSize
@@ -455,7 +544,7 @@ struct JournalLauncherWidgetView: View {
         actionLink(
           title: "Transfer",
           systemImage: "arrow.left.arrow.right.circle.fill",
-          accent: entry.theme.transferAccentColor,
+          accent: resolvedTheme.transferAccentColor,
           destination: widgetLaunchURL(transferLaunchURL, workplaceId: entry.workplaceId),
           iconSize: iconSize,
           titleSize: titleSize
@@ -470,21 +559,21 @@ struct JournalLauncherWidgetView: View {
         .compactMap { value in value?.isEmpty == false ? value : nil }
       Text(titleParts.isEmpty ? "SAFE TO SPEND" : titleParts.joined(separator: " · ").uppercased())
         .font(.system(size: titleSize, weight: .bold, design: .rounded))
-        .foregroundStyle(entry.theme.titleColor)
+        .foregroundStyle(resolvedTheme.titleColor)
         .lineLimit(1)
         .minimumScaleFactor(0.75)
 
       let displayAmount = entry.isPrivacyEnabled ? "****" : (entry.safeToSpend?.formattedAmount ?? "--")
       Text(displayAmount)
         .font(.system(size: amountFontSize, weight: .bold, design: .rounded))
-        .foregroundStyle(entry.theme.primaryTextColor)
+        .foregroundStyle(resolvedTheme.primaryTextColor)
         .lineLimit(1)
         .minimumScaleFactor(0.75)
         .privacySensitive()
 
       Text(entry.safeToSpend?.subtitle ?? "Open the app to load data")
         .font(.system(size: subtitleSize, weight: .medium, design: .rounded))
-        .foregroundStyle(entry.theme.secondaryTextColor)
+        .foregroundStyle(resolvedTheme.secondaryTextColor)
         .lineLimit(2)
         .minimumScaleFactor(0.8)
 
@@ -492,7 +581,7 @@ struct JournalLauncherWidgetView: View {
         let isStale = Date().timeIntervalSince(updatedAt) > 24 * 60 * 60
         Text("\(isStale ? "Data may be stale · " : "Updated ")\(updatedAt, style: .relative)")
           .font(.system(size: max(8, subtitleSize - 2), weight: .medium, design: .rounded))
-          .foregroundStyle(isStale ? .orange : entry.theme.secondaryTextColor)
+          .foregroundStyle(isStale ? .orange : resolvedTheme.secondaryTextColor)
           .lineLimit(1)
           .minimumScaleFactor(0.75)
       }
@@ -508,13 +597,13 @@ struct JournalLauncherWidgetView: View {
 
           Image(systemName: systemImage)
             .font(.system(size: iconSize * 0.42, weight: .semibold))
-            .foregroundStyle(entry.theme.actionIconColor)
+            .foregroundStyle(resolvedTheme.actionIconColor)
         }
         .frame(width: iconSize, height: iconSize)
 
         Text(title)
           .font(.system(size: titleSize, weight: .semibold, design: .rounded))
-          .foregroundStyle(entry.theme.primaryTextColor)
+          .foregroundStyle(resolvedTheme.primaryTextColor)
           .lineLimit(1)
           .minimumScaleFactor(0.8)
       }
@@ -527,7 +616,7 @@ struct JournalLauncherWidgetView: View {
   private var accessoryCircularView: some View {
     ZStack {
       Circle()
-        .stroke(entry.theme.titleColor, lineWidth: 2)
+        .stroke(resolvedTheme.titleColor, lineWidth: 2)
       
       VStack(spacing: 0) {
         let displayAmount = entry.isPrivacyEnabled ? "****" : (entry.safeToSpend?.formattedAmount ?? "--")
@@ -546,7 +635,7 @@ struct JournalLauncherWidgetView: View {
         .compactMap { value in value?.isEmpty == false ? value : nil }
       Text(titleParts.isEmpty ? "SAFE TO SPEND" : titleParts.joined(separator: " · ").uppercased())
         .font(.system(size: 10, weight: .bold, design: .rounded))
-        .foregroundStyle(entry.theme.titleColor)
+        .foregroundStyle(resolvedTheme.titleColor)
       
       let displayAmount = entry.isPrivacyEnabled ? "****" : (entry.safeToSpend?.formattedAmount ?? "--")
       Text(displayAmount)

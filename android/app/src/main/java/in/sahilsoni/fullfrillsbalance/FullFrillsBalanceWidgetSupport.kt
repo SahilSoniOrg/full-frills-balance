@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -53,6 +54,9 @@ object FullFrillsBalanceWidgetSupport {
   private const val KEY_SAFE_TO_SPEND_UPDATED_AT = "safe_to_spend_updated_at"
   private const val KEY_THEME_ID = "widget_theme_id"
   private const val KEY_THEME_MODE = "widget_theme_mode"
+  private const val KEY_THEME_PREFERENCE = "widget_theme_preference"
+  private const val KEY_THEME_LIGHT = "widget_theme_light"
+  private const val KEY_THEME_DARK = "widget_theme_dark"
   private const val KEY_THEME_BACKGROUND_START = "widget_theme_background_start"
   private const val KEY_THEME_TITLE_COLOR = "widget_theme_title_color"
   private const val KEY_THEME_PRIMARY_TEXT_COLOR = "widget_theme_primary_text_color"
@@ -103,8 +107,70 @@ object FullFrillsBalanceWidgetSupport {
     )
   }
 
+  fun resolveWidgetMode(context: Context, preference: String?): String {
+    return when (preference) {
+      "light", "dark" -> preference
+      else -> {
+        val nightMask = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        if (nightMask == Configuration.UI_MODE_NIGHT_YES) "dark" else "light"
+      }
+    }
+  }
+
+  private fun parseThemeJson(json: JSONObject, fallbackMode: String): WidgetThemeSnapshot? {
+    val themeId = json.optString("themeId").takeIf(String::isNotBlank) ?: return null
+    val themeMode = json.optString("themeMode").takeIf(String::isNotBlank) ?: fallbackMode
+    val isLight = themeMode == "light"
+
+    return WidgetThemeSnapshot(
+      themeId = themeId,
+      themeMode = themeMode,
+      backgroundStartColor = parseColorOrDefault(
+        json.optString("backgroundStartColor").takeIf(String::isNotBlank),
+        if (isLight) Color.WHITE else Color.parseColor("#1E1E26"),
+      ),
+      titleColor = parseColorOrDefault(
+        json.optString("titleColor").takeIf(String::isNotBlank),
+        if (isLight) Color.parseColor("#16734C") else Color.parseColor("#7DD3A8"),
+      ),
+      primaryTextColor = parseColorOrDefault(
+        json.optString("primaryTextColor").takeIf(String::isNotBlank),
+        if (isLight) Color.parseColor("#1A1A1E") else Color.WHITE,
+      ),
+      secondaryTextColor = parseColorOrDefault(
+        json.optString("secondaryTextColor").takeIf(String::isNotBlank),
+        if (isLight) Color.parseColor("#5E5E64") else Color.parseColor("#8A8694"),
+      ),
+      actionIconColor = parseColorOrDefault(
+        json.optString("actionIconColor").takeIf(String::isNotBlank),
+        if (isLight) Color.parseColor("#16734C") else Color.parseColor("#7DD3A8"),
+      ),
+      incomeAccentColor = parseColorOrDefault(
+        json.optString("incomeAccentColor").takeIf(String::isNotBlank),
+        if (isLight) Color.parseColor("#D5E7DF") else Color.parseColor("#DDF6E5"),
+      ),
+      expenseAccentColor = parseColorOrDefault(
+        json.optString("expenseAccentColor").takeIf(String::isNotBlank),
+        if (isLight) Color.parseColor("#F2DADA") else Color.parseColor("#FDE5E3"),
+      ),
+      transferAccentColor = parseColorOrDefault(
+        json.optString("transferAccentColor").takeIf(String::isNotBlank),
+        if (isLight) Color.parseColor("#EAE0F1") else Color.parseColor("#E6F4FE"),
+      ),
+    )
+  }
+
   fun readThemeSnapshot(context: Context): WidgetThemeSnapshot? {
     val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val preference = prefs.getString(KEY_THEME_PREFERENCE, null)
+    val targetMode = resolveWidgetMode(context, preference)
+    val dualModeKey = if (targetMode == "light") KEY_THEME_LIGHT else KEY_THEME_DARK
+    prefs.getString(dualModeKey, null)?.let { rawJson ->
+      runCatching { JSONObject(rawJson) }.getOrNull()?.let { json ->
+        parseThemeJson(json, targetMode)?.let { return it }
+      }
+    }
+
     val themeId = prefs.getString(KEY_THEME_ID, null) ?: return null
     val themeMode = prefs.getString(KEY_THEME_MODE, "dark") ?: "dark"
 
@@ -241,17 +307,31 @@ object FullFrillsBalanceWidgetSupport {
     workplaceNameViewId: Int? = null,
   ) {
     val theme = readThemeSnapshot(context)
+    val fallbackMode = resolveWidgetMode(context, null)
+    val isLightFallback = fallbackMode == "light"
     remoteViews.setInt(
       rootViewId,
       "setBackgroundResource",
-      resolveBackgroundDrawable(theme?.themeId, theme?.themeMode),
+      resolveBackgroundDrawable(theme?.themeId, theme?.themeMode ?: fallbackMode),
     )
     theme?.let { applyBackgroundTint(remoteViews, rootViewId, it.backgroundStartColor) }
-    remoteViews.setTextColor(titleViewId, theme?.titleColor ?: Color.parseColor("#B8D6EB"))
-    remoteViews.setTextColor(amountViewId, theme?.primaryTextColor ?: Color.WHITE)
-    remoteViews.setTextColor(subtitleViewId, theme?.secondaryTextColor ?: Color.parseColor("#D9EAF6"))
+    remoteViews.setTextColor(
+      titleViewId,
+      theme?.titleColor ?: Color.parseColor(if (isLightFallback) "#16734C" else "#7DD3A8"),
+    )
+    remoteViews.setTextColor(
+      amountViewId,
+      theme?.primaryTextColor ?: if (isLightFallback) Color.parseColor("#1A1A1E") else Color.WHITE,
+    )
+    remoteViews.setTextColor(
+      subtitleViewId,
+      theme?.secondaryTextColor ?: Color.parseColor(if (isLightFallback) "#5E5E64" else "#8A8694"),
+    )
     workplaceNameViewId?.let {
-      remoteViews.setTextColor(it, theme?.secondaryTextColor ?: Color.parseColor("#D9EAF6"))
+      remoteViews.setTextColor(
+        it,
+        theme?.secondaryTextColor ?: Color.parseColor(if (isLightFallback) "#5E5E64" else "#8A8694"),
+      )
     }
   }
 
@@ -262,14 +342,20 @@ object FullFrillsBalanceWidgetSupport {
     actionIconViewIds: IntArray,
   ) {
     val theme = readThemeSnapshot(context)
+    val fallbackMode = resolveWidgetMode(context, null)
+    val isLightFallback = fallbackMode == "light"
     remoteViews.setInt(
       containerViewId,
       "setBackgroundResource",
-      resolveBackgroundDrawable(theme?.themeId, theme?.themeMode),
+      resolveBackgroundDrawable(theme?.themeId, theme?.themeMode ?: fallbackMode),
     )
     theme?.let { applyBackgroundTint(remoteViews, containerViewId, it.backgroundStartColor) }
     actionIconViewIds.forEach { viewId ->
-      remoteViews.setInt(viewId, "setColorFilter", theme?.actionIconColor ?: Color.parseColor("#7DD3A8"))
+      remoteViews.setInt(
+        viewId,
+        "setColorFilter",
+        theme?.actionIconColor ?: Color.parseColor(if (isLightFallback) "#16734C" else "#7DD3A8"),
+      )
     }
   }
 
@@ -286,6 +372,7 @@ object FullFrillsBalanceWidgetSupport {
     workplaceNameViewId: Int? = null,
   ) {
     val theme = readThemeSnapshot(context)
+    val isLightFallback = resolveWidgetMode(context, null) == "light"
     applySafeToSpendTheme(
       context = context,
       remoteViews = remoteViews,
@@ -296,18 +383,33 @@ object FullFrillsBalanceWidgetSupport {
       workplaceNameViewId = workplaceNameViewId,
     )
     actionLabelViewIds.forEach { viewId ->
-      remoteViews.setTextColor(viewId, theme?.primaryTextColor ?: Color.WHITE)
+      remoteViews.setTextColor(
+        viewId,
+        theme?.primaryTextColor ?: if (isLightFallback) Color.parseColor("#1A1A1E") else Color.WHITE,
+      )
     }
     actionIconViewIds.forEach { viewId ->
-      remoteViews.setInt(viewId, "setColorFilter", theme?.actionIconColor ?: Color.parseColor("#023C69"))
+      remoteViews.setInt(
+        viewId,
+        "setColorFilter",
+        theme?.actionIconColor ?: Color.parseColor(if (isLightFallback) "#16734C" else "#7DD3A8"),
+      )
     }
     val actionBackgroundColors = theme?.let {
       intArrayOf(it.incomeAccentColor, it.expenseAccentColor, it.transferAccentColor)
-    } ?: intArrayOf(
-      Color.parseColor("#DDF6E5"),
-      Color.parseColor("#FDE5E3"),
-      Color.parseColor("#E6F4FE"),
-    )
+    } ?: if (isLightFallback) {
+      intArrayOf(
+        Color.parseColor("#D5E7DF"),
+        Color.parseColor("#F2DADA"),
+        Color.parseColor("#EAE0F1"),
+      )
+    } else {
+      intArrayOf(
+        Color.parseColor("#DDF6E5"),
+        Color.parseColor("#FDE5E3"),
+        Color.parseColor("#E6F4FE"),
+      )
+    }
     actionBackgroundViewIds.forEachIndexed { index, viewId ->
       actionBackgroundColors.getOrNull(index)?.let { color ->
         applyBackgroundTint(remoteViews, viewId, color)

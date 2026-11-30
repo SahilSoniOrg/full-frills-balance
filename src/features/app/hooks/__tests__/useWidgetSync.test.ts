@@ -1,6 +1,7 @@
+import { ThemeIds, ThemeSchemes } from '@/src/constants/design-tokens';
 import { useAppLock } from '@/src/contexts/app-shell/AppLockProvider';
 import { useAppReady } from '@/src/contexts/app-shell/appReady';
-import { useWidgetSync } from '@/src/features/app/hooks/useWidgetSync';
+import { buildWidgetThemeSchemes, useWidgetSync } from '@/src/features/app/hooks/useWidgetSync';
 import { loadNativeWidgetAdapter } from '@/src/services/widgets/nativeWidgetAdapter';
 import { usePrivacyPrefs } from '@/src/hooks/usePrivacyPrefs';
 import { useThemePrefs } from '@/src/hooks/useThemePrefs';
@@ -213,4 +214,46 @@ describe('useWidgetSync availability', () => {
       expect(mockSyncWidgetData.mock.calls.at(-1)?.[0].safeToSpend).toBeUndefined();
     },
   );
+
+  it('publishes both light and dark widget theme snapshots plus themePreference', async () => {
+    (useThemePrefs as jest.Mock).mockReturnValue({
+      themeId: ThemeIds.IVY,
+      themePreference: 'system',
+    });
+    (useTheme as jest.Mock).mockReturnValue({
+      themeMode: 'dark',
+      theme: ThemeSchemes[ThemeIds.IVY].dark,
+    });
+    (useObservable as jest.Mock).mockImplementation(() => ({ data: readyHeadline }));
+
+    renderHook(() => useWidgetSync(asWorkplaceId('widget-test'), 'USD'));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(600);
+    });
+
+    const published = mockSyncWidgetData.mock.calls.at(-1)?.[0];
+    expect(published.themePreference).toBe('system');
+    expect(published.themeSchemes.light).toMatchObject({
+      themeId: ThemeIds.IVY,
+      themeMode: 'light',
+      backgroundStartColor: ThemeSchemes[ThemeIds.IVY].light.surface.toUpperCase(),
+      titleColor: ThemeSchemes[ThemeIds.IVY].light.primary.toUpperCase(),
+    });
+    expect(published.themeSchemes.dark).toMatchObject({
+      themeId: ThemeIds.IVY,
+      themeMode: 'dark',
+      backgroundStartColor: ThemeSchemes[ThemeIds.IVY].dark.surface.toUpperCase(),
+      titleColor: ThemeSchemes[ThemeIds.IVY].dark.primary.toUpperCase(),
+    });
+    expect(published.theme).toEqual(published.themeSchemes.dark);
+  });
+});
+
+describe('buildWidgetThemeSchemes', () => {
+  it('produces independent light and dark snapshots for a themeId', () => {
+    const schemes = buildWidgetThemeSchemes(ThemeIds.EDITORIAL);
+    expect(schemes.light.themeMode).toBe('light');
+    expect(schemes.dark.themeMode).toBe('dark');
+    expect(schemes.light.backgroundStartColor).not.toBe(schemes.dark.backgroundStartColor);
+  });
 });

@@ -18,7 +18,25 @@ public final class ExpoWidgetsModule: Module {
     "widget_theme_income_accent_color", "widget_theme_expense_accent_color",
     "widget_theme_transfer_accent_color",
   ]
+  private static let themePreferenceKey = "widget_theme_preference"
+  private static let themeLightKey = "widget_theme_light"
+  private static let themeDarkKey = "widget_theme_dark"
   private static let privacyKey = "widget_is_privacy_enabled"
+
+  private static func serializeThemeSnapshot(_ theme: [String: Any]) -> [String: String] {
+    [
+      "themeId": theme["themeId"] as? String ?? "",
+      "themeMode": theme["themeMode"] as? String ?? "",
+      "backgroundStartColor": theme["backgroundStartColor"] as? String ?? "",
+      "titleColor": theme["titleColor"] as? String ?? "",
+      "primaryTextColor": theme["primaryTextColor"] as? String ?? "",
+      "secondaryTextColor": theme["secondaryTextColor"] as? String ?? "",
+      "actionIconColor": theme["actionIconColor"] as? String ?? "",
+      "incomeAccentColor": theme["incomeAccentColor"] as? String ?? "",
+      "expenseAccentColor": theme["expenseAccentColor"] as? String ?? "",
+      "transferAccentColor": theme["transferAccentColor"] as? String ?? "",
+    ]
+  }
 
   public func definition() -> ModuleDefinition {
     Name("ExpoWidgets")
@@ -70,6 +88,28 @@ public final class ExpoWidgetsModule: Module {
       }
       defaults.removeObject(forKey: "widget_theme_background_end")
 
+      if let themeSchemes = snapshot["themeSchemes"] as? [String: Any] {
+        if let light = themeSchemes["light"] as? [String: Any] {
+          defaults.set(ExpoWidgetsModule.serializeThemeSnapshot(light), forKey: ExpoWidgetsModule.themeLightKey)
+        } else {
+          defaults.removeObject(forKey: ExpoWidgetsModule.themeLightKey)
+        }
+        if let dark = themeSchemes["dark"] as? [String: Any] {
+          defaults.set(ExpoWidgetsModule.serializeThemeSnapshot(dark), forKey: ExpoWidgetsModule.themeDarkKey)
+        } else {
+          defaults.removeObject(forKey: ExpoWidgetsModule.themeDarkKey)
+        }
+      } else if snapshot["theme"] == nil {
+        defaults.removeObject(forKey: ExpoWidgetsModule.themeLightKey)
+        defaults.removeObject(forKey: ExpoWidgetsModule.themeDarkKey)
+      }
+
+      if let themePreference = snapshot["themePreference"] as? String, !themePreference.isEmpty {
+        defaults.set(themePreference, forKey: ExpoWidgetsModule.themePreferenceKey)
+      } else if snapshot["theme"] == nil && snapshot["themeSchemes"] == nil {
+        defaults.removeObject(forKey: ExpoWidgetsModule.themePreferenceKey)
+      }
+
       if let isPrivacyEnabled = snapshot["isPrivacyEnabled"] as? Bool {
         defaults.set(isPrivacyEnabled, forKey: ExpoWidgetsModule.privacyKey)
       } else {
@@ -88,6 +128,9 @@ public final class ExpoWidgetsModule: Module {
       }
       (ExpoWidgetsModule.safeToSpendKeys + ExpoWidgetsModule.themeKeys + [
         ExpoWidgetsModule.privacyKey,
+        ExpoWidgetsModule.themePreferenceKey,
+        ExpoWidgetsModule.themeLightKey,
+        ExpoWidgetsModule.themeDarkKey,
         "widget_theme_background_end",
         ExpoWidgetsModule.safeToSpendByWorkplaceKey,
         ExpoWidgetsModule.activeWorkplaceKey,

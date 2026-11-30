@@ -52,7 +52,7 @@
         <data android:scheme="exp+full-frills-balance"/>
       </intent-filter>
     </activity>
-    <activity android:name=".WidgetWorkplaceConfigActivity" android:exported="true" android:theme="@android:style/Theme.Material.Light.Dialog.Alert">
+    <activity android:name=".WidgetWorkplaceConfigActivity" android:exported="true" android:theme="@style/Theme.AppCompat.DayNight.Dialog.Alert">
       <intent-filter>
         <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE"/>
       </intent-filter>

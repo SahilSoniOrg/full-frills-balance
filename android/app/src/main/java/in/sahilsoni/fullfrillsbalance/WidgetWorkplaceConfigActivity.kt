@@ -1,13 +1,13 @@
 package `in`.sahilsoni.fullfrillsbalance // expo-inject-androidpackage
 
-import android.app.Activity
-import android.app.AlertDialog
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Bundle
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONArray
 
-class WidgetWorkplaceConfigActivity : Activity() {
+class WidgetWorkplaceConfigActivity : AppCompatActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     val appWidgetId = intent?.extras?.getInt(
