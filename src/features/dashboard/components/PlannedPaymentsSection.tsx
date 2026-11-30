@@ -59,12 +59,12 @@ export function PlannedPaymentsSection({ items, onItemPress }: PlannedPaymentsSe
   if (items.length === 0) return null;
 
   return (
-    <View style={styles.container}>
+    <View style={isExpanded && styles.container}>
       <ListSectionHeader
         title={AppConfig.strings.journal.upcoming}
         expanded={isExpanded}
         onToggle={handleToggle}
-        style={styles.headerMargin}
+        style={isExpanded ? styles.headerMargin : undefined}
         accessibilityHint={isExpanded ? 'Collapse upcoming' : 'Expand upcoming'}
         leading={
           hasOverdue && !isExpanded ? (
