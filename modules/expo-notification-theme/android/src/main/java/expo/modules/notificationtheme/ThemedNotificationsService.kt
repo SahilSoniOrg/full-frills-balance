@@ -2,6 +2,7 @@ package expo.modules.notificationtheme
 
 import android.app.Notification as AndroidNotification
 import android.content.Context
+import android.graphics.Color
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
@@ -42,11 +43,14 @@ internal class ThemedPresentationDelegate(context: Context) : ExpoPresentationDe
       "income" -> R.drawable.ffb_notification_income
       else -> R.drawable.ffb_notification_balance
     }
-    val accent = context.getColor(when (tone) {
-      "expense" -> R.color.ffb_notification_expense_ink
-      "income" -> R.color.ffb_notification_income_ink
-      else -> R.color.ffb_notification_brand_ink
-    })
+    val accent = when (tone) {
+      "expense" -> context.getColor(R.color.ffb_notification_expense_ink)
+      "income" -> context.getColor(R.color.ffb_notification_income_ink)
+      else ->
+        resolvePersistedAccentColor(context)
+          ?: original.color.takeIf { it != AndroidNotification.COLOR_DEFAULT }
+          ?: context.getColor(R.color.ffb_notification_brand_ink)
+    }
     val panelAccent = context.getColor(when (tone) {
       "expense" -> R.color.ffb_notification_expense_on_panel
       "income" -> R.color.ffb_notification_income_on_panel
@@ -127,5 +131,12 @@ internal class ThemedPresentationDelegate(context: Context) : ExpoPresentationDe
       )
     }
     return builder.build()
+  }
+
+  private fun resolvePersistedAccentColor(context: Context): Int? {
+    val prefs = context.getSharedPreferences(NOTIFICATION_THEME_PREFS, Context.MODE_PRIVATE)
+    val stored = prefs.getString(KEY_ACCENT_COLOR, null)?.trim()?.takeIf { it.isNotEmpty() }
+      ?: return null
+    return runCatching { Color.parseColor(stored) }.getOrNull()
   }
 }

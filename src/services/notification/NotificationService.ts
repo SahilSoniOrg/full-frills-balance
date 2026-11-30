@@ -1,3 +1,4 @@
+import ExpoNotificationTheme from '@/modules/expo-notification-theme';
 import { AppConfig } from '@/src/constants';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
@@ -79,6 +80,13 @@ export class NotificationService {
   /** Android notification accent; callers pass the active theme primary. Falls back to the default. */
   setAccentColor(color?: string): void {
     this.accentColor = color || DEFAULT_NOTIFICATION_ACCENT_COLOR;
+    if (Platform.OS === 'android') {
+      try {
+        ExpoNotificationTheme?.setAccentColor?.(color ?? null);
+      } catch {
+        // Ignore if the native notification theme module is unavailable in tests or older binaries.
+      }
+    }
   }
 
   setSmsReviewVisible(visible: boolean, recordId?: string): void {

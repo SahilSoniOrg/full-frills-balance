@@ -1,3 +1,4 @@
+import ExpoNotificationTheme from '@/modules/expo-notification-theme';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import {
@@ -5,6 +6,13 @@ import {
   SMS_REVIEW_CHANNEL,
   SMS_REVIEW_NOTIFICATION_TYPE,
 } from '../NotificationService';
+
+jest.mock('@/modules/expo-notification-theme', () => ({
+  __esModule: true,
+  default: {
+    setAccentColor: jest.fn(),
+  },
+}));
 
 jest.mock('expo-notifications', () => ({
   AndroidImportance: { NONE: 2, DEFAULT: 5 },
@@ -244,12 +252,14 @@ it('uses the active theme primary as the Android accent and falls back to the de
   try {
     const service = new NotificationService();
     service.setAccentColor('#7FD8B0');
+    expect(ExpoNotificationTheme?.setAccentColor).toHaveBeenCalledWith('#7FD8B0');
     await service.sendImmediateTest();
     expect(schedule).toHaveBeenLastCalledWith(
       expect.objectContaining({ content: expect.objectContaining({ color: '#7FD8B0' }) }),
     );
 
     service.setAccentColor(undefined);
+    expect(ExpoNotificationTheme?.setAccentColor).toHaveBeenLastCalledWith(null);
     await service.sendImmediateTest();
     expect(schedule).toHaveBeenLastCalledWith(
       expect.objectContaining({ content: expect.objectContaining({ color: '#16734C' }) }),
