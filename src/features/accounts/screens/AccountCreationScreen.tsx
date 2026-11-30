@@ -56,7 +56,7 @@ export default function AccountCreationScreen() {
     fingerprint: JSON.stringify(formSnapshot),
     baselineReady: !vm.isLoading,
     shouldConfirm: vm.isEditMode || hasUserContent,
-    disabled: vm.isCreating,
+    isPersisting: vm.isCreating,
     leaveAfterSave: vm.leaveAfterSave,
     title: vm.isCategory ? 'Discard category changes?' : 'Discard account changes?',
   });

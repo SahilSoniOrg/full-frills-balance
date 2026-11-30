@@ -76,7 +76,7 @@ function useBudgetHarness() {
   const guard = useConfirmUnsavedChanges({
     fingerprint: JSON.stringify([vm.name, vm.amount, vm.selectedAccountIds]),
     baselineReady: !vm.loading,
-    disabled: vm.isSaving,
+    isPersisting: vm.isSaving,
     leaveAfterSave: vm.leaveAfterSave,
   });
   return {
@@ -95,7 +95,7 @@ function usePaymentHarness() {
   const guard = useConfirmUnsavedChanges({
     fingerprint: JSON.stringify(vm.form),
     baselineReady: vm.isHydrated,
-    disabled: vm.isSubmitting,
+    isPersisting: vm.isSubmitting,
     leaveAfterSave: vm.leaveAfterSave,
   });
   return {

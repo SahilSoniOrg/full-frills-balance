@@ -9,7 +9,7 @@ interface UseConfirmUnsavedChangesOptions {
   baselineReady: boolean;
   /** Whether the draft contains work worth protecting with a discard prompt. */
   shouldConfirm?: boolean;
-  disabled?: boolean;
+  isPersisting?: boolean;
   leaveAfterSave?: (() => void) | null;
   title?: string;
 }
@@ -18,7 +18,7 @@ export function useConfirmUnsavedChanges({
   fingerprint,
   baselineReady,
   shouldConfirm = true,
-  disabled = false,
+  isPersisting = false,
   leaveAfterSave = null,
   title = 'Discard changes?',
 }: UseConfirmUnsavedChangesOptions) {
@@ -39,8 +39,7 @@ export function useConfirmUnsavedChanges({
   }, [baseline, baselineReady]);
 
   const isDirty = shouldConfirm && baseline !== null && fingerprint !== baseline;
-  // Navigation prompts are disabled during persistence; restarting must remain blocked.
-  useUpdateRestartGuard((isDirty || disabled) && !isLeaving && !leaveAfterSave);
+  useUpdateRestartGuard((isDirty || isPersisting) && !isLeaving && !leaveAfterSave);
 
   const leaveWithoutPrompt = useCallback((action: () => void) => {
     pendingLeaveActionRef.current = action;
@@ -49,7 +48,7 @@ export function useConfirmUnsavedChanges({
 
   const requestLeave = useCallback(
     (action: () => void) => {
-      if (!isDirty || disabled || isLeaving || leaveAfterSave) {
+      if (!isDirty || isPersisting || isLeaving || leaveAfterSave) {
         action();
         return;
       }
@@ -62,22 +61,20 @@ export function useConfirmUnsavedChanges({
         onConfirm: () => leaveWithoutPrompt(action),
       });
     },
-    [disabled, isDirty, isLeaving, leaveAfterSave, leaveWithoutPrompt, title],
+    [isDirty, isLeaving, isPersisting, leaveAfterSave, leaveWithoutPrompt, title],
   );
 
   const onBack = useCallback(() => requestLeave(AppNavigation.back), [requestLeave]);
 
-  usePreventRemove(isDirty && !disabled && !isLeaving && !leaveAfterSave, ({ data }) => {
+  usePreventRemove(isDirty && !isPersisting && !isLeaving && !leaveAfterSave, ({ data }) => {
     requestLeave(() => navigation.dispatch(data.action));
   });
 
-  // Register the disabled removal guard before dispatching successful saves or
-  // confirmed discards. Router actions may be processed on a later render.
   useEffect(() => {
     const action = leaveAfterSave ?? (isLeaving ? pendingLeaveActionRef.current : null);
     pendingLeaveActionRef.current = null;
     action?.();
   }, [isLeaving, leaveAfterSave]);
 
-  return { isDirty, hasBaseline: baseline !== null, onBack };
+  return { isDirty, hasBaseline: baseline !== null, onBack, leaveWithoutPrompt };
 }

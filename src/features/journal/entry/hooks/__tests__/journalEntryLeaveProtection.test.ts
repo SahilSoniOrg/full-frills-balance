@@ -4,10 +4,8 @@ import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { EMPTY_ACCOUNT_ID, asAccountId } from '@/src/types/ids';
 import { resolveFxPair } from '@/src/domain/accounting/fxPair';
 import type { BulkJournalRow } from '../../types/bulkJournal';
-import {
-  createJournalDraftFingerprint,
-  useJournalEntryLeaveGuard,
-} from '../useJournalEntryLeaveGuard';
+import { createJournalDraftFingerprint } from '../journalDraftFingerprint';
+import { useConfirmUnsavedChanges } from '@/src/hooks/useConfirmUnsavedChanges';
 
 const mockDispatch = jest.fn();
 let mockPreventRemove = false;
@@ -60,7 +58,7 @@ function fingerprint(batchRows: BulkJournalRow[]) {
   });
 }
 
-describe('useJournalEntryLeaveGuard', () => {
+describe('useConfirmUnsavedChanges', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockPreventRemove = false;
@@ -71,9 +69,10 @@ describe('useJournalEntryLeaveGuard', () => {
     const original = emptyRow('original', 1000);
     const { result, rerender } = renderHook(
       ({ rows }: { rows: BulkJournalRow[] }) =>
-        useJournalEntryLeaveGuard({
+        useConfirmUnsavedChanges({
           fingerprint: fingerprint(rows),
           baselineReady: true,
+          title: 'Discard journal entry?',
         }),
       { initialProps: { rows: [original] } },
     );
@@ -83,7 +82,7 @@ describe('useJournalEntryLeaveGuard', () => {
     rerender({ rows: [emptyRow('replacement', 5000)] });
     expect(result.current.isDirty).toBe(false);
     expect(mockPreventRemove).toBe(false);
-    act(() => result.current.onClose());
+    act(() => result.current.onBack());
     expect(AppNavigation.back).toHaveBeenCalledTimes(1);
     expect(confirm.show).not.toHaveBeenCalled();
   });
@@ -98,9 +97,10 @@ describe('useJournalEntryLeaveGuard', () => {
     const original = emptyRow('original', 1000);
     const { result, rerender } = renderHook(
       ({ rows }: { rows: BulkJournalRow[] }) =>
-        useJournalEntryLeaveGuard({
+        useConfirmUnsavedChanges({
           fingerprint: fingerprint(rows),
           baselineReady: true,
+          title: 'Discard journal entry?',
         }),
       { initialProps: { rows: [original] } },
     );
@@ -108,7 +108,7 @@ describe('useJournalEntryLeaveGuard', () => {
     rerender({ rows: [{ ...original, ...edit }, emptyRow('added', 1000)] });
     rerender({ rows: [{ ...original, ...edit }] });
     expect(result.current.isDirty).toBe(true);
-    act(() => result.current.onClose());
+    act(() => result.current.onBack());
     expect(confirm.show).toHaveBeenCalledTimes(1);
     expect(AppNavigation.back).not.toHaveBeenCalled();
   });
@@ -116,7 +116,11 @@ describe('useJournalEntryLeaveGuard', () => {
   it('prompts before closing a changed journal draft', async () => {
     const { result, rerender } = renderHook(
       ({ fingerprint }: { fingerprint: string }) =>
-        useJournalEntryLeaveGuard({ fingerprint, baselineReady: true }),
+        useConfirmUnsavedChanges({
+          fingerprint,
+          baselineReady: true,
+          title: 'Discard journal entry?',
+        }),
       { initialProps: { fingerprint: 'initial' } as { fingerprint: string } },
     );
     await waitFor(() => expect(result.current.hasBaseline).toBe(true));
@@ -124,8 +128,11 @@ describe('useJournalEntryLeaveGuard', () => {
     await waitFor(() => expect(result.current.isDirty).toBe(true));
     expect(mockPreventRemove).toBe(true);
 
-    act(() => result.current.onClose());
+    act(() => result.current.onBack());
     expect(AppNavigation.back).not.toHaveBeenCalled();
+    expect(confirm.show).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Discard journal entry?' }),
+    );
     act(() => latestConfirm().onConfirm());
     await waitFor(() => expect(AppNavigation.back).toHaveBeenCalledTimes(1));
   });
@@ -133,7 +140,11 @@ describe('useJournalEntryLeaveGuard', () => {
   it('replays system navigation only after discard confirmation', async () => {
     const { result, rerender } = renderHook(
       ({ fingerprint }: { fingerprint: string }) =>
-        useJournalEntryLeaveGuard({ fingerprint, baselineReady: true }),
+        useConfirmUnsavedChanges({
+          fingerprint,
+          baselineReady: true,
+          title: 'Discard journal entry?',
+        }),
       { initialProps: { fingerprint: 'initial' } as { fingerprint: string } },
     );
     await waitFor(() => expect(result.current.hasBaseline).toBe(true));
@@ -150,14 +161,18 @@ describe('useJournalEntryLeaveGuard', () => {
   it('bypasses the prompt after a successful save', async () => {
     const { result, rerender } = renderHook(
       ({ fingerprint }: { fingerprint: string }) =>
-        useJournalEntryLeaveGuard({ fingerprint, baselineReady: true }),
+        useConfirmUnsavedChanges({
+          fingerprint,
+          baselineReady: true,
+          title: 'Discard journal entry?',
+        }),
       { initialProps: { fingerprint: 'initial' } as { fingerprint: string } },
     );
     await waitFor(() => expect(result.current.hasBaseline).toBe(true));
     rerender({ fingerprint: 'changed' });
     await waitFor(() => expect(result.current.isDirty).toBe(true));
 
-    act(() => result.current.leaveAfterSave());
+    act(() => result.current.leaveWithoutPrompt(AppNavigation.back));
     await waitFor(() => expect(AppNavigation.back).toHaveBeenCalledTimes(1));
     expect(confirm.show).not.toHaveBeenCalled();
   });

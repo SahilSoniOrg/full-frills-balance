@@ -41,7 +41,7 @@ function BudgetEditScreen() {
   const guard = useConfirmUnsavedChanges({
     fingerprint,
     baselineReady: !vm.loading,
-    disabled: vm.isSaving,
+    isPersisting: vm.isSaving,
     leaveAfterSave: vm.leaveAfterSave,
     title: 'Discard budget changes?',
   });

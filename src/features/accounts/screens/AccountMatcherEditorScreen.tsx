@@ -48,7 +48,7 @@ function AccountMatcherEditor({
   const guard = useConfirmUnsavedChanges({
     fingerprint,
     baselineReady: !vm.isLoading,
-    disabled: vm.isSaving,
+    isPersisting: vm.isSaving,
     leaveAfterSave,
     title: 'Discard matcher changes?',
   });

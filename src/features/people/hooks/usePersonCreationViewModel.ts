@@ -221,7 +221,7 @@ export function usePersonCreationViewModel() {
     fingerprint,
     baselineReady: !isLoading,
     shouldConfirm: true,
-    disabled: isSaving,
+    isPersisting: isSaving,
     leaveAfterSave,
     title: isEdit ? 'Discard profile changes?' : 'Discard new person?',
   });

@@ -12,7 +12,7 @@ export default function PlannedPaymentFormScreen() {
   const guard = useConfirmUnsavedChanges({
     fingerprint,
     baselineReady: vm.isHydrated,
-    disabled: vm.isSubmitting,
+    isPersisting: vm.isSubmitting,
     leaveAfterSave: vm.leaveAfterSave,
     title: 'Discard planned payment changes?',
   });

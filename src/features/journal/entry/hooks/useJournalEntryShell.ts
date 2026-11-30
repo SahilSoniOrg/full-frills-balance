@@ -19,10 +19,8 @@ import {
 } from '@/src/features/journal/entry/journalEntryPresentation';
 import { useJournalEntryModeState } from '@/src/features/journal/entry/hooks/useJournalEntryModeState';
 import { usePeopleTransferSeed } from '@/src/features/journal/entry/hooks/usePeopleTransferSeed';
-import {
-  createJournalDraftFingerprint,
-  useJournalEntryLeaveGuard,
-} from '@/src/features/journal/entry/hooks/useJournalEntryLeaveGuard';
+import { createJournalDraftFingerprint } from '@/src/features/journal/entry/hooks/journalDraftFingerprint';
+import { useConfirmUnsavedChanges } from '@/src/hooks/useConfirmUnsavedChanges';
 import { useTransactionComposerSession } from '@/src/features/journal/entry/hooks/useTransactionComposerSession';
 import { useBatchJournalSession } from '@/src/features/journal/entry/hooks/useBatchJournalSession';
 import type { useBulkJournalEditor } from '@/src/features/journal/entry/hooks/useBulkJournalEditor';
@@ -294,11 +292,16 @@ export function useJournalEntryShell(): JournalEntryShell {
     lines: editor.lines,
     batchRows: batchEditor.rows,
   });
-  const leaveGuard = useJournalEntryLeaveGuard({
+  const leaveGuard = useConfirmUnsavedChanges({
     fingerprint: draftFingerprint,
     baselineReady: (!editor.isEdit && !editor.isCopy) || editor.loadState === 'loaded',
+    title: 'Discard journal entry?',
   });
-  const { leaveAfterSave } = leaveGuard;
+  const { leaveWithoutPrompt } = leaveGuard;
+  const leaveAfterSave = useCallback(
+    () => leaveWithoutPrompt(AppNavigation.back),
+    [leaveWithoutPrompt],
+  );
   const onDoneBatch = useCallback(() => {
     clearBatchAfterSave();
     leaveAfterSave();
@@ -325,8 +328,9 @@ export function useJournalEntryShell(): JournalEntryShell {
       editor.transactionType === 'expense' &&
       (activeMode === 'basic' || activeMode === 'allocation')
     ) {
-      const sourceId = editor.lines.find(line => line.transactionType === TransactionType.CREDIT)
-        ?.accountId;
+      const sourceId = editor.lines.find(
+        line => line.transactionType === TransactionType.CREDIT,
+      )?.accountId;
       const sourceAccount = accounts.find(account => account.id === sourceId);
       if (sourceAccount?.accountType === AccountType.ASSET) {
         if (peopleLoading) {
@@ -445,7 +449,7 @@ export function useJournalEntryShell(): JournalEntryShell {
     showAccountPicker,
     onCloseAccountPicker,
     onAccountPickerDismiss,
-    onClose: leaveGuard.onClose,
+    onClose: leaveGuard.onBack,
     onSelectAccountRequest,
     onAccountSelected,
     selectedAccountId,
