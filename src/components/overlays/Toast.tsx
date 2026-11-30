@@ -3,7 +3,15 @@ import { AppIcon } from '@/src/components/core/AppIcon';
 import { AppText } from '@/src/components/core/AppText';
 import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
 import { AppConfig } from '@/src/constants';
-import { Size, Spacing, ZIndex, Typography, type Theme } from '@/src/constants/design-tokens';
+import {
+  getElevationStyle,
+  Shape,
+  Size,
+  Spacing,
+  ZIndex,
+  Typography,
+  type Theme,
+} from '@/src/constants/design-tokens';
 import { useTheme } from '@/src/hooks/use-theme';
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion';
 import { ToastItem, useToastListener } from '@/src/hooks/useToastListener';
@@ -26,7 +34,7 @@ export function ToastContainer() {
 }
 
 function ToastItemView({ toast }: { toast: ToastItem }) {
-  const { theme } = useTheme();
+  const { theme, elevation } = useTheme();
   const reduceMotion = useReducedMotion();
   const [animatedValue] = useState(() => new Animated.Value(0));
   const [opacity] = useState(() => new Animated.Value(0));
@@ -80,7 +88,11 @@ function ToastItemView({ toast }: { toast: ToastItem }) {
       ]}
     >
       <View
-        style={[styles.toast, { backgroundColor: colors.background, shadowColor: theme.shadow }]}
+        style={[
+          styles.toast,
+          getElevationStyle(theme, 'md', elevation),
+          { backgroundColor: colors.background },
+        ]}
       >
         <View style={styles.contentContainer}>
           <AppIcon name={icon} size={Size.iconSm} color={colors.icon} />
@@ -177,13 +189,9 @@ const styles = StyleSheet.create({
     alignItems: 'stretch',
     paddingVertical: Spacing.sm,
     paddingHorizontal: Spacing.md,
-    borderRadius: 12,
+    borderRadius: Shape.radius.md,
     gap: Spacing.xs,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 4,
-    minHeight: 48,
+    minHeight: Size.xxl,
   },
   contentContainer: {
     flexDirection: 'row',

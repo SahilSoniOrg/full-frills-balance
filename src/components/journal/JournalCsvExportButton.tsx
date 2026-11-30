@@ -1,7 +1,7 @@
 import { AppButton, AppText, IconButton } from '@/src/components/core';
 import type { IconButtonVariant } from '@/src/components/core/IconButton';
 import type { ScreenHeaderActionItem } from '@/src/components/shared/ScreenHeaderActions';
-import { AppConfig, Opacity, Shape, Size, Spacing } from '@/src/constants';
+import { AppConfig, getElevationStyle, Shape, Size, Spacing } from '@/src/constants';
 import { useSharing } from '@/src/contexts/SharingContext';
 import { useTheme } from '@/src/hooks/use-theme';
 import type { ShareableCsvControl } from '@/src/hooks/useJournalCsvExport';
@@ -49,7 +49,7 @@ function runExport(csvExport: ShareableCsvControl) {
  */
 export function JournalCsvExportBusyHost() {
   const runtime = useSharing();
-  const { theme } = useTheme();
+  const { theme, elevation } = useTheme();
   const strings = csvExportStrings();
   const getSnapshot = useCallback(() => {
     const snapshot = runtime.getSnapshot();
@@ -69,7 +69,11 @@ export function JournalCsvExportBusyHost() {
       testID={JOURNAL_CSV_EXPORT_BUSY_TEST_ID}
     >
       <View
-        style={[styles.busyCard, { backgroundColor: theme.surface, shadowColor: theme.shadow }]}
+        style={[
+          styles.busyCard,
+          getElevationStyle(theme, 'lg', elevation),
+          { backgroundColor: theme.surface },
+        ]}
       >
         <ActivityIndicator size="large" color={theme.primary} />
         <AppText variant="body" weight="semibold" align="center">
@@ -190,9 +194,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.md,
     borderRadius: Shape.radius.lg,
-    elevation: 8,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: Opacity.muted,
-    shadowRadius: 8,
   },
 });

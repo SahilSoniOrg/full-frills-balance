@@ -29,7 +29,7 @@ export const FloatingActionButton = ({
   testID,
   bottomOffset,
 }: FloatingActionButtonProps) => {
-  const { theme } = useTheme();
+  const { theme, elevation } = useTheme();
   const { bottomSpacing } = useSafeAreaLayout();
 
   const handlePress = () => {
@@ -50,7 +50,7 @@ export const FloatingActionButton = ({
         style={styles.trigger}
         surfaceStyle={[
           styles.surface,
-          getElevationStyle(theme, 'lg'),
+          getElevationStyle(theme, 'lg', elevation),
           label ? styles.extended : styles.fab,
           { backgroundColor: theme.primary },
         ]}
@@ -91,10 +91,6 @@ const styles = StyleSheet.create({
   surface: {
     alignItems: 'center',
     justifyContent: 'center',
-    // Keep the depth visible on iOS as well as Android.
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.18,
-    shadowRadius: 8,
   },
   fab: {
     width: Size.fab,

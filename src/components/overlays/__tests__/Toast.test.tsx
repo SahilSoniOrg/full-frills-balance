@@ -1,5 +1,5 @@
 import { ToastContainer } from '@/src/components/overlays/Toast';
-import { ThemeIds, ThemeSchemes } from '@/src/constants/design-tokens';
+import { getElevationStyle, ThemeIds, ThemeSchemes } from '@/src/constants/design-tokens';
 import { ThemeOverride } from '@/src/contexts/UIContext';
 import { useToastListener } from '@/src/hooks/useToastListener';
 import { render, screen } from '@/src/testing/render';
@@ -45,7 +45,9 @@ describe('ToastContainer', () => {
         typeof node.type === 'string' && StyleSheet.flatten(node.props.style)?.backgroundColor,
     )[0];
 
-    expect(StyleSheet.flatten(toastCard.props.style).backgroundColor).toBe(theme[backgroundKey]);
+    const flattenedCard = StyleSheet.flatten(toastCard.props.style);
+    expect(flattenedCard.backgroundColor).toBe(theme[backgroundKey]);
+    expect(flattenedCard).toMatchObject(getElevationStyle(theme, 'md'));
     expect(screen.getByText(`${type} message`)).toHaveStyle({ color: theme[inkKey] });
   });
 });

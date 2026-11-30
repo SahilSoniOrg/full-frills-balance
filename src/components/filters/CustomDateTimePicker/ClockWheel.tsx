@@ -1,5 +1,5 @@
 import { AppText } from '@/src/components/core';
-import { ChromeMotion, Opacity, Shape, Spacing } from '@/src/constants';
+import { ChromeMotion, getElevationStyle, Opacity, Shape, Spacing } from '@/src/constants';
 import { animateValue } from '@/src/hooks/reduced-motion-animation';
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion';
 import { useScrollSettlement } from '@/src/hooks/useScrollSettlement';
@@ -42,7 +42,7 @@ export function ClockWheel<T extends string>({
   itemHeight = 44,
   testID,
 }: ClockWheelProps<T>) {
-  const { theme } = useTheme();
+  const { theme, elevation } = useTheme();
   const reduceMotion = useReducedMotion();
   const scrollViewRef = useRef<ScrollView>(null);
   const [viewportHeight, setViewportHeight] = useState(0);
@@ -192,10 +192,10 @@ export function ClockWheel<T extends string>({
               pointerEvents="none"
               style={[
                 styles.pill,
+                getElevationStyle(theme, 'md', elevation),
                 {
                   height: itemHeight,
                   backgroundColor: theme.primary,
-                  shadowColor: theme.shadow,
                   transform: [{ translateY }],
                 },
               ]}
@@ -252,10 +252,6 @@ const styles = StyleSheet.create({
     top: 0,
     zIndex: 0,
     borderRadius: Shape.radius.md,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
   },
   item: {
     zIndex: 1,

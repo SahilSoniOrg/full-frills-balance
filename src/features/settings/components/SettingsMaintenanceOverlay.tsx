@@ -1,7 +1,7 @@
 import { BudgetProgressBar } from '@/src/components/budget/BudgetProgressBar';
 import { Icon, AppIcon, AppText, type IconName } from '@/src/components/core';
 import { ModalHost } from '@/src/components/overlays/ModalHost';
-import { Opacity, Spacing } from '@/src/constants';
+import { getElevationStyle, Opacity, Shape, Spacing } from '@/src/constants';
 import { useTheme } from '@/src/hooks/use-theme';
 import { StyleSheet, View } from 'react-native';
 
@@ -24,7 +24,7 @@ export function SettingsMaintenanceOverlay({
   icon = Icon.Document,
   onDismiss,
 }: SettingsMaintenanceOverlayProps) {
-  const { theme } = useTheme();
+  const { theme, elevation } = useTheme();
 
   return (
     <ModalHost
@@ -37,7 +37,11 @@ export function SettingsMaintenanceOverlay({
     >
       <View style={[styles.modalOverlay, { backgroundColor: theme.overlay }]}>
         <View
-          style={[styles.modalCard, { backgroundColor: theme.surface, shadowColor: theme.shadow }]}
+          style={[
+            styles.modalCard,
+            getElevationStyle(theme, 'lg', elevation),
+            { backgroundColor: theme.surface },
+          ]}
         >
           <View style={styles.modalIconRow}>
             <AppIcon name={icon} size={40} color={theme.primary} />
@@ -74,13 +78,9 @@ const styles = StyleSheet.create({
   },
   modalCard: {
     width: '100%',
-    borderRadius: 16,
+    borderRadius: Shape.radius.lg,
     padding: Spacing.xl,
     alignItems: 'center',
-    elevation: 8,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: Opacity.muted,
-    shadowRadius: 8,
   },
   modalIconRow: {
     marginBottom: Spacing.md,

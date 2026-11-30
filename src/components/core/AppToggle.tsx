@@ -1,6 +1,6 @@
 import { triggerPressHaptic } from '@/src/design-system/haptics';
 import { useState, useEffect } from 'react';
-import { ChromeMotion, Opacity, Shape } from '@/src/constants';
+import { ChromeMotion, getElevationStyle, Opacity, Shape } from '@/src/constants';
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion';
 import { useTheme } from '@/src/hooks/use-theme';
 import { Animated, Pressable, StyleSheet } from 'react-native';
@@ -22,7 +22,7 @@ export const AppToggle = ({
   disabled = false,
   accessibilityLabel,
 }: AppToggleProps) => {
-  const { theme } = useTheme();
+  const { theme, elevation } = useTheme();
   const reduceMotion = useReducedMotion();
   const [animatedValue] = useState(() => new Animated.Value(value ? 1 : 0));
 
@@ -80,10 +80,10 @@ export const AppToggle = ({
         <Animated.View
           style={[
             styles.circle,
+            getElevationStyle(theme, 'sm', elevation),
             {
               transform: [{ translateX }],
               backgroundColor: knobColor,
-              shadowColor: theme.shadow,
             },
           ]}
         />
@@ -103,11 +103,6 @@ const styles = StyleSheet.create({
   circle: {
     width: 24,
     height: 24,
-    borderRadius: 12,
-    // Subtle shadow for the "knob"
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 1,
-    elevation: 2,
+    borderRadius: Shape.radius.full,
   },
 });

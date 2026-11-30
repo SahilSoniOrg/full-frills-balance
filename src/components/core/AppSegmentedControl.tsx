@@ -1,4 +1,4 @@
-import { ChromeMotion, Opacity, Shape, Size, Spacing } from '@/src/constants';
+import { ChromeMotion, getElevationStyle, Opacity, Shape, Size, Spacing } from '@/src/constants';
 import { Box } from '@/src/design-system/Box';
 import { resolveThemeColor } from '@/src/design-system/utils';
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion';
@@ -166,7 +166,7 @@ export const AppSegmentedControl = <T extends string | number>({
   disabledOptions = [],
   testID,
 }: AppSegmentedControlProps<T>) => {
-  const { theme } = useTheme();
+  const { theme, elevation } = useTheme();
   const reduceMotion = useReducedMotion();
   const scrollViewRef = useRef<ScrollView>(null);
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
@@ -402,7 +402,7 @@ export const AppSegmentedControl = <T extends string | number>({
           left: isVertical ? 0 : layout.effectivePillInset,
           transform,
           ...(isVertical && { height: layout.itemHeight, borderRadius: Shape.radius.md }),
-          ...(isMinimal && { ...styles.minimalPillShadow, shadowColor: theme.shadow }),
+          ...(isMinimal && getElevationStyle(theme, 'md', elevation)),
         },
       ] as StyleProp<ViewStyle>,
     [
@@ -413,7 +413,8 @@ export const AppSegmentedControl = <T extends string | number>({
       colors.pill,
       isVertical,
       isMinimal,
-      theme.shadow,
+      theme,
+      elevation,
       transform,
     ],
   );
@@ -507,12 +508,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     borderRadius: Shape.radius.full,
     zIndex: 0,
-  },
-  minimalPillShadow: {
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
   },
   option: {
     zIndex: 1,

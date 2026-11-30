@@ -1,5 +1,5 @@
 import { AppToggle } from '@/src/components/core/AppToggle';
-import { ThemeIds, ThemeSchemes } from '@/src/constants/design-tokens';
+import { getElevationStyle, ThemeIds, ThemeSchemes } from '@/src/constants/design-tokens';
 import { ThemeOverride } from '@/src/contexts/UIContext';
 import { withOpacity } from '@/src/design-system/colorMath';
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion';
@@ -66,6 +66,9 @@ describe('AppToggle', () => {
 
     expect(getKnobColor()).toBe(withOpacity(theme.onPrimary, 1));
     expect(getKnobColor()).not.toBe(withOpacity(theme.pureInverse, 1));
+    expect(StyleSheet.flatten(switchEl.findAllByType(Animated.View)[1].props.style)).toMatchObject(
+      getElevationStyle(theme, 'sm'),
+    );
 
     rerender(
       <ThemeOverride mode="dark" themeId={ThemeIds.DEEP_SPACE}>
