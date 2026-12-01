@@ -16,7 +16,14 @@ public final class ExpoShortcutSmsModule: Module {
     }
 
     AsyncFunction("getStatus") { () throws -> [String: Any] in
-      ["firstReceivedAt": try ShortcutSmsQueue.firstReceivedAt() as Any? ?? NSNull()]
+      [
+        "firstReceivedAt": try ShortcutSmsQueue.firstReceivedAt() as Any? ?? NSNull(),
+        "captureEnabled": try ShortcutSmsQueue.isCaptureEnabled(),
+      ]
+    }
+
+    AsyncFunction("setCaptureEnabled") { (enabled: Bool) throws in
+      try ShortcutSmsQueue.setCaptureEnabled(enabled)
     }
 
     AsyncFunction("stageReset") { () throws in

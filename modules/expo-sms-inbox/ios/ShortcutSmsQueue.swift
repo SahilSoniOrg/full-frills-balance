@@ -32,6 +32,7 @@ public enum ShortcutSmsQueue {
 
   private static var generationFile: URL { root.appendingPathComponent("generation") }
   private static var stagedGenerationFile: URL { root.appendingPathComponent("staged-generation") }
+  private static var captureDisabledFile: URL { root.appendingPathComponent("capture-disabled") }
 
   private static func readGeneration(at url: URL) throws -> String? {
     do {
@@ -66,13 +67,53 @@ public enum ShortcutSmsQueue {
     )
   }
 
+  public static func isCaptureEnabled() throws -> Bool {
+    do {
+      _ = try Data(contentsOf: captureDisabledFile)
+      return false
+    } catch where isMissing(error) {
+      return true
+    }
+  }
+
+  public static func setCaptureEnabled(_ enabled: Bool) throws {
+    try withCaptureLock {
+      if enabled {
+        try removeIfPresent(captureDisabledFile)
+      } else {
+        try Data().write(to: captureDisabledFile, options: protectedWrite)
+      }
+    }
+  }
+
+  // The intent and the settings bridge can run concurrently. Hold the lock
+  // through the enqueue so disabling capture cannot leave a late queue write.
+  private static func withCaptureLock<Result>(_ operation: () throws -> Result) throws -> Result {
+    try prepareDirectory(root)
+    let lock = root.appendingPathComponent("capture-lock")
+    let descriptor = open(lock.path, O_WRONLY | O_CREAT, S_IRUSR | S_IWUSR)
+    guard descriptor >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+    defer { close(descriptor) }
+    while flock(descriptor, LOCK_EX) != 0 {
+      let failure = errno
+      if failure != EINTR { throw NSError(domain: NSPOSIXErrorDomain, code: Int(failure)) }
+    }
+    return try operation()
+  }
+
   @discardableResult
-  public static func enqueue(body: String, sender: String?, receivedAt: Date?) throws -> String {
+  public static func enqueue(body: String, sender: String?, receivedAt: Date?) throws -> String? {
+    try withCaptureLock {
+      guard try isCaptureEnabled() else { return nil }
+      return try enqueueEnabledAlert(body: body, sender: sender, receivedAt: receivedAt)
+    }
+  }
+
+  private static func enqueueEnabledAlert(body: String, sender: String?, receivedAt: Date?) throws -> String {
     guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
       throw QueueError.emptyMessage
     }
     let directory = try activeDirectory()
-    try prepareDirectory(root)
     if directory != root { try prepareDirectory(directory) }
     let date = receivedAt ?? Date()
     let address = sender ?? ""
@@ -96,6 +137,7 @@ public enum ShortcutSmsQueue {
   }
 
   public static func pending() throws -> [ShortcutSmsRecord] {
+    guard try isCaptureEnabled() else { return [] }
     let directory = try activeDirectory()
     let entries: [URL]
     do {
