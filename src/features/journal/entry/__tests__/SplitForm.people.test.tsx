@@ -18,6 +18,9 @@ jest.mock('../components/AllocationSection', () => ({
     closeIf: jest.fn(),
   }),
 }));
+jest.mock('@/src/hooks/use-reduced-motion', () => ({
+  useReducedMotion: () => true,
+}));
 jest.mock('@/src/services/people', () => ({ ensurePersonAccount: jest.fn() }));
 
 const id = asAccountId('personal');
@@ -191,5 +194,98 @@ describe('SplitForm people', () => {
     });
 
     expect(addSplitRowWithAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks whether to pay back a person selected as Expense Paid from and switches between liability and income', async () => {
+    const payableId = asAccountId('t-payable');
+    const sharedIncomeId = asAccountId('t-income');
+    const payableAccount = {
+      id: payableId,
+      name: 'T (Payable · USD)',
+      accountType: AccountType.LIABILITY,
+      currencyCode: 'USD',
+    };
+    const sharedIncomeAccount = {
+      id: sharedIncomeId,
+      name: 'T (Income · USD)',
+      accountType: AccountType.INCOME,
+      currencyCode: 'USD',
+    };
+    ensurePersonAccountMock.mockResolvedValue(sharedIncomeAccount as unknown as EnsuredAccount);
+    const setSourceAccountId = jest.fn();
+    const controller = createController({
+      transactionType: 'expense',
+      allAccounts: [payableAccount, sharedIncomeAccount] as never,
+      sourceAccount: payableAccount as never,
+      setSourceAccountId,
+    });
+
+    const view = render(
+      <SplitForm
+        {...controller}
+        people={[{ id: asPersonId('t-id'), name: 'T' }]}
+        peopleGroups={[
+          { personId: 't-id', personName: 'T', accountIds: [payableId, sharedIncomeId] },
+        ]}
+        workplaceId={asWorkplaceId('workplace')}
+        onCreateAccountRequestForRow={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Will you pay T back?')).toBeTruthy();
+    expect(screen.getByText('Tracks an IOU for what you owe T')).toBeTruthy();
+
+    fireEvent(screen.getByTestId('person-repayable-toggle'), 'layout', {
+      nativeEvent: { layout: { width: 320, height: 40 } },
+    });
+
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('No'));
+    });
+
+    expect(ensurePersonAccountMock).toHaveBeenCalledWith(
+      asWorkplaceId('workplace'),
+      asPersonId('t-id'),
+      'income',
+      'USD',
+    );
+    expect(setSourceAccountId).toHaveBeenCalledWith(sharedIncomeId, sharedIncomeAccount);
+
+    ensurePersonAccountMock.mockResolvedValue(payableAccount as unknown as EnsuredAccount);
+    const nextController = createController({
+      transactionType: 'expense',
+      allAccounts: [payableAccount, sharedIncomeAccount] as never,
+      sourceAccount: sharedIncomeAccount as never,
+      setSourceAccountId,
+    });
+    view.rerender(
+      <SplitForm
+        {...nextController}
+        people={[{ id: asPersonId('t-id'), name: 'T' }]}
+        peopleGroups={[
+          { personId: 't-id', personName: 'T', accountIds: [payableId, sharedIncomeId] },
+        ]}
+        workplaceId={asWorkplaceId('workplace')}
+        onCreateAccountRequestForRow={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Records money received from T without creating a debt')).toBeTruthy();
+
+    fireEvent(screen.getByTestId('person-repayable-toggle'), 'layout', {
+      nativeEvent: { layout: { width: 320, height: 40 } },
+    });
+
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('Yes'));
+    });
+
+    expect(ensurePersonAccountMock).toHaveBeenLastCalledWith(
+      asWorkplaceId('workplace'),
+      asPersonId('t-id'),
+      'payable',
+      'USD',
+    );
+    expect(setSourceAccountId).toHaveBeenLastCalledWith(payableId, payableAccount);
   });
 });

@@ -1,7 +1,7 @@
 import { AppCard, AppSegmentedControl, AppText, Icon, IconTile } from '@/src/components/core';
 import { Spacing } from '@/src/constants/design-tokens';
 import { Inline, Stack } from '@/src/design-system';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { getPersonRepayablePrompt } from '../personRepayablePolicy';
 
 type Props = {
@@ -9,18 +9,29 @@ type Props = {
   personName: string;
   repayable: boolean;
   onChange: (repayable: boolean) => void;
+  style?: StyleProp<ViewStyle>;
+  testID?: string;
+  toggleTestID?: string;
 };
 
-export function PersonRepayableChoice({ flow, personName, repayable, onChange }: Props) {
+export function PersonRepayableChoice({
+  flow,
+  personName,
+  repayable,
+  onChange,
+  style,
+  testID = 'person-repayable-choice',
+  toggleTestID = 'person-repayable-toggle',
+}: Props) {
   const prompt = getPersonRepayablePrompt({ flow, personName, repayable });
   return (
     <AppCard
       variant="outline"
       padding="md"
       radius="xl"
-      style={styles.card}
+      style={[styles.card, style]}
       accessibilityLabel="Repayment choice"
-      testID="person-repayable-choice"
+      testID={testID}
     >
       <Stack gap="sm">
         <Inline gap="sm" alignItems="center">
@@ -31,7 +42,7 @@ export function PersonRepayableChoice({ flow, personName, repayable, onChange }:
         </Inline>
         <AppSegmentedControl
           flex
-          testID="person-repayable-toggle"
+          testID={toggleTestID}
           options={[
             { id: 'yes', label: 'Yes' },
             { id: 'no', label: 'No' },

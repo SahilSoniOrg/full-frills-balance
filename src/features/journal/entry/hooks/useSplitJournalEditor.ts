@@ -15,6 +15,7 @@ import {
 import { parsePositiveRate } from '@/src/domain/accounting/parsePositiveRate';
 import {
   buildMissingLineAccountMetadataUpdates,
+  isAccountAllowedOnSplitCreditRow,
   isAccountAllowedOnSplitDebitRow,
   lineAccountPatch,
 } from '@/src/services/journal/journalEditorHelpers';
@@ -26,7 +27,7 @@ import { TransactionType } from '@/src/types/enums';
 import { pinnedArchivedAccountIds } from '@/src/domain/accounts/accountArchive';
 import {
   filterGuidedLegAccounts,
-  isAccountAllowedOnGuidedLeg,
+  filterGuidedLegAccountsWithPeople,
 } from '@/src/services/journal/guidedJournalAccountEligibility';
 import { getInferredAccountType } from '@/src/domain/journal/journalAccountTypes';
 import { preferences } from '@/src/services/preferences';
@@ -101,19 +102,40 @@ export function useSplitJournalEditor({
   const lineSourceAccountId = sourceLine?.accountId ?? EMPTY_ACCOUNT_ID;
   const transactionType = editor.transactionType;
 
+  const resolvePatchWithFallback = useCallback(
+    (
+      accountId: AccountId,
+      side: TransactionType,
+      fallback?: Partial<Pick<AccountFields, 'name' | 'accountType' | 'currencyCode'>>,
+    ) => {
+      const account = accounts.find(candidate => candidate.id === accountId);
+      const patch = lineAccountPatch(
+        accountId,
+        account,
+        fallback?.accountType ?? getInferredAccountType(transactionType, side),
+      );
+      if (!account && fallback) {
+        patch.accountName = fallback.name ?? '';
+        patch.accountType = fallback.accountType ?? patch.accountType;
+        patch.accountCurrency = fallback.currencyCode;
+      }
+      return patch;
+    },
+    [accounts, transactionType],
+  );
+
   const setSourceAccountId = useCallback(
-    (accountId: AccountId) => {
+    (
+      accountId: AccountId,
+      fallback?: Partial<Pick<AccountFields, 'name' | 'accountType' | 'currencyCode'>>,
+    ) => {
       if (!sourceLine) return;
       updateLine(
         sourceLine.id,
-        lineAccountPatch(
-          accountId,
-          accounts.find(candidate => candidate.id === accountId),
-          getInferredAccountType(transactionType, TransactionType.CREDIT),
-        ),
+        resolvePatchWithFallback(accountId, TransactionType.CREDIT, fallback),
       );
     },
-    [accounts, sourceLine, transactionType, updateLine],
+    [resolvePatchWithFallback, sourceLine, updateLine],
   );
 
   const setTotalAmount = useCallback(
@@ -131,17 +153,7 @@ export function useSplitJournalEditor({
       accountId: AccountId,
       fallback?: Partial<Pick<AccountFields, 'name' | 'accountType' | 'currencyCode'>>,
     ) => {
-      const account = accounts.find(candidate => candidate.id === accountId);
-      const patch = lineAccountPatch(
-        accountId,
-        account,
-        fallback?.accountType ?? getInferredAccountType(transactionType, TransactionType.DEBIT),
-      );
-      if (!account) {
-        patch.accountName = fallback?.name ?? '';
-        patch.accountType = fallback?.accountType ?? patch.accountType;
-        patch.accountCurrency = fallback?.currencyCode;
-      }
+      const patch = resolvePatchWithFallback(accountId, TransactionType.DEBIT, fallback);
 
       if (
         destinationLines.length === 1 &&
@@ -159,7 +171,7 @@ export function useSplitJournalEditor({
         exchangeRate: '',
       });
     },
-    [accounts, addLine, destinationLines, transactionType, updateLine],
+    [addLine, destinationLines, resolvePatchWithFallback, updateLine],
   );
   const removeSplitRow = useCallback(
     (id: string) => {
@@ -236,8 +248,14 @@ export function useSplitJournalEditor({
   });
 
   const sourceAccounts = useMemo(
-    () => filterGuidedLegAccounts(leafAccounts, transactionType, TransactionType.CREDIT),
-    [leafAccounts, transactionType],
+    () =>
+      filterGuidedLegAccountsWithPeople(
+        leafAccounts,
+        transactionType,
+        TransactionType.CREDIT,
+        personAccountIds,
+      ),
+    [leafAccounts, personAccountIds, transactionType],
   );
   const allocationAccounts = useMemo(
     () => filterGuidedLegAccounts(leafAccounts, transactionType, TransactionType.DEBIT),
@@ -260,7 +278,7 @@ export function useSplitJournalEditor({
           account &&
           (side === TransactionType.DEBIT
             ? isAccountAllowedOnSplitDebitRow(account, nextType, personAccountIds)
-            : isAccountAllowedOnGuidedLeg(account, nextType, side));
+            : isAccountAllowedOnSplitCreditRow(account, nextType, personAccountIds));
         if (isAllowed) return;
 
         updateLine(
@@ -305,8 +323,20 @@ export function useSplitJournalEditor({
   }, [accounts, editor.lines, updateLines]);
 
   const sourceAccount = useMemo(
-    () => accounts.find(account => account.id === resolvedSourceAccountId),
-    [accounts, resolvedSourceAccountId],
+    () =>
+      accounts.find(account => account.id === resolvedSourceAccountId) ??
+      (resolvedSourceAccountId &&
+      resolvedSourceAccountId !== EMPTY_ACCOUNT_ID &&
+      sourceLine?.accountId === resolvedSourceAccountId &&
+      sourceLine.accountName
+        ? ({
+            id: sourceLine.accountId,
+            name: sourceLine.accountName,
+            accountType: sourceLine.accountType,
+            currencyCode: sourceLine.accountCurrency ?? workplaceCurrency,
+          } as AccountFields)
+        : undefined),
+    [accounts, resolvedSourceAccountId, sourceLine, workplaceCurrency],
   );
   const displayCurrency = sourceAccount?.currencyCode || workplaceCurrency;
   const splitDraft = useSplitDraftProjection({

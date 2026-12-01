@@ -36,6 +36,8 @@ import { useTheme } from '@/src/hooks/use-theme';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PersonPickerGroup } from '@/src/components/account-selection/personAccountGrouping';
 import { SplitPeopleParticipantsBar, type SplitParticipant } from './SplitPeopleParticipantsBar';
+import { PersonRepayableChoice } from './PersonRepayableChoice';
+import { usePersonRepayableToggle } from '@/src/features/journal/entry/hooks/usePersonRepayableToggle';
 import { ensurePersonAccount } from '@/src/services/people';
 import { AccountType } from '@/src/types/enums';
 import { parseSimpleAmountInput } from '@/src/services/journal/simpleJournalHelpers';
@@ -332,6 +334,20 @@ export function SplitForm({
     },
     [close, setSourceAccountId],
   );
+  const handleResolvedSourcePersonAccount = useCallback(
+    (account: AccountFields) => setSourceAccountId(account.id, account),
+    [setSourceAccountId],
+  );
+  const sourceRepayable = usePersonRepayableToggle({
+    flow: 'inflow',
+    enabled: transactionType === 'expense' || transactionType === 'income',
+    accountId: sourceAccount?.id,
+    account: sourceAccount,
+    peopleGroups,
+    workplaceId,
+    fallbackCurrency: displayCurrency,
+    onResolvedAccount: handleResolvedSourcePersonAccount,
+  });
 
   const handleCreateAccountRequest = useCallback(
     (rowId: string, role: AccountRole, intent: CreateAccountIntent) => {
@@ -369,8 +385,18 @@ export function SplitForm({
           }}
           isExpanded={isExpanded('source')}
           peopleGroups={peopleGroups}
-          personAccountRole={transactionType === 'expense' ? 'payable' : 'receivable'}
-          personAccountType={transactionType === 'expense' ? AccountType.LIABILITY : undefined}
+          personAccountRole={
+            transactionType === 'expense'
+              ? 'payable'
+              : transactionType === 'income'
+                ? 'income'
+                : 'receivable'
+          }
+          personAccountType={
+            transactionType === 'expense' || transactionType === 'income'
+              ? [AccountType.LIABILITY, AccountType.INCOME]
+              : undefined
+          }
           onCreatePersonRequest={onCreatePersonRequest}
           label={typeCopy.sourceLabel}
           onCreateAccountRequest={(role, intent) =>
@@ -398,6 +424,15 @@ export function SplitForm({
             />
           }
         />
+        {sourceRepayable.visible && (
+          <PersonRepayableChoice
+            flow="inflow"
+            personName={sourceRepayable.personName}
+            repayable={sourceRepayable.repayable}
+            onChange={sourceRepayable.onChange}
+            style={styles.sourceRepayableChoice}
+          />
+        )}
         <SplitPeopleParticipantsBar
           people={people}
           selectedPersonIds={selectedPersonIds}
@@ -478,6 +513,10 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.xs,
   },
   folderPicker: { marginHorizontal: Spacing.md },
+  sourceRepayableChoice: {
+    marginHorizontal: Spacing.md,
+    marginTop: Spacing.sm,
+  },
   allocationSection: {
     paddingBottom: Spacing.md,
   },

@@ -394,6 +394,61 @@ describe('useSplitJournalEditor', () => {
     );
     expect(editor.lines[1].accountId).toBe(personAccountId);
   });
+
+  it('includes person Shared income on expense sourceAccounts, preserves it on switch to expense, and applies metadata immediately', () => {
+    const editor = createEditor();
+    editor.transactionType = 'income';
+    const personIncomeId = asAccountId('person-income');
+    editor.lines[0].accountId = personIncomeId;
+    editor.lines[0].accountName = 'T (Income · USD)';
+    editor.lines[0].accountType = AccountType.INCOME;
+    const accounts = [
+      { id: 'cash', name: 'Cash', accountType: AccountType.ASSET, currencyCode: 'USD' },
+      { id: 'salary', name: 'Salary', accountType: AccountType.INCOME, currencyCode: 'USD' },
+      {
+        id: personIncomeId,
+        name: 'T (Income · USD)',
+        accountType: AccountType.INCOME,
+        currencyCode: 'USD',
+      },
+      { id: 'bills', name: 'Bills', accountType: AccountType.EXPENSE, currencyCode: 'USD' },
+    ] as AccountFields[];
+
+    const { result, rerender } = renderHook(() =>
+      useSplitJournalEditor({
+        accounts,
+        workplaceCurrency: 'USD',
+        editor: { ...editor },
+        personAccountIds: new Set([personIncomeId]),
+      }),
+    );
+
+    act(() => result.current.setTransactionType('expense'));
+    editor.transactionType = 'expense';
+    rerender({});
+
+    expect(editor.lines[0].accountId).toBe(personIncomeId);
+    expect(result.current.sourceAccounts.map(account => account.id)).toEqual([
+      asAccountId('cash'),
+      personIncomeId,
+    ]);
+
+    const createdIncomeId = asAccountId('new-income');
+    act(() =>
+      result.current.setSourceAccountId(createdIncomeId, {
+        name: 'Sam (Income · USD)',
+        accountType: AccountType.INCOME,
+        currencyCode: 'USD',
+      }),
+    );
+
+    expect(editor.updateLine).toHaveBeenCalledWith('source', {
+      accountId: createdIncomeId,
+      accountName: 'Sam (Income · USD)',
+      accountType: AccountType.INCOME,
+      accountCurrency: 'USD',
+    });
+  });
 });
 
 const fxAccounts = [

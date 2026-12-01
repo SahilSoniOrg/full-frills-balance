@@ -5,21 +5,22 @@ import { useTransferOpenItems } from '@/src/features/journal/entry/hooks/useTran
 import type { AccountId, OpenItemId, PersonId, WorkplaceId } from '@/src/types/ids';
 import type { PersonPickerGroup } from '@/src/components/account-selection/personAccountGrouping';
 import { Size, Spacing } from '@/src/constants/design-tokens';
-import { classifyPersonDebtPosting, expectedPersonAccount } from '@/src/domain/people';
-import { ensurePersonAccount } from '@/src/services/people';
+import { classifyPersonDebtPosting } from '@/src/domain/people';
 import { showErrorAlert } from '@/src/services/feedback/alerts';
 import { useCurrencyPrecision } from '@/src/hooks/use-currencies';
 import { formatRoundedAmount } from '@/src/domain/money/money';
 import { parseSimpleAmountInput } from '@/src/services/journal/simpleJournalHelpers';
 import { asPersonId } from '@/src/types/ids';
-import { AccountType, JournalStatus, TransactionType } from '@/src/types/enums';
+import { JournalStatus, TransactionType } from '@/src/types/enums';
 import type { useSimpleJournalEditor } from '@/src/features/journal/entry/hooks/useSimpleJournalEditor';
+import { usePersonRepayableToggle } from '@/src/features/journal/entry/hooks/usePersonRepayableToggle';
 import { EntryTransactionCard } from './EntryTransactionCard';
 import type { JournalMetaCardProps } from './JournalMetaCard';
 import { PersonRepayableChoice } from './PersonRepayableChoice';
 import { useSimpleFormExpansion, type AccountFlowHandle } from './useSimpleFormExpansion';
 import type { AccountRole } from '@/src/types/domainJournal';
-import React, { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import type { AccountFields } from '@/src/types/plainDtos';
+import React, { type RefObject, useCallback, useEffect, useRef } from 'react';
 import { StyleSheet, type TextInput } from 'react-native';
 
 export interface SimpleFormProps {
@@ -105,27 +106,41 @@ export const SimpleForm = React.memo(function SimpleForm({
     };
   }, [accountFlowRef, startAutopilotAccountFlow]);
 
-  const activePersonLegRole =
-    editor.type === 'expense' ? 'destination' : editor.type === 'income' ? 'source' : null;
-  const activePersonAccountId =
-    activePersonLegRole === 'destination'
-      ? editor.destinationId
-      : activePersonLegRole === 'source'
-        ? editor.sourceId
-        : undefined;
-  const activePersonGroup = activePersonAccountId
-    ? peopleGroups?.find(group => group.accountIds.includes(activePersonAccountId))
+  const { setDestinationId, setSourceId } = editor;
+  const sourcePersonAccount = editor.sourceId
+    ? editor.allAccounts.find(account => account.id === editor.sourceId)
     : undefined;
-  const activePersonAccount = activePersonAccountId
-    ? editor.allAccounts.find(account => account.id === activePersonAccountId)
+  const destPersonAccount = editor.destinationId
+    ? editor.allAccounts.find(account => account.id === editor.destinationId)
     : undefined;
-  const personFlow = activePersonLegRole === 'source' ? 'inflow' : 'outflow';
-  const isPersonRepayable = Boolean(
-    activePersonAccount &&
-    (personFlow === 'outflow'
-      ? activePersonAccount.accountType === AccountType.ASSET
-      : activePersonAccount.accountType === AccountType.LIABILITY),
+  const handleResolvedSourcePerson = useCallback(
+    (account: AccountFields) => setSourceId(account.id, account),
+    [setSourceId],
   );
+  const handleResolvedDestPerson = useCallback(
+    (account: AccountFields) => setDestinationId(account.id, account),
+    [setDestinationId],
+  );
+  const sourceRepayable = usePersonRepayableToggle({
+    flow: 'inflow',
+    enabled: editor.type === 'expense' || editor.type === 'income',
+    accountId: editor.sourceId,
+    account: sourcePersonAccount,
+    peopleGroups,
+    workplaceId,
+    fallbackCurrency: workplaceCurrency,
+    onResolvedAccount: handleResolvedSourcePerson,
+  });
+  const destRepayable = usePersonRepayableToggle({
+    flow: 'outflow',
+    enabled: editor.type === 'expense',
+    accountId: editor.destinationId,
+    account: destPersonAccount,
+    peopleGroups,
+    workplaceId,
+    fallbackCurrency: workplaceCurrency,
+    onResolvedAccount: handleResolvedDestPerson,
+  });
   const reducingTarget =
     editor.type === 'transfer' && editor.savedStatus !== JournalStatus.POSTED
       ? [
@@ -195,49 +210,6 @@ export const SimpleForm = React.memo(function SimpleForm({
     workplaceId,
   ]);
 
-  const { setDestinationId, setSourceId } = editor;
-  const [isResolvingAccount, setIsResolvingAccount] = useState(false);
-  const latestPersonLeg = useRef(activePersonAccountId);
-  latestPersonLeg.current = activePersonAccountId;
-  const handleTogglePersonRepayable = useCallback(
-    async (nextRepayable: boolean) => {
-      if (!activePersonGroup || !activePersonLegRole || !workplaceId || isResolvingAccount) return;
-      const currency = activePersonAccount?.currencyCode ?? workplaceCurrency;
-      if (!currency) return;
-      setIsResolvingAccount(true);
-      try {
-        const role = expectedPersonAccount(personFlow, nextRepayable).role;
-        const account = await ensurePersonAccount(
-          workplaceId,
-          asPersonId(activePersonGroup.personId),
-          role,
-          currency,
-        );
-        if (latestPersonLeg.current !== activePersonAccountId) return;
-        if (activePersonLegRole === 'destination') setDestinationId(account.id, account);
-        else setSourceId(account.id, account);
-      } catch (error) {
-        showErrorAlert(
-          error instanceof Error ? error.message : 'Could not select a person account',
-        );
-      } finally {
-        setIsResolvingAccount(false);
-      }
-    },
-    [
-      activePersonAccount?.currencyCode,
-      activePersonAccountId,
-      activePersonGroup,
-      activePersonLegRole,
-      isResolvingAccount,
-      personFlow,
-      setDestinationId,
-      setSourceId,
-      workplaceCurrency,
-      workplaceId,
-    ],
-  );
-
   return (
     <KeyboardAwareScrollView
       style={styles.scrollView}
@@ -304,12 +276,26 @@ export const SimpleForm = React.memo(function SimpleForm({
           activeAmount={reductionAmount}
         />
       )}
-      {activePersonGroup && activePersonAccount && (
+      {sourceRepayable.visible && (
         <PersonRepayableChoice
-          flow={personFlow}
-          personName={activePersonGroup.personName}
-          repayable={isPersonRepayable}
-          onChange={handleTogglePersonRepayable}
+          flow="inflow"
+          personName={sourceRepayable.personName}
+          repayable={sourceRepayable.repayable}
+          onChange={sourceRepayable.onChange}
+          testID={
+            destRepayable.visible ? 'person-repayable-choice-source' : 'person-repayable-choice'
+          }
+          toggleTestID={
+            destRepayable.visible ? 'person-repayable-toggle-source' : 'person-repayable-toggle'
+          }
+        />
+      )}
+      {destRepayable.visible && (
+        <PersonRepayableChoice
+          flow="outflow"
+          personName={destRepayable.personName}
+          repayable={destRepayable.repayable}
+          onChange={destRepayable.onChange}
         />
       )}
     </KeyboardAwareScrollView>

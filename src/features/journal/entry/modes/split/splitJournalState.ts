@@ -38,7 +38,10 @@ export interface SplitJournalState {
 /** Imperative actions for the split journal form / mode controller. */
 export interface SplitJournalActions {
   setTransactionType: (type: TabType) => void;
-  setSourceAccountId: (id: AccountId) => void;
+  setSourceAccountId: (
+    id: AccountId,
+    fallback?: Partial<Pick<AccountFields, 'name' | 'accountType' | 'currencyCode'>>,
+  ) => void;
   setTotalAmount: (amount: string) => void;
   addSplitRow: () => void;
   addSplitRowWithAccount: (
