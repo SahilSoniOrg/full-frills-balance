@@ -170,4 +170,72 @@ describe('SimpleForm transfer open items', () => {
     );
     observeOpenItems.mockRestore();
   });
+
+  it('publishes an empty fifo repayment plan when the initial open item is settled', async () => {
+    const sourceAccountId = asAccountId('cash-usd');
+    const payableAccountId = asAccountId('person-payable-cad');
+    const personId = asPersonId('person-payable');
+    const account = (
+      id: typeof sourceAccountId,
+      name: string,
+      accountType: AccountType,
+      currencyCode: string,
+    ): AccountFields =>
+      ({ id, name, accountType, currencyCode, isArchived: false }) as AccountFields;
+    const onPlanChange = jest.fn();
+    const observeOpenItems = jest
+      .spyOn(peopleReadService, 'observeOpenItems')
+      .mockReturnValue(of([]));
+    const editor = {
+      type: 'transfer',
+      amount: '',
+      displayCurrency: 'USD',
+      sourceId: sourceAccountId,
+      destinationId: payableAccountId,
+      allAccounts: [
+        account(sourceAccountId, 'Cash', AccountType.ASSET, 'USD'),
+        account(payableAccountId, 'Alex payable', AccountType.LIABILITY, 'CAD'),
+      ],
+      accountSections: [],
+      fxPair: { isCrossCurrency: true, convertedAmount: 0 },
+      isCrossCurrency: true,
+      setType: jest.fn(),
+      setAmount: jest.fn(),
+      setManualBaseRate: jest.fn(),
+      setConvertedAmount: jest.fn(),
+      setRepaymentDestinationAmount: jest.fn(),
+      resetToApiRate: jest.fn(),
+      swapAccounts: jest.fn(),
+    } as unknown as ReturnType<typeof useSimpleJournalEditor>;
+
+    render(
+      <SimpleForm
+        editor={editor}
+        accentColor="#000"
+        meta={{
+          description: '',
+          setDescription: jest.fn(),
+          date: '2026-01-01',
+          setDate: jest.fn(),
+          time: '12:00',
+          setTime: jest.fn(),
+        }}
+        peopleGroups={[{ personId, personName: 'Alex', accountIds: [payableAccountId] }]}
+        workplaceId={asWorkplaceId('workplace-1')}
+        workplaceCurrency="USD"
+        initialOpenItemId={asOpenItemId('settled-id')}
+        onTransferOpenItemPlanChange={onPlanChange}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(onPlanChange).toHaveBeenLastCalledWith({
+        personId,
+        targetAccountId: payableAccountId,
+        allocationMode: 'fifo',
+        allocations: [],
+      }),
+    );
+    observeOpenItems.mockRestore();
+  });
 });

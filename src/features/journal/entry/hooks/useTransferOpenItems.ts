@@ -127,7 +127,9 @@ export function useTransferOpenItems({
     isLoading,
     error,
     allocationMode,
-    unresolvedInitialSelection: Boolean(initialOpenItemId && !initialItemInScope && !scoped),
+    unresolvedInitialSelection: Boolean(
+      initialOpenItemId && isLoading && !initialItemInScope && !scoped,
+    ),
     setAllocationMode: (mode: 'fifo' | 'pick') =>
       setSelection({ scope, allocationMode: mode, selectedItemIds }),
     selectedItemIds,

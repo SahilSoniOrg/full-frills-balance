@@ -223,6 +223,18 @@ export function useSimpleJournalEditor({
       },
     });
 
+    // A payable seed can fill the destination's native amount before the source amount exists.
+    // Keep projecting resolved rates, but don't turn that intentional blank source into zero.
+    if (isCrossCurrency && !amount) {
+      const destinationUpdates = updates[destinationLineId];
+      if (destinationUpdates?.amount !== undefined) {
+        const rateUpdates = { ...destinationUpdates };
+        delete rateUpdates.amount;
+        if (Object.keys(rateUpdates).length === 0) delete updates[destinationLineId];
+        else updates[destinationLineId] = rateUpdates;
+      }
+    }
+
     if (Object.keys(updates).length === 0) return;
     updateLines(updates);
   }, [
@@ -293,7 +305,7 @@ export function useSimpleJournalEditor({
       hasEditedSimpleDraft.current = true;
       // Update both lines - the effect will handle the cross-currency conversion
       if (sourceLine) editor.updateLine(sourceLine.id, { amount: newAmount });
-      if (destinationLine && !isCrossCurrency)
+      if (destinationLine && (!isCrossCurrency || !newAmount))
         editor.updateLine(destinationLine.id, { amount: newAmount });
     },
     [editor, sourceLine, destinationLine, isCrossCurrency],

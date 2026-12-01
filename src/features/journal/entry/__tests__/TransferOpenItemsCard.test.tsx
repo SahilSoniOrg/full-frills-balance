@@ -167,4 +167,23 @@ describe('TransferOpenItemsCard', () => {
     ]);
     spy.mockRestore();
   });
+
+  it('clears unresolvedInitialSelection once loading finishes without the initial open item', async () => {
+    const spy = jest.spyOn(peopleReadService, 'observeOpenItems').mockReturnValue(of([]));
+    const { result } = renderHook(() =>
+      useTransferOpenItems({
+        workplaceId: asWorkplaceId('w'),
+        personId: asPersonId('person'),
+        accountId: asAccountId('account'),
+        initialOpenItemId: asOpenItemId('settled-id'),
+        transferAmount: 5,
+        precision: 2,
+      }),
+    );
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.unresolvedInitialSelection).toBe(false);
+    expect(result.current.allocationMode).toBe('fifo');
+    spy.mockRestore();
+  });
 });

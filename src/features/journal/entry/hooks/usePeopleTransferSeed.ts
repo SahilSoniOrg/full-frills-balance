@@ -80,9 +80,26 @@ export function usePeopleTransferSeed({
           if (!leg || leg.accountId !== EMPTY_ACCOUNT_ID || leg.amount !== (amount ?? '')) {
             return current;
           }
-          return current.map(line =>
-            line === leg ? { ...line, ...patch, amount: openItemAmount ?? line.amount } : line,
+          const sourceLeg = current.find(line => line.transactionType === TransactionType.CREDIT);
+          const sourceAccount =
+            sourceLeg && sourceLeg.accountId !== EMPTY_ACCOUNT_ID
+              ? latestAccounts.current.find(account => account.id === sourceLeg.accountId)
+              : undefined;
+          const shouldSeedSourceLeg = Boolean(
+            direction === TransactionType.DEBIT &&
+            openItemAmount &&
+            sourceLeg &&
+            sourceLeg.amount === '' &&
+            (!sourceAccount || sourceAccount.currencyCode === personAccount.currencyCode),
           );
+
+          return current.map(line => {
+            if (line === leg) return { ...line, ...patch, amount: openItemAmount ?? line.amount };
+            if (shouldSeedSourceLeg && sourceLeg && openItemAmount && line === sourceLeg) {
+              return { ...line, amount: openItemAmount };
+            }
+            return line;
+          });
         });
       })
       .catch(error => {
