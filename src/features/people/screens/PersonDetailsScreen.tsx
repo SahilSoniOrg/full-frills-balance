@@ -154,9 +154,9 @@ function PersonDetailsScreenContent() {
             },
           },
           {
-            label: 'Link existing account',
+            label: peopleStrings.linkExistingAccount,
             icon: Icon.Plus,
-            onPress: () => vm.setLinkModalOpen(true),
+            onPress: () => vm.onOpenLinkAccountPicker('all'),
             testID: 'person-link-account-button',
           },
         ]}
@@ -263,9 +263,8 @@ function PersonDetailsScreenContent() {
       ) : null}
 
       <PersonLinkedAccountsSection
-        personName={detail.person.name}
         linkedAccounts={detail.linkedAccounts}
-        onLink={() => vm.setLinkModalOpen(true)}
+        onLink={vm.onOpenLinkAccountPicker}
         onOpenAccount={vm.onOpenAccount}
         onUnlinkAccount={vm.onUnlinkAccount}
         formatAmount={(amount, currencyCode) =>
@@ -379,12 +378,12 @@ function PersonDetailsScreenContent() {
       </ModalSurface>
 
       <AccountPickerModal
-        visible={vm.linkModalOpen}
+        visible={vm.linkAccountFilter !== null}
         accounts={vm.linkableAccounts}
-        title="Link existing account"
-        onClose={() => vm.setLinkModalOpen(false)}
+        title={peopleStrings.linkExistingAccount}
+        onClose={vm.onCloseLinkAccountPicker}
         onSelect={id => {
-          vm.setLinkModalOpen(false);
+          vm.onCloseLinkAccountPicker();
           void vm.onLinkAccount(id);
         }}
       />

@@ -11,6 +11,18 @@ export const peopleStrings = {
   settleWith: (personName: string) => `Settle with ${personName}`,
   allSettled: 'All settled',
   allSettledMessage: 'Neither of you owes the other anything. No payment is needed.',
+  accountCategories: {
+    receivable: 'Receivable',
+    payable: 'Payable',
+    expense: 'Expense',
+    income: 'Income',
+  },
+  accountCategoryTitle: (category: string) => `${category} accounts`,
+  accountCount: (count: number) => `${count} ${count === 1 ? 'account' : 'accounts'}`,
+  noLinkedAccounts: 'No accounts linked',
+  linkAccount: 'Link account',
+  linkExistingAccount: 'Link existing account',
+  linkAccountForCategory: (category: string) => `Link ${category.toLowerCase()} account`,
   unlinkAccountTitle: 'Unlink account?',
   unlinkAccountMessage: (accountName: string, personName: string) =>
     `Remove “${accountName}” from ${personName}? The account stays in your books; only the person link is removed.`,

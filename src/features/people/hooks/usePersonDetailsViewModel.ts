@@ -13,6 +13,7 @@ import {
   unlinkExistingAccount,
   updatePerson,
 } from '@/src/services/people';
+import type { AccountType } from '@/src/types/enums';
 import {
   asAccountId,
   type AccountId,
@@ -52,7 +53,7 @@ export function usePersonDetailsViewModel() {
   const detail = snapshot?.scope === scope ? snapshot.detail : null;
   const [linkableAccounts, setLinkableAccounts] = useState<LinkableAccount[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [linkModalOpen, setLinkModalOpen] = useState(false);
+  const [linkAccountFilter, setLinkAccountFilter] = useState<AccountType | 'all' | null>(null);
   const [allocateTarget, setAllocateTarget] = useState<{
     accountId: AccountId;
     settlementJournalId: JournalId;
@@ -116,15 +117,18 @@ export function usePersonDetailsViewModel() {
   }, [load, tick]);
 
   useEffect(() => {
-    if (!linkModalOpen) return;
+    if (linkAccountFilter === null) return;
     let active = true;
-    // Clear the prior request's accounts when reopening the picker.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setLinkableAccounts([]);
     void peopleReadService
       .listLinkableAccountsForPeople(workplaceId)
       .then(accounts => {
-        if (active) setLinkableAccounts(accounts);
+        if (active) {
+          setLinkableAccounts(
+            linkAccountFilter === 'all'
+              ? accounts
+              : accounts.filter(account => account.accountType === linkAccountFilter),
+          );
+        }
       })
       .catch(error => {
         if (active)
@@ -133,7 +137,7 @@ export function usePersonDetailsViewModel() {
     return () => {
       active = false;
     };
-  }, [linkModalOpen, workplaceId]);
+  }, [linkAccountFilter, workplaceId]);
 
   const settlement = usePersonSettlementFlow({
     workplaceId,
@@ -180,7 +184,6 @@ export function usePersonDetailsViewModel() {
       if (!detail) return;
       try {
         await linkExistingAccount(workplaceId, detail.person.id, accountId);
-        setLinkModalOpen(false);
         toast.success('Account linked.');
         await load();
       } catch (error) {
@@ -272,8 +275,12 @@ export function usePersonDetailsViewModel() {
     onEndReachedActivity: journalList.onEndReached,
     linkableAccounts,
     isLoading,
-    linkModalOpen,
-    setLinkModalOpen,
+    linkAccountFilter,
+    onOpenLinkAccountPicker: (filter: AccountType | 'all') => {
+      setLinkableAccounts([]);
+      setLinkAccountFilter(filter);
+    },
+    onCloseLinkAccountPicker: () => setLinkAccountFilter(null),
     allocateTarget,
     setAllocateTarget,
     ...settlement,
