@@ -1,4 +1,5 @@
 import { AppCard, AppText, Badge, ListRow, PersonAvatar } from '@/src/components/core';
+import { LIST_ROW_MAX_PRESS_TRAVEL } from '@/src/constants/gesture-constants';
 import { useEffectivePrivacyMode } from '@/src/contexts/PrivacyScope';
 import { Stack } from '@/src/design-system';
 import { useTheme } from '@/src/hooks/use-theme';
@@ -23,6 +24,7 @@ export function PersonCard({ row, fallbackCurrencyCode, onPress }: PersonCardPro
       <ListRow
         padding="md"
         onPress={onPress}
+        maxPressTravel={LIST_ROW_MAX_PRESS_TRAVEL}
         accessibilityRole="button"
         accessibilityLabel={`${person.name}, open person details`}
         testID={`person-card-${person.id}`}

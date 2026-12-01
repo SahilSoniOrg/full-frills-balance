@@ -47,6 +47,30 @@ describe('PressScaleTouchable', () => {
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 
+  it('requires a fresh low-movement touch for guarded presses', () => {
+    const onPress = jest.fn();
+    render(<PressScaleTouchable testID="row" maxPressTravel={10} onPress={onPress} />);
+    const row = screen.getByTestId('row');
+    const touchAt = (pageX: number) => {
+      const touch = { identifier: 0, pageX, pageY: 40 };
+      return { nativeEvent: { ...touch, changedTouches: [touch] } };
+    };
+
+    // A row can appear during a swipe and may only see the release.
+    fireEvent.press(row, touchAt(25));
+    fireEvent(row, 'touchStart', touchAt(25));
+    fireEvent(row, 'touchMove', touchAt(60));
+    fireEvent.press(row, touchAt(26));
+    fireEvent(row, 'touchStart', touchAt(25));
+    fireEvent.press(row, touchAt(60));
+    expect(onPress).not.toHaveBeenCalled();
+
+    fireEvent(row, 'touchStart', touchAt(25));
+    fireEvent.press(row, touchAt(26));
+    fireEvent.press(row); // Accessibility activation.
+    expect(onPress).toHaveBeenCalledTimes(2);
+  });
+
   it('does not fire when disabled', () => {
     const onPress = jest.fn();
     render(

@@ -1,6 +1,9 @@
 import { FitText } from '@/src/components/shared/FitText';
 import { ColorKey } from '@/src/constants/design-tokens';
-import { LIST_SELECTION_LONG_PRESS_MS } from '@/src/constants/gesture-constants';
+import {
+  LIST_ROW_MAX_PRESS_TRAVEL,
+  LIST_SELECTION_LONG_PRESS_MS,
+} from '@/src/constants/gesture-constants';
 import { useMoneyFormat } from '@/src/components/shared/moneyFormat';
 import { SelectionIndicator } from '@/src/components/shared/SelectionIndicator';
 import {
@@ -109,6 +112,7 @@ function AccountCardBase({
 
   const cardPressProps = {
     onPress: openAccount,
+    maxPressTravel: LIST_ROW_MAX_PRESS_TRAVEL,
     onLongPress: selectAccount,
     delayLongPress: LIST_SELECTION_LONG_PRESS_MS,
     pressScale: 'none' as const,

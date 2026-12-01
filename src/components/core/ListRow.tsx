@@ -95,6 +95,7 @@ function RowChevron() {
 
 type ListRowPressProps = {
   onPress?: () => void;
+  maxPressTravel?: React.ComponentProps<typeof PressScaleTouchable>['maxPressTravel'];
   onLongPress?: PressableProps['onLongPress'];
   disabled?: boolean;
   testID?: string;
@@ -157,6 +158,7 @@ function ListRowBase(initialProps: ListRowProps) {
     focusId,
     children,
     onPress: onPressProp,
+    maxPressTravel,
     onLongPress,
     disabled = false,
     testID,
@@ -285,6 +287,7 @@ function ListRowBase(initialProps: ListRowProps) {
     <PressScaleTouchable
       style={nestedStyle}
       onPress={onPress ? () => onPress() : undefined}
+      maxPressTravel={maxPressTravel}
       onLongPress={onLongPress}
       disabled={disabled}
       accessibilityRole={accessibilityRole ?? (toggle ? 'switch' : 'button')}

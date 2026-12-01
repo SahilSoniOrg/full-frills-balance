@@ -4,9 +4,11 @@ import { triggerPressHaptic, type PressHaptic } from '@/src/design-system/haptic
 import { MotiView } from 'moti';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  Platform,
   Pressable,
   StyleSheet,
   type GestureResponderEvent,
+  type NativeTouchEvent,
   type PressableProps,
   type StyleProp,
   type ViewStyle,
@@ -70,7 +72,17 @@ export type PressScaleTouchableProps = Omit<PressableProps, 'activeOpacity' | 's
   haptic?: PressHaptic;
   /** Pressed opacity. Defaults to the shared heavy press opacity. */
   activeOpacity?: number;
+  /** Maximum native touch travel, in points, for a press to activate. */
+  maxPressTravel?: number;
 };
+
+type PressOrigin = Pick<NativeTouchEvent, 'identifier' | 'pageX' | 'pageY'> & {
+  movedTooFar: boolean;
+};
+
+function exceededPressTravel(origin: PressOrigin, touch: NativeTouchEvent, limit: number) {
+  return Math.hypot(touch.pageX - origin.pageX, touch.pageY - origin.pageY) > limit;
+}
 
 /**
  * The one press component: opacity + scale feedback and opt-in haptics.
@@ -82,6 +94,10 @@ export function PressScaleTouchable({
   onPressIn,
   onPressOut,
   onPress,
+  onTouchStart,
+  onTouchMove,
+  onTouchCancel,
+  maxPressTravel,
   pressScale = 'default',
   haptic,
   activeOpacity = Opacity.heavy,
@@ -99,6 +115,8 @@ export function PressScaleTouchable({
   const scale = useSharedValue<number>(Scale.identity);
   const opacity = useSharedValue<number>(baseOpacity);
   const previousBaseOpacity = useRef(baseOpacity);
+  const pressOrigin = useRef<PressOrigin | null>(null);
+  const travelLimit = Platform.OS === 'web' ? undefined : maxPressTravel;
   // Pressable delays onPressOut to guarantee a minimum press duration (130ms),
   // so a quick tap's release can run after a selection re-render. Read the
   // latest rest opacity instead of the one captured by the stale handler.
@@ -137,10 +155,50 @@ export function PressScaleTouchable({
   });
 
   const pressHandlers = {
+    onTouchStart:
+      travelLimit === undefined
+        ? onTouchStart
+        : (event: GestureResponderEvent) => {
+            const { identifier, pageX, pageY } = event.nativeEvent;
+            pressOrigin.current = { identifier, pageX, pageY, movedTooFar: false };
+            onTouchStart?.(event);
+          },
+    onTouchMove:
+      travelLimit === undefined
+        ? onTouchMove
+        : (event: GestureResponderEvent) => {
+            const origin = pressOrigin.current;
+            if (
+              origin?.identifier === event.nativeEvent.identifier &&
+              exceededPressTravel(origin, event.nativeEvent, travelLimit)
+            ) {
+              origin.movedTooFar = true;
+            }
+            onTouchMove?.(event);
+          },
+    onTouchCancel:
+      travelLimit === undefined
+        ? onTouchCancel
+        : (event: GestureResponderEvent) => {
+            pressOrigin.current = null;
+            onTouchCancel?.(event);
+          },
     onPress:
-      onPress && haptic && haptic !== 'none'
+      onPress && (travelLimit !== undefined || (haptic && haptic !== 'none'))
         ? (event: GestureResponderEvent) => {
-            triggerPressHaptic(haptic);
+            const origin = pressOrigin.current;
+            pressOrigin.current = null;
+            // Accessibility activation has no touch to validate.
+            const touch = event?.nativeEvent?.changedTouches?.[0];
+            if (
+              travelLimit !== undefined &&
+              touch &&
+              (origin?.identifier !== touch.identifier ||
+                origin.movedTooFar ||
+                exceededPressTravel(origin, touch, travelLimit))
+            )
+              return;
+            if (haptic && haptic !== 'none') triggerPressHaptic(haptic);
             onPress(event);
           }
         : onPress,
