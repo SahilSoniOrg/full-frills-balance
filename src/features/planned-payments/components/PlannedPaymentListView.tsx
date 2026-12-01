@@ -12,6 +12,7 @@ import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
 import { MoneyText } from '@/src/components/shared/MoneyText';
 import { useMoneyFormat } from '@/src/components/shared/moneyFormat';
 import { AppConfig, Layout, Size, Spacing } from '@/src/constants';
+import { LIST_ROW_MAX_PRESS_TRAVEL } from '@/src/constants/gesture-constants';
 import { PlannedPaymentCard } from '@/src/features/planned-payments/components/PlannedPaymentCard';
 import { PlannedPaymentMonthSummary } from '@/src/features/planned-payments/components/PlannedPaymentMonthSummary';
 import type {
@@ -231,6 +232,7 @@ export function PlannedPaymentListView({
           return (
             <PressScaleTouchable
               onPress={() => onItemPress(payment)}
+              maxPressTravel={LIST_ROW_MAX_PRESS_TRAVEL}
               accessibilityRole="button"
               accessibilityLabel={`${payment.name}. ${status}. ${formatMoney(payment.amount, payment.currencyCode)}${cadence ? `. ${cadence}` : ''}`}
               accessibilityHint={strings.rowAccessibilityHint}

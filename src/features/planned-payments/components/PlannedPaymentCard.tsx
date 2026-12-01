@@ -3,6 +3,7 @@ import { EntryCardLayout } from '@/src/components/journal/EntryCardLayout';
 import { JournalAccountFlow } from '@/src/components/journal/JournalAccountFlow';
 import { Icon, AppIcon, AppCard, PressScaleTouchable, AppText } from '@/src/components/core';
 import { AppConfig, Shape, Size, Spacing } from '@/src/constants';
+import { LIST_ROW_MAX_PRESS_TRAVEL } from '@/src/constants/gesture-constants';
 import { useTheme } from '@/src/hooks/use-theme';
 import { PlannedPaymentInterval } from '@/src/types/enums';
 import {
@@ -89,6 +90,7 @@ function PlannedPaymentCardComponent({
     >
       <PressScaleTouchable
         onPress={onPress}
+        maxPressTravel={LIST_ROW_MAX_PRESS_TRAVEL}
         accessibilityRole="button"
         accessibilityLabel={[
           item.name,
@@ -164,6 +166,7 @@ function PlannedPaymentCardComponent({
       {showRecord && (
         <PressScaleTouchable
           onPress={onRecord}
+          maxPressTravel={LIST_ROW_MAX_PRESS_TRAVEL}
           disabled={isRecording || isPlanBusy}
           accessibilityRole="button"
           accessibilityLabel={

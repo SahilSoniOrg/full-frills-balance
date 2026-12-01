@@ -9,6 +9,7 @@ import {
   AppText,
 } from '@/src/components/core';
 import { AppConfig, Size, Spacing, Typography } from '@/src/constants';
+import { LIST_ROW_MAX_PRESS_TRAVEL } from '@/src/constants/gesture-constants';
 import { Stack, Inline } from '@/src/design-system';
 import { useEffectivePrivacyMode } from '@/src/contexts/PrivacyScope';
 import { presentBudgetUsage } from '../helpers/budgetCardPresentation';
@@ -93,6 +94,7 @@ export function BudgetCard({
     >
       <PressScaleTouchable
         onPress={() => onPress(item)}
+        maxPressTravel={LIST_ROW_MAX_PRESS_TRAVEL}
         accessibilityRole="button"
         accessibilityLabel={`${strings.remainingAccessibility(budget.name, headline, spent, limit, paceLabel)}. ${strings.categorySummary(item.scopeAccounts.map(account => account?.name ?? strings.unavailableCategory).join(', '))}`}
         accessibilityHint={strings.opensBudget}
