@@ -41,9 +41,17 @@ Set and commit the app version before starting a release. The release command re
 bun run release --ios --android --web
 ```
 
+Cloud builds are the default. Add `--local` to build the selected native targets on your machine without using EAS cloud build quota.
+
+```bash
+bun run release --ios --android --local
+```
+
+You can select either native platform and include `--web` in the same release. Local builds need the platform toolchains listed below. Export any required EAS variables with Secret visibility in your shell before starting a local build. [Expo local build requirements](https://docs.expo.dev/build-reference/local-builds/#limitations)
+
 Select at least one of `--ios`, `--android`, and `--web`. The command checks version mirrors and CLI sign-in, then prepares the selected targets in parallel. Once all are ready, type `publish` to start the uploads and deployment. A publish can partially succeed if another target fails.
 
-- Mobile uses the EAS `production` profile and submits the exact build IDs saved in the release checkpoint.
+- Mobile uses the EAS `production` build and submit profiles. EAS Submit takes a build ID for cloud builds or an archive path for local builds.
 - iOS uploads to App Store Connect. Apple processing and App Store review remain separate steps.
 - Android uploads to the configured Play **internal** track. Promote it to production in Play Console when ready.
 - Web builds and deploys from a Git worktree pinned to the release commit. The coordinator keeps the worktree until the release is complete. The Vercel project is not connected to Git, so Git pushes do not deploy the site.
@@ -59,7 +67,11 @@ bun run release:status <id>
 bun run release:resume <id>
 ```
 
-Omit the ID from `release:resume` when exactly one release is unfinished. Resume reuses finished EAS builds and any retained Vercel output. If web preparation failed or the output disappeared, resume builds web from the saved commit. A failed or interrupted EAS build blocks resume. Check its outcome in the EAS dashboard before starting another paid build.
+Omit the ID from `release:resume` when exactly one release is unfinished. Resume uses the saved build mode and reuses finished builds and retained Vercel output. If web preparation failed or the output disappeared, resume builds web from the saved commit.
+
+Check out the pinned commit to retry a failed or interrupted local build or to replace a missing local archive. Local archives are stored beside their checkpoint. Use `release:status` to see their paths. You can delete the archives after the release is complete to reclaim disk space.
+
+A failed or interrupted cloud build blocks resume. Check its outcome in the EAS dashboard before starting another paid build.
 
 Type `publish` to confirm the remaining targets. A target in `publishing` has an uncertain remote outcome. Check EAS Submit and the destination store for mobile, or the Vercel project for web. After you verify publication, record it with `bun run release:resume <id> --reconcile ios=published`. If you verify that publication did not happen and is safe to retry, use `--reconcile ios=prepared`. Substitute `android` or `web` as needed.
 
@@ -91,7 +103,7 @@ npm i -g eas-cli
 eas login
 ```
 
-Local builds also need the Android SDK and a JDK (Android), or Xcode (iOS).
+Local Android builds also need a JDK and the Android SDK and NDK. Local iOS builds need macOS, Xcode, CocoaPods, and fastlane.
 
 ---
 
@@ -119,6 +131,7 @@ Every path below uploads to the **internal** track (`eas.json` → `submit.produ
 | Build | Upload | Commands |
 | --- | --- | --- |
 | EAS | App Store Connect | `bun run release --ios` |
+| Local | EAS Submit to App Store Connect | `bun run release --ios --local` |
 | Local | Direct to App Store Connect | `bun run ios:build:local`, then `bun run ios:submit:direct` |
 
 - A local build writes `./build-ios.ipa` and `./build-ios.ipa.sha256`.

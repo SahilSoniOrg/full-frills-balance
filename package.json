@@ -15,6 +15,7 @@
     "web": "expo start --web",
     "build:web": "expo export --platform web",
     "release": "node scripts/release.mjs",
+    "release:local:all": "bun run release --ios --android --web --local",
     "release:adopt": "node scripts/release.mjs adopt",
     "release:resume": "node scripts/release.mjs resume",
     "release:status": "node scripts/release.mjs status",

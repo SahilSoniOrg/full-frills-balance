@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  createReadStream,
   existsSync,
   mkdtempSync,
   mkdirSync,
@@ -35,7 +36,7 @@ const phase = {
 const commitPattern = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const USAGE = {
-  start: `Usage: bun run release [--ios] [--android] [--web]
+  start: `Usage: bun run release [--ios] [--android] [--web] [--local]
 
 Select at least one production target. Builds are prepared before any target is published.
 
@@ -43,6 +44,7 @@ Options:
   --ios       Build and submit the production iOS app
   --android   Build and submit the production Android app
   --web       Build and deploy the production web app through Vercel
+  --local     Build the selected native apps on this machine using EAS CLI
   -h, --help  Show this help`,
   resume: `Usage: bun run release:resume [id] [--reconcile <platform>=<outcome>]...
 
@@ -58,14 +60,14 @@ Verify the existing production 1.0.1 builds and save a local checkpoint.`,
 };
 
 function parseSelection(argv) {
-  const seenPlatforms = new Set();
+  const seenOptions = new Set();
   for (const argument of argv) {
-    const match = /^--(ios|android|web)(?:=|$)/.exec(argument);
+    const match = /^--(ios|android|web|local)(?:=|$)/.exec(argument);
     if (!match) continue;
-    if (seenPlatforms.has(match[1])) {
+    if (seenOptions.has(match[1])) {
       throw new Error(`Option "--${match[1]}" may only be provided once.`);
     }
-    seenPlatforms.add(match[1]);
+    seenOptions.add(match[1]);
   }
 
   const { values, positionals } = parseArgs({
@@ -74,6 +76,7 @@ function parseSelection(argv) {
       ios: { type: 'boolean' },
       android: { type: 'boolean' },
       web: { type: 'boolean' },
+      local: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
     allowPositionals: false,
@@ -88,7 +91,11 @@ function parseSelection(argv) {
     throw new Error('Select at least one target with --ios, --android, or --web.');
   }
 
-  return { help: false, platforms: selectedPlatforms };
+  if (values.local && !values.ios && !values.android) {
+    throw new Error('--local requires --ios or --android.');
+  }
+
+  return { help: false, platforms: selectedPlatforms, buildMode: values.local ? 'local' : 'cloud' };
 }
 
 function runSync(command, args, options = {}) {
@@ -245,6 +252,21 @@ function checkpointPath(directory, id) {
   return join(directory, `${id}.json`);
 }
 
+function localArchivePath(path, platform) {
+  return join(`${path}.artifacts`, platform === 'ios' ? 'app.ipa' : 'app.aab');
+}
+
+function validPreparedTarget(path, release, platform, target) {
+  if (platform === 'web') return target.workspace === releaseWorkspace(path, 'web');
+  if (release.buildMode === 'local') {
+    return (
+      target.archivePath === localArchivePath(path, platform) &&
+      /^[a-f0-9]{64}$/.test(target.sha256)
+    );
+  }
+  return uuidPattern.test(target.buildId);
+}
+
 function readRelease(directory, id) {
   const path = checkpointPath(directory, id);
   if (!existsSync(path)) throw new Error(`Release "${id}" was not found.`);
@@ -252,6 +274,7 @@ function readRelease(directory, id) {
   const targets = Object.entries(release?.targets ?? {});
   if (
     release?.schemaVersion !== 1 ||
+    (release.buildMode !== undefined && !['local', 'cloud'].includes(release.buildMode)) ||
     release.id !== id ||
     !commitPattern.test(release.gitHead) ||
     typeof release.version !== 'string' ||
@@ -261,9 +284,7 @@ function readRelease(directory, id) {
         return true;
       return (
         [phase.prepared, phase.publishing, phase.published].includes(target.phase) &&
-        (platform === 'web'
-          ? target.workspace !== releaseWorkspace(path, 'web')
-          : !uuidPattern.test(target.buildId))
+        !validPreparedTarget(path, release, platform, target)
       );
     })
   ) {
@@ -327,12 +348,13 @@ function updateTarget(path, release, platform, state) {
   release.targets = targets;
 }
 
-function newRelease(id, version, gitHead, selectedPlatforms) {
+function newRelease(id, version, gitHead, selectedPlatforms, buildMode = 'cloud') {
   return {
     schemaVersion: 1,
     id,
     version,
     gitHead,
+    buildMode,
     targets: Object.fromEntries(
       selectedPlatforms.map(platform => [platform, { phase: phase.pending }]),
     ),
@@ -404,6 +426,50 @@ async function prepareMobile(platform, release, cwd) {
   return { buildId: build.id };
 }
 
+function hasLocalArchive(archivePath) {
+  const archive = statSync(archivePath, { throwIfNoEntry: false });
+  return archive?.isFile() && archive.size > 0;
+}
+
+async function archiveChecksum(archivePath) {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(archivePath)) hash.update(chunk);
+  return hash.digest('hex');
+}
+
+async function prepareLocalMobile(path, platform, cwd) {
+  const archivePath = localArchivePath(path, platform);
+  await mkdir(dirname(archivePath), { recursive: true, mode: 0o700 });
+  await rm(archivePath, { force: true });
+  await runAsync(
+    'eas',
+    [
+      'build',
+      '--platform',
+      platform,
+      '--profile',
+      'production',
+      '--local',
+      '--output',
+      archivePath,
+      '--non-interactive',
+    ],
+    { cwd },
+  );
+  if (!hasLocalArchive(archivePath)) {
+    throw new Error(`EAS did not produce a local archive at ${archivePath}.`);
+  }
+  if (platform === 'android') {
+    // Play Console reads the R8 mapping embedded in the AAB.
+    runSync('unzip', [
+      '-l',
+      archivePath,
+      'BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map',
+    ]);
+  }
+  return { archivePath, sha256: await archiveChecksum(archivePath) };
+}
+
 function releaseWorkspace(path, purpose) {
   const directoryKey = createHash('sha256').update(dirname(path)).digest('hex').slice(0, 16);
   return join(
@@ -469,11 +535,13 @@ async function prepareWeb(workspace, gitHead) {
 
 function needsPreparation(release, platform) {
   const target = release.targets[platform];
-  if (platform === 'web') {
-    if (target.phase === phase.prepared) return !hasWebOutput(target.workspace);
-    return [phase.pending, phase.preparing, phase.prepareFailed].includes(target.phase);
+  if (platform !== 'web' && release.buildMode !== 'local') {
+    return target.phase === phase.pending;
   }
-  return target.phase === phase.pending;
+  if (target.phase === phase.prepared) {
+    return platform === 'web' ? !hasWebOutput(target.workspace) : !hasLocalArchive(target.archivePath);
+  }
+  return [phase.pending, phase.preparing, phase.prepareFailed].includes(target.phase);
 }
 
 async function prepareTarget(path, release, platform) {
@@ -492,9 +560,13 @@ async function prepareTarget(path, release, platform) {
     updateTarget(path, release, platform, { ...artifact, phase: phase.preparing });
     let prepared;
     try {
-      prepared = buildWorkspace
-        ? await prepareMobile(platform, release, buildWorkspace)
-        : await prepareWeb(artifact.workspace, release.gitHead);
+      if (platform === 'web') {
+        prepared = await prepareWeb(artifact.workspace, release.gitHead);
+      } else if (release.buildMode === 'local') {
+        prepared = await prepareLocalMobile(path, platform, buildWorkspace);
+      } else {
+        prepared = await prepareMobile(platform, release, buildWorkspace);
+      }
     } catch (error) {
       if (error.buildId) artifact.buildId = error.buildId;
       updateTarget(path, release, platform, {
@@ -505,9 +577,8 @@ async function prepareTarget(path, release, platform) {
       throw error;
     }
     updateTarget(path, release, platform, { ...prepared, phase: phase.prepared });
-    console.log(
-      `${platform} prepared${prepared.buildId ? ` with EAS build ${prepared.buildId}` : ''}.`,
-    );
+    const source = mobileArtifactLabel(prepared);
+    console.log(`${platform} prepared${source ? ` with ${source}` : ''}.`);
   } finally {
     if (buildWorkspace) {
       await rm(buildWorkspace, { recursive: true, force: true }).catch(error => {
@@ -519,6 +590,12 @@ async function prepareTarget(path, release, platform) {
   }
 }
 
+function mobileArtifactLabel({ buildId, archivePath }) {
+  if (archivePath) return archivePath;
+  if (buildId) return `EAS build ${buildId}`;
+  return '';
+}
+
 async function confirmPublish(release, selectedPlatforms) {
   const destinations = {
     ios: 'App Store Connect upload',
@@ -527,10 +604,8 @@ async function confirmPublish(release, selectedPlatforms) {
   };
   console.log(`Ready to publish version ${release.version} at ${release.gitHead}.`);
   for (const platform of selectedPlatforms) {
-    const { buildId } = release.targets[platform];
-    console.log(
-      `${platform}: ${destinations[platform]}${buildId ? ` (EAS build ${buildId})` : ''}`,
-    );
+    const source = mobileArtifactLabel(release.targets[platform]);
+    console.log(`${platform}: ${destinations[platform]}${source ? ` (${source})` : ''}`);
   }
 
   const terminal = createInterface({ input: process.stdin, output: process.stdout });
@@ -564,8 +639,9 @@ async function publishTarget(path, release, platform, cwd) {
           platform,
           '--profile',
           'production',
-          '--id',
-          target.buildId,
+          ...(release.buildMode === 'local'
+            ? ['--path', target.archivePath]
+            : ['--id', target.buildId]),
           '--non-interactive',
           '--wait',
         ],
@@ -659,7 +735,11 @@ async function continueRelease(path, release, reconciliation) {
           `${platform} publish outcome requires verification in ${service}. Run ${resumeCommand} --reconcile ${platform}=published after confirming completion, or use ${platform}=prepared after confirming it is safe to retry.`,
         );
       }
-      if (platform !== 'web' && [phase.preparing, phase.prepareFailed].includes(currentPhase)) {
+      if (
+        platform !== 'web' &&
+        release.buildMode !== 'local' &&
+        [phase.preparing, phase.prepareFailed].includes(currentPhase)
+      ) {
         throw new Error(
           `${platform} preparation is blocked. Check the original build in the EAS dashboard. Resume will not start another paid build.${lastError ? ` Last error: ${lastError}` : ''}`,
         );
@@ -696,6 +776,19 @@ async function continueRelease(path, release, reconciliation) {
     }
     if (remaining.includes('web') && !hasWebOutput(webWorkspace)) {
       throw new Error('The prepared Vercel output is missing. Resume to rebuild web.');
+    }
+    if (release.buildMode === 'local') {
+      for (const platform of remaining.filter(platform => platform !== 'web')) {
+        const { archivePath, sha256 } = release.targets[platform];
+        if (!hasLocalArchive(archivePath)) {
+          throw new Error(`The prepared ${platform} archive is missing. Resume to rebuild it.`);
+        }
+        if ((await archiveChecksum(archivePath)) !== sha256) {
+          throw new Error(
+            `The prepared ${platform} archive changed. Move it out of ${archivePath} and resume to rebuild it.`,
+          );
+        }
+      }
     }
 
     const published = await runTargets(remaining, 'publish', platform =>
@@ -834,7 +927,13 @@ async function main() {
   requireTerminal();
   const gitHead = requireCleanHead();
   runSync('node', ['scripts/app-version.mjs', 'check'], { stdio: 'inherit' });
-  const release = newRelease(randomUUID(), versionAtCommit(gitHead), gitHead, selection.platforms);
+  const release = newRelease(
+    randomUUID(),
+    versionAtCommit(gitHead),
+    gitHead,
+    selection.platforms,
+    selection.buildMode,
+  );
   await withReleaseLock(directory, release.id, async path => {
     writeCheckpoint(path, release);
     await continueRelease(path, release);
