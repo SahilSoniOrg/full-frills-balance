@@ -81,7 +81,7 @@ describe('derivePersonHeroBalance', () => {
     });
   });
 
-  it('flags multi-currency summaries', () => {
+  it('keeps settlement open when more than one currency has a balance', () => {
     const result = derivePersonHeroBalance(
       {
         personId: asPersonId('ari'),
@@ -94,6 +94,6 @@ describe('derivePersonHeroBalance', () => {
     );
     expect(result.multiCurrency).toBe(true);
     expect(result.primary).toBeNull();
-    expect(result.settled).toBe(true);
+    expect(result.settled).toBe(false);
   });
 });

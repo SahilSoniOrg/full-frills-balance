@@ -336,12 +336,37 @@ describe('People screens', () => {
       balanceSummary: { ...detail.balanceSummary, currencies: [] },
     });
 
-    const { findByText, getByText, queryByText, queryByRole } = render(<PersonDetailsScreen />);
+    const { findByText, getByText, queryByTestId, queryByText, queryByRole } = render(
+      <PersonDetailsScreen />,
+    );
     await findByText('Review balance');
     expect(getByText(/Ari · Owes you \(-₹80\.00\)/)).toBeTruthy();
     expect(queryByText('All settled')).toBeNull();
+    expect(queryByTestId('person-settled-status-button')).toBeNull();
     expect(queryByText('Unallocated repayments')).toBeNull();
     expect(queryByRole('button', { name: 'Apply' })).toBeNull();
+  });
+
+  it('explains a settled balance without offering payment actions', async () => {
+    mockParams = { personId: mockPersonAri.id };
+    const detail = await peopleReadService.getPersonDetail(
+      mockWorkplaceId,
+      mockPersonAri.id,
+      'INR',
+    );
+    if (!detail) throw new Error('Expected a person detail fixture');
+    jest.spyOn(peopleReadService, 'getPersonDetail').mockResolvedValue({
+      ...detail,
+      linkedAccounts: [],
+      openItems: [],
+      balanceSummary: { ...detail.balanceSummary, currencies: [] },
+    });
+
+    const { findByRole, getByText, queryByTestId } = render(<PersonDetailsScreen />);
+    fireEvent.press(await findByRole('button', { name: 'All settled' }));
+
+    expect(getByText('Neither of you owes the other anything. No payment is needed.')).toBeTruthy();
+    expect(queryByTestId('person-settle-money-received')).toBeNull();
   });
 
   it('validates duplicate person names and creates enriched profiles in PersonCreationScreen', async () => {

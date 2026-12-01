@@ -1,12 +1,19 @@
-import { AppText, Icon, IconButton, PersonAvatar, type IconName } from '@/src/components/core';
+import {
+  AppButton,
+  AppText,
+  Icon,
+  IconButton,
+  PersonAvatar,
+  type IconName,
+} from '@/src/components/core';
 import { titleAmountFitHug } from '@/src/components/shared/FitText';
 import { MoneyText } from '@/src/components/shared/MoneyText';
+import { peopleStrings } from '@/src/constants/copy/domains/peopleStrings';
 import { Size } from '@/src/constants/design-tokens';
 import { Box, Inline, Stack } from '@/src/design-system';
 import type { PersonBalanceSummary } from '@/src/domain/people/personTypes';
 import { useTheme } from '@/src/hooks/use-theme';
-import { StyleSheet } from 'react-native';
-import { derivePersonHeroBalance } from '../helpers/derivePersonHeroBalance';
+import type { PersonHeroBalance } from '../helpers/derivePersonHeroBalance';
 import { PersonBalanceBadge } from './PersonBalanceBadge';
 import { PersonBalanceInline } from './PersonBalanceInline';
 import { PersonMetaBadges } from './PersonMetaBadges';
@@ -23,21 +30,23 @@ type PersonLike = {
 type Props = {
   person: PersonLike;
   summary: PersonBalanceSummary;
+  balance: PersonHeroBalance;
   formatAmount: (amount: number, currencyCode: string) => string;
   hasBalanceWarning: boolean;
-  onSettle?: () => void;
+  onSettle: () => void;
 };
 
 export function PersonSummaryHeader({
   person,
   summary,
+  balance,
   formatAmount,
   hasBalanceWarning,
   onSettle,
 }: Props) {
   const { theme } = useTheme();
   const { settled, oneSided, multiCurrency, balanceLabel, heroAmount, heroCurrency, heroColor } =
-    derivePersonHeroBalance(summary, person.name, person.defaultCurrencyCode);
+    balance;
 
   return (
     <Box paddingHorizontal="xs" testID="person-summary-header">
@@ -49,35 +58,46 @@ export function PersonSummaryHeader({
           size={Size.buttonLg}
         />
         <Stack gap="xs" flex={1} minWidth={0}>
-          <Inline gap="sm" alignItems="center">
-            <AppText variant="title" fontRole="display" numberOfLines={2} style={styles.name}>
-              {person.name}
-            </AppText>
-            {!settled && onSettle ? (
-              <IconButton
-                name={Icon.CheckCircle}
-                variant="surface"
-                iconColor={theme.text}
-                onPress={onSettle}
-                accessibilityLabel={`Settle with ${person.name}`}
-                testID="person-settle-up-button"
-              />
-            ) : null}
-          </Inline>
+          <AppText variant="title" fontRole="display" numberOfLines={2}>
+            {person.name}
+          </AppText>
           <PersonMetaBadges
             isPinned={person.isPinned}
             currency={person.defaultCurrencyCode}
             archived={Boolean(person.archivedAt)}
           />
         </Stack>
+        {settled ? (
+          !hasBalanceWarning && (
+            <IconButton
+              name={Icon.CheckCircle}
+              variant="clear"
+              iconColor={theme.income}
+              onPress={onSettle}
+              accessibilityLabel={peopleStrings.allSettled}
+              accessibilityHint={peopleStrings.allSettledMessage}
+              testID="person-settled-status-button"
+            />
+          )
+        ) : (
+          <AppButton
+            size="sm"
+            variant="outline"
+            onPress={onSettle}
+            accessibilityLabel={peopleStrings.settleWith(person.name)}
+            testID="person-settle-up-button"
+          >
+            {peopleStrings.settleUp}
+          </AppButton>
+        )}
       </Inline>
 
-      {!settled || multiCurrency || !hasBalanceWarning ? (
+      {!settled ? (
         <Stack gap="xs" marginTop="md">
           <AppText variant="caption" color="secondary">
             {balanceLabel}
           </AppText>
-          {settled ? (
+          {multiCurrency ? (
             <PersonBalanceBadge
               summary={summary}
               personName={person.name}
@@ -96,7 +116,7 @@ export function PersonSummaryHeader({
               />
             </Inline>
           )}
-          {!settled && (multiCurrency || !oneSided) ? (
+          {!multiCurrency && !oneSided ? (
             <PersonBalanceInline
               summary={summary}
               personName={person.name}
@@ -108,10 +128,3 @@ export function PersonSummaryHeader({
     </Box>
   );
 }
-
-const styles = StyleSheet.create({
-  name: {
-    flex: 1,
-    minWidth: 0,
-  },
-});

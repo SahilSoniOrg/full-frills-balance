@@ -35,23 +35,23 @@ export function derivePersonHeroBalance(
 ): PersonHeroBalance {
   const active = filterActivePersonCurrencies(summary.currencies);
   const primary = resolvePrimary(summary);
-  const settled =
-    !primary || (primary.owedToYou === 0 && primary.youOwe === 0 && primary.net === 0);
+  const settled = active.length === 0 && (!primary || primary.net === 0);
   const oneSided =
     primary != null &&
     ((primary.owedToYou !== 0 && primary.youOwe === 0) ||
       (primary.youOwe !== 0 && primary.owedToYou === 0));
   const multiCurrency = active.length > 1;
 
-  const balanceLabel = settled
-    ? 'Balance'
-    : oneSided && primary!.owedToYou !== 0
-      ? `${personName} owes you`
-      : oneSided && primary!.youOwe !== 0
-        ? `You owe ${personName}`
-        : 'Net';
+  const balanceLabel =
+    settled || multiCurrency
+      ? 'Balance'
+      : oneSided && primary!.owedToYou !== 0
+        ? `${personName} owes you`
+        : oneSided && primary!.youOwe !== 0
+          ? `You owe ${personName}`
+          : 'Net';
 
-  const heroAmount = settled ? 0 : oneSided ? primary!.owedToYou || primary!.youOwe : primary!.net;
+  const heroAmount = !primary ? 0 : oneSided ? primary.owedToYou || primary.youOwe : primary.net;
   const heroCurrency =
     primary?.currencyCode ?? summary.convertedNet?.currencyCode ?? fallbackCurrencyCode ?? 'INR';
   const heroColor: PersonHeroBalanceColor = settled

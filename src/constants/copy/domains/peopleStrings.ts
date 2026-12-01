@@ -7,6 +7,10 @@ export const peopleStrings = {
   reviewBalanceInstructions: 'Check these balances against the transactions in each account.',
   unallocatedRepayments: 'Unallocated repayments',
   applyRepayment: 'Apply',
+  settleUp: 'Settle up',
+  settleWith: (personName: string) => `Settle with ${personName}`,
+  allSettled: 'All settled',
+  allSettledMessage: 'Neither of you owes the other anything. No payment is needed.',
   unlinkAccountTitle: 'Unlink account?',
   unlinkAccountMessage: (accountName: string, personName: string) =>
     `Remove “${accountName}” from ${personName}? The account stays in your books; only the person link is removed.`,

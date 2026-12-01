@@ -34,6 +34,7 @@ import { PersonOpenItemRow } from '../components/PersonOpenItemRow';
 import { PersonSettleSheet } from '../components/PersonSettleSheet';
 import { PersonSummaryHeader } from '../components/PersonSummaryHeader';
 import { WeAreSettledPreviewModal } from '../components/WeAreSettledPreviewModal';
+import { derivePersonHeroBalance } from '../helpers/derivePersonHeroBalance';
 import { usePersonDetailsViewModel } from '../hooks/usePersonDetailsViewModel';
 
 function PersonDetailsScreenContent() {
@@ -189,6 +190,12 @@ function PersonDetailsScreenContent() {
       (unassignedState.hasNegativeUnassignedRemainder ||
         unassignedState.ledgerBalanceInNormalDirection < 0),
   );
+  const balance = derivePersonHeroBalance(
+    detail.balanceSummary,
+    detail.person.name,
+    detail.person.defaultCurrencyCode,
+  );
+  const hasBalanceWarning = accountsToReview.length > 0;
   const openAccountIds = new Set(openItems.map(({ item }) => item.accountId));
   const applicableRepayments = detail.unallocatedRepayments.filter(repayment =>
     openAccountIds.has(repayment.accountId),
@@ -199,14 +206,15 @@ function PersonDetailsScreenContent() {
       <PersonSummaryHeader
         person={detail.person}
         summary={detail.balanceSummary}
+        balance={balance}
         formatAmount={(amount, currencyCode) =>
           formatMoneyAmount(amount, currencyCode, isPrivacyMode)
         }
-        hasBalanceWarning={accountsToReview.length > 0}
+        hasBalanceWarning={hasBalanceWarning}
         onSettle={() => vm.setSettleSheetOpen(true)}
       />
 
-      {accountsToReview.length > 0 ? (
+      {hasBalanceWarning ? (
         <NoticeBanner
           tone="warning"
           icon={Icon.Info}
@@ -383,6 +391,7 @@ function PersonDetailsScreenContent() {
 
       <PersonSettleSheet
         visible={vm.settleSheetOpen}
+        status={balance.settled ? (hasBalanceWarning ? 'review' : 'settled') : 'open'}
         personName={detail.person.name}
         hasReceivable={detail.balanceSummary.currencies.some(balance => balance.owedToYou > 0)}
         hasPayable={detail.balanceSummary.currencies.some(balance => balance.youOwe > 0)}

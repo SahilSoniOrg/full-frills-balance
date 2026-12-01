@@ -1,13 +1,16 @@
-import { Icon, ListGroup, ListRow } from '@/src/components/core';
+import { AppText, Icon, ListGroup, ListRow } from '@/src/components/core';
 import { ModalSurface } from '@/src/components/overlays/ModalSurface';
 import { useAfterDismiss } from '@/src/components/overlays/useAfterDismiss';
+import { peopleStrings } from '@/src/constants/copy/domains/peopleStrings';
 import { useState } from 'react';
 
 type Step = 'root' | 'forgive';
+type SettlementStatus = 'open' | 'settled' | 'review';
 
 type Props = {
   visible: boolean;
   personName: string;
+  status: SettlementStatus;
   /** True when this person has open receivable (they owe you). */
   hasReceivable?: boolean;
   /** True when this person has open payable (you owe them). */
@@ -34,6 +37,7 @@ function clearSubtitle(personName: string, hasReceivable: boolean, hasPayable: b
 export function PersonSettleSheet({
   visible,
   personName,
+  status,
   hasReceivable = false,
   hasPayable = false,
   onClose,
@@ -56,10 +60,19 @@ export function PersonSettleSheet({
     onClose();
   };
 
+  const title =
+    status === 'settled'
+      ? peopleStrings.allSettled
+      : status === 'review'
+        ? peopleStrings.reviewBalance
+        : step === 'root'
+          ? peopleStrings.settleWith(personName)
+          : 'Forgive some';
+
   return (
     <ModalSurface
       visible={visible}
-      title={step === 'root' ? `Settle with ${personName}` : 'Forgive some'}
+      title={title}
       onClose={close}
       onDismiss={() => {
         afterDismiss.onDismiss();
@@ -69,7 +82,13 @@ export function PersonSettleSheet({
       fixedHeight={false}
       contentTestID="person-settle-sheet"
     >
-      {step === 'root' ? (
+      {status !== 'open' ? (
+        <AppText color="secondary">
+          {status === 'settled'
+            ? peopleStrings.allSettledMessage
+            : peopleStrings.reviewBalanceInstructions}
+        </AppText>
+      ) : step === 'root' ? (
         <ListGroup variant="plain" dividerInset="none">
           <ListRow
             title="Record payment"
