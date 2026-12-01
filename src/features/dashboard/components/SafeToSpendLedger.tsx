@@ -1,4 +1,5 @@
 import { useStsMoneyFormat } from '@/src/components/shared/moneyFormat';
+import { AccountAvatar } from '@/src/components/accounts/AccountAvatar';
 import {
   Icon,
   AppIcon,
@@ -7,14 +8,14 @@ import {
   IconName,
   PressScaleTouchable,
 } from '@/src/components/core';
-import { AppConfig, Opacity, Shape, Spacing } from '@/src/constants';
+import { AppConfig, Opacity, Shape, Size, Spacing } from '@/src/constants';
 import { withOpacity } from '@/src/design-system/colorMath';
 import { formatAccountSubtypeLabel } from '@/src/types/accountSubtype';
 import { Stack } from '@/src/design-system';
 import { useTheme } from '@/src/hooks/use-theme';
 import { useDashboardFeatureActions } from '@/src/features/dashboard/hooks/useDashboardFeatureActions';
 import { AccountSimulationSummary } from '@/src/services/simulation/types';
-import { AccountSubtype } from '@/src/types/enums';
+import { AccountSubtype, AccountType } from '@/src/types/enums';
 import { StyleSheet, View } from 'react-native';
 import { SafeToSpendLabels } from '../types/SafeToSpendViewModel';
 import { signPrefix, statusTone } from '@/src/domain/accounting/presentationPolicy';
@@ -190,6 +191,15 @@ export const SafeToSpendLedger = ({
                       activeOpacity={Opacity.heavy}
                     >
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <AccountAvatar
+                          account={{
+                            name: acc.accountName,
+                            accountType: AccountType.ASSET,
+                            color: acc.color,
+                            icon: null,
+                          }}
+                          size={Size.iconXs}
+                        />
                         <AppText variant="caption" weight="bold">
                           {acc.accountName}
                         </AppText>

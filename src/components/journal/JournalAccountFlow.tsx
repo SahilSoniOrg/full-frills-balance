@@ -1,5 +1,6 @@
 import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
 import { AppIcon, AppText, Icon } from '@/src/components/core';
+import { AccountAvatar } from '@/src/components/accounts/AccountAvatar';
 import { Shape, Size, Spacing } from '@/src/constants';
 import { Inline } from '@/src/design-system';
 import { useTheme } from '@/src/hooks/use-theme';
@@ -45,7 +46,7 @@ function AccountLeg({
   const isSection = leg.role !== 'NEUTRAL';
   const background = isSection ? colors.light : theme.surface;
   const leadingBackground = startsRow ? rowStartBackground : precedingBackground;
-  const { accentColor, categoryColor } = resolveAccountAppearance(
+  const { accentColor } = resolveAccountAppearance(
     { accountType: leg.variant, color: leg.color },
     theme,
     background,
@@ -78,12 +79,14 @@ function AccountLeg({
         </View>
       )}
       {leg.role !== 'NEUTRAL' && (
-        <AppIcon
-          name={leg.icon ?? undefined}
-          fallbackIcon={leg.fallbackIcon}
-          size={Size.xxs}
-          color={categoryColor}
-          style={styles.icon}
+        <AccountAvatar
+          account={{
+            name: leg.name,
+            accountType: leg.variant,
+            color: leg.color,
+            icon: leg.icon ?? leg.fallbackIcon,
+          }}
+          size={Size.iconXs}
         />
       )}
       <AppText variant="caption" style={[styles.name, { color: accentColor }]}>

@@ -1,7 +1,9 @@
+import { AccountAvatar } from '@/src/components/accounts/AccountAvatar';
 import { AppText } from '@/src/components/core';
-import { Shape, Spacing } from '@/src/constants';
+import { Shape, Size, Spacing } from '@/src/constants';
 import { SafeToSpendViewModel } from '@/src/features/dashboard/types/SafeToSpendViewModel';
 import { useTheme } from '@/src/hooks/use-theme';
+import { AccountType } from '@/src/types/enums';
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { signColorKey, signPrefix } from '@/src/domain/accounting/presentationPolicy';
@@ -61,13 +63,24 @@ export const DebtsStepBreakdown = ({
       <View style={styles.container}>
         {activeDebts.map((acc, i) => (
           <View key={i} style={styles.debtRow}>
-            <View style={{ flex: 1 }}>
-              <AppText variant="caption" weight="bold">
-                {acc.accountName}
-              </AppText>
-              <AppText variant="caption" color="secondary">
-                {acc.type === 'FALLBACK' ? labels.unplannedBalance : labels.scheduledCommitment}
-              </AppText>
+            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: Spacing.xs }}>
+              <AccountAvatar
+                account={{
+                  name: acc.accountName,
+                  accountType: AccountType.LIABILITY,
+                  color: null,
+                  icon: null,
+                }}
+                size={Size.iconXs}
+              />
+              <View style={{ flex: 1 }}>
+                <AppText variant="caption" weight="bold">
+                  {acc.accountName}
+                </AppText>
+                <AppText variant="caption" color="secondary">
+                  {acc.type === 'FALLBACK' ? labels.unplannedBalance : labels.scheduledCommitment}
+                </AppText>
+              </View>
             </View>
             <AppText variant="caption" weight="bold" color={signColorKey(-1)} tabular>
               {formatSts(acc.amount, currencyCode, { prefix: signPrefix(-1) })}

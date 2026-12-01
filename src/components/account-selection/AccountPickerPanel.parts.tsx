@@ -1,6 +1,5 @@
-import { AccountCategoryPill } from '@/src/components/accounts/AccountCategoryPill';
+import { AccountAvatar } from '@/src/components/accounts/AccountAvatar';
 import type { CreateAccountIntent } from './AccountPickerList';
-import { getAccountIcon } from '@/src/utils/accountIcon';
 import { AppIcon, AppText, Icon, PressScaleTouchable } from '@/src/components/core';
 import { AppConfig } from '@/src/constants';
 import { Opacity, Size, Spacing, Typography } from '@/src/constants/design-tokens';
@@ -78,7 +77,6 @@ export function AccountPickerNode({
         formatPersonAccountRoleLabel(other, peopleGroups) === roleLabel,
     );
   const personAccountLabel = ambiguous ? `${roleLabel} · ${account?.name}` : roleLabel;
-  const icon = personName ? Icon.User : account ? getAccountIcon(account) : undefined;
   const hasAccount = Boolean(account && account.id !== EMPTY_ACCOUNT_ID);
 
   return (
@@ -129,14 +127,17 @@ export function AccountPickerNode({
         <View style={[styles.nodeAccountRow, !showLabel && styles.compactNodeAccountRow]}>
           {hasAccount ? (
             <>
-              {!personName && <AccountCategoryPill color={appearance.categoryColor} size="sm" />}
-              {icon && <AppIcon name={icon} size={Size.xxs} color={appearance.accentColor} />}
+              {personName ? (
+                <AppIcon name={Icon.User} size={Size.xxs} color={appearance.accentColor} />
+              ) : (
+                account && <AccountAvatar account={account} size={Size.iconXs} />
+              )}
               <View style={styles.nodeAccountDetails}>
                 <AppText
                   variant="caption"
                   weight="semibold"
                   numberOfLines={2}
-                  style={[styles.nodeAccountText, { color: theme.text }]}
+                  style={[styles.nodeAccountText, { color: appearance.accentColor }]}
                 >
                   {displayName}
                 </AppText>

@@ -41,10 +41,12 @@ describe('PersonLinkedAccountsSection', () => {
     expect(queryByText('Expense')).toBeNull();
     expect(queryByText('Receivable')).toBeNull();
     expect(
-      getByLabelText(/Money you'll get back: INR 200\.00\. Open account for Dad/),
+      getByLabelText(
+        /Dad \(Receivable · INR\)\. Money you'll get back: INR 200\.00\. Open account for Dad/,
+      ),
     ).toBeTruthy();
     expect(
-      getByLabelText(/Money you won't get back: INR 4499840.49\. Open account for Dad/),
+      getByLabelText(/Dad\. Money you won't get back: INR 4499840.49\. Open account for Dad/),
     ).toBeTruthy();
 
     fireEvent.press(getByTestId('person-linked-account-recv'));

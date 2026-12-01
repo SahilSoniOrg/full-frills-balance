@@ -1,8 +1,10 @@
+import { AccountAvatar } from '@/src/components/accounts/AccountAvatar';
 import { Icon, AppText } from '@/src/components/core';
-import { Spacing } from '@/src/constants';
+import { Size, Spacing } from '@/src/constants';
 import { useDashboardFeatureActions } from '@/src/features/dashboard/hooks/useDashboardFeatureActions';
 import { SafeToSpendViewModel } from '@/src/features/dashboard/types/SafeToSpendViewModel';
 import { useTheme } from '@/src/hooks/use-theme';
+import { AccountType } from '@/src/types/enums';
 import { StyleSheet, View } from 'react-native';
 import { signPrefix } from '@/src/domain/accounting/presentationPolicy';
 import { BreakdownDetailRow } from './BreakdownDetailRow';
@@ -33,9 +35,20 @@ export const CommittedStepBreakdown = ({
       {activeCommitted.map((acc, i) => (
         <View key={i} style={styles.accountGroup}>
           <View style={styles.accountHeader}>
-            <AppText variant="caption" weight="bold">
-              {acc.accountName}
-            </AppText>
+            <View style={styles.accountTitle}>
+              <AccountAvatar
+                account={{
+                  name: acc.accountName,
+                  accountType: AccountType.ASSET,
+                  color: null,
+                  icon: null,
+                }}
+                size={Size.iconXs}
+              />
+              <AppText variant="caption" weight="bold">
+                {acc.accountName}
+              </AppText>
+            </View>
             <AppText variant="caption" weight="bold" color="warning" tabular>
               {formatSts(acc.amount, currencyCode, { prefix: signPrefix(-1) })}
             </AppText>
@@ -105,6 +118,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+  },
+  accountTitle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    flex: 1,
+    minWidth: 0,
+    paddingRight: Spacing.sm,
   },
   detailsList: {
     gap: Spacing.sm,

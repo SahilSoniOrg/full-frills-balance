@@ -1,4 +1,5 @@
-import { AppIcon, AppText, Icon, ListGroup, ListRow } from '@/src/components/core';
+import { AppText, Icon, ListGroup, ListRow } from '@/src/components/core';
+import { AccountAvatar } from '@/src/components/accounts/AccountAvatar';
 import { ModalActions } from '@/src/components/overlays/ModalActions';
 import { ModalSurface } from '@/src/components/overlays/ModalSurface';
 import { SelectionCheckmark } from '@/src/components/shared/SelectionIndicator';
@@ -6,8 +7,6 @@ import { AppConfig } from '@/src/constants/app-config';
 import { useTheme } from '@/src/hooks/use-theme';
 import { AccountId } from '@/src/types/ids';
 import type { AccountFields } from '@/src/types/plainDtos';
-import { getAccountFallbackIcon, getAccountIcon } from '@/src/utils/accountIcon';
-
 interface HierarchyMoveModalProps {
   selectedAccountId: AccountId | null;
   selectedAccount: AccountFields | undefined;
@@ -84,14 +83,7 @@ export function HierarchyMoveModal({
           <ListRow
             key={candidate.id}
             title={candidate.name}
-            leading={
-              <AppIcon
-                name={getAccountIcon(candidate)}
-                fallbackIcon={getAccountFallbackIcon(candidate.accountType)}
-                size={20}
-                color={theme.textSecondary}
-              />
-            }
+            leading={<AccountAvatar account={candidate} size={20} />}
             disabled={isSaving}
             trailing={
               <SelectionCheckmark

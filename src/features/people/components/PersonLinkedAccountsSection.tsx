@@ -1,4 +1,6 @@
+import { AccountAvatar } from '@/src/components/accounts/AccountAvatar';
 import { FilterChipButton, Icon, type IconName } from '@/src/components/core';
+import { Size } from '@/src/constants';
 import { Box, Inline } from '@/src/design-system';
 import type { ComponentVariant } from '@/src/design-system/variants';
 import { personAccountRole } from '@/src/services/people/peopleLedgerReads';
@@ -30,7 +32,7 @@ type Props = {
   formatAmount: (amount: number, currencyCode: string) => string;
 };
 
-/** Icon + spoken meaning + money tint for each person-book role. */
+/** Spoken meaning + money tint for each person-book role (secondary to account identity). */
 function bookPresentation(role: PersonBookRole): {
   icon: IconName;
   meaning: string;
@@ -80,7 +82,7 @@ export function PersonLinkedAccountsSection({
         {linkedAccounts.map(linked => {
           const role = personAccountRole(linked.account.accountType);
           if (!role) return null;
-          const { icon, meaning, tone } = bookPresentation(role);
+          const { meaning } = bookPresentation(role);
           const amount = formatAmount(
             linked.unassignedState.ledgerBalanceInNormalDirection,
             linked.account.currencyCode,
@@ -88,10 +90,9 @@ export function PersonLinkedAccountsSection({
           return (
             <FilterChipButton
               key={linked.account.id}
-              icon={icon}
+              leading={<AccountAvatar account={linked.account} size={Size.xs} />}
               label={amount}
-              tone={tone}
-              accessibilityLabel={`${meaning}: ${amount}. Open account for ${personName}`}
+              accessibilityLabel={`${linked.account.name}. ${meaning}: ${amount}. Open account for ${personName}`}
               accessibilityHint={onUnlinkAccount ? 'Long press to unlink' : undefined}
               onPress={() => onOpenAccount(linked.account.id)}
               onLongPress={onUnlinkAccount ? () => onUnlinkAccount(linked.account.id) : undefined}

@@ -4,7 +4,7 @@ import { resolveThemeColor } from '@/src/design-system/utils';
 import type { ComponentVariant } from '@/src/design-system/variants';
 import { useTheme } from '@/src/hooks/use-theme';
 import type { IconName } from '@/src/types/domainIcons';
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 import { Keyboard, StyleSheet, type ViewStyle } from 'react-native';
 import { AppIcon } from './AppIcon';
 import { AppText } from './AppText';
@@ -13,6 +13,8 @@ import { PressScaleTouchable } from './PressScaleTouchable';
 interface FilterChipButtonProps {
   label: string;
   icon?: IconName;
+  /** Custom leading node (e.g. AccountAvatar). Wins over `icon` when provided. */
+  leading?: ReactNode;
   trailingIcon?: IconName;
   isActive?: boolean;
   /** Colors icon + label with the variant’s main money/status color. Shell stays neutral. */
@@ -29,6 +31,7 @@ export const FilterChipButton = memo(
   ({
     label,
     icon,
+    leading,
     trailingIcon,
     isActive,
     tone,
@@ -78,7 +81,7 @@ export const FilterChipButton = memo(
           },
         ]}
       >
-        {icon && <AppIcon name={icon} size={Size.xs} color={iconColor} />}
+        {leading ?? (icon ? <AppIcon name={icon} size={Size.xs} color={iconColor} /> : null)}
         <AppText
           variant="caption"
           weight={isActive ? 'semibold' : 'medium'}

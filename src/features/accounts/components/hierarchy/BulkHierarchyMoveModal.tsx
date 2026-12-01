@@ -1,7 +1,7 @@
 import { BulkActionModalSurface } from '@/src/components/overlays/BulkActionModalSurface';
 import { Icon, AppIcon, AppText, PressScaleTouchable } from '@/src/components/core';
+import { AccountAvatar } from '@/src/components/accounts/AccountAvatar';
 import { Shape, Size, Spacing } from '@/src/constants';
-import { getAccountFallbackIcon, getAccountIcon } from '@/src/utils/accountIcon';
 import { useTheme } from '@/src/hooks/use-theme';
 import { AccountId } from '@/src/types/ids';
 import { useState } from 'react';
@@ -87,12 +87,7 @@ export function BulkHierarchyMoveModal({
           accessibilityRole="button"
           accessibilityLabel={candidate.name}
         >
-          <AppIcon
-            name={getAccountIcon(candidate)}
-            fallbackIcon={getAccountFallbackIcon(candidate.accountType)}
-            size={Size.iconMd}
-            color={theme.textSecondary}
-          />
+          <AccountAvatar account={candidate} size={Size.iconMd} />
           <AppText variant="body" style={styles.itemText}>
             {candidate.name}
           </AppText>
