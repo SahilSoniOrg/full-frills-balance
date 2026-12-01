@@ -16,6 +16,7 @@ import {
   SPLIT_SOURCE_LINE_ID,
 } from '@/src/services/journal/splitJournalHelpers';
 import type { AccountRole, TabType } from '@/src/types/domainJournal';
+import type { AccountFields } from '@/src/types/plainDtos';
 import { EMPTY_ACCOUNT_ID, type AccountId, type PersonId, type WorkplaceId } from '@/src/types/ids';
 import { formatRoundedAmount } from '@/src/domain/money/money';
 import { AccountPickerField } from '@/src/features/journal/entry/components/AccountPickerField';
@@ -43,9 +44,15 @@ import { StyleSheet, View } from 'react-native';
 type SplitFormProps = SplitJournalController & {
   people?: SplitParticipant[];
   peopleGroups?: readonly PersonPickerGroup[];
+  peopleLoading?: boolean;
   initialPersonId?: PersonId;
   workplaceId?: WorkplaceId;
-  onQuickAddPerson?: (name: string, currencyCode?: string) => Promise<AccountId | void>;
+  onQuickAddPerson?: (
+    name: string,
+    currencyCode?: string,
+  ) => Promise<
+    Pick<AccountFields, 'id' | 'name' | 'accountType' | 'currencyCode'> | AccountId | void
+  >;
   onCreatePersonRequest?: () => void;
   onCreateAccountRequestForRow: (
     rowId: string,
@@ -122,6 +129,7 @@ export function SplitForm({
   addSplitRowWithAccount,
   people = [],
   peopleGroups = [],
+  peopleLoading = false,
   onCreatePersonRequest,
   workplaceId,
   initialPersonId,
@@ -186,24 +194,36 @@ export function SplitForm({
   const selectedPersonIds = peopleGroups
     .filter(group => group.accountIds.some(id => splits.some(row => row.accountId === id)))
     .map(group => group.personId as PersonId);
+  const togglingPersonIdsRef = useRef(new Set<PersonId>());
   const onTogglePerson = useCallback(
     async (personId: PersonId) => {
-      const group = peopleGroups.find(candidate => candidate.personId === personId);
-      if (!group) return;
-      const matchingRows = splits.filter(row => group.accountIds.includes(row.accountId));
-      if (matchingRows.length) {
+      if (togglingPersonIdsRef.current.has(personId)) return;
+      togglingPersonIdsRef.current.add(personId);
+      try {
+        const group = peopleGroups.find(candidate => candidate.personId === personId);
+        if (!group) return;
+        const matchingRows = splits.filter(row => group.accountIds.includes(row.accountId));
+        if (matchingRows.length) {
+          if (splitMode === 'equal') pendingEqualizeRef.current = true;
+          removeSplitRowsForAccounts(matchingRows.map(row => row.accountId));
+          return;
+        }
+        if (!workplaceId) return;
+        const account = await ensurePersonAccount(
+          workplaceId,
+          personId,
+          'receivable',
+          currencyCode,
+        );
         if (splitMode === 'equal') pendingEqualizeRef.current = true;
-        removeSplitRowsForAccounts(matchingRows.map(row => row.accountId));
-        return;
+        addSplitRowWithAccount(account.id, {
+          name: account.name,
+          accountType: account.accountType,
+          currencyCode: account.currencyCode,
+        });
+      } finally {
+        togglingPersonIdsRef.current.delete(personId);
       }
-      if (!workplaceId) return;
-      const account = await ensurePersonAccount(workplaceId, personId, 'receivable', currencyCode);
-      if (splitMode === 'equal') pendingEqualizeRef.current = true;
-      addSplitRowWithAccount(account.id, {
-        name: account.name,
-        accountType: account.accountType,
-        currencyCode: account.currencyCode,
-      });
     },
     [
       addSplitRowWithAccount,
@@ -223,9 +243,18 @@ export function SplitForm({
       selectedPersonIds.length
     )
       return;
+    const group = peopleGroups.find(candidate => candidate.personId === initialPersonId);
+    if (!group && peopleLoading) return;
     initialPersonSelected.current = true;
-    void onTogglePerson(initialPersonId);
-  }, [initialPersonId, onTogglePerson, selectedPersonIds.length, workplaceId]);
+    if (group) void onTogglePerson(initialPersonId);
+  }, [
+    initialPersonId,
+    onTogglePerson,
+    peopleGroups,
+    peopleLoading,
+    selectedPersonIds.length,
+    workplaceId,
+  ]);
   useEffect(() => {
     if (!pendingEqualizeRef.current || splitMode !== 'equal' || !canEqualize) return;
     pendingEqualizeRef.current = false;
@@ -262,13 +291,19 @@ export function SplitForm({
       if (!onQuickAddPerson) return;
       setIsQuickAdding(true);
       try {
-        const accountId = await onQuickAddPerson(name, currencyCode);
-        if (!accountId) return;
+        const createdAccount = await onQuickAddPerson(name, currencyCode);
+        if (!createdAccount) return;
+        const accountId = typeof createdAccount === 'string' ? createdAccount : createdAccount.id;
+        const metadata =
+          typeof createdAccount === 'string'
+            ? { accountType: AccountType.ASSET, currencyCode }
+            : {
+                name: createdAccount.name,
+                accountType: createdAccount.accountType,
+                currencyCode: createdAccount.currencyCode,
+              };
         if (splitMode === 'equal') pendingEqualizeRef.current = true;
-        addSplitRowWithAccount(accountId, {
-          accountType: AccountType.ASSET,
-          currencyCode,
-        });
+        addSplitRowWithAccount(accountId, metadata);
       } finally {
         setIsQuickAdding(false);
       }

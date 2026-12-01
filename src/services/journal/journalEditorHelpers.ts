@@ -2,6 +2,7 @@ import { AccountType, TransactionType } from '@/src/types/enums';
 import { AccountId, EMPTY_ACCOUNT_ID, TransactionId } from '@/src/types/ids';
 import { JournalEntryLine, TabType } from '@/src/types/domainJournal';
 import type { AccountFields } from '@/src/types/plainDtos';
+import { isAccountAllowedOnGuidedLeg } from '@/src/services/journal/guidedJournalAccountEligibility';
 
 export type LineAccountPatch = Pick<
   JournalEntryLine,
@@ -31,6 +32,38 @@ export function lineAccountPatch(
     accountType: account.accountType || fallbackType,
     accountCurrency: account.currencyCode,
   };
+}
+
+/** Builds metadata patches for selected journal lines whose account list arrived later. */
+export function buildMissingLineAccountMetadataUpdates(
+  lines: readonly JournalEntryLine[],
+  accounts: readonly AccountFields[],
+): Record<string, Partial<JournalEntryLine>> {
+  const accountsById = new Map(accounts.map(account => [account.id, account]));
+  const updates: Record<string, Partial<JournalEntryLine>> = {};
+
+  lines.forEach(line => {
+    if (!line.accountId || line.accountId === EMPTY_ACCOUNT_ID || line.accountName) return;
+    const account = accountsById.get(line.accountId);
+    if (!account) return;
+    updates[line.id] = lineAccountPatch(line.accountId, account, line.accountType);
+  });
+
+  return updates;
+}
+
+/** Person receivable accounts remain valid expense allocations in Split mode. */
+export function isAccountAllowedOnSplitDebitRow(
+  account: AccountFields,
+  tab: TabType,
+  personAccountIds?: ReadonlySet<AccountId>,
+): boolean {
+  return (
+    isAccountAllowedOnGuidedLeg(account, tab, TransactionType.DEBIT) ||
+    (tab === 'expense' &&
+      Boolean(personAccountIds?.has(account.id)) &&
+      account.accountType === AccountType.ASSET)
+  );
 }
 
 /** Enriched journal leg as returned for edit-mode load (transaction service / repository). */

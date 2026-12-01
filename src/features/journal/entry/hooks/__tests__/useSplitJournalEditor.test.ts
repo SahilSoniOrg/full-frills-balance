@@ -123,6 +123,41 @@ describe('useSplitJournalEditor', () => {
     });
   });
 
+  it('backfills missing account metadata on split lines when accounts update', () => {
+    const editor = createEditor();
+    const personAccountId = asAccountId('person-receivable');
+    editor.lines[1].accountId = personAccountId;
+    editor.lines[1].accountName = '';
+    editor.lines[1].accountType = AccountType.ASSET;
+    editor.lines[1].accountCurrency = undefined;
+
+    const { rerender } = renderHook(
+      ({ accounts }: { accounts: AccountFields[] }) =>
+        useSplitJournalEditor({ accounts, workplaceCurrency: 'USD', editor }),
+      { initialProps: { accounts: [] as AccountFields[] } },
+    );
+
+    rerender({
+      accounts: [
+        {
+          id: personAccountId,
+          name: 'Sam (Receivable · USD)',
+          accountType: AccountType.ASSET,
+          currencyCode: 'USD',
+        },
+      ],
+    });
+
+    expect(editor.updateLines).toHaveBeenCalledWith({
+      'split-1': {
+        accountId: personAccountId,
+        accountName: 'Sam (Receivable · USD)',
+        accountType: AccountType.ASSET,
+        accountCurrency: 'USD',
+      },
+    });
+  });
+
   it('uses the workplace currency until a source account is selected', () => {
     const editor = createEditor('');
     const accounts = [
@@ -322,6 +357,42 @@ describe('useSplitJournalEditor', () => {
       accountType: AccountType.ASSET,
       accountCurrency: undefined,
     });
+  });
+
+  it('preserves person receivable asset rows when switching transaction type to expense', () => {
+    const editor = createEditor();
+    editor.transactionType = 'transfer';
+    const personAccountId = asAccountId('person-receivable');
+    editor.lines[1].accountId = personAccountId;
+    editor.lines[1].accountName = 'Sam (Receivable · USD)';
+    editor.lines[1].accountType = AccountType.ASSET;
+    const accounts = [
+      { id: 'cash', name: 'Cash', accountType: AccountType.ASSET, currencyCode: 'USD' },
+      {
+        id: personAccountId,
+        name: 'Sam (Receivable · USD)',
+        accountType: AccountType.ASSET,
+        currencyCode: 'USD',
+      },
+      { id: 'bills', name: 'Bills', accountType: AccountType.EXPENSE, currencyCode: 'USD' },
+    ] as AccountFields[];
+
+    const { result } = renderHook(() =>
+      useSplitJournalEditor({
+        accounts,
+        workplaceCurrency: 'USD',
+        editor,
+        personAccountIds: new Set([personAccountId]),
+      }),
+    );
+
+    act(() => result.current.setTransactionType('expense'));
+
+    expect(editor.updateLine).not.toHaveBeenCalledWith(
+      'split-1',
+      expect.objectContaining({ accountId: EMPTY_ACCOUNT_ID }),
+    );
+    expect(editor.lines[1].accountId).toBe(personAccountId);
   });
 });
 

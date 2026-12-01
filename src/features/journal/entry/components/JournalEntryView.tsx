@@ -193,6 +193,7 @@ export function JournalEntryView(props: JournalEntryShell) {
   const {
     people,
     peopleGroups,
+    peopleLoading,
     initialPersonId,
     initialOpenItemId,
     onQuickAddPerson,
@@ -405,6 +406,7 @@ export function JournalEntryView(props: JournalEntryShell) {
               onCreateAccountForTarget={onCreateAccountForTarget}
               people={people}
               peopleGroups={peopleGroups}
+              peopleLoading={peopleLoading}
               initialPersonId={initialPersonId}
               workplaceId={workplaceId}
               onQuickAddPerson={onQuickAddPerson}

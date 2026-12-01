@@ -13,7 +13,11 @@ import {
   useSplitDraftProjection,
 } from '@/src/features/journal/entry/modes/split/splitDraftProjection';
 import { parsePositiveRate } from '@/src/domain/accounting/parsePositiveRate';
-import { lineAccountPatch } from '@/src/services/journal/journalEditorHelpers';
+import {
+  buildMissingLineAccountMetadataUpdates,
+  isAccountAllowedOnSplitDebitRow,
+  lineAccountPatch,
+} from '@/src/services/journal/journalEditorHelpers';
 import { parseSimpleAmountInput } from '@/src/services/journal/simpleJournalHelpers';
 import { AccountId, EMPTY_ACCOUNT_ID } from '@/src/types/ids';
 import { TabType } from '@/src/types/domainJournal';
@@ -32,6 +36,7 @@ import { useJournalEditor } from './useJournalEditor';
 export interface UseSplitJournalEditorProps {
   accounts: AccountFields[];
   workplaceCurrency: string;
+  personAccountIds?: ReadonlySet<AccountId>;
   editor: Pick<
     ReturnType<typeof useJournalEditor>,
     | 'setIsGuidedMode'
@@ -72,6 +77,7 @@ function sameCurrencyRateSeeds(
 export function useSplitJournalEditor({
   accounts,
   workplaceCurrency,
+  personAccountIds,
   editor,
 }: UseSplitJournalEditorProps): SplitJournalController {
   const initializedRef = useRef(false);
@@ -250,7 +256,12 @@ export function useSplitJournalEditor({
       ) => {
         if (!line.accountId || line.accountId === EMPTY_ACCOUNT_ID) return;
         const account = accountsById.get(line.accountId);
-        if (account && isAccountAllowedOnGuidedLeg(account, nextType, side)) return;
+        const isAllowed =
+          account &&
+          (side === TransactionType.DEBIT
+            ? isAccountAllowedOnSplitDebitRow(account, nextType, personAccountIds)
+            : isAccountAllowedOnGuidedLeg(account, nextType, side));
+        if (isAllowed) return;
 
         updateLine(
           line.id,
@@ -261,7 +272,7 @@ export function useSplitJournalEditor({
       if (sourceLine) clearInvalidSelection(sourceLine, TransactionType.CREDIT);
       destinationLines.forEach(line => clearInvalidSelection(line, TransactionType.DEBIT));
     },
-    [accounts, destinationLines, editor, sourceLine, updateLine],
+    [accounts, destinationLines, editor, personAccountIds, sourceLine, updateLine],
   );
 
   const resolvedSourceAccountId = useMemo(() => {
@@ -287,6 +298,11 @@ export function useSplitJournalEditor({
 
     setIsGuidedMode(false);
   }, [setIsGuidedMode]);
+
+  useEffect(() => {
+    const updates = buildMissingLineAccountMetadataUpdates(editor.lines, accounts);
+    if (Object.keys(updates).length > 0) updateLines(updates);
+  }, [accounts, editor.lines, updateLines]);
 
   const sourceAccount = useMemo(
     () => accounts.find(account => account.id === resolvedSourceAccountId),

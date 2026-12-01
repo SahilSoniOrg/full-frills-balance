@@ -15,6 +15,7 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import type { AccountId, PersonId } from '@/src/types/ids';
 import type { IconName } from '@/src/types/domainIcons';
+import type { AccountFields } from '@/src/types/plainDtos';
 
 export type SplitParticipant = { id: PersonId; name: string; icon?: IconName; color?: string };
 export type SplitModeChoice = 'equal' | 'custom';
@@ -23,7 +24,12 @@ export type SplitPeopleParticipantsBarProps = {
   people: SplitParticipant[];
   selectedPersonIds: PersonId[];
   onTogglePerson: (personId: PersonId) => void;
-  onQuickAddPerson: (name: string) => Promise<AccountId | void>;
+  onQuickAddPerson: (
+    name: string,
+    currencyCode?: string,
+  ) => Promise<
+    Pick<AccountFields, 'id' | 'name' | 'accountType' | 'currencyCode'> | AccountId | void
+  >;
   hasParticipants: boolean;
   splitMode: SplitModeChoice;
   onChangeSplitMode: (mode: SplitModeChoice) => void;

@@ -96,10 +96,14 @@ export interface JournalEntryShell {
   inboxItems: PlainInboxRecord[];
   people: SplitParticipant[];
   peopleGroups: PersonPickerGroup[];
+  peopleLoading: boolean;
   initialPersonId?: PersonId;
   isPeopleTransfer: boolean;
   initialOpenItemId?: OpenItemId;
-  onQuickAddPerson: (name: string, currencyCode?: string) => Promise<AccountId>;
+  onQuickAddPerson: (
+    name: string,
+    currencyCode?: string,
+  ) => Promise<Pick<AccountFields, 'id' | 'name' | 'accountType' | 'currencyCode'>>;
   onTransferOpenItemPlanChange: (
     plan: {
       personId: PersonId;
@@ -158,7 +162,12 @@ export function useJournalEntryShell(): JournalEntryShell {
         name,
         currencyCode: currencyCode ?? workplaceCurrency,
       });
-      return account.id;
+      return {
+        id: account.id,
+        name: account.name,
+        accountType: account.accountType,
+        currencyCode: account.currencyCode,
+      };
     },
     [workplaceId, workplaceCurrency],
   );
@@ -426,6 +435,7 @@ export function useJournalEntryShell(): JournalEntryShell {
     inboxItems,
     people,
     peopleGroups,
+    peopleLoading,
     initialPersonId: seed.personId,
     isPeopleTransfer,
     initialOpenItemId: seed.openItemId,

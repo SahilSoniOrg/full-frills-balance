@@ -10,6 +10,7 @@ import { useJournalEditor } from '@/src/features/journal/entry/hooks/useJournalE
 import type { PersonPickerGroup } from '@/src/components/account-selection/personAccountGrouping';
 import type { AccountId, PersonId, WorkplaceId } from '@/src/types/ids';
 import type { SplitParticipant } from '@/src/features/journal/entry/components/SplitPeopleParticipantsBar';
+import { useMemo } from 'react';
 
 export type SplitModePanelProps = {
   accounts: AccountFields[];
@@ -21,9 +22,15 @@ export type SplitModePanelProps = {
   ) => void;
   people?: SplitParticipant[];
   peopleGroups?: readonly PersonPickerGroup[];
+  peopleLoading?: boolean;
   initialPersonId?: PersonId;
   workplaceId?: WorkplaceId;
-  onQuickAddPerson?: (name: string, currencyCode?: string) => Promise<AccountId | void>;
+  onQuickAddPerson?: (
+    name: string,
+    currencyCode?: string,
+  ) => Promise<
+    Pick<AccountFields, 'id' | 'name' | 'accountType' | 'currencyCode'> | AccountId | void
+  >;
   onCreatePersonRequest?: () => void;
 };
 
@@ -34,9 +41,14 @@ export function SplitModePanel({
   onCreateAccountForTarget,
   ...peopleProps
 }: SplitModePanelProps) {
+  const personAccountIds = useMemo(
+    () => new Set(peopleProps.peopleGroups?.flatMap(group => group.accountIds) ?? []),
+    [peopleProps.peopleGroups],
+  );
   const splitEditor = useSplitJournalEditor({
     accounts,
     workplaceCurrency,
+    personAccountIds,
     editor,
   });
   return (

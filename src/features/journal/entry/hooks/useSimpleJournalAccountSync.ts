@@ -3,7 +3,10 @@ import { TransactionType } from '@/src/types/enums';
 import { AccountId } from '@/src/types/ids';
 import { JournalEntryLine, TabType } from '@/src/types/domainJournal';
 
-import { lineAccountPatch } from '@/src/services/journal/journalEditorHelpers';
+import {
+  buildMissingLineAccountMetadataUpdates,
+  lineAccountPatch,
+} from '@/src/services/journal/journalEditorHelpers';
 import { shouldApplyLastUsedAccountDefault } from '@/src/services/journal/simpleJournalHelpers';
 import { getInferredAccountType } from '@/src/domain/journal/journalAccountTypes';
 import { preferences } from '@/src/services/preferences';
@@ -93,15 +96,7 @@ export function useSimpleJournalAccountSync({
 
   useEffect(() => {
     if (accounts.length === 0) return;
-
-    const updates: Record<string, Partial<JournalEntryLine>> = {};
-    editor.lines.forEach(line => {
-      if (!line.accountId || line.accountName) return;
-      const account = accounts.find(item => item.id === line.accountId);
-      if (!account) return;
-      updates[line.id] = lineAccountPatch(line.accountId, account, line.accountType);
-    });
-
+    const updates = buildMissingLineAccountMetadataUpdates(editor.lines, accounts);
     if (Object.keys(updates).length > 0) editor.updateLines(updates);
   }, [accounts, editor.lines, editor]);
 }
