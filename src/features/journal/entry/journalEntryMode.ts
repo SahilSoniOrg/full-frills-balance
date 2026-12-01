@@ -1,41 +1,37 @@
+import { AppConfig } from '@/src/constants/app-config';
+import { createLiveCopyProxy } from '@/src/constants/copy/copyTypes';
 import type { JournalEntryScreenMode } from './journalEntryPresentation';
 import { Icon, type IconName } from '@/src/types/domainIcons';
 
-export const JOURNAL_ENTRY_MODE_OPTIONS: readonly {
+export type JournalEntryModeOption = {
   id: JournalEntryScreenMode;
   label: string;
   subtitle: string;
   bestFor: string;
   recommended?: boolean;
   icon: IconName;
-}[] = [
-  {
+};
+
+export const JOURNAL_ENTRY_MODE_OPTIONS: readonly JournalEntryModeOption[] = [
+  createLiveCopyProxy(() => ({
     id: 'basic',
-    label: 'Simple',
-    subtitle: 'One transaction with one account on each side',
-    bestFor: 'Best for most expenses, income, and transfers',
+    ...AppConfig.strings.journal.entryModes.basic,
     recommended: true,
     icon: Icon.Zap,
-  },
-  {
+  })),
+  createLiveCopyProxy(() => ({
     id: 'allocation',
-    label: 'Split',
-    subtitle: 'One transaction divided between several categories',
-    bestFor: 'Best for a receipt or deposit that covers several things',
+    ...AppConfig.strings.journal.entryModes.allocation,
     icon: Icon.PieChart,
-  },
-  {
+  })),
+  createLiveCopyProxy(() => ({
     id: 'expert',
-    label: 'Advanced',
-    subtitle: 'One custom entry with several debit and credit lines',
-    bestFor: 'Best for fees, payroll, adjustments, or split funding',
+    ...AppConfig.strings.journal.entryModes.expert,
     icon: Icon.Scale,
-  },
-  {
+  })),
+  createLiveCopyProxy(() => ({
     id: 'batch',
-    label: 'Batch',
-    subtitle: 'Several separate transactions entered together',
-    bestFor: 'Best for catching up from a statement or a list of receipts',
+    ...AppConfig.strings.journal.entryModes.batch,
     icon: Icon.Hierarchy,
-  },
+  })),
 ];

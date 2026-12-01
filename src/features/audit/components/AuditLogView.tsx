@@ -25,40 +25,50 @@ import type {
 } from '@/src/features/audit/hooks/useAuditLogViewModel';
 import { AUDIT_EVENT_TYPES } from '@/src/types/auditEvents';
 import { useTheme } from '@/src/hooks/use-theme';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { FlashList } from '@shopify/flash-list';
 import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
-const ENTITY_FILTERS: AuditEntityFilter[] = [
-  'all',
-  ...(Object.keys(AppConfig.strings.audit.entityLabels) as Exclude<AuditEntityFilter, 'all'>[]),
-];
-const SOURCE_FILTERS: { id: AuditSourceFilter; label: string }[] = [
-  { id: null, label: AppConfig.strings.audit.filters.all },
-  ...Object.entries(AppConfig.strings.audit.sourceLabels).map(([source, label]) => ({
-    id: source as Exclude<AuditSourceFilter, null>,
-    label,
-  })),
-];
-const EVENT_FILTERS: SelectionOption<AuditEventFilter>[] = [
-  { id: 'all', label: AppConfig.strings.audit.allEvents },
-  ...AUDIT_EVENT_TYPES.map(eventType => {
-    const entityType = eventType.slice(
-      0,
-      eventType.indexOf('.'),
-    ) as keyof typeof AppConfig.strings.audit.entityLabels;
-    const entityLabel = AppConfig.strings.audit.entityLabels[entityType] || entityType;
-    const eventLabel = AppConfig.strings.audit.eventLabels[eventType] || eventType;
-    return {
-      id: eventType,
-      label: `${entityLabel} · ${eventLabel}`,
-      description: eventType,
-    };
-  }),
-];
+function getEntityFilters(): AuditEntityFilter[] {
+  return [
+    'all',
+    ...(Object.keys(AppConfig.strings.audit.entityLabels) as Exclude<AuditEntityFilter, 'all'>[]),
+  ];
+}
+
+function getSourceFilters(): { id: AuditSourceFilter; label: string }[] {
+  return [
+    { id: null, label: AppConfig.strings.audit.filters.all },
+    ...Object.entries(AppConfig.strings.audit.sourceLabels).map(([source, label]) => ({
+      id: source as Exclude<AuditSourceFilter, null>,
+      label,
+    })),
+  ];
+}
+
+function getEventFilters(): SelectionOption<AuditEventFilter>[] {
+  return [
+    { id: 'all', label: AppConfig.strings.audit.allEvents },
+    ...AUDIT_EVENT_TYPES.map(eventType => {
+      const entityType = eventType.slice(
+        0,
+        eventType.indexOf('.'),
+      ) as keyof typeof AppConfig.strings.audit.entityLabels;
+      const entityLabel = AppConfig.strings.audit.entityLabels[entityType] || entityType;
+      const eventLabel = AppConfig.strings.audit.eventLabels[eventType] || eventType;
+      return {
+        id: eventType,
+        label: `${entityLabel} · ${eventLabel}`,
+        description: eventType,
+      };
+    }),
+  ];
+}
 
 export function AuditLogView(vm: AuditLogViewModel & { chrome: ScreenNavChrome }) {
   const { theme } = useTheme();
+  const { copyTone } = useCopyTone();
   const {
     chrome,
     logs,
@@ -93,15 +103,14 @@ export function AuditLogView(vm: AuditLogViewModel & { chrome: ScreenNavChrome }
     workplaceId,
   } = vm;
   const [isEventPickerVisible, setEventPickerVisible] = useState(false);
-  const eventFilterOptions = useMemo(
-    () =>
-      entityFilter === 'all'
-        ? EVENT_FILTERS
-        : EVENT_FILTERS.filter(
-            option => option.id === 'all' || option.id.startsWith(`${entityFilter}.`),
-          ),
-    [entityFilter],
-  );
+  const eventFilterOptions = useMemo(() => {
+    const allEventFilters = getEventFilters();
+    return entityFilter === 'all'
+      ? allEventFilters
+      : allEventFilters.filter(
+          option => option.id === 'all' || option.id.startsWith(`${entityFilter}.`),
+        );
+  }, [entityFilter, copyTone]);
   const selectedEventLabel =
     eventFilterOptions.find(option => option.id === eventFilter)?.label ?? eventFilter;
   const exportLabel = isExportingHistory
@@ -189,7 +198,7 @@ export function AuditLogView(vm: AuditLogViewModel & { chrome: ScreenNavChrome }
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.filters}
                   >
-                    {ENTITY_FILTERS.map(filter => (
+                    {getEntityFilters().map(filter => (
                       <FilterChipButton
                         key={filter}
                         label={
@@ -210,7 +219,7 @@ export function AuditLogView(vm: AuditLogViewModel & { chrome: ScreenNavChrome }
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.filters}
                   >
-                    {SOURCE_FILTERS.map(filter => (
+                    {getSourceFilters().map(filter => (
                       <FilterChipButton
                         key={filter.id ?? 'all-sources'}
                         label={filter.label}

@@ -1,3 +1,4 @@
+import type { CopyToneId } from '@/src/constants/copy/copyTone';
 import type { FontId, ThemeId } from '@/src/constants/design-tokens';
 import type { ShareFormat } from '@/src/types/sharing';
 import type { HourCyclePreference } from '@/src/utils/hourCycle';
@@ -20,6 +21,7 @@ export interface UIPreferences {
   hourCyclePreference?: HourCyclePreference;
   themeId: ThemeId;
   fontId: FontId;
+  copyTone: CopyToneId;
   isPrivacyMode: boolean;
   isWidgetPrivacyEnabled: boolean;
   privacyPolicyAcknowledgement?: PrivacyPolicyAcknowledgement;

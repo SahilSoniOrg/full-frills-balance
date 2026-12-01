@@ -48,8 +48,9 @@ export function useDataMaintenanceActions({
   const afterIntegrityDismiss = useAfterDismiss();
 
   const onFixIntegrity = useCallback(async () => {
+    const dialogs = AppConfig.strings.settings.maintenanceDialogs;
     setIntegrityProgress(0);
-    setIntegrityProgressMessage('Starting check...');
+    setIntegrityProgressMessage(dialogs.integrityStarting);
     setIsMaintenanceMode(true);
     try {
       const result = await runIntegrityCheck((message, progress) => {
@@ -58,8 +59,12 @@ export function useDataMaintenanceActions({
       });
       afterIntegrityDismiss.run(() =>
         alert.show({
-          title: 'Integrity Check Complete',
-          message: `Checked ${result.totalAccounts} accounts.\nFound ${result.discrepanciesFound} issues.\nRepaired ${result.repairsSuccessful} successfully.`,
+          title: dialogs.integrityCompleteTitle,
+          message: dialogs.integrityCompleteMessage(
+            result.totalAccounts,
+            result.discrepanciesFound,
+            result.repairsSuccessful,
+          ),
         }),
       );
       analytics.trackFeatureUsage('data_management', 'integrity_check', {
@@ -69,13 +74,14 @@ export function useDataMaintenanceActions({
       });
     } catch (error) {
       logger.error('[onFixIntegrity] Check failed', error);
-      toast.error('Integrity check failed');
+      toast.error(dialogs.integrityFailed);
     } finally {
       setIsMaintenanceMode(false);
     }
   }, [afterIntegrityDismiss, runIntegrityCheck]);
 
   const onAuditJournalBalances = useCallback(async () => {
+    const dialogs = AppConfig.strings.settings.maintenanceDialogs;
     setIsAuditingBalances(true);
     try {
       const { journalsChecked, unbalanced } = await findUnbalancedJournals();
@@ -85,46 +91,50 @@ export function useDataMaintenanceActions({
       });
       if (unbalanced.length === 0) {
         alert.show({
-          title: 'All Entries Balance',
-          message: `Checked ${journalsChecked} posted entries. Debits and credits match in every one.`,
+          title: dialogs.balanceAuditAllGoodTitle,
+          message: dialogs.balanceAuditAllGoodMessage(journalsChecked),
         });
         return;
       }
       confirm.show({
-        title: 'Unbalanced Entries Found',
-        message: `${unbalanced.length} of ${journalsChecked} posted entries don't balance. Review them to correct the amounts or exchange rates.`,
-        confirmText: 'Review',
+        title: dialogs.balanceAuditFoundTitle,
+        message: dialogs.balanceAuditFoundMessage(unbalanced.length, journalsChecked),
+        confirmText: dialogs.balanceAuditReviewCta,
         onConfirm: reviewUnbalancedJournals,
       });
     } catch (error) {
       logger.error('[onAuditJournalBalances] Check failed', error);
-      toast.error('Balance check failed');
+      toast.error(dialogs.balanceAuditFailed);
     } finally {
       setIsAuditingBalances(false);
     }
   }, [findUnbalancedJournals, reviewUnbalancedJournals]);
 
   const onCleanup = useCallback(async () => {
+    const dialogs = AppConfig.strings.settings.maintenanceDialogs;
     confirm.show({
-      title: 'Cleanup Database',
-      message:
-        'This will permanently delete synced records marked as deleted (journals, transactions, accounts). Unsynced deletions are preserved for sync. This action is irreversible. Continue?',
-      confirmText: 'Cleanup',
+      title: dialogs.cleanupTitle,
+      message: dialogs.cleanupMessage,
+      confirmText: dialogs.cleanupConfirm,
       destructive: true,
       onConfirm: async () => {
         try {
           setIsCleaning(true);
           const result = await cleanupDatabase();
           alert.show({
-            title: 'Cleanup Complete',
-            message: `Permanently removed ${result.deletedCount} synced records.`,
+            title: dialogs.cleanupCompleteTitle,
+            message: dialogs.cleanupCompleteMessage(result.deletedCount),
           });
           analytics.trackFeatureUsage('data_management', 'database_vacuum', {
             records_removed: result.deletedCount,
           });
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
-          alert.show({ title: 'Error', message: `Cleanup failed: ${message}`, type: 'error' });
+          alert.show({
+            title: AppConfig.strings.alerts.error,
+            message: dialogs.cleanupFailed(message),
+            type: 'error',
+          });
         } finally {
           setIsCleaning(false);
         }
@@ -133,11 +143,11 @@ export function useDataMaintenanceActions({
   }, [cleanupDatabase]);
 
   const onFactoryReset = useCallback(async () => {
+    const dialogs = AppConfig.strings.settings.maintenanceDialogs;
     confirm.show({
-      title: 'FACTORY RESET',
-      message:
-        'THIS WILL PERMANENTLY ERASE ALL YOUR DATA, ACCOUNTS, AND SETTINGS. THIS CANNOT BE UNDONE. Are you absolutely sure?',
-      confirmText: 'RESET EVERYTHING',
+      title: dialogs.resetTitle,
+      message: dialogs.resetMessage,
+      confirmText: dialogs.resetConfirm,
       destructive: true,
       onConfirm: async () => {
         try {
@@ -147,7 +157,11 @@ export function useDataMaintenanceActions({
           analytics.trackFeatureUsage('data_management', 'factory_reset_completed');
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
-          alert.show({ title: 'Error', message: `Reset failed: ${message}`, type: 'error' });
+          alert.show({
+            title: AppConfig.strings.alerts.error,
+            message: dialogs.resetFailed(message),
+            type: 'error',
+          });
         } finally {
           setIsResetting(false);
         }
@@ -156,11 +170,11 @@ export function useDataMaintenanceActions({
   }, [resetApp]);
 
   const onSeedMockData = useCallback(() => {
+    const dialogs = AppConfig.strings.settings.maintenanceDialogs;
     confirm.show({
-      title: 'Setup Demo Workplace',
-      message:
-        'This will create a dedicated "Demo Workplace" and populate it with realistic sample data, switching your active workplace to it. Your existing workplaces and data will remain completely untouched. Continue?',
-      confirmText: 'Generate',
+      title: dialogs.seedMockTitle,
+      message: dialogs.seedMockMessage,
+      confirmText: dialogs.seedMockConfirm,
       destructive: false,
       onConfirm: async () => {
         try {
@@ -169,7 +183,7 @@ export function useDataMaintenanceActions({
           }
           setIsSeeding(true);
           setSeedingProgress(0);
-          setSeedingProgressMessage('Initializing seeder...');
+          setSeedingProgressMessage(dialogs.seedMockInit);
           const { mockDataSeederService } =
             await import('@/src/services/import/MockDataSeederService');
           const stats = await mockDataSeederService.seedMockData((message, progress) => {
@@ -196,7 +210,11 @@ export function useDataMaintenanceActions({
           setIsSeeding(false);
           const message = error instanceof Error ? error.message : String(error);
           logger.error('[onSeedMockData] Seeding failed', error);
-          alert.show({ title: 'Error', message: `Seeding failed: ${message}`, type: 'error' });
+          alert.show({
+            title: AppConfig.strings.alerts.error,
+            message: dialogs.seedMockFailed(message),
+            type: 'error',
+          });
         }
       },
     });

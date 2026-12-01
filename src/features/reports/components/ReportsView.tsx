@@ -19,12 +19,6 @@ import { reportChartWidth } from '@/src/components/reports/reportChartWidth';
 import { IncompleteFxWarning } from '@/src/components/shared/IncompleteFxWarning';
 import { showIncompleteFxDetails } from '@/src/services/currency/incompleteFxDetails';
 
-const REPORT_TABS: readonly TabOption<ReportTab>[] = [
-  { id: 'OVERVIEW', label: AppConfig.strings.reports.tabs.overview },
-  { id: 'SPENDING', label: AppConfig.strings.reports.tabs.spending },
-  { id: 'WEALTH', label: AppConfig.strings.reports.tabs.wealth },
-];
-
 interface ReportsViewProps {
   vm: ReportsViewModel;
   chrome: ScreenNavChrome;
@@ -32,6 +26,11 @@ interface ReportsViewProps {
 
 export function ReportsView({ vm, chrome }: ReportsViewProps) {
   const { theme } = useTheme();
+  const reportTabs: readonly TabOption<ReportTab>[] = [
+    { id: 'OVERVIEW', label: AppConfig.strings.reports.tabs.overview },
+    { id: 'SPENDING', label: AppConfig.strings.reports.tabs.spending },
+    { id: 'WEALTH', label: AppConfig.strings.reports.tabs.wealth },
+  ];
   const {
     filters,
     activeTab,
@@ -96,7 +95,7 @@ export function ReportsView({ vm, chrome }: ReportsViewProps) {
             testID="reports-filters-toggle"
           />
           <AppTabs
-            options={REPORT_TABS}
+            options={reportTabs}
             value={activeTab}
             onChange={setActiveTab}
             testID="report-tabs"

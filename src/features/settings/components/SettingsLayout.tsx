@@ -8,6 +8,7 @@ import { FocusProvider } from '@/src/components/shared/FocusTarget';
 import { Layout } from '@/src/constants';
 import { Box, Stack } from '@/src/design-system';
 import { SettingsFooter } from '@/src/features/settings/components/SettingsFooter';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { useLocalSearchParams } from 'expo-router';
 import React, { useRef } from 'react';
@@ -40,6 +41,7 @@ export function SettingsLayout({
   hideFooter = false,
   scrollViewProps,
 }: SettingsLayoutProps) {
+  useCopyTone();
   const { focus } = useLocalSearchParams<{ focus?: string }>();
   const scrollViewRef = useRef<ScrollView>(null);
   const scrollOffsetRef = useRef(0);

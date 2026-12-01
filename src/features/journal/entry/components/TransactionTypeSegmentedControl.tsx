@@ -14,12 +14,6 @@ export interface TransactionTypeSegmentedControlProps {
   variant: 'standard' | 'compact';
 }
 
-const TRANSACTION_TYPE_OPTIONS: readonly SegmentedOption<TabType>[] = [
-  { id: 'expense', label: AppConfig.strings.journal.expense, icon: Icon.ArrowDown },
-  { id: 'income', label: AppConfig.strings.journal.income, icon: Icon.ArrowUp },
-  { id: 'transfer', label: AppConfig.strings.journal.transfer, icon: Icon.SwapHorizontal },
-];
-
 export function TransactionTypeSegmentedControl({
   value,
   onChange,
@@ -28,12 +22,17 @@ export function TransactionTypeSegmentedControl({
 }: TransactionTypeSegmentedControlProps) {
   const { theme } = useTheme();
   const isCompact = variant === 'compact';
+  const transactionTypeOptions: readonly SegmentedOption<TabType>[] = [
+    { id: 'expense', label: AppConfig.strings.journal.expense, icon: Icon.ArrowDown },
+    { id: 'income', label: AppConfig.strings.journal.income, icon: Icon.ArrowUp },
+    { id: 'transfer', label: AppConfig.strings.journal.transfer, icon: Icon.SwapHorizontal },
+  ];
   const options = isCompact
-    ? TRANSACTION_TYPE_OPTIONS.map(option => ({
+    ? transactionTypeOptions.map(option => ({
         ...option,
         color: resolveSimpleTypeAccentColor(option.id, theme),
       }))
-    : TRANSACTION_TYPE_OPTIONS;
+    : transactionTypeOptions;
 
   return (
     <View style={isCompact ? styles.compactTypeSwitcher : styles.standardTypeSwitcher}>

@@ -21,13 +21,6 @@ type JournalEntryModeHelp = {
   exampleItems: readonly string[];
 };
 
-const MODE_HELP_BY_ID = {
-  basic: AppConfig.strings.journalEntryModesHelp.guided,
-  allocation: AppConfig.strings.journalEntryModesHelp.split,
-  expert: AppConfig.strings.advancedModeExplanation,
-  batch: AppConfig.strings.journalEntryModesHelp.bulk,
-} satisfies Record<JournalEntryScreenMode, JournalEntryModeHelp>;
-
 export function JournalEntryModeInfoModal({
   visible,
   mode,
@@ -37,7 +30,13 @@ export function JournalEntryModeInfoModal({
   onClose,
 }: JournalEntryModeInfoModalProps) {
   const { theme } = useTheme();
-  const details = MODE_HELP_BY_ID[mode];
+  const modeHelpById = {
+    basic: AppConfig.strings.journalEntryModesHelp.guided,
+    allocation: AppConfig.strings.journalEntryModesHelp.split,
+    expert: AppConfig.strings.advancedModeExplanation,
+    batch: AppConfig.strings.journalEntryModesHelp.bulk,
+  } satisfies Record<JournalEntryScreenMode, JournalEntryModeHelp>;
+  const details = modeHelpById[mode];
 
   return (
     <InfoSheet

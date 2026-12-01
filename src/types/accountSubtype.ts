@@ -1,3 +1,4 @@
+import { getActiveCopyCatalog } from '@/src/constants/copy/copyRegistry';
 import { AccountSubtype, AccountType } from '@/src/types/enums';
 
 export const ACCOUNT_SUBTYPES_BY_TYPE: Record<AccountType, readonly AccountSubtype[]> = {
@@ -87,6 +88,8 @@ export function getDefaultSubtypeForTypeLike(accountType: AccountType | string):
 }
 
 export function formatAccountSubtypeLabel(subtype: AccountSubtype): string {
+  const mapped = getActiveCopyCatalog().ui.accounts.subtypes[subtype];
+  if (mapped) return mapped;
   return subtype
     .toLowerCase()
     .split('_')

@@ -1,7 +1,7 @@
 import { AppSegmentedControl, AppText, ListRow, ListGroup } from '@/src/components/core';
 import { Inline } from '@/src/design-system';
 import { Icon } from '@/src/types/domainIcons';
-import { AppConfig } from '@/src/constants';
+import { useAppStrings } from '@/src/hooks/useCopyTone';
 import {
   HOUR_CYCLE_PREFERENCES,
   type HourCyclePreference,
@@ -15,19 +15,11 @@ type HourCycleSelectorProps = {
   focusId?: string;
 };
 
-const HOUR_CYCLE_LABELS: Record<HourCyclePreference, string> = {
-  system: AppConfig.strings.settings.appearance.hourCycleSystem,
-  '12-hour': AppConfig.strings.settings.appearance.hourCycle12,
-  '24-hour': AppConfig.strings.settings.appearance.hourCycle24,
-};
-
-const HOUR_CYCLE_OPTIONS = HOUR_CYCLE_PREFERENCES.map(id => ({
-  id,
-  label: HOUR_CYCLE_LABELS[id],
-}));
-
-function hourCycleHint(preference: HourCyclePreference, resolved: ResolvedHourCycle): string {
-  const copy = AppConfig.strings.settings.appearance;
+function hourCycleHint(
+  copy: ReturnType<typeof useAppStrings>['settings']['appearance'],
+  preference: HourCyclePreference,
+  resolved: ResolvedHourCycle,
+): string {
   if (preference === 'system') {
     return resolved === '12-hour' ? copy.hourCycleHintSystem12 : copy.hourCycleHintSystem24;
   }
@@ -40,6 +32,18 @@ export function HourCycleSelectorView({
   setHourCyclePreference,
   focusId,
 }: HourCycleSelectorProps) {
+  const strings = useAppStrings();
+  const copy = strings.settings.appearance;
+  const hourCycleLabels: Record<HourCyclePreference, string> = {
+    system: copy.hourCycleSystem,
+    '12-hour': copy.hourCycle12,
+    '24-hour': copy.hourCycle24,
+  };
+  const hourCycleOptions = HOUR_CYCLE_PREFERENCES.map(id => ({
+    id,
+    label: hourCycleLabels[id],
+  }));
+
   return (
     <ListGroup variant="plain">
       <ListRow
@@ -48,17 +52,17 @@ export function HourCycleSelectorView({
         title={
           <Inline align="center" gap="sm">
             <AppText variant="body" weight="semibold">
-              {AppConfig.strings.settings.appearance.hourCycleTitle}
+              {copy.hourCycleTitle}
             </AppText>
             <AppText variant="caption" color="secondary">
-              {hourCycleHint(hourCyclePreference, resolvedHourCycle)}
+              {hourCycleHint(copy, hourCyclePreference, resolvedHourCycle)}
             </AppText>
           </Inline>
         }
-        subtitle={AppConfig.strings.settings.appearance.hourCycleDesc}
+        subtitle={copy.hourCycleDesc}
       >
         <AppSegmentedControl
-          options={HOUR_CYCLE_OPTIONS}
+          options={hourCycleOptions}
           value={hourCyclePreference}
           onChange={setHourCyclePreference}
           flex

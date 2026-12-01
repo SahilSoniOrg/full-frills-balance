@@ -7,6 +7,10 @@ import { useState } from 'react';
 
 export const WORKPLACE_MISMATCH_MESSAGE = AppConfig.strings.navigation.workplaceBound.message;
 
+export function getWorkplaceMismatchMessage(): string {
+  return AppConfig.strings.navigation.workplaceBound.message;
+}
+
 function routeWorkplaceId(params: { workplaceId?: string | string[] }): string | undefined {
   return typeof params.workplaceId === 'string' && params.workplaceId
     ? params.workplaceId
@@ -36,7 +40,7 @@ export function useLaunchWorkplaceId(): WorkplaceId {
 /** Save-time gate: refuse writes when the committed workplace is no longer the launch one. */
 export function assertBoundWorkplace(launchId: WorkplaceId, activeId: WorkplaceId): void {
   if (launchId !== activeId) {
-    throw new Error(WORKPLACE_MISMATCH_MESSAGE);
+    throw new Error(getWorkplaceMismatchMessage());
   }
 }
 

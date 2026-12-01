@@ -16,12 +16,19 @@ import { View } from 'react-native';
 const MAX_VISIBLE_MISSING_RATES = 24;
 const EMPTY_BALANCES: NonNullable<IncompleteFxDetailsRequest['unvaluedStartingBalances']> = [];
 
-const TITLE_BY_CONTEXT: Record<IncompleteFxContext, string> = {
-  'safe-to-spend': AppConfig.strings.common.incompleteFx.safeToSpendDetailsTitle,
-  budget: AppConfig.strings.common.incompleteFx.budgetDetailsTitle,
-  reports: AppConfig.strings.common.incompleteFx.reportsDetailsTitle,
-  'cash-flow': AppConfig.strings.common.incompleteFx.cashFlowDetailsTitle,
-};
+function titleForContext(context: IncompleteFxContext): string {
+  const copy = AppConfig.strings.common.incompleteFx;
+  switch (context) {
+    case 'safe-to-spend':
+      return copy.safeToSpendDetailsTitle;
+    case 'budget':
+      return copy.budgetDetailsTitle;
+    case 'reports':
+      return copy.reportsDetailsTitle;
+    case 'cash-flow':
+      return copy.cashFlowDetailsTitle;
+  }
+}
 
 type CurrentRatePair = { fromCurrency: string; toCurrency: string };
 
@@ -225,7 +232,7 @@ function IncompleteFxDetailsSheet({
     <InfoSheet
       keyboardAvoiding={Boolean(actionableBalances && unresolvedPairs !== null)}
       visible
-      title={TITLE_BY_CONTEXT[request.context] ?? copy.detailsTitle}
+      title={titleForContext(request.context) ?? copy.detailsTitle}
       onClose={onClose}
       accessibilityCloseLabel="Close incomplete figures details"
       useNativeModal={false}

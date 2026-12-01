@@ -1,5 +1,6 @@
-import { FontId, ThemeId } from '@/src/constants/design-tokens';
+import { FontId, ThemeId, type CopyToneId } from '@/src/constants';
 import { useAccountDisplayPrefs } from '@/src/hooks/useAccountDisplayPrefs';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useDashboardPreferences } from '@/src/hooks/useDashboardPreferences';
 import {
   useDeviceReduceMotionPreference,
@@ -18,6 +19,8 @@ export interface AppearanceSettingsViewModel {
   setThemeId: (value: ThemeId) => void;
   fontId: FontId;
   setFontId: (value: FontId) => void;
+  copyTone: CopyToneId;
+  setCopyTone: (value: CopyToneId) => void;
   hourCyclePreference: HourCyclePreference;
   resolvedHourCycle: ResolvedHourCycle;
   setHourCyclePreference: (value: HourCyclePreference) => void;
@@ -34,6 +37,7 @@ export interface AppearanceSettingsViewModel {
 export function useAppearanceSettingsViewModel(): AppearanceSettingsViewModel {
   const { themePreference, setThemePreference, themeId, setThemeId, fontId, setFontId } =
     useThemePrefs();
+  const { copyTone, setCopyTone } = useCopyTone();
   const { hourCyclePreference, resolvedHourCycle, setHourCyclePreference } = useHourCyclePrefs();
   const {
     showAccountMonthlyStats,
@@ -73,6 +77,16 @@ export function useAppearanceSettingsViewModel(): AppearanceSettingsViewModel {
       });
     },
     [setFontId],
+  );
+
+  const handleSetCopyTone = useCallback(
+    (value: CopyToneId) => {
+      setCopyTone(value);
+      analytics.trackFeatureUsage('settings', 'change_wording', {
+        copy_tone: value,
+      });
+    },
+    [setCopyTone],
   );
 
   const onToggleAccountMonthlyStats = useCallback(() => {
@@ -120,6 +134,8 @@ export function useAppearanceSettingsViewModel(): AppearanceSettingsViewModel {
     setThemeId: handleSetThemeId,
     fontId,
     setFontId: handleSetFontId,
+    copyTone,
+    setCopyTone: handleSetCopyTone,
     hourCyclePreference,
     resolvedHourCycle,
     setHourCyclePreference: handleSetHourCyclePreference,

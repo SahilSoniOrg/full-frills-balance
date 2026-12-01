@@ -1,4 +1,5 @@
 import { AppConfig } from '@/src/constants/app-config';
+import { DEFAULT_COPY_TONE_ID } from '@/src/constants/copy/copyTone';
 import { FontIds, ThemeIds } from '@/src/constants/design-tokens';
 import { ShareFormat } from '@/src/types/sharing';
 import type { PrivacyPolicyAcknowledgement, UIPreferences } from '@/src/types/preferences';
@@ -20,6 +21,7 @@ export const DEFAULT_UI_PREFERENCES: UIPreferences = {
   advancedMode: false,
   themeId: ThemeIds.DEEP_SPACE,
   fontId: FontIds.DEEP_SPACE,
+  copyTone: DEFAULT_COPY_TONE_ID,
   hourCyclePreference: 'system',
   notificationCadence: 'none',
   notificationHour: AppConfig.defaults.notifications.defaultHour,
@@ -35,6 +37,7 @@ export const USER_PREFERENCE_KEYS = [
   'hourCyclePreference',
   'themeId',
   'fontId',
+  'copyTone',
   'isPrivacyMode',
   'isWidgetPrivacyEnabled',
   'privacyPolicyAcknowledgement',

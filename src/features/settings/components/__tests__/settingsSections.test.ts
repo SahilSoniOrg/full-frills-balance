@@ -65,6 +65,7 @@ const IOS_FOCUS_TARGET_IDS = [
   'appearance',
   'mode',
   'typography',
+  'wording',
   'time-format',
   'compact-account-picker',
   'account-statistics',

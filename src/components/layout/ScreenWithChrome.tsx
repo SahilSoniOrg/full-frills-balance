@@ -4,6 +4,7 @@ import type { ScreenProps } from '@/src/components/layout/Screen';
 import type { NavBackIcon, ScreenChrome } from '@/src/components/layout/screenChrome';
 import type { NavigationBarLeft } from '@/src/components/layout/NavigationBar';
 import { PrimaryNavigationHeader } from '@/src/navigation/PrimaryNavigationHeader';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import {
   PRIMARY_NAVIGATION_TRIGGER_SIZE,
   usePrimaryNavigation,
@@ -46,6 +47,7 @@ function leftFromChrome(
 
 /** Retained leaves publish their chrome to the pager. Other screens render it locally. */
 export function ScreenWithChrome({ chrome, children, ...rest }: ScreenWithChromeProps) {
+  useCopyTone();
   const navigation = usePrimaryNavigation();
   const leafRoute = usePublishTabChrome(chrome.kind === 'tab' ? chrome : null);
   const isPrimaryTabRoot = !!navigation && chrome.kind === 'tab';

@@ -1,7 +1,6 @@
 import { ListRow, Icon, AppText, ListGroup } from '@/src/components/core';
 import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
 import {
-  AppConfig,
   BorderWidth,
   getThemeCatalog,
   Opacity,
@@ -13,6 +12,7 @@ import {
 import { SelectionIndicator } from '@/src/components/shared/SelectionIndicator';
 import { Box, Inline, Stack } from '@/src/design-system';
 import { useTheme } from '@/src/hooks/use-theme';
+import { useAppStrings } from '@/src/hooks/useCopyTone';
 import { StyleSheet, View } from 'react-native';
 import { withOpacity } from '@/src/design-system/colorMath';
 
@@ -23,8 +23,9 @@ type ThemeSelectorViewProps = {
 
 export function ThemeSelectorView({ themeId, setThemeId }: ThemeSelectorViewProps) {
   const { theme, onContrast } = useTheme();
+  const strings = useAppStrings();
   const themeCatalog = getThemeCatalog();
-  const themeCopy = AppConfig.strings.settings.appearance.themes;
+  const themeCopy = strings.settings.appearance.themes;
 
   return (
     <ListGroup variant="plain">
@@ -32,8 +33,8 @@ export function ThemeSelectorView({ themeId, setThemeId }: ThemeSelectorViewProp
         <ListRow
           focusId="appearance"
           icon={Icon.Palette}
-          title={AppConfig.strings.settings.appearance.themeTitle}
-          subtitle={AppConfig.strings.settings.appearance.themeDesc}
+          title={strings.settings.appearance.themeTitle}
+          subtitle={strings.settings.appearance.themeDesc}
         />
         <Box paddingHorizontal="md" marginTop="md">
           <Inline wrap gap="md">

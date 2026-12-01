@@ -1,39 +1,41 @@
 import { AppSegmentedControl, ListGroup, ListRow } from '@/src/components/core';
 import { Icon } from '@/src/types/domainIcons';
-import { AppConfig } from '@/src/constants';
 import { FontSelectorView } from '@/src/features/settings/components/FontSelectorView';
 import { HourCycleSelectorView } from '@/src/features/settings/components/HourCycleSelectorView';
 import { SettingsLayout } from '@/src/features/settings/components/SettingsLayout';
 import { ThemeSelectorView } from '@/src/features/settings/components/ThemeSelectorView';
+import { WordingSelectorView } from '@/src/features/settings/components/WordingSelectorView';
 import {
   useAppearanceSettingsViewModel,
   type AppearanceSettingsViewModel,
 } from '@/src/features/settings/hooks/useAppearanceSettingsViewModel';
+import { useAppStrings } from '@/src/hooks/useCopyTone';
 
 interface AppearanceSettingsViewProps {
   vm: AppearanceSettingsViewModel;
 }
 
-const MODE_OPTIONS = [
-  { id: 'system', label: AppConfig.strings.settings.appearance.modeSystem },
-  { id: 'light', label: AppConfig.strings.settings.appearance.modeLight },
-  { id: 'dark', label: AppConfig.strings.settings.appearance.modeDark },
-] as const;
-
 export function AppearanceSettingsView({ vm }: AppearanceSettingsViewProps) {
+  const strings = useAppStrings();
+  const modeOptions = [
+    { id: 'system', label: strings.settings.appearance.modeSystem },
+    { id: 'light', label: strings.settings.appearance.modeLight },
+    { id: 'dark', label: strings.settings.appearance.modeDark },
+  ] as const;
+
   return (
-    <SettingsLayout title={AppConfig.strings.settings.sections.appearance}>
+    <SettingsLayout title={strings.settings.sections.appearance}>
       <ThemeSelectorView themeId={vm.themeId} setThemeId={vm.setThemeId} />
 
       <ListGroup variant="plain">
         <ListRow
           icon={Icon.Sliders}
           focusId="mode"
-          title={AppConfig.strings.settings.appearance.modeTitle}
-          subtitle={AppConfig.strings.settings.appearance.modeDesc}
+          title={strings.settings.appearance.modeTitle}
+          subtitle={strings.settings.appearance.modeDesc}
         >
           <AppSegmentedControl
-            options={MODE_OPTIONS}
+            options={modeOptions}
             value={vm.themePreference}
             onChange={vm.setThemePreference}
             flex
@@ -51,12 +53,14 @@ export function AppearanceSettingsView({ vm }: AppearanceSettingsViewProps) {
 
       <FontSelectorView fontId={vm.fontId} setFontId={vm.setFontId} />
 
-      <ListGroup variant="plain" header={AppConfig.strings.settings.sections.displayOptions}>
+      <WordingSelectorView copyTone={vm.copyTone} setCopyTone={vm.setCopyTone} />
+
+      <ListGroup variant="plain" header={strings.settings.sections.displayOptions}>
         <ListRow
           focusId="reduce-motion"
           icon={Icon.Pause}
-          title={AppConfig.strings.settings.reduceMotion.title}
-          subtitle={AppConfig.strings.settings.reduceMotion.description}
+          title={strings.settings.reduceMotion.title}
+          subtitle={strings.settings.reduceMotion.description}
           testID="settings-reduce-motion-toggle"
           trailing={
             <ListRow.Toggle value={vm.reduceMotion} onValueChange={vm.onToggleReduceMotion} />
@@ -65,8 +69,8 @@ export function AppearanceSettingsView({ vm }: AppearanceSettingsViewProps) {
         <ListRow
           focusId="compact-account-picker"
           icon={Icon.Wallet}
-          title={AppConfig.strings.settings.accountPicker.title}
-          subtitle={AppConfig.strings.settings.accountPicker.description}
+          title={strings.settings.accountPicker.title}
+          subtitle={strings.settings.accountPicker.description}
           trailing={
             <ListRow.Toggle
               value={vm.useCompactAccountPicker}
@@ -77,8 +81,8 @@ export function AppearanceSettingsView({ vm }: AppearanceSettingsViewProps) {
         <ListRow
           focusId="account-statistics"
           icon={Icon.BarChart}
-          title={AppConfig.strings.settings.stats.title}
-          subtitle={AppConfig.strings.settings.stats.description}
+          title={strings.settings.stats.title}
+          subtitle={strings.settings.stats.description}
           trailing={
             <ListRow.Toggle
               value={vm.showAccountMonthlyStats}
@@ -89,8 +93,8 @@ export function AppearanceSettingsView({ vm }: AppearanceSettingsViewProps) {
         <ListRow
           focusId="safe-to-spend-chart"
           icon={Icon.TrendingUp}
-          title={AppConfig.strings.settings.stsChart.title}
-          subtitle={AppConfig.strings.settings.stsChart.description}
+          title={strings.settings.stsChart.title}
+          subtitle={strings.settings.stsChart.description}
           testID="settings-sts-chart-toggle"
           trailing={
             <ListRow.Toggle

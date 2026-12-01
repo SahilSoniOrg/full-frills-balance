@@ -16,13 +16,6 @@ const DEFAULT_BUDGET_SCHEDULE = {
   recurrenceDay: 1,
 } as const;
 
-const INTERVAL_UNIT_LABELS: Record<IntervalType, string> = {
-  DAILY: budgetFormStrings.intervalUnits.day,
-  WEEKLY: budgetFormStrings.intervalUnits.week,
-  MONTHLY: budgetFormStrings.intervalUnits.month,
-  YEARLY: budgetFormStrings.intervalUnits.year,
-};
-
 export type BudgetSpendingPeriod = {
   label: string;
   startDate: number;
@@ -31,7 +24,13 @@ export type BudgetSpendingPeriod = {
 };
 
 export function formatBudgetAmountLabel(intervalType: string, intervalN: number): string {
-  const unit = INTERVAL_UNIT_LABELS[resolveIntervalPolicy(intervalType).type];
+  const intervalUnitLabels: Record<IntervalType, string> = {
+    DAILY: budgetFormStrings.intervalUnits.day,
+    WEEKLY: budgetFormStrings.intervalUnits.week,
+    MONTHLY: budgetFormStrings.intervalUnits.month,
+    YEARLY: budgetFormStrings.intervalUnits.year,
+  };
+  const unit = intervalUnitLabels[resolveIntervalPolicy(intervalType).type];
   return intervalN > 1
     ? budgetFormStrings.limitEvery(intervalN, unit)
     : budgetFormStrings.limitEach(unit);

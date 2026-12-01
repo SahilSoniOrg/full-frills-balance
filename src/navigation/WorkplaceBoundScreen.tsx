@@ -1,14 +1,12 @@
 import { ConfirmDialog } from '@/src/components/overlays/ConfirmDialog';
 import { AppConfig } from '@/src/constants';
 import {
-  WORKPLACE_MISMATCH_MESSAGE,
+  getWorkplaceMismatchMessage,
   useWorkplaceLaunchBinding,
 } from '@/src/navigation/boundWorkplace';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
-
-const copy = AppConfig.strings.navigation.workplaceBound;
 
 /**
  * Keeps a creation draft mounted under a blocking notice when the active
@@ -17,6 +15,7 @@ const copy = AppConfig.strings.navigation.workplaceBound;
  */
 export function WorkplaceBoundScreen({ children }: { children: ReactNode }) {
   const { mismatched } = useWorkplaceLaunchBinding();
+  const copy = AppConfig.strings.navigation.workplaceBound;
 
   return (
     <View style={styles.root}>
@@ -24,7 +23,7 @@ export function WorkplaceBoundScreen({ children }: { children: ReactNode }) {
       <ConfirmDialog
         visible={mismatched}
         title={copy.title}
-        message={WORKPLACE_MISMATCH_MESSAGE}
+        message={getWorkplaceMismatchMessage()}
         onClose={AppNavigation.back}
         primaryAction={{ label: copy.closeDraft, onPress: AppNavigation.back }}
         accessibilityCloseLabel={AppConfig.strings.common.closeActions}

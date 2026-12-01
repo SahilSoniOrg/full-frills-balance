@@ -1,3 +1,4 @@
+import { isCopyToneId, setActiveCopyTone } from '@/src/constants/copy/copyTone';
 import { FontIds, isThemeId } from '@/src/constants/design-tokens';
 import { ShareFormat } from '@/src/types/sharing';
 import { logger } from '@/src/services/observability/logger';
@@ -42,6 +43,7 @@ export class PreferencesStore {
 
   update(updates: Partial<UIPreferences>): void {
     this.preferences = { ...this.preferences, ...this.sanitizePreferences(updates) };
+    setActiveCopyTone(this.preferences.copyTone);
     this.preferencesSubject.next(this.preferences);
     this.savePreferences();
   }
@@ -63,6 +65,7 @@ export class PreferencesStore {
             const { user } = splitPreferenceBags(parsed);
             const hadRemovedKeys = REMOVED_PREFERENCE_KEYS.some(key => key in parsed);
             this.preferences = { ...DEFAULT_UI_PREFERENCES, ...this.sanitizePreferences(user) };
+            setActiveCopyTone(this.preferences.copyTone);
             this.preferencesSubject.next(this.preferences);
             if (hadRemovedKeys) {
               this.savePreferences();
@@ -71,8 +74,11 @@ export class PreferencesStore {
         } catch (parseError) {
           logger.error('Failed to parse preferences, using defaults', { error: parseError });
         }
+      } else {
+        setActiveCopyTone(this.preferences.copyTone);
       }
     } catch (error) {
+      setActiveCopyTone(this.preferences.copyTone);
       logger.error('Failed to reload preferences from MMKV', { error });
     }
   }
@@ -98,6 +104,9 @@ export class PreferencesStore {
     }
     if (sanitized.fontId && !Object.values(FontIds).includes(sanitized.fontId)) {
       delete sanitized.fontId;
+    }
+    if (sanitized.copyTone !== undefined && !isCopyToneId(sanitized.copyTone)) {
+      delete sanitized.copyTone;
     }
     if (
       sanitized.notificationCadence &&
@@ -166,6 +175,7 @@ export class PreferencesStore {
       ...this.sanitizePreferences(user),
     };
 
+    setActiveCopyTone(this.preferences.copyTone);
     this.savePreferences();
     this.preferencesSubject.next(this.preferences);
   }
@@ -239,6 +249,7 @@ export class PreferencesStore {
 
   clearPreferences(): void {
     this.preferences = { ...DEFAULT_UI_PREFERENCES };
+    setActiveCopyTone(this.preferences.copyTone);
     this.legacyData = {};
     this.preferencesSubject.next(this.preferences);
     try {

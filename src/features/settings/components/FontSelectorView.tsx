@@ -1,9 +1,10 @@
 import { ListRow, AppText, ListGroup } from '@/src/components/core';
 import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
-import { AppConfig, FontId, FontIds, FontSchemes } from '@/src/constants';
+import { FontId, FontIds, FontSchemes } from '@/src/constants';
 import { SelectionIndicator } from '@/src/components/shared/SelectionIndicator';
 import { Box, Stack } from '@/src/design-system';
 import { useTheme } from '@/src/hooks/use-theme';
+import { useAppStrings } from '@/src/hooks/useCopyTone';
 import { logger } from '@/src/services/observability/logger';
 import { ensureAllFontSetsLoaded, isFontSetLoaded } from '@/src/services/fonts/loadFontSet';
 import { useEffect, useState } from 'react';
@@ -14,28 +15,28 @@ type FontSelectorProps = {
   setFontId: (id: FontId) => void;
 };
 
-const FONT_OPTIONS = [
-  {
-    id: FontIds.DEEP_SPACE,
-    label: AppConfig.strings.settings.appearance.serifSans.label,
-    desc: AppConfig.strings.settings.appearance.serifSans.desc,
-  },
-  {
-    id: FontIds.IVY,
-    label: AppConfig.strings.settings.appearance.modernGeometric.label,
-    desc: AppConfig.strings.settings.appearance.modernGeometric.desc,
-  },
-  {
-    id: FontIds.EDITORIAL,
-    label: AppConfig.strings.settings.appearance.classicSerif.label,
-    desc: AppConfig.strings.settings.appearance.classicSerif.desc,
-  },
-] as const;
-
 export function FontSelectorView({ fontId, setFontId }: FontSelectorProps) {
   const { theme, fonts } = useTheme();
+  const strings = useAppStrings();
+  const fontOptions = [
+    {
+      id: FontIds.DEEP_SPACE,
+      label: strings.settings.appearance.serifSans.label,
+      desc: strings.settings.appearance.serifSans.desc,
+    },
+    {
+      id: FontIds.IVY,
+      label: strings.settings.appearance.modernGeometric.label,
+      desc: strings.settings.appearance.modernGeometric.desc,
+    },
+    {
+      id: FontIds.EDITORIAL,
+      label: strings.settings.appearance.classicSerif.label,
+      desc: strings.settings.appearance.classicSerif.desc,
+    },
+  ] as const;
   const [previewsReady, setPreviewsReady] = useState(() =>
-    FONT_OPTIONS.every(option => isFontSetLoaded(option.id)),
+    fontOptions.every(option => isFontSetLoaded(option.id)),
   );
 
   useEffect(() => {
@@ -62,14 +63,14 @@ export function FontSelectorView({ fontId, setFontId }: FontSelectorProps) {
               Aa
             </AppText>
           }
-          title={AppConfig.strings.settings.appearance.typographyTitle}
-          subtitle={AppConfig.strings.settings.appearance.typographyDesc}
+          title={strings.settings.appearance.typographyTitle}
+          subtitle={strings.settings.appearance.typographyDesc}
         />
         <Box paddingHorizontal="md" marginTop="md">
           <View
             style={[styles.list, { borderColor: theme.border, backgroundColor: theme.surface }]}
           >
-            {FONT_OPTIONS.map((option, index) => {
+            {fontOptions.map((option, index) => {
               const selected = fontId === option.id;
               const font = FontSchemes[option.id];
 
@@ -83,7 +84,7 @@ export function FontSelectorView({ fontId, setFontId }: FontSelectorProps) {
                   accessibilityState={{ selected }}
                   style={[
                     styles.row,
-                    index < FONT_OPTIONS.length - 1 && {
+                    index < fontOptions.length - 1 && {
                       borderBottomColor: theme.border,
                       borderBottomWidth: 1,
                     },

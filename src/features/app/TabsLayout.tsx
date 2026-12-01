@@ -1,5 +1,6 @@
 import { PrimaryNavigationProvider } from '@/src/navigation/primaryNavigation';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useProfilePrefs } from '@/src/hooks/useProfilePrefs';
 import {
   NavigationDrawer,
@@ -13,6 +14,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 export function TabsLayout() {
+  useCopyTone();
   const workplace = useWorkplace();
   const { userName } = useProfilePrefs();
   const [drawerVisible, setDrawerVisible] = useState(false);

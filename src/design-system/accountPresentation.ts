@@ -1,5 +1,6 @@
 import type { ColorKey, Theme } from '@/src/constants/design-tokens';
 import { AppConfig } from '@/src/constants/app-config';
+import { createLiveCopyProxy } from '@/src/constants/copy/copyTypes';
 import type { AccountFields } from '@/src/types/plainDtos';
 import { AccountType } from '@/src/types/enums';
 import type { ComponentVariant } from '@/src/design-system/variants';
@@ -19,13 +20,13 @@ export const ACCOUNT_TYPE_ORDER: AccountType[] = [
   AccountType.EQUITY,
 ];
 
-export const ACCOUNT_TYPE_SECTION_TITLES: Record<AccountType, string> = {
+export const ACCOUNT_TYPE_SECTION_TITLES: Record<AccountType, string> = createLiveCopyProxy(() => ({
   [AccountType.ASSET]: AppConfig.strings.accounts.sections.assets,
   [AccountType.LIABILITY]: AppConfig.strings.accounts.sections.liabilities,
   [AccountType.EQUITY]: AppConfig.strings.accounts.sections.equity,
   [AccountType.INCOME]: AppConfig.strings.accounts.sections.income,
   [AccountType.EXPENSE]: AppConfig.strings.accounts.sections.expenses,
-};
+}));
 
 export const ACCOUNT_TYPE_VARIANTS: Record<AccountType, ComponentVariant> = {
   [AccountType.ASSET]: 'asset',

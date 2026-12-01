@@ -11,3 +11,5 @@ export * from './journal-details-constants';
 
 // App configuration - Behavior and settings only
 export * from './app-config';
+export * from './copy/copyTone';
+export { getCopyCatalog, getActiveCopyCatalog } from './copy/copyRegistry';

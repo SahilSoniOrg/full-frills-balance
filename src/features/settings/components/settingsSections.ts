@@ -93,146 +93,158 @@ const screen = (
   extras: EntryExtras = {},
 ): SettingsEntry[] => rows.map(r => ({ section, action, ...extras, ...r }));
 
-const s = AppConfig.strings.settings;
-const { sections: sec, hub, personalization: me, appearance: look, privacy, data } = s;
-const DISPLAY = 'Preferences · Display Options';
-const CAPTURE = transactionCaptureStrings.title;
 const ANDROID = { platform: 'android' } as const;
 const NATIVE = { platform: 'native' } as const;
-// prettier-ignore
-export const SETTINGS_ENTRIES: SettingsEntry[] = [
-  ...screen('Your Account', 'onProfile', [
-    row('profile', Icon.User, sec.profile, hub.profileDescription, [], { searchable: false, hub: { testID: 'settings-profile' } }),
-    row('profile-name', Icon.User, me.yourName, me.yourNameDesc, ['account', 'name', 'profile', 'user']),
-    row('devices', Icon.Settings, sec.devicesAndSessions, hub.devicesDescription, ['device', 'session', 'sms import', 'android'], { action: 'onDeviceSettings' }),
-  ]),
-  ...screen('Workplaces', 'onCurrentWorkplace', [
-    row('workplace', Icon.Briefcase, 'Current workplace', 'Rename this workplace or change its icon', ['workplace', 'books', 'rename', 'icon'], {
-      focusId: 'active-workplace',
-      hub: { testID: 'settings-current-workplace', title: sec.workplace, description: hub.currentWorkplaceDescription },
-    }),
-    row('currency', Icon.Bank, s.currency.title, s.currency.description, ['workplace', 'money', 'currency code', 'default currency']),
-    row('safe-to-spend-forecast', Icon.Safe, me.forecastTitle, me.forecastDesc, ['workplace', 'money', 'safe to spend', 'forecast', 'horizon', '30 days', '60 days', '90 days']),
-    row('delete-workplace', Icon.Delete, 'Delete workplace', 'Permanently delete this workplace and its books', ['workplace', 'delete', 'remove', 'danger']),
-  ]),
-  ...screen('Transactions', 'onCaptureWorkspace', [
-    row('capture-review', Icon.Zap, transactionCaptureStrings.title, transactionCaptureStrings.description, ['capture', 'review', 'transactions', 'automatic', 'matching'], {
-      focusId: 'capture-review',
-      hub: { testID: 'settings-capture-review', title: transactionCaptureStrings.title, description: transactionCaptureStrings.description },
-    }),
-  ]),
-  ...screen('Notifications', 'onSpendingReminders', [
-    row('spending-reminders', Icon.Notifications, s.notifications.title, s.notifications.description, ['notification', 'reminder', 'schedule', 'daily', 'weekly', 'spending', 'safe to spend', 'log transactions'], {
-      focusId: 'notifications',
-      hub: { testID: 'settings-spending-reminders' },
-    }),
-  ]),
-  ...screen(CAPTURE, 'onCaptureWorkspace', [
-    row('transaction-capture-enabled', Icon.Zap, transactionCaptureStrings.captureTitle, transactionCaptureStrings.captureDescription, ['capture', 'categorization', 'automatic', 'transactions', 'automation']),
-    row('transaction-capture-review-queue', Icon.Tag, transactionCaptureStrings.reviewOpenTitle, transactionCaptureStrings.reviewHint, ['capture', 'review', 'categorize', 'uncategorized', 'transactions', 'category']),
-    row('transaction-capture-inbox', Icon.MessageSquare, transactionCaptureStrings.inboxTitle, transactionCaptureStrings.inboxDescription, ['capture', 'review', 'inbox', 'transactions', 'import', 'messages']),
-    row('transaction-capture-suggestions', Icon.Zap, transactionCaptureStrings.suggestionsTitle, transactionCaptureStrings.suggestionsOverviewDescription, ['capture', 'matching', 'suggestions', 'defaults', 'merchant', 'category', 'rules']),
-  ]),
-  ...screen(CAPTURE, 'onCaptureWorkspace', [
-    row('sms-settings', Icon.MessageSquare, transactionCaptureStrings.smsTitle, me.smsReviewSettingsSearchDescription, ['sms', 'settings', 'import', 'messages', 'android', 'shortcuts', 'capture'], { ...NATIVE, gate: 'smsReviewAlerts' }),
-    row(
-      'transaction-capture-gmail',
-      Icon.Mail,
-      gmailCaptureStrings.title,
-      gmailCaptureStrings.disconnected,
-      ['gmail', 'email', 'google', 'mail', 'capture', 'inbox', 'connect'],
-      { ...NATIVE, gate: 'gmailCapture' },
+
+export function getSettingsEntries(): SettingsEntry[] {
+  const s = AppConfig.strings.settings;
+  const {
+    sections: sec,
+    hub,
+    personalization: me,
+    appearance: look,
+    privacy,
+    data,
+    hubSections,
+  } = s;
+  const DISPLAY = hubSections.displayOptions;
+  const CAPTURE = transactionCaptureStrings.title;
+  // prettier-ignore
+  return [
+    ...screen(hubSections.yourAccount, 'onProfile', [
+      row('profile', Icon.User, sec.profile, hub.profileDescription, [], { searchable: false, hub: { testID: 'settings-profile' } }),
+      row('profile-name', Icon.User, me.yourName, me.yourNameDesc, ['account', 'name', 'profile', 'user']),
+      row('devices', Icon.Settings, sec.devicesAndSessions, hub.devicesDescription, ['device', 'session', 'sms import', 'android'], { action: 'onDeviceSettings' }),
+    ]),
+    ...screen(hubSections.workplaces, 'onCurrentWorkplace', [
+      row('workplace', Icon.Briefcase, hubSections.currentWorkplaceTitle, hubSections.currentWorkplaceDesc, ['workplace', 'space', 'books', 'records', 'rename', 'icon'], {
+        focusId: 'active-workplace',
+        hub: { testID: 'settings-current-workplace', title: sec.workplace, description: hub.currentWorkplaceDescription },
+      }),
+      row('currency', Icon.Bank, s.currency.title, s.currency.description, ['workplace', 'space', 'money', 'currency code', 'default currency']),
+      row('safe-to-spend-forecast', Icon.Safe, me.forecastTitle, me.forecastDesc, ['workplace', 'space', 'money', 'safe to spend', 'forecast', 'horizon', '30 days', '60 days', '90 days']),
+      row('delete-workplace', Icon.Delete, hubSections.deleteWorkplaceTitle, hubSections.deleteWorkplaceDesc, ['workplace', 'space', 'delete', 'remove', 'danger']),
+    ]),
+    ...screen(hubSections.transactions, 'onCaptureWorkspace', [
+      row('capture-review', Icon.Zap, transactionCaptureStrings.title, transactionCaptureStrings.description, ['capture', 'review', 'transactions', 'automatic', 'matching'], {
+        focusId: 'capture-review',
+        hub: { testID: 'settings-capture-review', title: transactionCaptureStrings.title, description: transactionCaptureStrings.description },
+      }),
+    ]),
+    ...screen(hubSections.notifications, 'onSpendingReminders', [
+      row('spending-reminders', Icon.Notifications, s.notifications.title, s.notifications.description, ['notification', 'reminder', 'schedule', 'daily', 'weekly', 'spending', 'safe to spend', 'log transactions'], {
+        focusId: 'notifications',
+        hub: { testID: 'settings-spending-reminders' },
+      }),
+    ]),
+    ...screen(CAPTURE, 'onCaptureWorkspace', [
+      row('transaction-capture-enabled', Icon.Zap, transactionCaptureStrings.captureTitle, transactionCaptureStrings.captureDescription, ['capture', 'categorization', 'automatic', 'transactions', 'automation']),
+      row('transaction-capture-review-queue', Icon.Tag, transactionCaptureStrings.reviewOpenTitle, transactionCaptureStrings.reviewHint, ['capture', 'review', 'categorize', 'uncategorized', 'transactions', 'category']),
+      row('transaction-capture-inbox', Icon.MessageSquare, transactionCaptureStrings.inboxTitle, transactionCaptureStrings.inboxDescription, ['capture', 'review', 'inbox', 'transactions', 'import', 'messages']),
+      row('transaction-capture-suggestions', Icon.Zap, transactionCaptureStrings.suggestionsTitle, transactionCaptureStrings.suggestionsOverviewDescription, ['capture', 'matching', 'suggestions', 'defaults', 'merchant', 'category', 'rules']),
+    ]),
+    ...screen(CAPTURE, 'onCaptureWorkspace', [
+      row('sms-settings', Icon.MessageSquare, transactionCaptureStrings.smsTitle, me.smsReviewSettingsSearchDescription, ['sms', 'settings', 'import', 'messages', 'android', 'shortcuts', 'capture'], { ...NATIVE, gate: 'smsReviewAlerts' }),
+      row(
+        'transaction-capture-gmail',
+        Icon.Mail,
+        gmailCaptureStrings.title,
+        gmailCaptureStrings.disconnected,
+        ['gmail', 'email', 'google', 'mail', 'capture', 'inbox', 'connect'],
+        { ...NATIVE, gate: 'gmailCapture' },
+      ),
+      row(
+        'transaction-capture-gmail-background',
+        Icon.History,
+        gmailCaptureStrings.backgroundSetting,
+        gmailCaptureStrings.backgroundDescription,
+        ['gmail', 'email', 'background', 'checks', 'sync', 'capture'],
+        { ...NATIVE, gate: 'gmailCaptureConnected' },
+      ),
+      row(
+        'transaction-capture-gmail-auto',
+        Icon.Zap,
+        gmailCaptureStrings.automaticSetting,
+        gmailCaptureStrings.automaticDescription,
+        ['gmail', 'email', 'automatic', 'verified', 'capture', 'dns'],
+        { ...NATIVE, gate: 'gmailCaptureConnected' },
+      ),
+      row(
+        'transaction-capture-gmail-accounts',
+        Icon.Document,
+        gmailCaptureStrings.accountHelp,
+        gmailCaptureStrings.accountHelpDescription,
+        ['gmail', 'email', 'account', 'sender', 'recognition', 'matcher', 'rule'],
+        { ...NATIVE, gate: 'gmailCaptureAccountHelp' },
+      ),
+    ]),
+    ...screen(hubSections.preferences, 'onAppearance', [
+      row('appearance', Icon.Palette, look.themeTitle, look.themeDesc, ['appearance', 'theme', 'dark mode', 'light mode', 'color'], {
+        hub: { testID: 'settings-appearance', title: sec.appearance, description: hub.appearanceDescription },
+      }),
+      row('appearance-mode', Icon.Sliders, look.modeTitle, hubSections.modeSubtitle, ['appearance', 'theme', 'system', 'light', 'dark', 'mode'], { focusId: 'mode' }),
+      row('typography', Icon.Sparkles, look.typographyTitle, look.typographyDesc, ['appearance', 'font', 'fonts', 'type', 'serif', 'sans']),
+      row('wording', Icon.MessageSquare, look.wording.title, look.wording.desc, ['appearance', 'wording', 'tone', 'copy', 'style', 'friendly', 'playful', 'minimal', 'classic']),
+      row('time-format', Icon.Clock, look.hourCycleTitle, look.hourCycleDesc, ['appearance', 'time', 'clock', '12 hour', '24 hour']),
+    ]),
+    ...screen(DISPLAY, 'onAppearance', [
+      row('reduce-motion', Icon.Pause, s.reduceMotion.title, s.reduceMotion.description, ['appearance', 'display', 'options', 'reduce motion', 'animation', 'accessibility', 'motion']),
+      row('compact-account-picker', Icon.Wallet, s.accountPicker.title, s.accountPicker.description, ['appearance', 'display', 'options', 'accounts', 'compact', 'picker']),
+      row('account-statistics', Icon.BarChart, s.stats.title, s.stats.description, ['appearance', 'display', 'options', 'account', 'statistics', 'stats', 'monthly']),
+      row('safe-to-spend-chart', Icon.TrendingUp, s.stsChart.title, s.stsChart.description, ['appearance', 'display', 'options', 'safe to spend', 'chart', 'projection']),
+    ]),
+    ...screen(hubSections.preferences, 'onPrivacy', [
+      row('privacy-security', Icon.Shield, privacy.title, privacy.description, ['privacy', 'security', 'hide', 'balance'], {
+        hub: { testID: 'settings-privacy-security', icon: Icon.ShieldCheck, title: sec.privacyAndSecurity, description: hub.privacySecurityDescription },
+      }),
+      row('widget-privacy', Icon.EyeOff, privacy.widgetPrivacyTitle, privacy.widgetPrivacyDesc, ['privacy', 'security', 'widget', 'hide']),
+      row('app-lock', Icon.Lock, privacy.appLockTitle, privacy.appLockDesc, ['privacy', 'security', 'lock', 'passcode']),
+    ]),
+    ...screen(`${hubSections.yourAccount} · ${sec.documents}`, 'onPrivacyNotice', [
+      row('privacy-notice', Icon.Document, PRIVACY_NOTICE_STRINGS.title, PRIVACY_NOTICE_STRINGS.subtitle, ['privacy', 'data', 'policy', 'analytics', 'backup', 'local', 'notice']),
+    ]),
+    ...screen(hubSections.data, 'onDataManagement', [
+      row('data-management', Icon.Database, data.exportBtn, data.exportDesc, ['data', 'backup', 'export', 'save'], {
+        focusId: 'data-export',
+        hub: { testID: 'settings-data-management', title: sec.dataManagement, description: hub.dataManagementDescription },
+      }),
+      row('data-import', Icon.FolderOpen, data.importBtn, data.importDesc, ['data', 'restore', 'import', 'load']),
+      row('audit-log', Icon.History, data.auditBtn, data.auditDesc, ['data', 'review', 'history', 'changes', 'audit']),
+      row('share-format', Icon.Share, data.shareFormatTitle, data.shareFormatDesc, ['data', 'share', 'format', 'csv', 'text', 'markdown']),
+    ]),
+    ...screen(hubSections.data, 'onMaintenance', [
+      row('maintenance', Icon.Wrench, s.maintenance.integrityBtn, s.maintenance.integrityDesc, ['maintenance', 'integrity', 'verify', 'repair', 'books', 'records'], {
+        focusId: 'integrity',
+        hub: { testID: 'settings-maintenance', title: sec.maintenanceAndReset, description: hub.maintenanceDescription },
+      }),
+      row('journal-balance-audit', Icon.Scale, s.maintenance.balanceAuditBtn, s.maintenance.balanceAuditDesc, ['maintenance', 'unbalanced', 'imbalanced', 'debit', 'credit', 'journal', 'import']),
+      row('cleanup', Icon.Delete, s.danger.cleanupBtn, s.danger.cleanupDesc, ['maintenance', 'cleanup', 'purge', 'erase', 'deleted']),
+      row('reset', Icon.Refresh, s.danger.resetBtn, s.danger.resetDesc, ['maintenance', 'reset', 'delete', 'start over']),
+    ]),
+    ...screen(hubSections.support, 'onAbout', [
+      row('about-support', Icon.Info, sec.aboutAndSupport, hub.aboutSupportDescription, ['about', 'support', 'help', 'community', 'github', 'version', 'bug'], { hub: { testID: 'settings-about-support' } }),
+      row('telegram', Icon.MessageCircle, s.community.telegramTitle, s.community.telegramDesc, ['about', 'support', 'telegram', 'community', 'chat']),
+      row('release-notes', Icon.Document, s.community.releaseNotesTitle, s.community.releaseNotesDesc, ['release', 'changelog', 'updates', 'what changed', 'telegram']),
+      row('play-store', Icon.Star, s.community.playStoreTitle, s.community.playStoreDesc, ['about', 'support', 'play store', 'rate', 'review']),
+      row('github', Icon.Github, s.community.githubTitle, s.community.githubDesc, ['about', 'support', 'github', 'source', 'issues']),
+      row('report-bug', Icon.Bug, hubSections.reportBugTitle, hubSections.reportBugDesc, ['about', 'support', 'bug', 'report', 'logs', 'crash']),
+    ]),
+    ...screen(
+      hubSections.automation,
+      'onSmsSettings',
+      [
+        row('sms-automation-import', Icon.Zap, me.smsImportTitle, hub.smsAutoImportSearchDescription, ['sms', 'import', 'automatic', 'messages'], ANDROID),
+        row('shortcut-sms-import', Icon.Zap, transactionCaptureStrings.shortcutSms.captureToggleTitle, transactionCaptureStrings.shortcutSms.captureToggleDescription, ['sms', 'shortcuts', 'disable', 'pause', 'bank texts'], { gate: 'shortcutSmsControl' }),
+        row('sms-review-notifications', Icon.Notifications, me.smsReviewNotificationsTitle, me.smsReviewSettingsSearchDescription, ['sms', 'notification', 'review', 'alert', 'shortcuts'], { gate: 'smsReviewAlerts' }),
+        row('sms-notification-details', Icon.Notifications, hub.smsNotificationDetailsTitle, hub.smsNotificationDetailsSearchDescription, ['sms', 'privacy', 'preview', 'amount', 'shortcuts'], { gate: 'smsReviewAlerts' }),
+      ],
+      NATIVE,
     ),
-    row(
-      'transaction-capture-gmail-background',
-      Icon.History,
-      gmailCaptureStrings.backgroundSetting,
-      gmailCaptureStrings.backgroundDescription,
-      ['gmail', 'email', 'background', 'checks', 'sync', 'capture'],
-      { ...NATIVE, gate: 'gmailCaptureConnected' },
-    ),
-    row(
-      'transaction-capture-gmail-auto',
-      Icon.Zap,
-      gmailCaptureStrings.automaticSetting,
-      gmailCaptureStrings.automaticDescription,
-      ['gmail', 'email', 'automatic', 'verified', 'capture', 'dns'],
-      { ...NATIVE, gate: 'gmailCaptureConnected' },
-    ),
-    row(
-      'transaction-capture-gmail-accounts',
-      Icon.Document,
-      gmailCaptureStrings.accountHelp,
-      gmailCaptureStrings.accountHelpDescription,
-      ['gmail', 'email', 'account', 'sender', 'recognition', 'matcher'],
-      { ...NATIVE, gate: 'gmailCaptureAccountHelp' },
-    ),
-  ]),
-  ...screen('Preferences', 'onAppearance', [
-    row('appearance', Icon.Palette, look.themeTitle, look.themeDesc, ['appearance', 'theme', 'dark mode', 'light mode', 'color'], {
-      hub: { testID: 'settings-appearance', title: sec.appearance, description: hub.appearanceDescription },
-    }),
-    row('appearance-mode', Icon.Sliders, look.modeTitle, 'Choose how the selected theme follows your device.', ['appearance', 'theme', 'system', 'light', 'dark', 'mode'], { focusId: 'mode' }),
-    row('typography', Icon.Sparkles, look.typographyTitle, look.typographyDesc, ['appearance', 'font', 'fonts', 'type', 'serif', 'sans']),
-    row('time-format', Icon.Clock, look.hourCycleTitle, look.hourCycleDesc, ['appearance', 'time', 'clock', '12 hour', '24 hour']),
-  ]),
-  ...screen(DISPLAY, 'onAppearance', [
-    row('reduce-motion', Icon.Pause, s.reduceMotion.title, s.reduceMotion.description, ['appearance', 'display', 'options', 'reduce motion', 'animation', 'accessibility', 'motion']),
-    row('compact-account-picker', Icon.Wallet, s.accountPicker.title, s.accountPicker.description, ['appearance', 'display', 'options', 'accounts', 'compact', 'picker']),
-    row('account-statistics', Icon.BarChart, s.stats.title, s.stats.description, ['appearance', 'display', 'options', 'account', 'statistics', 'stats', 'monthly']),
-    row('safe-to-spend-chart', Icon.TrendingUp, s.stsChart.title, s.stsChart.description, ['appearance', 'display', 'options', 'safe to spend', 'chart', 'projection']),
-  ]),
-  ...screen('Preferences', 'onPrivacy', [
-    row('privacy-security', Icon.Shield, privacy.title, privacy.description, ['privacy', 'security', 'hide', 'balance'], {
-      hub: { testID: 'settings-privacy-security', icon: Icon.ShieldCheck, title: sec.privacyAndSecurity, description: hub.privacySecurityDescription },
-    }),
-    row('widget-privacy', Icon.EyeOff, privacy.widgetPrivacyTitle, privacy.widgetPrivacyDesc, ['privacy', 'security', 'widget', 'hide']),
-    row('app-lock', Icon.Lock, privacy.appLockTitle, privacy.appLockDesc, ['privacy', 'security', 'lock', 'passcode']),
-  ]),
-  ...screen(`Your Account · ${sec.documents}`, 'onPrivacyNotice', [
-    row('privacy-notice', Icon.Document, PRIVACY_NOTICE_STRINGS.title, PRIVACY_NOTICE_STRINGS.subtitle, ['privacy', 'data', 'policy', 'analytics', 'backup', 'local', 'notice']),
-  ]),
-  ...screen('Data', 'onDataManagement', [
-    row('data-management', Icon.Database, data.exportBtn, data.exportDesc, ['data', 'backup', 'export', 'save'], {
-      focusId: 'data-export',
-      hub: { testID: 'settings-data-management', title: sec.dataManagement, description: hub.dataManagementDescription },
-    }),
-    row('data-import', Icon.FolderOpen, data.importBtn, data.importDesc, ['data', 'restore', 'import', 'load']),
-    row('audit-log', Icon.History, data.auditBtn, data.auditDesc, ['data', 'review', 'history', 'changes', 'audit']),
-    row('share-format', Icon.Share, data.shareFormatTitle, data.shareFormatDesc, ['data', 'share', 'format', 'csv', 'text', 'markdown']),
-  ]),
-  ...screen('Data', 'onMaintenance', [
-    row('maintenance', Icon.Wrench, s.maintenance.integrityBtn, s.maintenance.integrityDesc, ['maintenance', 'integrity', 'verify', 'repair', 'books'], {
-      focusId: 'integrity',
-      hub: { testID: 'settings-maintenance', title: sec.maintenanceAndReset, description: hub.maintenanceDescription },
-    }),
-    row('journal-balance-audit', Icon.Scale, s.maintenance.balanceAuditBtn, s.maintenance.balanceAuditDesc, ['maintenance', 'unbalanced', 'imbalanced', 'debit', 'credit', 'journal', 'import']),
-    row('cleanup', Icon.Delete, s.danger.cleanupBtn, s.danger.cleanupDesc, ['maintenance', 'cleanup', 'purge', 'deleted']),
-    row('reset', Icon.Refresh, s.danger.resetBtn, s.danger.resetDesc, ['maintenance', 'reset', 'delete', 'start over']),
-  ]),
-  ...screen('Support', 'onAbout', [
-    row('about-support', Icon.Info, sec.aboutAndSupport, hub.aboutSupportDescription, ['about', 'support', 'help', 'community', 'github', 'version', 'bug'], { hub: { testID: 'settings-about-support' } }),
-    row('telegram', Icon.MessageCircle, s.community.telegramTitle, s.community.telegramDesc, ['about', 'support', 'telegram', 'community', 'chat']),
-    row('release-notes', Icon.Document, s.community.releaseNotesTitle, s.community.releaseNotesDesc, ['release', 'changelog', 'updates', 'what changed', 'telegram']),
-    row('play-store', Icon.Star, s.community.playStoreTitle, s.community.playStoreDesc, ['about', 'support', 'play store', 'rate', 'review']),
-    row('github', Icon.Github, s.community.githubTitle, s.community.githubDesc, ['about', 'support', 'github', 'source', 'issues']),
-    row('report-bug', Icon.Bug, 'Report a Bug', 'Share app logs and device info to help fix issues', ['about', 'support', 'bug', 'report', 'logs', 'crash']),
-  ]),
-  ...screen(
-    'Notifications & Automation',
-    'onSmsSettings',
-    [
-      row('sms-automation-import', Icon.Zap, me.smsImportTitle, hub.smsAutoImportSearchDescription, ['sms', 'import', 'automatic', 'messages'], ANDROID),
-      row('shortcut-sms-import', Icon.Zap, transactionCaptureStrings.shortcutSms.captureToggleTitle, transactionCaptureStrings.shortcutSms.captureToggleDescription, ['sms', 'shortcuts', 'disable', 'pause', 'bank texts'], { gate: 'shortcutSmsControl' }),
-      row('sms-review-notifications', Icon.Notifications, me.smsReviewNotificationsTitle, me.smsReviewSettingsSearchDescription, ['sms', 'notification', 'review', 'alert', 'shortcuts'], { gate: 'smsReviewAlerts' }),
-      row('sms-notification-details', Icon.Notifications, hub.smsNotificationDetailsTitle, hub.smsNotificationDetailsSearchDescription, ['sms', 'privacy', 'preview', 'amount', 'shortcuts'], { gate: 'smsReviewAlerts' }),
-    ],
-    NATIVE,
-  ),
-  ...screen('Notifications & Automation', 'onSmsInbox', [
-    row('sms-inbox', Icon.MessageSquare, me.transactionInboxTitle, me.transactionInboxDesc, ['sms', 'inbox', 'messages', 'transactions']),
-  ], NATIVE),
-];
+    ...screen(hubSections.automation, 'onSmsInbox', [
+      row('sms-inbox', Icon.MessageSquare, me.transactionInboxTitle, me.transactionInboxDesc, ['sms', 'inbox', 'messages', 'transactions']),
+    ], NATIVE),
+  ];
+}
 
 const isOnPlatform = (entry: SettingsEntry) => {
   if (entry.platform === undefined) return true;
@@ -246,38 +258,43 @@ const isGateOpen = (entry: SettingsEntry, capabilities: SettingsSearchCapabiliti
 export type SettingsHubRow = Pick<SettingsEntry, 'id' | 'action'> &
   Required<Pick<SettingsEntry, 'icon' | 'title' | 'description'>> & { testID: string };
 
-/** Main settings screen sections, in entry order. Built once: the platform never changes. */
-export const SETTINGS_HUB_SECTIONS: { header: string; rows: SettingsHubRow[] }[] = [];
-for (const entry of SETTINGS_ENTRIES) {
-  if (!entry.hub || !isOnPlatform(entry)) continue;
-  const { hub: h, section: header } = entry;
-  const hubRow = {
-    id: entry.id,
-    action: entry.action,
-    testID: h.testID,
-    icon: h.icon ?? entry.icon,
-    title: h.title ?? entry.title,
-    description: h.description ?? entry.description,
-  };
-  const existing = SETTINGS_HUB_SECTIONS.find(section => section.header === header);
-  if (existing) existing.rows.push(hubRow);
-  else SETTINGS_HUB_SECTIONS.push({ header, rows: [hubRow] });
+/** Main settings screen sections, in entry order, resolved for the active Wording preference. */
+export function getSettingsHubSections(): { header: string; rows: SettingsHubRow[] }[] {
+  const sections: { header: string; rows: SettingsHubRow[] }[] = [];
+  for (const entry of getSettingsEntries()) {
+    if (!entry.hub || !isOnPlatform(entry)) continue;
+    const { hub: h, section: header } = entry;
+    const hubRow = {
+      id: entry.id,
+      action: entry.action,
+      testID: h.testID,
+      icon: h.icon ?? entry.icon,
+      title: h.title ?? entry.title,
+      description: h.description ?? entry.description,
+    };
+    const existing = sections.find(section => section.header === header);
+    if (existing) existing.rows.push(hubRow);
+    else sections.push({ header, rows: [hubRow] });
+  }
+  return sections;
 }
 
 export function createSettingsSearchCatalog(
   actions: SettingsActions,
   capabilities: SettingsSearchCapabilities = DEFAULT_SETTINGS_SEARCH_CAPABILITIES,
 ): SettingsSearchItem[] {
-  return SETTINGS_ENTRIES.filter(
-    entry => entry.searchable !== false && isOnPlatform(entry) && isGateOpen(entry, capabilities),
-  ).map(({ action, hub: _hub, focusId, gate: _gate, ...entry }) => ({
-    ...entry,
-    focusId: focusId ?? entry.id,
-    navigate: actions[action],
-    searchableText: [entry.title, entry.description, entry.section, ...entry.keywords]
-      .join(' ')
-      .toLocaleLowerCase(),
-  }));
+  return getSettingsEntries()
+    .filter(
+      entry => entry.searchable !== false && isOnPlatform(entry) && isGateOpen(entry, capabilities),
+    )
+    .map(({ action, hub: _hub, focusId, gate: _gate, ...entry }) => ({
+      ...entry,
+      focusId: focusId ?? entry.id,
+      navigate: actions[action],
+      searchableText: [entry.title, entry.description, entry.section, ...entry.keywords]
+        .join(' ')
+        .toLocaleLowerCase(),
+    }));
 }
 
 export function filterSettingsSearchItems(

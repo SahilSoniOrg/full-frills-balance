@@ -1,7 +1,10 @@
-export const NOT_FOUND_STRINGS = {
-  headerTitle: 'Not found',
-  title: 'We couldn’t find that page',
-  subtitle:
-    'The link may be broken or the page may have moved. Head back to your dashboard to keep going.',
-  action: 'Back to dashboard',
-} as const;
+import { getActiveCopyCatalog } from '../copyRegistry';
+import { createLiveCopyProxy } from '../copyTypes';
+import type { AppCopyCatalog } from '../classic/classicCatalog';
+
+type Branch = ReturnType<typeof select>;
+function select(c: AppCopyCatalog) {
+  return c.notFound;
+}
+
+export const NOT_FOUND_STRINGS: Branch = createLiveCopyProxy(() => select(getActiveCopyCatalog()));

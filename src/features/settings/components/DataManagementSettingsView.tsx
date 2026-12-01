@@ -1,24 +1,24 @@
 import { AppSegmentedControl, ListGroup, ListRow } from '@/src/components/core';
 import { Icon } from '@/src/types/domainIcons';
-import { AppConfig } from '@/src/constants';
 import { Stack } from '@/src/design-system';
 import { DataExportSection } from '@/src/features/settings/components/DataExportSection';
 import { SettingsLayout } from '@/src/features/settings/components/SettingsLayout';
+import { useAppStrings } from '@/src/hooks/useCopyTone';
 import { useSharePrefs } from '@/src/hooks/useSharePrefs';
 import { ShareFormat } from '@/src/types/sharing';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 
-const SHARE_FORMAT_OPTIONS = [
-  { id: ShareFormat.TEXT, label: AppConfig.strings.settings.data.shareFormats.TEXT },
-  { id: ShareFormat.CSV, label: AppConfig.strings.settings.data.shareFormats.CSV },
-  { id: ShareFormat.MARKDOWN, label: AppConfig.strings.settings.data.shareFormats.MARKDOWN },
-] as const;
-
 function DataManagementSettingsView() {
+  const strings = useAppStrings();
   const { defaultShareFormat, setDefaultShareFormat } = useSharePrefs();
+  const shareFormatOptions = [
+    { id: ShareFormat.TEXT, label: strings.settings.data.shareFormats.TEXT },
+    { id: ShareFormat.CSV, label: strings.settings.data.shareFormats.CSV },
+    { id: ShareFormat.MARKDOWN, label: strings.settings.data.shareFormats.MARKDOWN },
+  ] as const;
 
   return (
-    <SettingsLayout title={AppConfig.strings.settings.sections.dataManagement}>
+    <SettingsLayout title={strings.settings.sections.dataManagement}>
       <DataExportSection onImport={() => AppNavigation.toSetupJourney('settings_restore')} />
 
       <Stack gap="xxl">
@@ -26,11 +26,11 @@ function DataManagementSettingsView() {
           <ListRow
             icon={Icon.Share}
             focusId="share-format"
-            title={AppConfig.strings.settings.data.shareFormatTitle}
-            subtitle={AppConfig.strings.settings.data.shareFormatDesc}
+            title={strings.settings.data.shareFormatTitle}
+            subtitle={strings.settings.data.shareFormatDesc}
           >
             <AppSegmentedControl
-              options={SHARE_FORMAT_OPTIONS}
+              options={shareFormatOptions}
               value={defaultShareFormat}
               onChange={setDefaultShareFormat}
               flex
@@ -40,12 +40,12 @@ function DataManagementSettingsView() {
           </ListRow>
         </ListGroup>
 
-        <ListGroup variant="plain" header={AppConfig.strings.settings.data.reviewHeader}>
+        <ListGroup variant="plain" header={strings.settings.data.reviewHeader}>
           <ListRow
             focusId="audit-log"
             icon={Icon.History}
-            title={AppConfig.strings.settings.data.auditBtn}
-            subtitle={AppConfig.strings.settings.data.auditDesc}
+            title={strings.settings.data.auditBtn}
+            subtitle={strings.settings.data.auditDesc}
             onPress={AppNavigation.toAuditLog}
           />
         </ListGroup>

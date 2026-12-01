@@ -64,10 +64,12 @@ const PREVIEW_FONT_OPTIONS = [
   { id: FontIds.EDITORIAL, label: 'Classic Serif' },
 ] as const;
 
-const PREVIEW_THEME_OPTIONS = getThemeCatalog().map(entry => ({
-  id: entry.id,
-  label: AppConfig.strings.settings.appearance.themes[entry.id].label,
-}));
+function getPreviewThemeOptions() {
+  return getThemeCatalog().map(entry => ({
+    id: entry.id,
+    label: AppConfig.strings.settings.appearance.themes[entry.id].label,
+  }));
+}
 
 const TokenBox = ({ size, radius }: { size: number; radius: number }) => {
   return <Box width={size} height={size} borderRadius={radius} background="primary" />;
@@ -284,7 +286,7 @@ export default function DesignPreviewScreen() {
                 </Inline>
               </Inline>
               <AppSegmentedControl
-                options={PREVIEW_THEME_OPTIONS}
+                options={getPreviewThemeOptions()}
                 value={themeId}
                 onChange={handleThemeChange}
                 size="sm"

@@ -65,7 +65,7 @@ function currentRouteHref(pathname: string, params: Record<string, unknown>): st
   return search ? `${pathname}?${search}` : pathname;
 }
 
-const NAV_SECTIONS: {
+type NavSection = {
   label: string;
   items: {
     id: string;
@@ -75,73 +75,79 @@ const NAV_SECTIONS: {
     accent?: 'asset' | 'primary';
     tone?: 'default' | 'utility';
   }[];
-}[] = [
-  {
-    label: copy.exploreSection,
-    items: [
-      {
-        id: 'reports',
-        label: AppConfig.strings.reportsV2.title,
-        icon: Icon.PieChart,
-        onPress: AppNavigation.toReportsV2,
-        accent: 'asset',
-      },
-      {
-        id: 'review',
-        label: AppConfig.strings.dashboard.hub.title,
-        icon: Icon.Sparkles,
-        onPress: AppNavigation.toHub,
-        accent: 'primary',
-      },
-    ],
-  },
-  {
-    label: copy.transactionsSection,
-    items: [
-      {
-        id: 'capture-review',
-        label: transactionCaptureStrings.title,
-        icon: Icon.Zap,
-        onPress: AppNavigation.toCaptureWorkspace,
-      },
-    ],
-  },
-  {
-    label: copy.personalSection,
-    items: [
-      {
-        id: 'details',
-        label: settingsCopy.sections.profile,
-        icon: Icon.User,
-        onPress: AppNavigation.toPersonalizationSettings,
-      },
-      {
-        id: 'appearance',
-        label: settingsCopy.sections.appearance,
-        icon: Icon.Palette,
-        onPress: AppNavigation.toAppearanceSettings,
-      },
-      {
-        id: 'spending-reminders',
-        label: settingsCopy.notifications.title,
-        icon: Icon.Notifications,
-        onPress: AppNavigation.toSpendingReminderSettings,
-      },
-    ],
-  },
-  {
-    label: copy.deviceSection,
-    items: [
-      {
-        id: 'inbox',
-        label: settingsCopy.personalization.transactionInboxTitle,
-        icon: Icon.Inbox,
-        onPress: AppNavigation.toTransactionInbox,
-        tone: 'utility',
-      },
-    ],
-  },
-];
+};
+
+function getNavSections(): NavSection[] {
+  const navCopy = AppConfig.strings.navigation;
+  const settingsCopy = AppConfig.strings.settings;
+  return [
+    {
+      label: navCopy.exploreSection,
+      items: [
+        {
+          id: 'reports',
+          label: AppConfig.strings.reportsV2.title,
+          icon: Icon.PieChart,
+          onPress: AppNavigation.toReportsV2,
+          accent: 'asset' as const,
+        },
+        {
+          id: 'review',
+          label: AppConfig.strings.dashboard.hub.title,
+          icon: Icon.Sparkles,
+          onPress: AppNavigation.toHub,
+          accent: 'primary' as const,
+        },
+      ],
+    },
+    {
+      label: navCopy.transactionsSection,
+      items: [
+        {
+          id: 'capture-review',
+          label: transactionCaptureStrings.title,
+          icon: Icon.Zap,
+          onPress: AppNavigation.toCaptureWorkspace,
+        },
+      ],
+    },
+    {
+      label: navCopy.personalSection,
+      items: [
+        {
+          id: 'details',
+          label: settingsCopy.sections.profile,
+          icon: Icon.User,
+          onPress: AppNavigation.toPersonalizationSettings,
+        },
+        {
+          id: 'appearance',
+          label: settingsCopy.sections.appearance,
+          icon: Icon.Palette,
+          onPress: AppNavigation.toAppearanceSettings,
+        },
+        {
+          id: 'spending-reminders',
+          label: settingsCopy.notifications.title,
+          icon: Icon.Notifications,
+          onPress: AppNavigation.toSpendingReminderSettings,
+        },
+      ],
+    },
+    {
+      label: navCopy.deviceSection,
+      items: [
+        {
+          id: 'inbox',
+          label: settingsCopy.personalization.transactionInboxTitle,
+          icon: Icon.Inbox,
+          onPress: AppNavigation.toTransactionInbox,
+          tone: 'utility' as const,
+        },
+      ],
+    },
+  ];
+}
 
 export function NavigationDrawer({ children }: NavigationDrawerProps) {
   const workplace = useWorkplace();
@@ -404,7 +410,7 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
           </View>
 
           <View {...coveredInteractionProps(selectorOpen)} style={styles.navSections}>
-            {NAV_SECTIONS.map(section => (
+            {getNavSections().map(section => (
               <ListGroup
                 key={section.label}
                 variant="plain"

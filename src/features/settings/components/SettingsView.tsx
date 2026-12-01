@@ -6,10 +6,11 @@ import { Platform, TextInput } from 'react-native';
 import { SettingsSearchResults } from '@/src/features/settings/components/SettingsSearchResults';
 import {
   createSettingsSearchCatalog,
-  SETTINGS_HUB_SECTIONS,
+  getSettingsHubSections,
   type SettingsActions,
   type SettingsSearchCapabilities,
 } from '@/src/features/settings/components/settingsSections';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import {
   isGmailCaptureAccountHelpVisible,
   isGmailCaptureConnectedControlsVisible,
@@ -25,6 +26,7 @@ import { useIsFocused } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
 
 export function SettingsView({ actions }: { actions: SettingsActions }) {
+  const { copyTone } = useCopyTone();
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef<TextInput>(null);
   // Re-render when this screen is focused again (e.g. after connecting Gmail).
@@ -51,8 +53,9 @@ export function SettingsView({ actions }: { actions: SettingsActions }) {
   );
   const searchItems = useMemo(
     () => createSettingsSearchCatalog(actions, searchCapabilities),
-    [actions, searchCapabilities],
+    [actions, searchCapabilities, copyTone],
   );
+  const hubSections = useMemo(() => getSettingsHubSections(), [copyTone]);
 
   return (
     <SettingsLayout
@@ -67,7 +70,7 @@ export function SettingsView({ actions }: { actions: SettingsActions }) {
           inputRef={searchInputRef}
         />
         {!searchQuery.trim() &&
-          SETTINGS_HUB_SECTIONS.map(section => (
+          hubSections.map(section => (
             <ListGroup
               variant="plain"
               key={section.header}
