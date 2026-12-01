@@ -54,7 +54,7 @@ export interface AccountPickerLeg {
   onSelect: (id: AccountId) => void;
   pinnedAccountIds?: ReadonlySet<AccountId>;
   personAccountRole?: PersonAccountRole;
-  personAccountType?: AccountType;
+  personAccountType?: AccountType | readonly AccountType[];
   role: AccountRole;
 }
 

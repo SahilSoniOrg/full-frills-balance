@@ -73,6 +73,10 @@ export const BulkEntryRow = React.memo(
       row.transactionType,
     );
     const leafAccounts = useMemo(() => filterToLeafAccounts(accounts), [accounts]);
+    const personAccountIds = useMemo(
+      () => new Set(peopleGroups?.flatMap(group => group.accountIds) ?? []),
+      [peopleGroups],
+    );
     const accountSections = useMemo(
       () =>
         buildSimpleFormAccountSections(row.transactionType, {
@@ -80,8 +84,16 @@ export const BulkEntryRow = React.memo(
           accountPool: accounts,
           sourceId: row.sourceId,
           destinationId: row.destinationId,
+          personAccountIds,
         }),
-      [accounts, leafAccounts, row.destinationId, row.sourceId, row.transactionType],
+      [
+        accounts,
+        leafAccounts,
+        personAccountIds,
+        row.destinationId,
+        row.sourceId,
+        row.transactionType,
+      ],
     );
     const rowDate = useMemo(() => dayjs(row.journalDate).format('YYYY-MM-DD'), [row.journalDate]);
     const rowTime = useMemo(() => dayjs(row.journalDate).format('HH:mm'), [row.journalDate]);

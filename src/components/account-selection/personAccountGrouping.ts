@@ -50,13 +50,20 @@ export function findArchivedMatchingPersonAccount(
 export function filterPersonAccountsByType<T extends AccountFields | PlainAccount>(
   accounts: readonly T[],
   peopleGroups: readonly PersonPickerGroup[] | undefined,
-  requiredType: AccountType | undefined,
+  requiredType: AccountType | readonly AccountType[] | undefined,
 ): T[] {
-  if (!requiredType || !peopleGroups?.length) return [...accounts];
+  const allowedTypes = requiredType
+    ? Array.isArray(requiredType)
+      ? requiredType
+      : [requiredType]
+    : [];
+  if (allowedTypes.length === 0 || !peopleGroups?.length) return [...accounts];
   const personAccountIds = new Set(peopleGroups.flatMap(group => group.accountIds));
-  return accounts.filter(
-    account => !personAccountIds.has(account.id) || account.accountType === requiredType,
-  );
+  return accounts.filter(account => {
+    if (!personAccountIds.has(account.id)) return true;
+    const type = toAccountType(account.accountType);
+    return type !== undefined && allowedTypes.includes(type);
+  });
 }
 
 const PERSON_ACCOUNT_PRIORITY: AccountType[] = [

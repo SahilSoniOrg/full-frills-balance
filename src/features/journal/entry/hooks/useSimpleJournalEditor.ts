@@ -278,7 +278,13 @@ export function useSimpleJournalEditor({
 
       const accountsById = new Map(accounts.map(a => [a.id, a]));
       const { sourceAccountId: nextSourceId, destinationAccountId: nextDestId } =
-        resolveGuidedAccountsAfterTabChange(newType, accountsById, sourceId, destinationId);
+        resolveGuidedAccountsAfterTabChange(
+          newType,
+          accountsById,
+          sourceId,
+          destinationId,
+          personAccountIds,
+        );
 
       const applyAccountToLine = (
         line: JournalEntryLine | undefined,
@@ -299,7 +305,17 @@ export function useSimpleJournalEditor({
       applyAccountToLine(sourceLine, nextSourceId, TransactionType.CREDIT);
       applyAccountToLine(destinationLine, nextDestId, TransactionType.DEBIT);
     },
-    [type, editor, sourceLine, destinationLine, accounts, sourceId, destinationId, resetFxOverride],
+    [
+      type,
+      editor,
+      sourceLine,
+      destinationLine,
+      accounts,
+      sourceId,
+      destinationId,
+      personAccountIds,
+      resetFxOverride,
+    ],
   );
 
   const setAmount = useCallback(

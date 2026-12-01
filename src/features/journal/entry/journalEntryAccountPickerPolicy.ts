@@ -5,6 +5,7 @@ import { JournalEntryLine, TabType } from '@/src/types/domainJournal';
 
 import {
   filterGuidedLegAccounts,
+  filterGuidedLegAccountsWithPeople,
   filterToLeafAccounts,
 } from '@/src/services/journal/guidedJournalAccountEligibility';
 import { lineAccountPatch } from '@/src/services/journal/journalEditorHelpers';
@@ -38,8 +39,7 @@ export function resolveJournalEntrySelectableAccounts(input: {
   const { accounts, activeLineId, activeMode, transactionType, lines, personAccountIds } = input;
   if (!activeLineId) return accounts;
 
-  const modeTab =
-    activeMode === 'allocation' ? 'expense' : activeMode === 'basic' ? transactionType : null;
+  const modeTab = activeMode === 'basic' || activeMode === 'allocation' ? transactionType : null;
   if (!modeTab) return accounts;
 
   const line = lines.find(l => l.id === activeLineId);
@@ -48,23 +48,8 @@ export function resolveJournalEntrySelectableAccounts(input: {
     (activeLineId === SPLIT_SOURCE_LINE_ID ? TransactionType.CREDIT : TransactionType.DEBIT);
 
   const leafAccounts = filterToLeafAccounts(accounts);
-  const guidedAccounts = filterGuidedLegAccounts(leafAccounts, modeTab, lineSide);
-  if (activeMode !== 'basic' || !personAccountIds) return guidedAccounts;
-
-  const personAccountType =
-    modeTab === 'expense' && lineSide === TransactionType.DEBIT
-      ? AccountType.ASSET
-      : modeTab === 'income' && lineSide === TransactionType.CREDIT
-        ? AccountType.LIABILITY
-        : undefined;
-  if (!personAccountType) return guidedAccounts;
-
-  return [
-    ...guidedAccounts,
-    ...leafAccounts.filter(
-      account => personAccountIds.has(account.id) && account.accountType === personAccountType,
-    ),
-  ];
+  if (!personAccountIds) return filterGuidedLegAccounts(leafAccounts, modeTab, lineSide);
+  return filterGuidedLegAccountsWithPeople(leafAccounts, modeTab, lineSide, personAccountIds);
 }
 
 export function resolveJournalEntrySelectedAccountId(input: {

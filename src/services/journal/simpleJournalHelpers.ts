@@ -1,10 +1,10 @@
 import { AppConfig } from '@/src/constants';
 import { AccountRole, JournalEntryLine, TabType } from '@/src/types/domainJournal';
-import { AccountType, TransactionType } from '@/src/types/enums';
+import { TransactionType } from '@/src/types/enums';
 import { AccountId, EMPTY_ACCOUNT_ID } from '@/src/types/ids';
 import type { AccountFields } from '@/src/types/plainDtos';
 
-import { filterGuidedLegAccounts } from '@/src/services/journal/guidedJournalAccountEligibility';
+import { filterGuidedLegAccountsWithPeople } from '@/src/services/journal/guidedJournalAccountEligibility';
 import { formatManualBaseRate } from '@/src/domain/accounting/manualBaseRate';
 import { parsePositiveRate } from '@/src/domain/accounting/parsePositiveRate';
 import { hasNegativeAmountSign } from '@/src/domain/money/amountInput';
@@ -160,22 +160,8 @@ export function buildSimpleFormAccountSections(
 ): SimpleFormSectionConfig[] {
   const { leafAccounts, accountPool, sourceId, destinationId, personAccountIds } = options;
 
-  const getLegAccounts = (side: TransactionType) => {
-    const guidedAccounts = filterGuidedLegAccounts(leafAccounts, type, side);
-    const personAccountType =
-      type === 'expense' && side === TransactionType.DEBIT
-        ? AccountType.ASSET
-        : type === 'income' && side === TransactionType.CREDIT
-          ? AccountType.LIABILITY
-          : undefined;
-    if (!personAccountType || !personAccountIds) return guidedAccounts;
-    return [
-      ...guidedAccounts,
-      ...leafAccounts.filter(
-        account => personAccountIds.has(account.id) && account.accountType === personAccountType,
-      ),
-    ];
-  };
+  const getLegAccounts = (side: TransactionType) =>
+    filterGuidedLegAccountsWithPeople(leafAccounts, type, side, personAccountIds);
 
   const transferAccounts =
     type === 'transfer'

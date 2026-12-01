@@ -151,4 +151,35 @@ describe('journal picker person grouping', () => {
       findArchivedMatchingPersonAccount(maya, personAccounts, 'expense', 'USD'),
     ).toBeUndefined();
   });
+
+  it('supports filtering person accounts to multiple allowed types without hiding personal accounts', () => {
+    const sharedIncome = {
+      id: asAccountId('maya-income'),
+      name: 'Maya (Income · INR)',
+      accountType: AccountType.INCOME,
+      currencyCode: 'INR',
+    } as AccountFields;
+    const extendedAccounts = [...accounts, sharedIncome];
+    const extendedPeople = [
+      people[0],
+      people[1],
+      {
+        personId: 'dad-id',
+        personName: 'Dad',
+        accountIds: [asAccountId('dad-expense'), asAccountId('dad-recv'), sharedIncome.id],
+      },
+    ] as const;
+
+    const visible = filterPersonAccountsByType(extendedAccounts, extendedPeople, [
+      AccountType.LIABILITY,
+      AccountType.INCOME,
+    ]);
+
+    expect(visible.map(account => account.id)).toEqual([
+      asAccountId('mine'),
+      asAccountId('maya'),
+      asAccountId('zoe'),
+      sharedIncome.id,
+    ]);
+  });
 });

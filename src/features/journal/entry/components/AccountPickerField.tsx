@@ -33,7 +33,7 @@ export interface AccountPickerFieldProps {
   onCreateAccountRequest?: (role: AccountRole, intent: CreateAccountIntent) => void;
   peopleGroups?: readonly PersonPickerGroup[];
   personAccountRole?: PersonAccountRole;
-  personAccountType?: AccountType;
+  personAccountType?: AccountType | readonly AccountType[];
   onCreatePersonRequest?: () => void;
   onSelect: (id: AccountId) => void;
   onToggle: () => void;
@@ -72,7 +72,16 @@ export function AccountPickerField({
       : null;
   const panel = (
     <AccountPickerPanel
-      activeLeg={{ account, accounts, emptyPrompt, label, onSelect, role, personAccountRole, personAccountType }}
+      activeLeg={{
+        account,
+        accounts,
+        emptyPrompt,
+        label,
+        onSelect,
+        role,
+        personAccountRole,
+        personAccountType,
+      }}
       activeSide="left"
       allAccounts={allAccounts}
       containerStyle={visibleRate ? styles.flush : containerStyle}

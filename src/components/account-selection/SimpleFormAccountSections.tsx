@@ -116,7 +116,10 @@ export const SimpleFormAccountSections = React.memo(function SimpleFormAccountSe
           pinnedAccountIds: transferPinnedAccountIds,
           personAccountRole:
             type === 'income' ? 'income' : type === 'expense' ? 'payable' : 'receivable',
-          personAccountType: type === 'expense' ? AccountType.LIABILITY : undefined,
+          personAccountType:
+            type === 'expense' || type === 'income'
+              ? [AccountType.LIABILITY, AccountType.INCOME]
+              : undefined,
           role: 'source',
         }
       : {

@@ -2,7 +2,9 @@ import { AccountId, asAccountId, EMPTY_ACCOUNT_ID } from '@/src/types/ids';
 import { AccountType, TransactionType } from '@/src/types/enums';
 import {
   filterGuidedLegAccounts,
+  filterGuidedLegAccountsWithPeople,
   filterToLeafAccounts,
+  isAccountAllowedOnGuidedLegWithPeople,
   resolveGuidedAccountsAfterTabChange,
 } from '@/src/services/journal/guidedJournalAccountEligibility';
 import { testAccountFields as acct } from '@/src/testing/journalAccountTestFixtures';
@@ -98,4 +100,46 @@ describe('guidedJournalAccountEligibility', () => {
       });
     },
   );
+
+  it('surfaces person Shared income on expense origin without surfacing regular income categories', () => {
+    const sharedIncome = acct({
+      id: 't-income' as AccountId,
+      name: 'T (Income · USD)',
+      accountType: AccountType.INCOME,
+    });
+    const personIds = new Set([sharedIncome.id]);
+    const leaves = [cash, salary, sharedIncome, food];
+
+    expect(
+      filterGuidedLegAccountsWithPeople(leaves, 'expense', TransactionType.CREDIT, personIds).map(
+        account => account.id,
+      ),
+    ).toEqual([cash.id, sharedIncome.id]);
+
+    expect(
+      isAccountAllowedOnGuidedLegWithPeople(
+        sharedIncome,
+        'expense',
+        TransactionType.CREDIT,
+        personIds,
+      ),
+    ).toBe(true);
+    expect(
+      isAccountAllowedOnGuidedLegWithPeople(salary, 'expense', TransactionType.CREDIT, personIds),
+    ).toBe(false);
+
+    const byId = new Map(leaves.map(account => [account.id, account]));
+    expect(
+      resolveGuidedAccountsAfterTabChange('expense', byId, sharedIncome.id, cash.id, personIds),
+    ).toEqual({
+      sourceAccountId: sharedIncome.id,
+      destinationAccountId: EMPTY_ACCOUNT_ID,
+    });
+    expect(
+      resolveGuidedAccountsAfterTabChange('transfer', byId, sharedIncome.id, food.id, personIds),
+    ).toEqual({
+      sourceAccountId: EMPTY_ACCOUNT_ID,
+      destinationAccountId: EMPTY_ACCOUNT_ID,
+    });
+  });
 });

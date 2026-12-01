@@ -1,5 +1,6 @@
 import {
   buildSimpleCrossCurrencyLineUpdates,
+  buildSimpleFormAccountSections,
   ensureSelectedAccountVisible,
   parseSimpleAmountInput,
   resolveSimpleHeroAmount,
@@ -118,5 +119,40 @@ describe('ensureSelectedAccountVisible', () => {
   it('returns the section unchanged when nothing is selected', () => {
     const section = [{ id: 'bank', name: 'Bank', accountType: AccountType.ASSET } as any];
     expect(ensureSelectedAccountVisible(section, EMPTY_ACCOUNT_ID, pool)).toBe(section);
+  });
+});
+
+describe('buildSimpleFormAccountSections person legs', () => {
+  it('surfaces person Shared income accounts on expense source without exposing regular income', () => {
+    const cash = { id: 'cash', name: 'Cash', accountType: AccountType.ASSET } as any;
+    const food = { id: 'food', name: 'Food', accountType: AccountType.EXPENSE } as any;
+    const salary = { id: 'salary', name: 'Salary', accountType: AccountType.INCOME } as any;
+    const personIncome = {
+      id: 't-income',
+      name: 'T (Income · USD)',
+      accountType: AccountType.INCOME,
+    } as any;
+    const personLiability = {
+      id: 't-payable',
+      name: 'T (Payable · USD)',
+      accountType: AccountType.LIABILITY,
+    } as any;
+    const personIds = new Set<any>([personIncome.id, personLiability.id]);
+    const leafAccounts = [cash, food, salary, personIncome, personLiability];
+
+    const sections = buildSimpleFormAccountSections('expense', {
+      leafAccounts,
+      accountPool: leafAccounts,
+      sourceId: EMPTY_ACCOUNT_ID,
+      destinationId: EMPTY_ACCOUNT_ID,
+      personAccountIds: personIds,
+    });
+
+    const sourceSection = sections.find(section => section.role === 'source');
+    expect(sourceSection?.accounts.map(account => account.id)).toEqual([
+      'cash',
+      't-payable',
+      't-income',
+    ]);
   });
 });

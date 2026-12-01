@@ -132,6 +132,56 @@ describe('journalEntryAccountPickerPolicy', () => {
     expect(visible.map(account => account.id)).toEqual([income.id, payable.id]);
   });
 
+  it('includes person-linked Shared income on Expense source in basic and allocation modes', () => {
+    const personIncome = {
+      id: 'person-income' as AccountId,
+      accountType: AccountType.INCOME,
+      name: 'T (Income · USD)',
+    } as AccountFields;
+    const regularIncome = {
+      id: 'salary' as AccountId,
+      accountType: AccountType.INCOME,
+      name: 'Salary',
+    } as AccountFields;
+    const cash = {
+      id: 'cash' as AccountId,
+      accountType: AccountType.ASSET,
+      name: 'Cash',
+    } as AccountFields;
+    const lines: JournalEntryLine[] = [
+      {
+        id: 'credit-line' as JournalEntryLine['id'],
+        accountId: cash.id,
+        accountName: cash.name,
+        accountType: AccountType.ASSET,
+        amount: '10',
+        transactionType: TransactionType.CREDIT,
+        notes: '',
+        exchangeRate: '',
+      },
+    ];
+
+    const basicVisible = resolveJournalEntrySelectableAccounts({
+      accounts: [personIncome, regularIncome, cash],
+      activeLineId: 'credit-line',
+      activeMode: 'basic',
+      transactionType: 'expense',
+      lines,
+      personAccountIds: new Set([personIncome.id]),
+    });
+    const splitVisible = resolveJournalEntrySelectableAccounts({
+      accounts: [personIncome, regularIncome, cash],
+      activeLineId: SPLIT_SOURCE_LINE_ID,
+      activeMode: 'allocation',
+      transactionType: 'expense',
+      lines,
+      personAccountIds: new Set([personIncome.id]),
+    });
+
+    expect(basicVisible.map(account => account.id)).toEqual([cash.id, personIncome.id]);
+    expect(splitVisible.map(account => account.id)).toEqual([cash.id, personIncome.id]);
+  });
+
   it('applyJournalLineAccountSelection patches the target line', () => {
     const updateLine = jest.fn();
     applyJournalLineAccountSelection({

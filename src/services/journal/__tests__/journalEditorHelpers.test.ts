@@ -28,6 +28,12 @@ describe('journalEditorHelpers', () => {
     it('classifies asset to asset as transfer', () => {
       expect(inferSimpleTabTypeFromTwoLegs(AccountType.ASSET, AccountType.ASSET)).toBe('transfer');
     });
+
+    it('classifies income to expense as expense', () => {
+      expect(inferSimpleTabTypeFromTwoLegs(AccountType.INCOME, AccountType.EXPENSE)).toBe(
+        'expense',
+      );
+    });
   });
 
   describe('normalizeJournalLinesForGuidedMode', () => {

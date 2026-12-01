@@ -456,4 +456,46 @@ describe('SimpleFormAccountSections selection and clear', () => {
     expect(screen.getByTestId('route-flow-arrow')).toBeTruthy();
     expect(screen.queryByTestId('route-swap-accounts-button')).toBeNull();
   });
+
+  it('offers both You owe and Shared income options for an expense-origin person', () => {
+    const payable = {
+      id: asAccountId('t-payable'),
+      name: 'T (Payable · USD)',
+      accountType: AccountType.LIABILITY,
+      currencyCode: 'USD',
+    } as AccountFields;
+    const sharedIncome = {
+      id: asAccountId('t-income'),
+      name: 'T (Shared income · USD)',
+      accountType: AccountType.INCOME,
+      currencyCode: 'USD',
+    } as AccountFields;
+    const receivable = {
+      id: asAccountId('t-receivable'),
+      name: 'T (Receivable · USD)',
+      accountType: AccountType.ASSET,
+      currencyCode: 'USD',
+    } as AccountFields;
+    const person = {
+      personId: 't-id',
+      personName: 'T',
+      defaultCurrencyCode: 'USD',
+      accountIds: [payable.id, sharedIncome.id, receivable.id],
+    };
+
+    renderSections({
+      type: 'expense',
+      expansionPosition: 'left',
+      sourceAccounts: [...mockAccounts, payable, sharedIncome, receivable],
+      allAccounts: [...mockAccounts, payable, sharedIncome, receivable],
+      peopleGroups: [person],
+    });
+
+    fireEvent.press(screen.getByTestId(`account-picker-option-${payable.id}`));
+
+    expect(screen.getByTestId('person-account-chooser-modal')).toBeTruthy();
+    expect(screen.getByTestId(`person-account-chooser-${payable.id}`)).toBeTruthy();
+    expect(screen.getByTestId(`person-account-chooser-${sharedIncome.id}`)).toBeTruthy();
+    expect(screen.queryByTestId(`person-account-chooser-${receivable.id}`)).toBeNull();
+  });
 });

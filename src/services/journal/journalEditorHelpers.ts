@@ -2,7 +2,7 @@ import { AccountType, TransactionType } from '@/src/types/enums';
 import { AccountId, EMPTY_ACCOUNT_ID, TransactionId } from '@/src/types/ids';
 import { JournalEntryLine, TabType } from '@/src/types/domainJournal';
 import type { AccountFields } from '@/src/types/plainDtos';
-import { isAccountAllowedOnGuidedLeg } from '@/src/services/journal/guidedJournalAccountEligibility';
+import { isAccountAllowedOnGuidedLegWithPeople } from '@/src/services/journal/guidedJournalAccountEligibility';
 
 export type LineAccountPatch = Pick<
   JournalEntryLine,
@@ -58,11 +58,25 @@ export function isAccountAllowedOnSplitDebitRow(
   tab: TabType,
   personAccountIds?: ReadonlySet<AccountId>,
 ): boolean {
-  return (
-    isAccountAllowedOnGuidedLeg(account, tab, TransactionType.DEBIT) ||
-    (tab === 'expense' &&
-      Boolean(personAccountIds?.has(account.id)) &&
-      account.accountType === AccountType.ASSET)
+  return isAccountAllowedOnGuidedLegWithPeople(
+    account,
+    tab,
+    TransactionType.DEBIT,
+    personAccountIds,
+  );
+}
+
+/** Person Shared income accounts remain valid expense sources in Split mode. */
+export function isAccountAllowedOnSplitCreditRow(
+  account: AccountFields,
+  tab: TabType,
+  personAccountIds?: ReadonlySet<AccountId>,
+): boolean {
+  return isAccountAllowedOnGuidedLegWithPeople(
+    account,
+    tab,
+    TransactionType.CREDIT,
+    personAccountIds,
   );
 }
 
@@ -102,7 +116,7 @@ export function inferSimpleTabTypeFromTwoLegs(
   const destIsAssetLiab =
     debitAccountType === AccountType.ASSET || debitAccountType === AccountType.LIABILITY;
 
-  if (sourceIsAssetLiab && destIsExpense) return 'expense';
+  if ((sourceIsAssetLiab || sourceIsIncome) && destIsExpense) return 'expense';
   if (sourceIsIncome && destIsAssetLiab) return 'income';
   return 'transfer';
 }
