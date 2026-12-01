@@ -8,8 +8,10 @@ import { SectionList } from 'react-native';
 import { AccountPickerList, AccountPickerPill } from '../AccountPickerList';
 import { getLayoutPath } from '@/src/testing/layoutAssertions';
 
+let mockUseCompactAccountPicker = true;
+
 jest.mock('@/src/hooks/useAccountDisplayPrefs', () => ({
-  useAccountDisplayPrefs: () => ({ useCompactAccountPicker: true }),
+  useAccountDisplayPrefs: () => ({ useCompactAccountPicker: mockUseCompactAccountPicker }),
 }));
 
 const accounts = Array.from({ length: 250 }, (_, index) => ({
@@ -110,11 +112,12 @@ it('uses the People section header for person creation instead of account creati
 });
 
 it('shows a People section with a person action when no person accounts exist', () => {
+  mockUseCompactAccountPicker = false;
   const onCreatePersonRequest = jest.fn();
   render(
     <ArchiveVisibilityScopeProvider>
       <AccountPickerList
-        accounts={accounts}
+        accounts={accounts.slice(0, 2)}
         peopleGroups={[]}
         selectedIds={new Set()}
         onSelect={jest.fn()}
@@ -125,13 +128,16 @@ it('shows a People section with a person action when no person accounts exist', 
     </ArchiveVisibilityScopeProvider>,
   );
 
-  expect(screen.getByText(AppConfig.strings.accounts.picker.people)).toBeTruthy();
-  const button = screen.getByTestId('account-picker-new-person-button');
+  expect(screen.getAllByText(AppConfig.strings.accounts.picker.people)).toHaveLength(1);
+  const buttons = screen.getAllByTestId('account-picker-new-person-button');
+  expect(buttons).toHaveLength(1);
+  const button = buttons[0];
   fireEvent.press(button);
   expect(onCreatePersonRequest).toHaveBeenCalledTimes(1);
 });
 
 it('keeps the empty accounts message when only the synthetic People section is available', () => {
+  mockUseCompactAccountPicker = false;
   render(
     <ArchiveVisibilityScopeProvider>
       <AccountPickerList
@@ -146,6 +152,30 @@ it('keeps the empty accounts message when only the synthetic People section is a
     </ArchiveVisibilityScopeProvider>,
   );
 
+  expect(screen.getAllByText(AppConfig.strings.accounts.picker.people)).toHaveLength(1);
+  expect(screen.getAllByTestId('account-picker-new-person-button')).toHaveLength(1);
   expect(screen.getByText(AppConfig.strings.accounts.picker.noAccountsInCategory)).toBeTruthy();
-  expect(screen.getByTestId('account-picker-new-person-button')).toBeTruthy();
+});
+
+it('hides the empty People section and action while searching', async () => {
+  mockUseCompactAccountPicker = false;
+  const view = render(
+    <ArchiveVisibilityScopeProvider>
+      <AccountPickerList
+        accounts={[]}
+        peopleGroups={[]}
+        selectedIds={new Set()}
+        onSelect={jest.fn()}
+        onClose={jest.fn()}
+        onCreatePersonRequest={jest.fn()}
+        isMultiple={false}
+      />
+    </ArchiveVisibilityScopeProvider>,
+  );
+
+  fireEvent.changeText(screen.getByTestId('account-picker-search-input'), 'cash');
+
+  await view.findByText(AppConfig.strings.accounts.picker.noResults('cash'));
+  expect(screen.queryByText(AppConfig.strings.accounts.picker.people)).toBeNull();
+  expect(screen.queryByTestId('account-picker-new-person-button')).toBeNull();
 });

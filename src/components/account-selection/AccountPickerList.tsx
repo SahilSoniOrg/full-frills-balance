@@ -235,10 +235,6 @@ export function AccountPickerList(props: AccountPickerListProps) {
       return { ...section, accountCount: section.data.length, data };
     });
   }, [sections, useCompactAccountPicker, isSearchMode, onCreatePersonRequest]);
-  const syntheticPeopleSection =
-    !isSearchMode && onCreatePersonRequest && !sections.some(section => section.key === 'people')
-      ? displaySections.find(section => section.key === 'people')
-      : undefined;
   const extraData = useMemo(
     () => ({ selectedIds, collapsedSections, isSearchMode }),
     [selectedIds, collapsedSections, isSearchMode],
@@ -448,16 +444,7 @@ export function AccountPickerList(props: AccountPickerListProps) {
           stickySectionHeadersEnabled
           ListEmptyComponent={displaySections.length === 0 ? renderEmpty : null}
           ListFooterComponent={
-            syntheticPeopleSection || (sections.length === 0 && displaySections.length > 0)
-              ? () => (
-                  <>
-                    {syntheticPeopleSection && sections.length > 0
-                      ? renderSectionHeader({ section: syntheticPeopleSection })
-                      : null}
-                    {sections.length === 0 ? renderEmpty() : null}
-                  </>
-                )
-              : null
+            sections.length === 0 && displaySections.length > 0 ? renderEmpty : null
           }
           renderSectionHeader={renderSectionHeader}
           renderItem={renderItem}
