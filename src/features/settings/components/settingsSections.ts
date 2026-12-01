@@ -49,6 +49,8 @@ export type SettingsEntry = {
 
 /** Runtime availability for gated search rows (feature flags, connection state, etc.). */
 export type SettingsSearchCapabilities = {
+  smsReviewAlerts: boolean;
+  shortcutSmsControl: boolean;
   /** Matches Capture & review: feature flag on, or Gmail already connected. */
   gmailCapture: boolean;
   /** Nested Gmail toggles that require an active connection. */
@@ -58,6 +60,8 @@ export type SettingsSearchCapabilities = {
 };
 
 export const DEFAULT_SETTINGS_SEARCH_CAPABILITIES: SettingsSearchCapabilities = {
+  smsReviewAlerts: Platform.OS === 'android',
+  shortcutSmsControl: false,
   gmailCapture: false,
   gmailCaptureConnected: false,
   gmailCaptureAccountHelp: false,
@@ -130,7 +134,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
     row('transaction-capture-suggestions', Icon.Zap, transactionCaptureStrings.suggestionsTitle, transactionCaptureStrings.suggestionsOverviewDescription, ['capture', 'matching', 'suggestions', 'defaults', 'merchant', 'category', 'rules']),
   ]),
   ...screen(CAPTURE, 'onCaptureWorkspace', [
-    row('sms-settings', Icon.MessageSquare, transactionCaptureStrings.smsTitle, transactionCaptureStrings.smsDescription, ['sms', 'settings', 'import', 'messages', 'android', 'capture'], ANDROID),
+    row('sms-settings', Icon.MessageSquare, transactionCaptureStrings.smsTitle, me.smsReviewSettingsSearchDescription, ['sms', 'settings', 'import', 'messages', 'android', 'shortcuts', 'capture'], { ...NATIVE, gate: 'smsReviewAlerts' }),
     row(
       'transaction-capture-gmail',
       Icon.Mail,
@@ -218,11 +222,12 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
     'Notifications & Automation',
     'onSmsSettings',
     [
-      row('sms-automation-import', Icon.Zap, me.smsImportTitle, hub.smsAutoImportSearchDescription, ['sms', 'import', 'automatic', 'messages']),
-      row('sms-review-notifications', Icon.Notifications, me.smsReviewNotificationsTitle, me.smsReviewNotificationsDesc, ['sms', 'notification', 'review', 'alert']),
-      row('sms-notification-details', Icon.Notifications, hub.smsNotificationDetailsTitle, hub.smsNotificationDetailsSearchDescription, ['sms', 'privacy', 'preview', 'amount']),
+      row('sms-automation-import', Icon.Zap, me.smsImportTitle, hub.smsAutoImportSearchDescription, ['sms', 'import', 'automatic', 'messages'], ANDROID),
+      row('shortcut-sms-import', Icon.Zap, transactionCaptureStrings.shortcutSms.captureToggleTitle, transactionCaptureStrings.shortcutSms.captureToggleDescription, ['sms', 'shortcuts', 'disable', 'pause', 'bank texts'], { gate: 'shortcutSmsControl' }),
+      row('sms-review-notifications', Icon.Notifications, me.smsReviewNotificationsTitle, me.smsReviewSettingsSearchDescription, ['sms', 'notification', 'review', 'alert', 'shortcuts'], { gate: 'smsReviewAlerts' }),
+      row('sms-notification-details', Icon.Notifications, hub.smsNotificationDetailsTitle, hub.smsNotificationDetailsSearchDescription, ['sms', 'privacy', 'preview', 'amount', 'shortcuts'], { gate: 'smsReviewAlerts' }),
     ],
-    ANDROID,
+    NATIVE,
   ),
   ...screen('Notifications & Automation', 'onSmsInbox', [
     row('sms-inbox', Icon.MessageSquare, me.transactionInboxTitle, me.transactionInboxDesc, ['sms', 'inbox', 'messages', 'transactions']),

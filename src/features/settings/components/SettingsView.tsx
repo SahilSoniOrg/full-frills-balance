@@ -2,7 +2,7 @@ import { AppConfig } from '@/src/constants';
 import { Stack } from '@/src/design-system';
 import { SettingsLayout } from '@/src/features/settings/components/SettingsLayout';
 import { ListGroup } from '@/src/components/core';
-import { TextInput } from 'react-native';
+import { Platform, TextInput } from 'react-native';
 import { SettingsSearchResults } from '@/src/features/settings/components/SettingsSearchResults';
 import {
   createSettingsSearchCatalog,
@@ -19,6 +19,7 @@ import { useOptionalWorkplace } from '@/src/contexts/WorkplaceContext';
 import { usePostHogFeatureFlag } from '@/src/hooks/usePostHogFeatureFlag';
 import { POSTHOG_FEATURE_FLAGS } from '@/src/services/analytics/featureFlags';
 import { gmailBinding } from '@/src/services/email/gmailConnection';
+import { shortcutSmsIntakeService } from '@/src/services/sms/ShortcutSmsIntakeService';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { useIsFocused } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
@@ -34,6 +35,8 @@ export function SettingsView({ actions }: { actions: SettingsActions }) {
 
   const searchCapabilities = useMemo<SettingsSearchCapabilities>(
     () => ({
+      smsReviewAlerts: Platform.OS === 'android' || shortcutSmsIntakeService.canSetUp,
+      shortcutSmsControl: shortcutSmsIntakeService.canToggleCapture,
       gmailCapture: isGmailCaptureSectionVisible(gmailFeatureEnabled, gmailConnected),
       gmailCaptureConnected: isGmailCaptureConnectedControlsVisible(
         gmailFeatureEnabled,

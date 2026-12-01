@@ -22,16 +22,22 @@ const actions = {
 };
 
 const openGates: SettingsSearchCapabilities = {
+  smsReviewAlerts: true,
+  shortcutSmsControl: false,
   gmailCapture: true,
   gmailCaptureConnected: true,
   gmailCaptureAccountHelp: true,
 };
 const sectionOnlyGates: SettingsSearchCapabilities = {
+  smsReviewAlerts: true,
+  shortcutSmsControl: false,
   gmailCapture: true,
   gmailCaptureConnected: false,
   gmailCaptureAccountHelp: false,
 };
 const closedGates: SettingsSearchCapabilities = {
+  smsReviewAlerts: false,
+  shortcutSmsControl: false,
   gmailCapture: false,
   gmailCaptureConnected: false,
   gmailCaptureAccountHelp: false,
@@ -50,6 +56,7 @@ const IOS_FOCUS_TARGET_IDS = [
   'transaction-capture-review-queue',
   'transaction-capture-inbox',
   'transaction-capture-suggestions',
+  'sms-settings',
   'transaction-capture-gmail',
   'transaction-capture-gmail-background',
   'transaction-capture-gmail-auto',
@@ -80,29 +87,26 @@ const IOS_FOCUS_TARGET_IDS = [
   'play-store',
   'github',
   'report-bug',
+  'sms-review-notifications',
+  'sms-notification-details',
   'sms-inbox',
 ];
 
-const ANDROID_FOCUS_TARGET_IDS = [
-  ...IOS_FOCUS_TARGET_IDS,
-  'sms-settings',
-  'sms-automation-import',
-  'sms-review-notifications',
-  'sms-notification-details',
-];
+const ANDROID_FOCUS_TARGET_IDS = [...IOS_FOCUS_TARGET_IDS, 'sms-automation-import'];
 
 describe('settings search catalog', () => {
   it('enumerates every search focus id with a rendered settings target', () => {
     const originalPlatformOS = Platform.OS;
 
     for (const [platform, expectedFocusIds] of [
-      ['ios', IOS_FOCUS_TARGET_IDS],
+      ['ios', [...IOS_FOCUS_TARGET_IDS, 'shortcut-sms-import']],
       ['android', ANDROID_FOCUS_TARGET_IDS],
     ] as const) {
       Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
-      const catalogFocusIds = createSettingsSearchCatalog(actions, openGates).map(
-        item => item.focusId,
-      );
+      const catalogFocusIds = createSettingsSearchCatalog(actions, {
+        ...openGates,
+        shortcutSmsControl: platform === 'ios',
+      }).map(item => item.focusId);
 
       expect(new Set(catalogFocusIds).size).toBe(expectedFocusIds.length);
       expect(new Set(catalogFocusIds)).toEqual(new Set(expectedFocusIds));

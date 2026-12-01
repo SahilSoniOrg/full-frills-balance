@@ -7,13 +7,13 @@ import {
   ListRow,
   ErrorStateView,
 } from '@/src/components/core';
-import { AppConfig } from '@/src/constants';
 import { Icon } from '@/src/types/domainIcons';
 import { Box, Stack } from '@/src/design-system';
 import { SettingsLayout } from '@/src/features/settings/components/SettingsLayout';
 import { FocusTarget } from '@/src/components/shared/FocusTarget';
 import { SectionLabel } from '@/src/components/shared/SectionLabel';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
+import { AppConfig } from '@/src/constants';
 import { transactionCaptureStrings as strings } from '@/src/constants/copy/domains/transactionCaptureStrings';
 import {
   useTransactionCaptureViewModel,
@@ -22,14 +22,14 @@ import {
 import { withPrivacyScope } from '@/src/contexts/PrivacyScope';
 import { useHourCyclePrefs } from '@/src/hooks/useHourCyclePrefs';
 import { useSmsPrefs } from '@/src/hooks/useSmsPrefs';
+import { useShortcutSmsStatus } from '@/src/hooks/useShortcutSmsStatus';
 import { formatDate } from '@/src/utils/dateFormatting';
 import { GmailCaptureSettingsSection } from '@/src/features/settings/components/GmailCaptureSettingsSection';
 import { useGmailCaptureViewModel } from '@/src/features/settings/hooks/useGmailCaptureViewModel';
 import { isGmailCaptureSectionVisible } from '@/src/features/settings/utils/gmailCaptureVisibility';
 import { shortcutSmsIntakeService } from '@/src/services/sms/ShortcutSmsIntakeService';
-import { alert } from '@/src/services/feedback/alerts';
-import { AppState, Linking, Platform } from 'react-native';
-import { type ReactNode, useEffect, useState } from 'react';
+import { Platform } from 'react-native';
+import type { ReactNode } from 'react';
 
 interface CaptureWorkspaceViewProps {
   onOpenSmsSettings: () => void;
@@ -217,81 +217,6 @@ export function CaptureWorkspaceView({
   );
 }
 
-function ShortcutSmsSetup() {
-  const [firstReceivedAt, setFirstReceivedAt] = useState<number | null | 'loading' | 'unavailable'>(
-    'loading',
-  );
-  const { resolvedHourCycle } = useHourCyclePrefs();
-  const copy = strings.shortcutSms;
-
-  useEffect(() => {
-    let active = true;
-    const refreshStatus = () => {
-      void shortcutSmsIntakeService.getFirstReceivedAt().then(
-        date => {
-          if (active) setFirstReceivedAt(date);
-        },
-        () => {
-          if (active) setFirstReceivedAt('unavailable');
-        },
-      );
-    };
-    refreshStatus();
-    const subscription = AppState.addEventListener('change', state => {
-      if (state === 'active') refreshStatus();
-    });
-    return () => {
-      active = false;
-      subscription.remove();
-    };
-  }, []);
-
-  const openSetupVideo = () => {
-    void Linking.openURL(AppConfig.links.shortcutSmsSetupVideoUrl).catch(() => {
-      alert.show({ message: copy.setupVideoError, type: 'error' });
-    });
-  };
-
-  return (
-    <ListGroup
-      variant="plain"
-      header={copy.title}
-      footer={
-        firstReceivedAt === 'unavailable'
-          ? copy.unavailable
-          : firstReceivedAt === 'loading'
-            ? copy.loading
-            : firstReceivedAt === null
-              ? copy.waiting
-              : copy.firstReceived(
-                  formatDate(firstReceivedAt, { includeTime: true, hourCycle: resolvedHourCycle }),
-                )
-      }
-    >
-      <ListRow
-        icon={Icon.PlaySquare}
-        title={copy.setupVideoTitle}
-        subtitle={copy.setupVideoSubtitle}
-        accessibilityRole="link"
-        onPress={openSetupVideo}
-      />
-      <Stack gap="sm" padding="md">
-        {copy.steps.map((step, index) => (
-          <AppText key={step} variant="bodySmall" color="secondary">
-            {`${index + 1}. ${step}`}
-          </AppText>
-        ))}
-        <AppText variant="bodySmall" color="secondary">
-          {copy.privacy}
-        </AppText>
-        <AppText variant="bodySmall" color="secondary">
-          {copy.replayHint}
-        </AppText>
-      </Stack>
-    </ListGroup>
-  );
-}
-
 function ConnectedSourcesSection({
   onOpenSmsSettings,
   gmailSection,
@@ -309,13 +234,17 @@ function ConnectedSourcesSection({
       <Box paddingHorizontal="md">
         <SectionLabel label={strings.sourcesHeader} marginTop="none" />
       </Box>
-      {showSms ? (
+      {showSms || showShortcutSms ? (
         <ListGroup variant="plain">
           <ListRow
             focusId="sms-settings"
             icon={Icon.MessageSquare}
             title={strings.smsTitle}
-            subtitle={strings.smsDescription}
+            subtitle={
+              showShortcutSms
+                ? AppConfig.strings.settings.personalization.shortcutSmsSettingsDesc
+                : strings.smsDescription
+            }
             onPress={onOpenSmsSettings}
             testID="settings-sms-settings"
             wrap
@@ -323,7 +252,6 @@ function ConnectedSourcesSection({
         </ListGroup>
       ) : null}
       {showGmail ? gmailSection : null}
-      {showShortcutSms ? <ShortcutSmsSetup /> : null}
     </Stack>
   );
 }
@@ -349,9 +277,11 @@ function CaptureWorkspaceScreen() {
 
 function NativeCaptureWorkspaceView({ capture }: { capture: TransactionCaptureViewModel }) {
   const smsPrefs = useSmsPrefs();
+  const shortcutSms = useShortcutSmsStatus();
   const gmail = useGmailCaptureViewModel();
   const hasAutomaticCaptureSource =
     (Platform.OS === 'android' && smsPrefs.isAutomaticSmsImportEnabled) ||
+    shortcutSms.isImportActive ||
     (gmail.featureEnabled && gmail.connected && gmail.automaticCaptureEnabled);
 
   return (
@@ -366,7 +296,11 @@ function NativeCaptureWorkspaceView({ capture }: { capture: TransactionCaptureVi
       }
       gmailSettingsEnabled={gmail.featureEnabled}
       hasAutomaticCaptureSource={hasAutomaticCaptureSource}
-      captureSourceLoading={gmail.featureEnabled && !hasAutomaticCaptureSource && gmail.loading}
+      captureSourceLoading={
+        !hasAutomaticCaptureSource &&
+        ((gmail.featureEnabled && gmail.loading) ||
+          (shortcutSmsIntakeService.canSetUp && shortcutSms.status === 'loading'))
+      }
     />
   );
 }

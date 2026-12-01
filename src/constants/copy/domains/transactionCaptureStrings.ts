@@ -278,22 +278,27 @@ export const transactionCaptureStrings = {
   smsDescription: 'Manage SMS access, automatic import, and review alerts on this device.',
   shortcutSms: {
     title: 'Bank texts via Shortcuts',
+    captureToggleTitle: 'Import from Shortcuts',
+    captureToggleDescription:
+      'Pause new captures and hold queued texts until you turn import back on.',
+    capturePaused: 'Import from Shortcuts is paused.',
+    captureUpdateError: 'Could not update Shortcuts import',
     loading: 'Checking setup status…',
     unavailable: 'Couldn’t check Shortcuts status.',
-    waiting: 'Waiting for first alert.',
-    firstReceived: (date: string) => `First alert received ${date}.`,
+    waiting: 'Waiting for first message.',
+    firstReceived: (date: string) => `First message received ${date}.`,
     setupVideoTitle: 'Watch the setup video',
     setupVideoSubtitle: 'Opens YouTube',
     setupVideoError: 'Couldn’t open the setup video.',
     steps: [
-      'In Shortcuts, create a Message automation. Under Message Contains, enter a phrase from a real bank alert. Sender is optional.',
+      'In Shortcuts, create a Message automation. Choose which messages to forward using Sender or Message Contains.',
       'Add Capture bank alert. For Message, pick the incoming message’s Content on iOS 27 or Shortcut Input on earlier versions. If offered, pass the Sender and set Received at to the message’s original receipt time.',
       'Choose Run Immediately, or turn off Confirm Before Run. Turn on Allow Running When Locked if shown. After your next bank text, open the Transaction inbox to check it.',
     ],
     privacy:
-      'Matching texts are checked on this device. Bank alerts go to review. To stop receiving them, turn the automation off in Shortcuts.',
+      'The app checks forwarded texts on this device. Eligible transactions can post automatically when automatic capture is enabled for this Workplace. To pause import, turn off Import from Shortcuts.',
     replayHint:
-      'Replaying a text without its original receipt time can create another review item. Check the Transaction inbox and your books before importing it.',
+      'Replaying a text without its original receipt time can create a duplicate entry. Check your books and the Transaction inbox before running it again.',
   },
   captureUnavailable: 'Automatic capture is available in the mobile app.',
   loading: 'Loading capture settings and review…',
@@ -304,11 +309,11 @@ export const transactionCaptureStrings = {
   captureSourceRequiredAndroid:
     'Enable automatic SMS import under Message sources to use automatic capture for this workplace. If Gmail capture is available, you can enable that instead.',
   captureSourceRequired:
-    'Connect Gmail and enable Gmail capture under Message sources to use automatic capture for this workplace, or set up Bank texts via Shortcuts.',
+    'Enable Gmail capture or set up Bank texts via Shortcuts and enable Import from Shortcuts in SMS settings.',
   captureSourceRequiredAndroidWithoutGmail:
     'Enable automatic SMS import under Message sources to use automatic capture for this workplace.',
   captureSourceUnavailableWithoutGmail:
-    'Set up Bank texts via Shortcuts under Message sources to capture bank alerts for this workplace.',
+    'Set up Bank texts via Shortcuts and enable Import from Shortcuts in SMS settings. After the first text arrives, you can turn on automatic capture for this Workplace.',
   noAutomaticSourceEnabled: 'No message source is enabled for automatic capture.',
   retry: 'Try again',
   inboxChannelSpoken: 'Spoken',

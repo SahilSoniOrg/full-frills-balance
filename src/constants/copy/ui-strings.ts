@@ -689,13 +689,28 @@ export const UI_STRINGS = {
       yourName: 'Your Name',
       yourNameDesc: 'Used for personalized greetings',
       smsAutomationHeader: 'SMS source',
+      smsAutomationFooter:
+        'Device SMS listening is separate from this Workplace’s automatic capture setting.',
       smsSettingsTitle: 'SMS settings',
       smsSettingsDesc: 'Manage message listening, review alerts, and inbox access on this device.',
       smsManagementHeader: 'Transaction review',
       smsImportTitle: 'Automatic SMS import',
+      smsImportDesc:
+        'Scan transaction messages on this device at app start and when each SMS arrives.',
+      smsImportOn: 'On',
+      smsImportOff: 'Off',
       smsReviewNotificationsTitle: 'Transaction review notifications',
       smsReviewNotificationsDesc:
         'Notify you when a new transaction SMS needs review. Message details stay hidden unless you enable detailed previews.',
+      shortcutSmsSettingsDesc: 'Set up Shortcuts and manage review alerts for bank texts.',
+      smsReviewSettingsSearchDescription: 'Manage review alerts for captured bank texts.',
+      shortcutSmsReviewNotificationsDesc:
+        'Get review alerts when you open or return to the app and it processes bank texts saved by Shortcuts.',
+      shortcutSmsBackgroundReviewNotificationsDesc:
+        'Get notified when a transaction text from Shortcuts needs review, even while the app is in the background.',
+      smsReviewAlertsHeader: 'Review alerts',
+      smsNotificationDetailsDesc:
+        'Show amounts and transaction details in alerts. Privacy Mode and app lock hide details.',
       transactionInboxTitle: 'Transaction inbox',
       transactionInboxDesc: 'Review pending, processed, duplicate, and failed transaction imports',
       forecastTitle: 'How Far Ahead to Look',
@@ -749,6 +764,9 @@ export const UI_STRINGS = {
       notificationsBlockedTitle: 'Notifications are blocked',
       notificationsBlockedMessage:
         'Allow notifications and the SMS to review channel in system settings.',
+      iosNotificationsBlockedMessage: 'Allow notifications in iOS Settings.',
+      allowNotifications: 'Allow notifications',
+      blocked: 'Blocked',
       updateAlertsErrorTitle: 'Could not update SMS alerts',
       updateAlertsErrorMessage: 'Try again after reopening the app.',
     },

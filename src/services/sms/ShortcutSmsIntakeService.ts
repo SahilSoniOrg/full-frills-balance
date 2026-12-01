@@ -31,10 +31,6 @@ class ShortcutSmsIntakeService {
     return this.canSetUp && typeof queue?.finishImportRequest === 'function';
   }
 
-  async getFirstReceivedAt(): Promise<number | null> {
-    return (await this.getStatus())?.firstReceivedAt ?? null;
-  }
-
   async getStatus() {
     return queue?.getStatus();
   }

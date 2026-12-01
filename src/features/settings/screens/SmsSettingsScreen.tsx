@@ -8,7 +8,7 @@ import { smsReviewNotificationService } from '@/src/services/sms/SmsReviewNotifi
 import { alert, confirm } from '@/src/services/feedback/alerts';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Linking } from 'react-native';
+import { AppState, Linking, Platform } from 'react-native';
 
 export default function SmsSettingsScreen() {
   const smsAlerts = AppConfig.strings.settings.smsAlerts;
@@ -99,7 +99,10 @@ export default function SmsSettingsScreen() {
         if (!allowed) {
           confirm.show({
             title: smsAlerts.notificationsBlockedTitle,
-            message: smsAlerts.notificationsBlockedMessage,
+            message:
+              Platform.OS === 'ios'
+                ? smsAlerts.iosNotificationsBlockedMessage
+                : smsAlerts.notificationsBlockedMessage,
             confirmText: smsAlerts.openSettings,
             cancelText: smsAlerts.cancel,
             onConfirm: () => void Linking.openSettings(),
@@ -122,7 +125,7 @@ export default function SmsSettingsScreen() {
       isAutomaticSmsImportEnabled={isAutomaticSmsImportEnabled}
       areSmsReviewNotificationsEnabled={areSmsReviewNotificationsEnabled}
       showSmsNotificationDetails={showSmsNotificationDetails}
-      notificationsBlocked={notificationsBlocked}
+      notificationsBlocked={areSmsReviewNotificationsEnabled && notificationsBlocked}
       onToggleSmsNotificationDetails={setShowSmsNotificationDetails}
       onToggleSmsImport={setAutomaticSmsImportEnabled}
       onToggleSmsReviewNotifications={setSmsReviewNotificationsEnabledHandler}
