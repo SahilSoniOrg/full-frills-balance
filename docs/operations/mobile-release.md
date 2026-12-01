@@ -49,13 +49,29 @@ bun run release --ios --android --local
 
 You can select either native platform and include `--web` in the same release. Local builds need the platform toolchains listed below. Export any required EAS variables with Secret visibility in your shell before starting a local build. [Expo local build requirements](https://docs.expo.dev/build-reference/local-builds/#limitations)
 
+Before a local iOS build, the coordinator checks the macOS user keychain search list for temporary EAS entries. It removes entries whose files are missing. If it lists entries whose files still exist, type `remove` only after any other EAS iOS builds have stopped. The coordinator only changes the search list. It keeps the keychain files and the default keychain.
+
 Select at least one of `--ios`, `--android`, and `--web`. The command checks version mirrors and CLI sign-in, then prepares the selected targets in parallel. Once all are ready, type `publish` to start the uploads and deployment. A publish can partially succeed if another target fails.
 
-- Mobile uses the EAS `production` build and submit profiles. EAS Submit takes a build ID for cloud builds or an archive path for local builds.
+- Mobile uses the EAS `production` build profile. EAS Submit is the default and takes a build ID for cloud builds or an archive path for local builds.
 - iOS uploads to App Store Connect. Apple processing and App Store review remain separate steps.
 - Android uploads to the configured Play **internal** track. Promote it to production in Play Console when ready.
 - Web builds and deploys from a Git worktree pinned to the release commit. The coordinator keeps the worktree until the release is complete. The Vercel project is not connected to Git, so Git pushes do not deploy the site.
 - Mobile requires EAS CLI and EAS sign-in. Web uses the repo-pinned Vercel CLI installed by `bun install`. Sign in with `bun run vercel login` and link the checkout with `bun run vercel link`.
+
+#### Upload directly from your machine
+
+Add `--submit direct` to upload local native archives to the stores after you type `publish`.
+
+```bash
+bun run release --ios --local --submit direct
+bun run release --android --local --submit direct
+bun run release:local:all --submit direct
+```
+
+- iOS uses Xcode's `altool`. Set `ASC_API_KEY_ID` and `ASC_API_ISSUER_ID`, and point `ASC_API_KEY_PATH` to the `AuthKey_<id>.p8` file.
+- Android uses the Play Developer API. Set `PLAY_SERVICE_ACCOUNT_KEY_PATH` to a JSON key with access to the app, or put the key in the gitignored `google-services.json` at the repo root.
+- The coordinator checks for local upload credentials before building. Apple and Google still process the uploads on their own schedules. The Android upload targets the Play internal track.
 
 #### Resume a release
 
@@ -73,7 +89,9 @@ Check out the pinned commit to retry a failed or interrupted local build or to r
 
 A failed or interrupted cloud build blocks resume. Check its outcome in the EAS dashboard before starting another paid build.
 
-Type `publish` to confirm the remaining targets. A target in `publishing` has an uncertain remote outcome. Check EAS Submit and the destination store for mobile, or the Vercel project for web. After you verify publication, record it with `bun run release:resume <id> --reconcile ios=published`. If you verify that publication did not happen and is safe to retry, use `--reconcile ios=prepared`. Substitute `android` or `web` as needed.
+Resume uses the saved submission mode. Run `bun run release:resume <id> --submit direct` to switch a prepared local release to direct upload.
+
+Type `publish` to confirm the remaining targets. A target in `publishing` has an uncertain remote outcome. Check the destination store and, if you used EAS Submit, the original submission there. For web, check the Vercel project. After you verify publication, record it with `bun run release:resume <id> --reconcile ios=published`. Use `--reconcile ios=prepared` only after verifying it's safe to retry. If an EAS submission is still queued or running, resolve it before retrying with direct upload. Substitute `android` or `web` as needed.
 
 If a killed release leaves a lock, confirm the previous process and its CLI children have stopped. Remove only the empty lock directory identified by the error, then retry.
 

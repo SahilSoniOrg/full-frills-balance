@@ -1,4 +1,4 @@
-import { createHash, createSign } from 'node:crypto';
+import { createHash, createPrivateKey, createSign } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import {
   createReadStream,
@@ -11,10 +11,11 @@ import {
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
+import { parseArgs } from 'node:util';
 
 const MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 
-function run(command, args, options = {}) {
+function run(command, args, { includeStderr = false, ...options } = {}) {
   const result = spawnSync(command, args, {
     encoding: 'utf8',
     maxBuffer: MAX_BUFFER_BYTES,
@@ -36,7 +37,7 @@ function run(command, args, options = {}) {
     );
   }
 
-  return result.stdout ?? '';
+  return includeStderr ? [result.stdout, result.stderr].filter(Boolean).join('\n') : (result.stdout ?? '');
 }
 
 function base64Url(value) {
@@ -71,7 +72,7 @@ function findApiKeyPath(keyId) {
     join(homedir(), '.appstoreconnect', 'private_keys', filename),
   ].filter(Boolean);
 
-  const keyPath = candidates.map(resolve).find(existsSync);
+  const keyPath = candidates.map(candidate => resolve(candidate)).find(existsSync);
   if (!keyPath) {
     throw new Error(
       `Could not find ${filename}. Set ASC_API_KEY_PATH or API_PRIVATE_KEYS_DIR to its directory.`,
@@ -151,10 +152,41 @@ async function confirmBuildNumber(buildNumber) {
   }
 }
 
-async function main() {
+function loadSubmitCredentials() {
   if (process.platform !== 'darwin') {
     throw new Error('Direct iOS upload requires macOS and Xcode.');
   }
+
+  const apiKeyId = process.env.ASC_API_KEY_ID;
+  const apiIssuerId = process.env.ASC_API_ISSUER_ID;
+  if (!apiKeyId || !apiIssuerId) {
+    throw new Error('Set ASC_API_KEY_ID and ASC_API_ISSUER_ID for direct Apple upload.');
+  }
+  const apiKeyPath = findApiKeyPath(apiKeyId);
+  const apiPrivateKey = createPrivateKey(readFileSync(apiKeyPath));
+
+  const altoolHelp = run('xcrun', ['altool', '--help'], { includeStderr: true });
+  const requiredOptions = ['--validate-app', '--upload-package', '--api-key', '--api-issuer'];
+  const missingOptions = requiredOptions.filter((option) => !altoolHelp.includes(option));
+  if (missingOptions.length > 0) {
+    throw new Error(
+      `Installed altool does not support ${missingOptions.join(', ')}. Update Xcode or use Transporter.`,
+    );
+  }
+
+  return { apiKeyId, apiIssuerId, apiKeyPath, apiPrivateKey };
+}
+
+async function main() {
+  const { values } = parseArgs({
+    options: {
+      check: { type: 'boolean' },
+      confirmed: { type: 'boolean' },
+      'config-dir': { type: 'string', default: process.cwd() },
+    },
+  });
+  const { apiKeyId, apiIssuerId, apiKeyPath, apiPrivateKey } = loadSubmitCredentials();
+  if (values.check) return;
 
   const ipaArgument = process.env.IOS_IPA_PATH;
   if (!ipaArgument) {
@@ -163,15 +195,12 @@ async function main() {
   const ipaPath = resolve(ipaArgument);
   if (!existsSync(ipaPath)) throw new Error(`IPA not found: ${ipaPath}`);
 
-  const apiKeyId = process.env.ASC_API_KEY_ID;
-  const apiIssuerId = process.env.ASC_API_ISSUER_ID;
-  if (!apiKeyId || !apiIssuerId) {
-    throw new Error('Set ASC_API_KEY_ID and ASC_API_ISSUER_ID for direct Apple upload.');
-  }
-
   const buildReceiptPath = `${ipaPath}.sha256`;
   const expectedHash = process.env.IOS_IPA_SHA256 ??
     (existsSync(buildReceiptPath) ? readFileSync(buildReceiptPath, 'utf8').trim().split(/\s+/)[0] : '');
+  if (values.confirmed && !process.env.IOS_IPA_SHA256) {
+    throw new Error('--confirmed requires the SHA-256 of the confirmed IPA in IOS_IPA_SHA256.');
+  }
   if (!/^[a-f0-9]{64}$/i.test(expectedHash)) {
     throw new Error(
       `No valid SHA-256 receipt for ${ipaPath}. Build it with bun run ios:build:local, or set IOS_IPA_SHA256 explicitly.`,
@@ -185,31 +214,21 @@ async function main() {
   );
   if (!infoPlistEntry) throw new Error(`IPA has no top-level app Info.plist: ${ipaPath}`);
 
-  const appVariants = JSON.parse(readFileSync('app-variants.json', 'utf8'));
+  const configDir = values['config-dir'];
+  const appVariants = JSON.parse(readFileSync(join(configDir, 'app-variants.json'), 'utf8'));
   const expectedBundleId = appVariants.production?.iosBundleIdentifier;
   if (!expectedBundleId) {
     throw new Error('Missing appVariants.production.iosBundleIdentifier in app-variants.json.');
   }
 
-  const easConfig = JSON.parse(readFileSync('eas.json', 'utf8'));
+  const easConfig = JSON.parse(readFileSync(join(configDir, 'eas.json'), 'utf8'));
   const appleAppId = String(easConfig.submit?.production?.ios?.ascAppId ?? '');
   if (!/^\d+$/.test(appleAppId)) {
     throw new Error('Missing numeric submit.production.ios.ascAppId in eas.json.');
   }
 
-  const apiKeyPath = findApiKeyPath(apiKeyId);
-  const apiPrivateKey = readFileSync(apiKeyPath, 'utf8');
   const jwt = createAppStoreConnectJwt(apiPrivateKey, apiKeyId, apiIssuerId);
   const appStoreRecord = await verifyAppStoreRecord(appleAppId, expectedBundleId, jwt);
-
-  const altoolHelp = run('xcrun', ['altool', '--help']);
-  const requiredOptions = ['--validate-app', '--upload-package', '--api-key', '--api-issuer'];
-  const missingOptions = requiredOptions.filter((option) => !altoolHelp.includes(option));
-  if (missingOptions.length > 0) {
-    throw new Error(
-      `Installed altool does not support ${missingOptions.join(', ')}. Update Xcode or use Transporter.`,
-    );
-  }
 
   const tempDir = mkdtempSync(join(tmpdir(), 'full-frills-ios-submit-'));
   try {
@@ -240,7 +259,7 @@ async function main() {
     console.log(`App: ${appStoreRecord.name} (${appleAppId})`);
     console.log(`Bundle ID: ${bundleId}`);
     console.log(`Version: ${version} (${buildNumber})`);
-    await confirmBuildNumber(buildNumber);
+    if (!values.confirmed) await confirmBuildNumber(buildNumber);
 
     const authArgs = ['--api-key', apiKeyId, '--api-issuer', apiIssuerId];
     if (process.env.ASC_PROVIDER_PUBLIC_ID) {

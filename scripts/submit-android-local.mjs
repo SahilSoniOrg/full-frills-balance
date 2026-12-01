@@ -2,6 +2,7 @@ import { createSign } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 const projectRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const API = 'https://androidpublisher.googleapis.com/androidpublisher/v3/applications';
@@ -79,22 +80,41 @@ async function uploadBundle(token, url, bundle) {
   return response.json();
 }
 
-const keyPath = resolve(
-  projectRoot,
-  process.env.PLAY_SERVICE_ACCOUNT_KEY_PATH ?? 'google-services.json',
-);
-const aabPath = resolve(projectRoot, process.env.ANDROID_AAB_PATH ?? 'build-android.aab');
-if (!existsSync(keyPath)) {
-  fail(
-    `No Play service account key at ${keyPath}. Set PLAY_SERVICE_ACCOUNT_KEY_PATH, or submit through EAS with \`bun run android:publish\`.`,
+function loadServiceAccount() {
+  const keyPath = resolve(
+    projectRoot,
+    process.env.PLAY_SERVICE_ACCOUNT_KEY_PATH ?? 'google-services.json',
   );
+  let serviceAccount;
+  try {
+    serviceAccount = readJson(keyPath);
+  } catch {
+    fail(
+      `Could not read the Play service account JSON at ${keyPath}. Set PLAY_SERVICE_ACCOUNT_KEY_PATH.`,
+    );
+  }
+  if (!serviceAccount?.client_email || !serviceAccount.private_key || !serviceAccount.token_uri) {
+    fail(`Expected a Play service account key at ${keyPath}. Set PLAY_SERVICE_ACCOUNT_KEY_PATH.`);
+  }
+  return serviceAccount;
 }
+
+const { values } = parseArgs({
+  options: {
+    check: { type: 'boolean' },
+    'config-dir': { type: 'string', default: projectRoot },
+  },
+});
+const serviceAccount = loadServiceAccount();
+if (values.check) process.exit(0);
+
+const aabPath = resolve(projectRoot, process.env.ANDROID_AAB_PATH ?? 'build-android.aab');
 if (!existsSync(aabPath)) fail(`No app bundle at ${aabPath}. Set ANDROID_AAB_PATH.`);
 
-const packageName = readJson(join(projectRoot, 'app-variants.json')).production
+const configDir = values['config-dir'];
+const packageName = readJson(join(configDir, 'app-variants.json')).production
   .androidApplicationId;
-const track = readJson(join(projectRoot, 'eas.json')).submit.production.android.track;
-const serviceAccount = readJson(keyPath);
+const track = readJson(join(configDir, 'eas.json')).submit.production.android.track;
 
 const token = await accessToken(serviceAccount);
 const { id: editId } = await play(token, 'POST', `${API}/${packageName}/edits`);

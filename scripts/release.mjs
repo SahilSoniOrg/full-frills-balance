@@ -3,10 +3,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   createReadStream,
   existsSync,
+  lstatSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmdirSync,
   statSync,
@@ -21,6 +23,10 @@ import { parseArgs } from 'node:util';
 
 const projectRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const vercelCli = join(projectRoot, 'node_modules', '.bin', 'vercel');
+const directSubmitScript = {
+  ios: join(projectRoot, 'scripts', 'submit-ios-local.mjs'),
+  android: join(projectRoot, 'scripts', 'submit-android-local.mjs'),
+};
 const platforms = ['ios', 'android', 'web'];
 const legacyVersion = '1.0.1';
 const legacyId = `legacy-${legacyVersion}`;
@@ -36,7 +42,7 @@ const phase = {
 const commitPattern = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const USAGE = {
-  start: `Usage: bun run release [--ios] [--android] [--web] [--local]
+  start: `Usage: bun run release [--ios] [--android] [--web] [--local] [--submit eas|direct]
 
 Select at least one production target. Builds are prepared before any target is published.
 
@@ -45,10 +51,12 @@ Options:
   --android   Build and submit the production Android app
   --web       Build and deploy the production web app through Vercel
   --local     Build the selected native apps on this machine using EAS CLI
+  --submit    Use EAS Submit (default) or upload locally built archives directly
   -h, --help  Show this help`,
-  resume: `Usage: bun run release:resume [id] [--reconcile <platform>=<outcome>]...
+  resume: `Usage: bun run release:resume [id] [--submit eas|direct] [--reconcile <platform>=<outcome>]...
 
 Omit the ID when exactly one release is unfinished.
+Use --submit direct to upload local native archives without EAS Submit.
 For an uncertain publish, verify the remote result before reconciling.
 Use "published" if it completed, or "prepared" if it is safe to retry.`,
   status: `Usage: bun run release:status [id]
@@ -59,10 +67,19 @@ Show local release checkpoints as JSON.`,
 Verify the existing production 1.0.1 builds and save a local checkpoint.`,
 };
 
+function validateSubmitMode(submitMode, buildMode) {
+  if (submitMode !== undefined && !['eas', 'direct'].includes(submitMode)) {
+    throw new Error('Use --submit eas or --submit direct.');
+  }
+  if (submitMode === 'direct' && buildMode !== 'local') {
+    throw new Error('--submit direct requires a local native build.');
+  }
+}
+
 function parseSelection(argv) {
   const seenOptions = new Set();
   for (const argument of argv) {
-    const match = /^--(ios|android|web|local)(?:=|$)/.exec(argument);
+    const match = /^--(ios|android|web|local|submit)(?:=|$)/.exec(argument);
     if (!match) continue;
     if (seenOptions.has(match[1])) {
       throw new Error(`Option "--${match[1]}" may only be provided once.`);
@@ -77,6 +94,7 @@ function parseSelection(argv) {
       android: { type: 'boolean' },
       web: { type: 'boolean' },
       local: { type: 'boolean' },
+      submit: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
     allowPositionals: false,
@@ -95,7 +113,9 @@ function parseSelection(argv) {
     throw new Error('--local requires --ios or --android.');
   }
 
-  return { help: false, platforms: selectedPlatforms, buildMode: values.local ? 'local' : 'cloud' };
+  const buildMode = values.local ? 'local' : 'cloud';
+  validateSubmitMode(values.submit, buildMode);
+  return { help: false, platforms: selectedPlatforms, buildMode, submitMode: values.submit };
 }
 
 function runSync(command, args, options = {}) {
@@ -165,6 +185,93 @@ function requireTerminal() {
   }
 }
 
+async function confirmWithWord(prompt, word) {
+  const terminal = createInterface({ input: process.stdin, output: process.stdout });
+  const closed = new AbortController();
+  terminal.once('close', () => closed.abort());
+  try {
+    const answer = await terminal.question(prompt, { signal: closed.signal });
+    return answer.trim().toLowerCase() === word;
+  } catch (error) {
+    if (closed.signal.aborted) return false;
+    throw error;
+  } finally {
+    terminal.close();
+  }
+}
+
+function readUserKeychains(command) {
+  return runSync('/usr/bin/security', [command, '-d', 'user'])
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map(line => {
+      const match = /^\s*"([^"]+)"\s*$/.exec(line);
+      if (!match) throw new Error('Could not read the macOS user keychain list.');
+      return match[1];
+    });
+}
+
+async function prepareIosKeychainSearchList() {
+  if (process.platform !== 'darwin') return;
+
+  const searchList = readUserKeychains('list-keychains');
+  const tempRoot = realpathSync(tmpdir());
+  const temporary = searchList.filter(entry => {
+    const match = /^eas-build-(.+)\.keychain(?:-db)?$/.exec(basename(entry));
+    return (
+      match &&
+      uuidPattern.test(match[1]) &&
+      existsSync(dirname(entry)) &&
+      realpathSync(dirname(entry)) === tempRoot
+    );
+  });
+  if (temporary.length === 0) return;
+
+  const [defaultKeychain] = readUserKeychains('default-keychain');
+  if (!defaultKeychain) throw new Error('Could not identify the default macOS keychain.');
+  const defaultName = basename(defaultKeychain).replace(/-db$/, '');
+  const remove = new Set();
+  const existing = [];
+  for (const entry of temporary) {
+    const keychainFile = entry.replace(/-db$/, '');
+    if (basename(keychainFile) === defaultName) continue;
+    const hasFile = [keychainFile, `${keychainFile}-db`].some(
+      path => lstatSync(path, { throwIfNoEntry: false }),
+    );
+    if (hasFile) existing.push(entry);
+    else remove.add(entry);
+  }
+
+  if (existing.length > 0) {
+    console.log('Temporary EAS keychains are still in your macOS user keychain search list.');
+    for (const entry of existing) console.log(`  ${entry}`);
+    const confirmed = await confirmWithWord(
+      'If no other EAS iOS builds are running, type "remove" to unlink these entries. Press Enter to keep them: ',
+      'remove',
+    );
+    if (confirmed) {
+      for (const entry of existing) remove.add(entry);
+    }
+  }
+
+  if (remove.size === 0) return;
+  const remaining = searchList.filter(entry => !remove.has(entry));
+  if (remaining.length === 0) {
+    console.warn('Kept the macOS keychain search list because removal would leave it empty.');
+    return;
+  }
+  if (
+    JSON.stringify(readUserKeychains('list-keychains')) !== JSON.stringify(searchList) ||
+    readUserKeychains('default-keychain')[0] !== defaultKeychain
+  ) {
+    console.warn('The macOS keychain list changed during preflight. Kept the current list.');
+    return;
+  }
+  runSync('/usr/bin/security', ['list-keychains', '-d', 'user', '-s', ...remaining]);
+  console.log(`Removed ${remove.size} temporary EAS entries from the macOS keychain search list.`);
+}
+
 function requireCleanHead() {
   const gitHead = runSync('git', ['rev-parse', '--verify', 'HEAD']).trim();
   if (!gitHead) throw new Error('This release requires a committed Git checkout.');
@@ -187,8 +294,8 @@ function versionAtCommit(gitHead) {
   return version;
 }
 
-function checkServices(selectedPlatforms, needsVercelLink) {
-  if (selectedPlatforms.some(platform => platform !== 'web')) {
+function checkServices(selectedPlatforms, needsVercelLink, needsEas) {
+  if (needsEas) {
     ensureCli('eas');
     ensureAuthenticated('eas');
   }
@@ -275,6 +382,8 @@ function readRelease(directory, id) {
   if (
     release?.schemaVersion !== 1 ||
     (release.buildMode !== undefined && !['local', 'cloud'].includes(release.buildMode)) ||
+    (release.submitMode !== undefined && !['eas', 'direct'].includes(release.submitMode)) ||
+    (release.submitMode === 'direct' && release.buildMode !== 'local') ||
     release.id !== id ||
     !commitPattern.test(release.gitHead) ||
     typeof release.version !== 'string' ||
@@ -348,13 +457,20 @@ function updateTarget(path, release, platform, state) {
   release.targets = targets;
 }
 
-function newRelease(id, version, gitHead, selectedPlatforms, buildMode = 'cloud') {
+function newRelease(
+  id,
+  version,
+  gitHead,
+  selectedPlatforms,
+  { buildMode = 'cloud', submitMode = 'eas' } = {},
+) {
   return {
     schemaVersion: 1,
     id,
     version,
     gitHead,
     buildMode,
+    submitMode,
     targets: Object.fromEntries(
       selectedPlatforms.map(platform => [platform, { phase: phase.pending }]),
     ),
@@ -605,23 +721,24 @@ async function confirmPublish(release, selectedPlatforms) {
   console.log(`Ready to publish version ${release.version} at ${release.gitHead}.`);
   for (const platform of selectedPlatforms) {
     const source = mobileArtifactLabel(release.targets[platform]);
-    console.log(`${platform}: ${destinations[platform]}${source ? ` (${source})` : ''}`);
+    const method = release.submitMode === 'direct' && platform !== 'web' ? ' directly' : '';
+    console.log(`${platform}: ${destinations[platform]}${method}${source ? ` (${source})` : ''}`);
   }
 
-  const terminal = createInterface({ input: process.stdin, output: process.stdout });
-  const closed = new AbortController();
-  terminal.once('close', () => closed.abort());
-  try {
-    const answer = await terminal.question('Type "publish" to submit these targets: ', {
-      signal: closed.signal,
-    });
-    return answer.trim().toLowerCase() === 'publish';
-  } catch (error) {
-    if (closed.signal.aborted) return false;
-    throw error;
-  } finally {
-    terminal.close();
+  return confirmWithWord('Type "publish" to submit these targets: ', 'publish');
+}
+
+function submitDirect(platform, target, configDir) {
+  const args = [directSubmitScript[platform], '--config-dir', configDir];
+  const env = { ...process.env };
+  if (platform === 'ios') {
+    args.push('--confirmed');
+    env.IOS_IPA_PATH = target.archivePath;
+    env.IOS_IPA_SHA256 = target.sha256;
+  } else {
+    env.ANDROID_AAB_PATH = target.archivePath;
   }
+  return runAsync(process.execPath, args, { env });
 }
 
 async function publishTarget(path, release, platform, cwd) {
@@ -630,6 +747,8 @@ async function publishTarget(path, release, platform, cwd) {
   try {
     if (platform === 'web') {
       await runAsync(vercelCli, ['deploy', '--prebuilt', '--prod', '--yes'], { cwd });
+    } else if (release.submitMode === 'direct') {
+      await submitDirect(platform, target, cwd);
     } else {
       await runAsync(
         'eas',
@@ -713,8 +832,9 @@ function cleanupWorkspaces(path) {
   }
 }
 
-async function continueRelease(path, release, reconciliation) {
-  reconcilePublish(path, release, reconciliation);
+async function continueRelease(path, release, { reconcile, submit } = {}) {
+  validateSubmitMode(submit, release.buildMode);
+  reconcilePublish(path, release, reconcile);
   if (isComplete(release)) {
     console.log(`Release ${release.id} is complete.`);
     cleanupWorkspaces(path);
@@ -730,7 +850,11 @@ async function continueRelease(path, release, reconciliation) {
     for (const platform of remaining) {
       const { phase: currentPhase, lastError } = release.targets[platform];
       if (currentPhase === phase.publishing) {
-        const service = platform === 'web' ? 'Vercel' : 'EAS Submit and the destination store';
+        const service = platform === 'web'
+          ? 'Vercel'
+          : release.submitMode === 'direct'
+            ? 'the destination store'
+            : 'EAS Submit and the destination store';
         throw new Error(
           `${platform} publish outcome requires verification in ${service}. Run ${resumeCommand} --reconcile ${platform}=published after confirming completion, or use ${platform}=prepared after confirming it is safe to retry.`,
         );
@@ -750,6 +874,9 @@ async function continueRelease(path, release, reconciliation) {
     if (versionAtCommit(release.gitHead) !== release.version) {
       throw new Error(`Version at ${release.gitHead} does not match the release checkpoint.`);
     }
+    const mobile = remaining.filter(platform => platform !== 'web');
+    const submitMode = submit ?? release.submitMode ?? 'eas';
+    const direct = submitMode === 'direct';
     const prepare = remaining.filter(platform => needsPreparation(release, platform));
     if (prepare.some(platform => platform !== 'web') && requireCleanHead() !== release.gitHead) {
       throw new Error(
@@ -760,14 +887,27 @@ async function continueRelease(path, release, reconciliation) {
     checkServices(
       remaining,
       prepare.includes('web') && !existsSync(join(webWorkspace, '.vercel', 'project.json')),
+      direct ? prepare.some(platform => platform !== 'web') : mobile.length > 0,
     );
+    if (direct) {
+      for (const platform of mobile) {
+        runSync(process.execPath, [directSubmitScript[platform], '--check']);
+      }
+    }
+    if (submitMode !== release.submitMode) {
+      writeCheckpoint(path, { ...release, submitMode });
+      release.submitMode = submitMode;
+    }
+    if (release.buildMode === 'local' && prepare.includes('ios')) {
+      await prepareIosKeychainSearchList();
+    }
     console.log(`Release ${release.id} for ${release.version} at ${release.gitHead}.`);
     const prepared = await runTargets(prepare, 'preparation', platform =>
       prepareTarget(path, release, platform),
     );
     if (!prepared) throw new Error('Finish preparing every target before publishing.');
     if (remaining.includes('web')) ensurePinnedWorkspace(webWorkspace, release.gitHead);
-    const submitWorkspace = remaining.some(platform => platform !== 'web')
+    const easSubmitWorkspace = !direct && mobile.length > 0
       ? await prepareSubmitWorkspace(releaseWorkspace(path, 'submit'), release.gitHead)
       : undefined;
     if (!(await confirmPublish(release, remaining))) {
@@ -778,7 +918,7 @@ async function continueRelease(path, release, reconciliation) {
       throw new Error('The prepared Vercel output is missing. Resume to rebuild web.');
     }
     if (release.buildMode === 'local') {
-      for (const platform of remaining.filter(platform => platform !== 'web')) {
+      for (const platform of mobile) {
         const { archivePath, sha256 } = release.targets[platform];
         if (!hasLocalArchive(archivePath)) {
           throw new Error(`The prepared ${platform} archive is missing. Resume to rebuild it.`);
@@ -791,9 +931,30 @@ async function continueRelease(path, release, reconciliation) {
       }
     }
 
-    const published = await runTargets(remaining, 'publish', platform =>
-      publishTarget(path, release, platform, platform === 'web' ? webWorkspace : submitWorkspace),
-    );
+    const directConfigDir = direct && mobile.length > 0
+      ? mkdtempSync(join(tmpdir(), 'full-frills-submit-config-'))
+      : undefined;
+    let published;
+    try {
+      if (directConfigDir) {
+        for (const file of ['app-variants.json', 'eas.json']) {
+          const content = runSync('git', ['show', `${release.gitHead}:${file}`]);
+          writeFileSync(join(directConfigDir, file), content);
+        }
+      }
+      const submitWorkspace = directConfigDir ?? easSubmitWorkspace;
+      published = await runTargets(remaining, 'publish', platform =>
+        publishTarget(path, release, platform, platform === 'web' ? webWorkspace : submitWorkspace),
+      );
+    } finally {
+      if (directConfigDir) {
+        await rm(directConfigDir, { recursive: true, force: true }).catch(error => {
+          console.error(
+            `Could not remove temporary submit config at ${directConfigDir}. ${error.message}`,
+          );
+        });
+      }
+    }
     if (!published)
       throw new Error(`Inspect partial publication with bun run release:status ${release.id}.`);
 
@@ -868,7 +1029,10 @@ function parseCommand(command, args) {
       web: { type: 'boolean' },
     });
   }
-  if (command === 'resume') options.reconcile = { type: 'string', multiple: true };
+  if (command === 'resume') {
+    options.reconcile = { type: 'string', multiple: true };
+    options.submit = { type: 'string' };
+  }
 
   const { values, positionals } = parseArgs({
     args,
@@ -919,7 +1083,7 @@ async function main() {
   if (command === 'resume') {
     const id = selectRelease(directory, selection.id);
     await withReleaseLock(directory, id, path =>
-      continueRelease(path, readRelease(directory, id), selection.values.reconcile),
+      continueRelease(path, readRelease(directory, id), selection.values),
     );
     return;
   }
@@ -932,7 +1096,7 @@ async function main() {
     versionAtCommit(gitHead),
     gitHead,
     selection.platforms,
-    selection.buildMode,
+    selection,
   );
   await withReleaseLock(directory, release.id, async path => {
     writeCheckpoint(path, release);
