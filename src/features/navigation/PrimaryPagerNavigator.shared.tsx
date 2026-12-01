@@ -121,7 +121,6 @@ export function createPrimaryPagerContent(
       isAppCurrentlyLocked,
     });
     const swipeIndex = Math.max(0, primaryPageIndex(activeRouteName));
-    const swipePageCount = PRIMARY_PAGES.length;
     const [mountedIndices, setMountedIndices] = useState<ReadonlySet<number>>(
       () => new Set([swipeIndex]),
     );
@@ -135,6 +134,13 @@ export function createPrimaryPagerContent(
       for (let offset = -1; offset <= 1; offset += 1) {
         const page = PRIMARY_PAGES[center + offset];
         if (page) routes.add(page.routeName);
+      }
+      // People has its own read. Start it when the Accounts group settles so a
+      // quick swipe through Categories doesn't have to wait for that mount.
+      if (PRIMARY_PAGES[center]?.group === 'accounts') {
+        for (const page of PRIMARY_PAGES) {
+          if (page.group === 'accounts') routes.add(page.routeName);
+        }
       }
       return routes;
     }, [
@@ -157,23 +163,15 @@ export function createPrimaryPagerContent(
         // Placeholder descriptors render null. Materialize real router entries
         // before mounting neighbors so their effects and reads can prepare.
         // PRELOAD keeps the current selection and route history intact.
-        for (let offset = -1; offset <= 1; offset += 1) {
-          const page = PRIMARY_PAGES[swipeIndex + offset];
-          if (page) preloadPage(page.routeName);
-        }
+        for (const routeName of preparedRoutes) preloadPage(routeName);
         setMountedIndices(previous => {
-          // Retain visited neighbors: eviction rebuilt observers and lists on every return.
+          // Retain prepared pages so returning keeps their observers and lists.
           const next = new Set(previous);
-          for (let offset = -1; offset <= 1; offset += 1) {
-            const index = swipeIndex + offset;
-            if (index >= 0 && index < swipePageCount) next.add(index);
-          }
-          return next.size === previous.size && [...next].every(index => previous.has(index))
-            ? previous
-            : next;
+          for (const routeName of preparedRoutes) next.add(primaryPageIndex(routeName));
+          return next.size === previous.size ? previous : next;
         });
       });
-    }, [isTransitioning, swipeIndex, swipePageCount, preloadPage, preparedRoutes]);
+    }, [isTransitioning, preloadPage, preparedRoutes]);
 
     useEffect(() => {
       let mounted = true;
