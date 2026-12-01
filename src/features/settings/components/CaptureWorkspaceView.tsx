@@ -7,6 +7,7 @@ import {
   ListRow,
   ErrorStateView,
 } from '@/src/components/core';
+import { AppConfig } from '@/src/constants';
 import { Icon } from '@/src/types/domainIcons';
 import { Box, Stack } from '@/src/design-system';
 import { SettingsLayout } from '@/src/features/settings/components/SettingsLayout';
@@ -26,7 +27,8 @@ import { GmailCaptureSettingsSection } from '@/src/features/settings/components/
 import { useGmailCaptureViewModel } from '@/src/features/settings/hooks/useGmailCaptureViewModel';
 import { isGmailCaptureSectionVisible } from '@/src/features/settings/utils/gmailCaptureVisibility';
 import { shortcutSmsIntakeService } from '@/src/services/sms/ShortcutSmsIntakeService';
-import { AppState, Platform } from 'react-native';
+import { alert } from '@/src/services/feedback/alerts';
+import { AppState, Linking, Platform } from 'react-native';
 import { type ReactNode, useEffect, useState } from 'react';
 
 interface CaptureWorkspaceViewProps {
@@ -244,6 +246,12 @@ function ShortcutSmsSetup() {
     };
   }, []);
 
+  const openSetupVideo = () => {
+    void Linking.openURL(AppConfig.links.shortcutSmsSetupVideoUrl).catch(() => {
+      alert.show({ message: copy.setupVideoError, type: 'error' });
+    });
+  };
+
   return (
     <ListGroup
       variant="plain"
@@ -260,6 +268,13 @@ function ShortcutSmsSetup() {
                 )
       }
     >
+      <ListRow
+        icon={Icon.PlaySquare}
+        title={copy.setupVideoTitle}
+        subtitle={copy.setupVideoSubtitle}
+        accessibilityRole="link"
+        onPress={openSetupVideo}
+      />
       <Stack gap="sm" padding="md">
         {copy.steps.map((step, index) => (
           <AppText key={step} variant="bodySmall" color="secondary">

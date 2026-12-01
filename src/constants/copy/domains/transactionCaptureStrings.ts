@@ -282,6 +282,9 @@ export const transactionCaptureStrings = {
     unavailable: 'Couldn’t check Shortcuts status.',
     waiting: 'Waiting for first alert.',
     firstReceived: (date: string) => `First alert received ${date}.`,
+    setupVideoTitle: 'Watch the setup video',
+    setupVideoSubtitle: 'Opens YouTube',
+    setupVideoError: 'Couldn’t open the setup video.',
     steps: [
       'In Shortcuts, create a Message automation. Under Message Contains, enter a phrase from a real bank alert. Sender is optional.',
       'Add Capture bank alert. For Message, pick the incoming message’s Content on iOS 27 or Shortcut Input on earlier versions. If offered, pass the Sender and set Received at to the message’s original receipt time.',

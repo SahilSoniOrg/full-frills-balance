@@ -122,6 +122,7 @@ export const AppConfig = {
   // Public legal and support links
   links: {
     privacyPolicyUrl: 'https://fullfrills.sahilsoni.in/privacy.html',
+    shortcutSmsSetupVideoUrl: 'https://www.youtube.com/shorts/iFGF8Z7Nuqo',
   },
 
   // Legal document versions used for local acknowledgement records
