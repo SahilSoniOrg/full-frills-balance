@@ -58,15 +58,15 @@ type AccountAvatarProps = {
 };
 ```
 
-- [ ] **Step 1: Write the failing tests** in `src/components/accounts/__tests__/AccountAvatar.test.tsx`
+- [x] **Step 1: Write the failing tests** in `src/components/accounts/__tests__/AccountAvatar.test.tsx`
   - custom hex + custom icon renders `IvyIcon` with that fill/icon
   - empty color falls back to type accent from `resolveAccountAppearance`
   - invalid icon falls back via `getAccountIcon`
   - glyph uses readable / contrast ink on accent fill
-- [ ] **Step 2: Run tests — expect FAIL**
-- [ ] **Step 3: Implement `AccountAvatar`** as a thin wrapper around `IvyIcon` (fill = accent, glyph contrast-aware)
-- [ ] **Step 4: Run tests — expect PASS**
-- [ ] **Step 5: Commit** `feat(accounts): add shared AccountAvatar`
+- [x] **Step 2: Run tests — expect FAIL**
+- [x] **Step 3: Implement `AccountAvatar`** as a thin wrapper around `IvyIcon` (fill = accent, glyph contrast-aware)
+- [x] **Step 4: Run tests — expect PASS**
+- [x] **Step 5: Commit** `feat(accounts): add shared AccountAvatar`
 
 ### Task 2: Identity contract for inline labels
 
@@ -80,10 +80,10 @@ type AccountAvatarProps = {
 - Consumes: `AccountAvatar` from Task 1
 - Produces: `marker?: 'icon' | 'type' | 'none'` (default `'icon'`). Map legacy `showIcon` if present: `showIcon === false` may still force type for one PR if needed, but default is icon.
 
-- [ ] **Step 1: Write failing tests** — default renders avatar/icon; `marker="type"` still renders `AccountCategoryPill`
-- [ ] **Step 2: Implement marker API + default icon**
-- [ ] **Step 3: Run targeted tests — PASS**
-- [ ] **Step 4: Commit** `refactor(accounts): default inline labels to account identity`
+- [x] **Step 1: Write failing tests** — default renders avatar/icon; `marker="type"` still renders `AccountCategoryPill`
+- [x] **Step 2: Implement marker API + default icon**
+- [x] **Step 3: Run targeted tests — PASS**
+- [x] **Step 4: Commit** `refactor(accounts): default inline labels to account identity`
 
 ### Task 3: Migrate inconsistent surfaces onto `AccountAvatar` / icon-first labels
 
@@ -96,10 +96,10 @@ type AccountAvatarProps = {
 - Dashboard: `SafeToSpendLedger.tsx`, `DebtsStepBreakdown.tsx`, `CommittedStepBreakdown.tsx` — compact avatar beside account name
 - Leave `AccountCard.tsx` / `AccountSummaryCard.tsx` intact unless a trivial avatar swap reduces duplication without visual change
 
-- [ ] For each surface: failing test asserting accent/icon identity, then swap implementation
-- [ ] Run find-ui-clones against `AccountAvatar` and fold remaining clones
-- [ ] Targeted Jest for accounts, journal account flow, picker, people linked accounts, dashboard ledger
-- [ ] Commit: `fix(accounts): show custom identity across pickers journal and dashboard`
+- [x] For each surface: failing test asserting accent/icon identity, then swap implementation
+- [x] Run find-ui-clones against `AccountAvatar` and fold remaining clones
+- [x] Targeted Jest for accounts, journal account flow, picker, people linked accounts, dashboard ledger
+- [x] Commit: `fix(accounts): show custom identity across pickers journal and dashboard`
 
 ### Task 4: Phase 1 verification gate
 

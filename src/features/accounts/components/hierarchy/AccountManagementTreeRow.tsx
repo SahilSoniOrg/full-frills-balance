@@ -1,5 +1,6 @@
+import { AccountAvatar } from '@/src/components/accounts/AccountAvatar';
 import { ArchivedAccountIndicator } from '@/src/components/accounts/ArchivedAccountIndicator';
-import { Icon, AppIcon, AppText, IvyIcon } from '@/src/components/core';
+import { Icon, AppIcon, AppText } from '@/src/components/core';
 import { DisclosureChevron } from '@/src/components/core/DisclosureChevron';
 import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
 import { Opacity, Shape, Size, Spacing, Typography } from '@/src/constants';
@@ -10,8 +11,6 @@ import type { AccountTreeDropKind } from '@/src/services/accounts/accountTreeTar
 import type { AccountFields } from '@/src/types/plainDtos';
 import type { AccountId } from '@/src/types/ids';
 import { isAccountArchived } from '@/src/domain/accounts/accountArchive';
-import { resolveAccountAppearance } from '@/src/design-system/accountPresentation';
-import { getAccountFallbackIcon } from '@/src/utils/accountIcon';
 import { useEffect } from 'react';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -265,7 +264,6 @@ export function AccountManagementTreeRow({
       if (!success && dragStarted.value) runOnJS(onCancel)();
       dragStarted.value = false;
     });
-  const { accentColor } = resolveAccountAppearance(account, theme);
   const recordLayout = (event: LayoutChangeEvent) =>
     onLayout(account.id, event.nativeEvent.layout.height);
   const rowPaddingLeft = Spacing.md + row.depth * ACCOUNT_TREE_DEPTH_INDENT;
@@ -344,11 +342,8 @@ export function AccountManagementTreeRow({
                   </GestureDetector>
                 )}
                 <View style={styles.iconWrapper}>
-                  <IvyIcon
-                    name={account.icon}
-                    fallbackIcon={getAccountFallbackIcon(account.accountType)}
-                    label={account.name}
-                    color={accentColor}
+                  <AccountAvatar
+                    account={account}
                     size={Size.lg}
                     shape={row.childCount > 0 ? 'square' : 'circle'}
                   />

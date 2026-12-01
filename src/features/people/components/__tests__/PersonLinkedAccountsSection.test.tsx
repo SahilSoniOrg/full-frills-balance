@@ -1,3 +1,4 @@
+import { AccountAvatar } from '@/src/components/accounts/AccountAvatar';
 import { fireEvent, render } from '@/src/testing/render';
 import { AccountType } from '@/src/types/enums';
 import type { AccountId } from '@/src/types/ids';
@@ -8,7 +9,7 @@ describe('PersonLinkedAccountsSection', () => {
     const onLink = jest.fn();
     const onOpenAccount = jest.fn();
     const onUnlinkAccount = jest.fn();
-    const { queryByText, getByLabelText, getByTestId } = render(
+    const { queryByText, getByLabelText, getByTestId, UNSAFE_getAllByType } = render(
       <PersonLinkedAccountsSection
         personName="Dad"
         onLink={onLink}
@@ -40,6 +41,11 @@ describe('PersonLinkedAccountsSection', () => {
 
     expect(queryByText('Expense')).toBeNull();
     expect(queryByText('Receivable')).toBeNull();
+    expect(UNSAFE_getAllByType(AccountAvatar)).toHaveLength(2);
+    expect(UNSAFE_getAllByType(AccountAvatar)[0].props.account).toMatchObject({
+      name: 'Dad (Receivable · INR)',
+      accountType: AccountType.ASSET,
+    });
     expect(
       getByLabelText(
         /Dad \(Receivable · INR\)\. Money you'll get back: INR 200\.00\. Open account for Dad/,
