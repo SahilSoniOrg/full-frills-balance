@@ -1,3 +1,4 @@
+import { AppConfig } from '@/src/constants';
 import { WorkplaceBoundScreen } from '@/src/navigation/WorkplaceBoundScreen';
 import { render, screen } from '@/src/testing/render';
 import { Text } from 'react-native';
@@ -33,8 +34,9 @@ describe('WorkplaceBoundScreen', () => {
         <Text>Draft form</Text>
       </WorkplaceBoundScreen>,
     );
+    const mismatchMessage = AppConfig.strings.navigation.workplaceBound.message;
     expect(screen.getByText('Draft form')).toBeTruthy();
-    expect(screen.queryByText(/different workplace/i)).toBeNull();
+    expect(screen.queryByText(mismatchMessage)).toBeNull();
 
     mockWorkplaceId = asWorkplaceId('other');
     rerender(
@@ -44,7 +46,9 @@ describe('WorkplaceBoundScreen', () => {
     );
     // accessibilityViewIsModal hides siblings from the default query set.
     expect(screen.getByText('Draft form', { includeHiddenElements: true })).toBeTruthy();
-    expect(screen.getByText(/different workplace/i)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Close draft' })).toBeTruthy();
+    expect(screen.getByText(mismatchMessage)).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: AppConfig.strings.navigation.workplaceBound.closeDraft }),
+    ).toBeTruthy();
   });
 });

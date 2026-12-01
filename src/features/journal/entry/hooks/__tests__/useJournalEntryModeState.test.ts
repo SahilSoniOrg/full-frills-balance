@@ -1,3 +1,4 @@
+import { AppConfig } from '@/src/constants';
 import { act, renderHook } from '@testing-library/react-native';
 import { JOURNAL_ENTRY_MODE_OPTIONS } from '@/src/features/journal/entry/journalEntryMode';
 import { useJournalEntryModeState } from '../useJournalEntryModeState';
@@ -59,11 +60,12 @@ describe('useJournalEntryModeState', () => {
   });
 
   it('explains each mode by transaction count and entry shape', () => {
+    const modes = AppConfig.strings.journal.entryModes;
     expect(JOURNAL_ENTRY_MODE_OPTIONS.map(option => option.subtitle)).toEqual([
-      'One transaction with one account on each side',
-      'One transaction divided between several categories',
-      'One custom entry with several debit and credit lines',
-      'Several separate transactions entered together',
+      modes.basic.subtitle,
+      modes.allocation.subtitle,
+      modes.expert.subtitle,
+      modes.batch.subtitle,
     ]);
     expect(
       JOURNAL_ENTRY_MODE_OPTIONS.filter(option => option.recommended).map(option => option.id),

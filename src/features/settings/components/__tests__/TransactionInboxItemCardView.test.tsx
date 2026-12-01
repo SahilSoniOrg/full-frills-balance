@@ -1,3 +1,4 @@
+import { transactionCaptureStrings } from '@/src/constants/copy/domains/transactionCaptureStrings';
 import { fireEvent, render } from '@/src/testing/render';
 import { TransactionInboxItemCardView } from '../TransactionInboxItemCardView';
 import { JournalId } from '@/src/types/ids';
@@ -57,9 +58,9 @@ describe('TransactionInboxItemCardView', () => {
     // Duplicate is the primary action; the rest live behind More.
     expect(getByTestId('inbox-compare-duplicate-sms-card-1')).toBeTruthy();
     fireEvent.press(getByTestId('inbox-more-sms-card-1'));
-    expect(getByText('Import / Review')).toBeTruthy();
-    expect(getByText('Dismiss')).toBeTruthy();
-    expect(getByText('View Raw')).toBeTruthy();
+    expect(getByText(transactionCaptureStrings.inboxActionImportReview)).toBeTruthy();
+    expect(getByText(transactionCaptureStrings.inboxActionDismiss)).toBeTruthy();
+    expect(getByText(transactionCaptureStrings.inboxActionViewRaw)).toBeTruthy();
     expect(getByTestId('inbox-split-btn-sms-card-1')).toBeTruthy();
     expect(getByTestId('inbox-edit-reparse-btn-sms-card-1')).toBeTruthy();
   });
@@ -98,9 +99,9 @@ describe('TransactionInboxItemCardView', () => {
       <TransactionInboxItemCardView {...defaultProps} item={pendingItem} />,
     );
 
-    expect(queryByText('Attach to journal')).toBeNull();
+    expect(queryByText(transactionCaptureStrings.inboxActionAttachToJournal)).toBeNull();
     fireEvent.press(getByTestId('inbox-more-sms-card-1'));
-    expect(getByText('Attach to journal')).toBeTruthy();
+    expect(getByText(transactionCaptureStrings.inboxActionAttachToJournal)).toBeTruthy();
     fireEvent.press(getByTestId('inbox-attach-journal-sms-card-1'));
     jest.runOnlyPendingTimers();
     expect(defaultProps.onAttachToJournal).toHaveBeenCalledWith(pendingItem);
@@ -126,9 +127,9 @@ describe('TransactionInboxItemCardView', () => {
       <TransactionInboxItemCardView {...defaultProps} item={linkedItem} />,
     );
 
-    expect(queryByText('Detach from journal')).toBeNull();
+    expect(queryByText(transactionCaptureStrings.inboxActionDetachFromJournal)).toBeNull();
     fireEvent.press(getByTestId('inbox-more-sms-card-1'));
-    expect(getByText('Detach from journal')).toBeTruthy();
+    expect(getByText(transactionCaptureStrings.inboxActionDetachFromJournal)).toBeTruthy();
     fireEvent.press(getByTestId('inbox-detach-journal-sms-card-1'));
     jest.runOnlyPendingTimers();
     expect(defaultProps.onDetachFromJournal).toHaveBeenCalledWith(linkedItem);
@@ -148,7 +149,7 @@ describe('TransactionInboxItemCardView', () => {
     );
 
     expect(getByText("Couldn't read transaction details")).toBeTruthy();
-    expect(getByText('Edit & Re-parse')).toBeTruthy();
+    expect(getByText(transactionCaptureStrings.inboxActionEditReparse)).toBeTruthy();
     expect(getByTestId('inbox-edit-reparse-btn-sms-card-1')).toBeTruthy();
     expect(queryByText('PARSE FAILED')).toBeNull();
   });

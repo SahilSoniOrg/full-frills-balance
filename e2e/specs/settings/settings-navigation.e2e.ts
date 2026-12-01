@@ -9,7 +9,7 @@ jest.setTimeout(180000);
 
 const settingsDestinations = [
   ['settings-profile', 'Profile'],
-  ['settings-current-workplace', 'Workplace settings'],
+  ['settings-current-workplace', 'Space settings'],
   ['settings-appearance', 'Appearance'],
   ['settings-capture-review', 'Capture & review'],
   ['settings-privacy-security', 'Privacy & Security'],
@@ -36,9 +36,9 @@ describe('Settings navigation', () => {
     await device.takeScreenshot('settings-export-popup-spacing');
     await tapById('data-export-scope');
     await assertTextVisible('Backup scope', 30000);
-    await assertTextVisible('This workplace', 30000);
-    await assertTextVisible('All workplaces', 30000);
-    await assertTextVisible('Choose workplaces', 30000);
+    await assertTextVisible('This space', 30000);
+    await assertTextVisible('All spaces', 30000);
+    await assertTextVisible('Choose spaces', 30000);
   });
 
   it('shows the active workplace in the drawer and not in the screen header', async () => {
@@ -101,9 +101,9 @@ describe('Settings navigation', () => {
   it('keeps Current Workplace settings focused on the active workplace', async () => {
     await launchOnboardedApp({ seedProfile: 'onboarded' });
     await openSettingsFromDrawer();
-    await tapByText('Workplace settings');
+    await tapByText('Space settings');
     await assertTextVisible(E2E_DEFAULT_WORKPLACE_LABEL, 30000);
-    await assertTextVisible('Delete workplace', 30000);
+    await assertTextVisible('Delete space', 30000);
   });
 
   it('offers Create Workplace from the navigation drawer switcher', async () => {

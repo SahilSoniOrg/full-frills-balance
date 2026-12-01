@@ -1,3 +1,4 @@
+import { accountMatcherStrings } from '@/src/constants/copy/domains/accountMatcherStrings';
 import { fireEvent, render, screen } from '@/src/testing/render';
 import { AccountMatchersSection } from '../AccountMatchersSection';
 import { useAccountMatcherManagementViewModel } from '@/src/features/accounts/hooks/useAccountMatcherManagementViewModel';
@@ -68,7 +69,7 @@ describe('AccountMatchersSection proposals', () => {
 
     expect(screen.getByText('BANKXYZ')).toBeTruthy();
     expect(screen.getByText('Card ending … 1234')).toBeTruthy();
-    expect(screen.getByText('2 linked messages · 2 journals')).toBeTruthy();
+    expect(screen.getByText(accountMatcherStrings.proposalEvidence(2, 2))).toBeTruthy();
     fireEvent.press(screen.getByTestId('account-matcher-proposal-0'));
     expect(AppNavigation.toAccountMatcherEditor).toHaveBeenCalledWith(
       accountId,

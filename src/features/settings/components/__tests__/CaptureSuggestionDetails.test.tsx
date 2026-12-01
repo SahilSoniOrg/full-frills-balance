@@ -1,3 +1,4 @@
+import { transactionCaptureStrings } from '@/src/constants/copy/domains/transactionCaptureStrings';
 import { HistoricalPatternRow } from '@/src/features/settings/components/CaptureSuggestionDetails';
 import type { TransactionCaptureViewModel } from '@/src/features/settings/hooks/useTransactionCaptureViewModel';
 import {
@@ -17,9 +18,7 @@ jest.mock('../HistoricalEvidenceChart', () => ({
 }));
 
 jest.mock('@/src/services/transaction-intelligence/captureReviewService', () => {
-  const actual = jest.requireActual(
-    '@/src/services/transaction-intelligence/captureReviewService',
-  );
+  const actual = jest.requireActual('@/src/services/transaction-intelligence/captureReviewService');
   return {
     ...actual,
     listHistoricalPatternEvidenceEntries: jest.fn(),
@@ -88,17 +87,17 @@ it('waits for the first page and reports filtered entries on a later page', asyn
     <HistoricalPatternRow capture={capture} pattern={pattern} expanded onToggle={jest.fn()} />,
   );
   expect(query).not.toHaveBeenCalled();
-  expect(screen.queryByText('Show more entries')).toBeNull();
+  expect(screen.queryByText(transactionCaptureStrings.showMore)).toBeNull();
   await openEntriesDisclosure(screen);
-  expect(screen.queryByText('Show more entries')).toBeNull();
+  expect(screen.queryByText(transactionCaptureStrings.showMore)).toBeNull();
   await act(async () => {
     initial.resolve(ids.slice(0, 8).map((_, index) => entry(index)));
   });
-  fireEvent.press(screen.getByText('Show more entries'));
+  fireEvent.press(screen.getByText(transactionCaptureStrings.showMore));
   await waitFor(() => expect(query).toHaveBeenCalledTimes(2));
   expect(query.mock.calls[1].slice(2, 4)).toEqual([8, 8]);
-  expect(await screen.findByText(/These entries changed or are no longer available/)).toBeTruthy();
-  fireEvent.press(screen.getByText('Refresh suggestions'));
+  expect(await screen.findByText(transactionCaptureStrings.historicalEvidenceStale)).toBeTruthy();
+  fireEvent.press(screen.getByText(transactionCaptureStrings.refreshSuggestions));
   expect(capture.onRetry).toHaveBeenCalled();
 });
 
@@ -113,7 +112,7 @@ it('ignores a page that finishes after the evidence refreshes', async () => {
     <HistoricalPatternRow capture={capture} pattern={pattern} expanded onToggle={jest.fn()} />,
   );
   await openEntriesDisclosure(screen);
-  fireEvent.press(await screen.findByText('Show more entries'));
+  fireEvent.press(await screen.findByText(transactionCaptureStrings.showMore));
   expect(query).toHaveBeenCalledTimes(2);
   screen.rerender(
     <HistoricalPatternRow

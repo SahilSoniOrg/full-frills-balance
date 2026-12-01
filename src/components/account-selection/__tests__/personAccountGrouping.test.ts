@@ -1,3 +1,4 @@
+import { AppConfig } from '@/src/constants';
 import { act, renderHook } from '@testing-library/react-native';
 import React from 'react';
 import { ArchiveVisibilityScopeProvider } from '@/src/contexts/ArchiveVisibilityScope';
@@ -62,9 +63,9 @@ describe('journal picker person grouping', () => {
 
   it('preserves standard account sections when people are omitted', () => {
     expect(buildJournalPickerSections(accounts).map(section => section.title)).toEqual([
-      'Assets',
-      'Liabilities',
-      'Expense Categories',
+      AppConfig.strings.accounts.sections.assets,
+      AppConfig.strings.accounts.sections.liabilities,
+      AppConfig.strings.accounts.sections.expenses,
     ]);
   });
 
@@ -75,8 +76,8 @@ describe('journal picker person grouping', () => {
         section.data.map(a => a.id),
       ]),
     ).toEqual([
-      ['Assets', [accounts[0].id]],
-      ['People', [asAccountId('dad-recv'), accounts[1].id]],
+      [AppConfig.strings.accounts.sections.assets, [accounts[0].id]],
+      [AppConfig.strings.accounts.picker.people, [asAccountId('dad-recv'), accounts[1].id]],
     ]);
   });
 

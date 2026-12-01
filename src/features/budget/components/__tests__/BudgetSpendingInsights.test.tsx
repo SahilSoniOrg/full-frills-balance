@@ -90,7 +90,9 @@ describe('budget spending insights', () => {
       shareFills.find(node => node.props.testID === 'budget-category-share-groceries')?.props.style,
     ).toEqual(expect.arrayContaining([expect.objectContaining({ width: '40%' })]));
     expect(screen.getAllByText(AppConfig.privacyMask)).toHaveLength(3);
-    expect(screen.getByText(/Category amounts are partial/)).toBeTruthy();
+    expect(
+      screen.getByText(AppConfig.strings.budgetDetailRedesign.partialCategoryAmounts),
+    ).toBeTruthy();
   });
 
   it('hides the breakdown only when one resolved expense category exists', () => {

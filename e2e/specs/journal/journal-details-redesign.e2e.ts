@@ -125,7 +125,7 @@ describe('journal details redesign', () => {
     await openJournal('simple');
     await element(by.id('journal-details-scroll')).scrollTo('bottom');
     await element(by.id('journal-record-copy')).longPress();
-    await waitFor(element(by.text('Journal ID copied')))
+    await waitFor(element(by.text('Transaction ID copied')))
       .toBeVisible()
       .withTimeout(10000);
     let copied = '';

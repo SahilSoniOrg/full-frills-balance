@@ -1,3 +1,4 @@
+import { AppConfig } from '@/src/constants';
 import { AccountReconcileDialog } from '@/src/features/accounts/components/AccountReconcileDialog';
 import { AppButton } from '@/src/components/core';
 import { usePrivacyScope } from '@/src/contexts/PrivacyScope';
@@ -42,9 +43,7 @@ describe('AccountReconcileDialog', () => {
     );
 
     expect(screen.getByText(/^Balance in this app: .*1,234\.00/)).toBeTruthy();
-    expect(
-      screen.getByText('Confirming records that you verified this account through today.'),
-    ).toBeTruthy();
+    expect(screen.getByText(AppConfig.strings.accounts.reconciliation.alert.guide)).toBeTruthy();
     expect(onConfirm).not.toHaveBeenCalled();
     fireEvent.press(screen.getByTestId('confirmation-primary-action'));
     expect(onConfirm).toHaveBeenCalledTimes(1);

@@ -190,10 +190,14 @@ describe('PlannedPaymentDetailsView', () => {
     expect(screen.getByText('€500.00')).toBeTruthy();
     expect(screen.getByText(/paid in 2 payments since Aug 2026/)).toBeTruthy();
     fireEvent.press(screen.getByRole('button', { name: 'See all 5' }));
-    expect(screen.getAllByText('Skipped').length).toBeGreaterThan(0);
-    expect(screen.getByText('Not posted yet')).toBeTruthy();
-    expect(screen.getByText('Reversed')).toBeTruthy();
-    fireEvent.press(screen.getByRole('button', { name: 'Load earlier entries' }));
+    expect(
+      screen.getAllByText(AppConfig.strings.plannedDetailRedesign.skipped).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getByText(AppConfig.strings.plannedDetailRedesign.notPosted)).toBeTruthy();
+    expect(screen.getByText(AppConfig.strings.plannedDetailRedesign.reversed)).toBeTruthy();
+    fireEvent.press(
+      screen.getByRole('button', { name: AppConfig.strings.plannedDetailRedesign.loadEarlier }),
+    );
     expect(vm.onLoadMore).toHaveBeenCalledTimes(1);
     const paidRow = screen.getByTestId('planned-history-paid');
     fireEvent(paidRow, 'longPress');

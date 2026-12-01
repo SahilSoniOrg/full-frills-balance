@@ -1,3 +1,4 @@
+import { AppConfig } from '@/src/constants';
 import { AccountType } from '@/src/types/enums';
 
 import { getAccountSections, groupAccountsByType } from '@/src/design-system/accountPresentation';
@@ -34,10 +35,10 @@ describe('accountUtils', () => {
       const sections = getAccountSections(mockAccounts as any);
 
       expect(sections).toHaveLength(4); // No Equity
-      expect(sections[0].title).toBe('Assets');
-      expect(sections[1].title).toBe('Liabilities');
-      expect(sections[2].title).toBe('Income Categories');
-      expect(sections[3].title).toBe('Expense Categories');
+      expect(sections[0].title).toBe(AppConfig.strings.accounts.sections.assets);
+      expect(sections[1].title).toBe(AppConfig.strings.accounts.sections.liabilities);
+      expect(sections[2].title).toBe(AppConfig.strings.accounts.sections.income);
+      expect(sections[3].title).toBe(AppConfig.strings.accounts.sections.expenses);
     });
 
     it('should sort accounts within sections by orderNum', () => {

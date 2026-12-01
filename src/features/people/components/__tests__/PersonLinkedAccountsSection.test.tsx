@@ -1,3 +1,4 @@
+import { peopleStrings } from '@/src/constants/copy/domains/peopleStrings';
 import { fireEvent, render } from '@/src/testing/render';
 import { AccountType } from '@/src/types/enums';
 import { asAccountId } from '@/src/types/ids';
@@ -46,8 +47,14 @@ describe('PersonLinkedAccountsSection', () => {
       />,
     );
 
-    expect(getByRole('button', { name: 'Receivable, INR 200.00' })).toBeTruthy();
-    expect(getByRole('button', { name: 'Payable, No accounts linked' })).toBeTruthy();
+    expect(
+      getByRole('button', { name: `${peopleStrings.accountCategories.receivable}, INR 200.00` }),
+    ).toBeTruthy();
+    expect(
+      getByRole('button', {
+        name: `${peopleStrings.accountCategories.payable}, ${peopleStrings.noLinkedAccounts}`,
+      }),
+    ).toBeTruthy();
     expect(getByRole('button', { name: 'Income, No accounts linked' })).toBeTruthy();
     expect(queryByText('Dinner')).toBeNull();
 
@@ -89,6 +96,8 @@ describe('PersonLinkedAccountsSection', () => {
       />,
     );
 
-    expect(getByRole('button', { name: 'Receivable, 2 accounts' })).toBeTruthy();
+    expect(
+      getByRole('button', { name: `${peopleStrings.accountCategories.receivable}, 2 accounts` }),
+    ).toBeTruthy();
   });
 });

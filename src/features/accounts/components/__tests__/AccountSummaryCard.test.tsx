@@ -1,3 +1,4 @@
+import { AppConfig } from '@/src/constants';
 import { AccountSummaryCard } from '@/src/features/accounts/components/AccountSummaryCard';
 import { AccountType } from '@/src/types/enums';
 import { fireEvent, render, screen } from '@/src/testing/render';
@@ -46,22 +47,24 @@ describe('AccountSummaryCard', () => {
   });
 
   it.each([0, 3])('shows the verification cutoff with %i new entries', unreconciledCount => {
+    const recon = AppConfig.strings.accounts.reconciliation;
     const props = renderCard({ unreconciledCount, reconciledAtMs: Date.now() });
 
-    expect(screen.getByText('Reconciled through')).toBeTruthy();
-    expect(screen.getByLabelText(/^Reconciled through /)).toBeTruthy();
+    expect(screen.getByText(recon.verifiedThroughLabel)).toBeTruthy();
+    expect(screen.getByLabelText(new RegExp(`^${recon.verifiedThroughLabel} `))).toBeTruthy();
     expect(screen.queryByText('Statement matched')).toBeNull();
     expect(screen.queryByText(/entries since last match/)).toBeNull();
-    expect(screen.getByRole('button', { name: 'Reconcile' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: recon.verifyAction })).toBeTruthy();
     fireEvent.press(screen.getByTestId('reconcile-button'));
     expect(props.onReconcile).toHaveBeenCalled();
   });
 
   it('says when the account has never been verified', () => {
+    const recon = AppConfig.strings.accounts.reconciliation;
     renderCard();
 
-    expect(screen.getByText('Not reconciled yet')).toBeTruthy();
-    expect(screen.getByLabelText('Not reconciled yet, Check against your statement.')).toBeTruthy();
+    expect(screen.getByText(recon.notVerifiedLabel)).toBeTruthy();
+    expect(screen.getByLabelText(`${recon.notVerifiedLabel}, ${recon.verifyHint}`)).toBeTruthy();
   });
 
   it('hides reconcile when the account cannot be matched', () => {
@@ -71,9 +74,10 @@ describe('AccountSummaryCard', () => {
   });
 
   it('prevents verifying a placeholder balance while the balance is loading', () => {
+    const recon = AppConfig.strings.accounts.reconciliation;
     const props = renderCard({ balanceAmount: null });
 
-    expect(screen.getByRole('button', { name: 'Reconcile' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: recon.verifyAction })).toBeDisabled();
     fireEvent.press(screen.getByTestId('reconcile-button'));
     expect(props.onReconcile).not.toHaveBeenCalled();
   });

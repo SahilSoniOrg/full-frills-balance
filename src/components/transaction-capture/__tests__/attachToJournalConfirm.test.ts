@@ -1,3 +1,4 @@
+import { transactionCaptureStrings } from '@/src/constants/copy/domains/transactionCaptureStrings';
 import { buildAttachToJournalConfirmMessage } from '@/src/components/transaction-capture/attachToJournalConfirm';
 import type { EnrichedJournal } from '@/src/types/domainReadModels';
 import type { PlainInboxRecord } from '@/src/types/plainDtos';
@@ -38,9 +39,9 @@ describe('buildAttachToJournalConfirmMessage', () => {
     expect(message).toContain('Merchant: CAFE');
     expect(message).toContain('Sender: HDFCBK');
     expect(message).toContain('Message: USD 420.00 debited for CAFE.');
-    expect(message).toContain('Attach to');
+    expect(message).toContain(transactionCaptureStrings.attachToJournalConfirmJournalHeading);
     expect(message).toContain('Manual Cafe');
-    expect(message).toContain('will not create a new entry');
+    expect(message).toContain(transactionCaptureStrings.attachToJournalConfirmFooter);
   });
 
   it('masks sensitive fields when privacy mode is enabled', () => {

@@ -122,7 +122,11 @@ describe('redesigned budget rows and summary', () => {
     };
     const screen = render(<BudgetCard item={incomplete} onPress={onPress} />);
     fireEvent.press(
-      screen.getByRole('button', { name: '2 JPY entries without a rate · tap to fix' }),
+      screen.getByRole('button', {
+        name: AppConfig.strings.commitmentsRedesign.fixFx(
+          AppConfig.strings.commitmentsRedesign.missingFx(2, 'JPY'),
+        ),
+      }),
     );
     expect(showIncompleteFxDetails).toHaveBeenCalledWith({
       context: 'budget',

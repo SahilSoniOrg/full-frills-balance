@@ -1,9 +1,6 @@
-import { AppConfig } from '@/src/constants';
+import { getCopyCatalog, type CopyToneId } from '@/src/constants';
 import { Icon, type IconName } from '@/src/components/core';
 import { Platform } from 'react-native';
-import { gmailCaptureStrings } from '@/src/constants/copy/domains/gmailCaptureStrings';
-import { transactionCaptureStrings } from '@/src/constants/copy/domains/transactionCaptureStrings';
-import { PRIVACY_NOTICE_STRINGS } from '@/src/constants/copy/domains/privacyNoticeStrings';
 
 /** Every navigation target the settings hub and search can open. */
 export type SettingsActions = {
@@ -96,8 +93,12 @@ const screen = (
 const ANDROID = { platform: 'android' } as const;
 const NATIVE = { platform: 'native' } as const;
 
-export function getSettingsEntries(): SettingsEntry[] {
-  const s = AppConfig.strings.settings;
+export function getSettingsEntries(copyTone?: CopyToneId): SettingsEntry[] {
+  const catalog = getCopyCatalog(copyTone);
+  const s = catalog.ui.settings;
+  const captureCopy = catalog.transactionCapture;
+  const gmailCopy = catalog.gmailCapture;
+  const privacyCopy = catalog.privacyNotice;
   const {
     sections: sec,
     hub,
@@ -108,7 +109,7 @@ export function getSettingsEntries(): SettingsEntry[] {
     hubSections,
   } = s;
   const DISPLAY = hubSections.displayOptions;
-  const CAPTURE = transactionCaptureStrings.title;
+  const CAPTURE = captureCopy.title;
   // prettier-ignore
   return [
     ...screen(hubSections.yourAccount, 'onProfile', [
@@ -126,9 +127,9 @@ export function getSettingsEntries(): SettingsEntry[] {
       row('delete-workplace', Icon.Delete, hubSections.deleteWorkplaceTitle, hubSections.deleteWorkplaceDesc, ['workplace', 'space', 'delete', 'remove', 'danger']),
     ]),
     ...screen(hubSections.transactions, 'onCaptureWorkspace', [
-      row('capture-review', Icon.Zap, transactionCaptureStrings.title, transactionCaptureStrings.description, ['capture', 'review', 'transactions', 'automatic', 'matching'], {
+      row('capture-review', Icon.Zap, captureCopy.title, captureCopy.description, ['capture', 'review', 'transactions', 'automatic', 'matching'], {
         focusId: 'capture-review',
-        hub: { testID: 'settings-capture-review', title: transactionCaptureStrings.title, description: transactionCaptureStrings.description },
+        hub: { testID: 'settings-capture-review', title: captureCopy.title, description: captureCopy.description },
       }),
     ]),
     ...screen(hubSections.notifications, 'onSpendingReminders', [
@@ -138,42 +139,42 @@ export function getSettingsEntries(): SettingsEntry[] {
       }),
     ]),
     ...screen(CAPTURE, 'onCaptureWorkspace', [
-      row('transaction-capture-enabled', Icon.Zap, transactionCaptureStrings.captureTitle, transactionCaptureStrings.captureDescription, ['capture', 'categorization', 'automatic', 'transactions', 'automation']),
-      row('transaction-capture-review-queue', Icon.Tag, transactionCaptureStrings.reviewOpenTitle, transactionCaptureStrings.reviewHint, ['capture', 'review', 'categorize', 'uncategorized', 'transactions', 'category']),
-      row('transaction-capture-inbox', Icon.MessageSquare, transactionCaptureStrings.inboxTitle, transactionCaptureStrings.inboxDescription, ['capture', 'review', 'inbox', 'transactions', 'import', 'messages']),
-      row('transaction-capture-suggestions', Icon.Zap, transactionCaptureStrings.suggestionsTitle, transactionCaptureStrings.suggestionsOverviewDescription, ['capture', 'matching', 'suggestions', 'defaults', 'merchant', 'category', 'rules']),
+      row('transaction-capture-enabled', Icon.Zap, captureCopy.captureTitle, captureCopy.captureDescription, ['capture', 'categorization', 'automatic', 'transactions', 'automation']),
+      row('transaction-capture-review-queue', Icon.Tag, captureCopy.reviewOpenTitle, captureCopy.reviewHint, ['capture', 'review', 'categorize', 'uncategorized', 'transactions', 'category']),
+      row('transaction-capture-inbox', Icon.MessageSquare, captureCopy.inboxTitle, captureCopy.inboxDescription, ['capture', 'review', 'inbox', 'transactions', 'import', 'messages']),
+      row('transaction-capture-suggestions', Icon.Zap, captureCopy.suggestionsTitle, captureCopy.suggestionsOverviewDescription, ['capture', 'matching', 'suggestions', 'defaults', 'merchant', 'category', 'rules']),
     ]),
     ...screen(CAPTURE, 'onCaptureWorkspace', [
-      row('sms-settings', Icon.MessageSquare, transactionCaptureStrings.smsTitle, me.smsReviewSettingsSearchDescription, ['sms', 'settings', 'import', 'messages', 'android', 'shortcuts', 'capture'], { ...NATIVE, gate: 'smsReviewAlerts' }),
+      row('sms-settings', Icon.MessageSquare, captureCopy.smsTitle, me.smsReviewSettingsSearchDescription, ['sms', 'settings', 'import', 'messages', 'android', 'shortcuts', 'capture'], { ...NATIVE, gate: 'smsReviewAlerts' }),
       row(
         'transaction-capture-gmail',
         Icon.Mail,
-        gmailCaptureStrings.title,
-        gmailCaptureStrings.disconnected,
+        gmailCopy.title,
+        gmailCopy.disconnected,
         ['gmail', 'email', 'google', 'mail', 'capture', 'inbox', 'connect'],
         { ...NATIVE, gate: 'gmailCapture' },
       ),
       row(
         'transaction-capture-gmail-background',
         Icon.History,
-        gmailCaptureStrings.backgroundSetting,
-        gmailCaptureStrings.backgroundDescription,
+        gmailCopy.backgroundSetting,
+        gmailCopy.backgroundDescription,
         ['gmail', 'email', 'background', 'checks', 'sync', 'capture'],
         { ...NATIVE, gate: 'gmailCaptureConnected' },
       ),
       row(
         'transaction-capture-gmail-auto',
         Icon.Zap,
-        gmailCaptureStrings.automaticSetting,
-        gmailCaptureStrings.automaticDescription,
+        gmailCopy.automaticSetting,
+        gmailCopy.automaticDescription,
         ['gmail', 'email', 'automatic', 'verified', 'capture', 'dns'],
         { ...NATIVE, gate: 'gmailCaptureConnected' },
       ),
       row(
         'transaction-capture-gmail-accounts',
         Icon.Document,
-        gmailCaptureStrings.accountHelp,
-        gmailCaptureStrings.accountHelpDescription,
+        gmailCopy.accountHelp,
+        gmailCopy.accountHelpDescription,
         ['gmail', 'email', 'account', 'sender', 'recognition', 'matcher', 'rule'],
         { ...NATIVE, gate: 'gmailCaptureAccountHelp' },
       ),
@@ -201,7 +202,7 @@ export function getSettingsEntries(): SettingsEntry[] {
       row('app-lock', Icon.Lock, privacy.appLockTitle, privacy.appLockDesc, ['privacy', 'security', 'lock', 'passcode']),
     ]),
     ...screen(`${hubSections.yourAccount} · ${sec.documents}`, 'onPrivacyNotice', [
-      row('privacy-notice', Icon.Document, PRIVACY_NOTICE_STRINGS.title, PRIVACY_NOTICE_STRINGS.subtitle, ['privacy', 'data', 'policy', 'analytics', 'backup', 'local', 'notice']),
+      row('privacy-notice', Icon.Document, privacyCopy.title, privacyCopy.subtitle, ['privacy', 'data', 'policy', 'analytics', 'backup', 'local', 'notice']),
     ]),
     ...screen(hubSections.data, 'onDataManagement', [
       row('data-management', Icon.Database, data.exportBtn, data.exportDesc, ['data', 'backup', 'export', 'save'], {
@@ -234,7 +235,7 @@ export function getSettingsEntries(): SettingsEntry[] {
       'onSmsSettings',
       [
         row('sms-automation-import', Icon.Zap, me.smsImportTitle, hub.smsAutoImportSearchDescription, ['sms', 'import', 'automatic', 'messages'], ANDROID),
-        row('shortcut-sms-import', Icon.Zap, transactionCaptureStrings.shortcutSms.captureToggleTitle, transactionCaptureStrings.shortcutSms.captureToggleDescription, ['sms', 'shortcuts', 'disable', 'pause', 'bank texts'], { gate: 'shortcutSmsControl' }),
+        row('shortcut-sms-import', Icon.Zap, captureCopy.shortcutSms.captureToggleTitle, captureCopy.shortcutSms.captureToggleDescription, ['sms', 'shortcuts', 'disable', 'pause', 'bank texts'], { gate: 'shortcutSmsControl' }),
         row('sms-review-notifications', Icon.Notifications, me.smsReviewNotificationsTitle, me.smsReviewSettingsSearchDescription, ['sms', 'notification', 'review', 'alert', 'shortcuts'], { gate: 'smsReviewAlerts' }),
         row('sms-notification-details', Icon.Notifications, hub.smsNotificationDetailsTitle, hub.smsNotificationDetailsSearchDescription, ['sms', 'privacy', 'preview', 'amount', 'shortcuts'], { gate: 'smsReviewAlerts' }),
       ],
@@ -259,9 +260,11 @@ export type SettingsHubRow = Pick<SettingsEntry, 'id' | 'action'> &
   Required<Pick<SettingsEntry, 'icon' | 'title' | 'description'>> & { testID: string };
 
 /** Main settings screen sections, in entry order, resolved for the active Wording preference. */
-export function getSettingsHubSections(): { header: string; rows: SettingsHubRow[] }[] {
+export function getSettingsHubSections(
+  copyTone?: CopyToneId,
+): { header: string; rows: SettingsHubRow[] }[] {
   const sections: { header: string; rows: SettingsHubRow[] }[] = [];
-  for (const entry of getSettingsEntries()) {
+  for (const entry of getSettingsEntries(copyTone)) {
     if (!entry.hub || !isOnPlatform(entry)) continue;
     const { hub: h, section: header } = entry;
     const hubRow = {
@@ -282,8 +285,9 @@ export function getSettingsHubSections(): { header: string; rows: SettingsHubRow
 export function createSettingsSearchCatalog(
   actions: SettingsActions,
   capabilities: SettingsSearchCapabilities = DEFAULT_SETTINGS_SEARCH_CAPABILITIES,
+  copyTone?: CopyToneId,
 ): SettingsSearchItem[] {
-  return getSettingsEntries()
+  return getSettingsEntries(copyTone)
     .filter(
       entry => entry.searchable !== false && isOnPlatform(entry) && isGateOpen(entry, capabilities),
     )

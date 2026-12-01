@@ -306,7 +306,12 @@ export const MINIMAL_FLOWS_SETTINGS = {
       createSubtitle: 'Set up records',
       importSubtitle: 'Restore a backup',
     },
-    appearance: { themeDesc: 'Choose colors', typographyDesc: 'Choose fonts' },
+    appearance: {
+      themeTitle: 'Theme',
+      themeDesc: 'Choose colors',
+      typographyTitle: 'Fonts',
+      typographyDesc: 'Choose fonts',
+    },
     data: { auditDesc: 'Changes to your records.' },
     maintenance: { integrityBtn: 'Check & repair', balanceAuditBtn: 'Find mismatches' },
   },

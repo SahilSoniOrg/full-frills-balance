@@ -16,7 +16,7 @@ describe(':ios: F-02 missing FX handling', () => {
       .toBeVisible()
       .withTimeout(30000);
     await waitFor(
-      element(by.text('Some values could not be converted. Safe to Spend may be incomplete.')),
+      element(by.text('Some amounts could not be included. This estimate may be incomplete.')),
     )
       .toBeVisible()
       .withTimeout(30000);

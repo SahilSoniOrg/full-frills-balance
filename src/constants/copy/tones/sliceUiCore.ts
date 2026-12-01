@@ -308,7 +308,7 @@ export const FRIENDLY_UI_CORE = {
       lowestProjectedBalance: (date: string) => `Lowest projected balance · ${date}`,
       laterIncomeNote: 'Money arriving later does not cover bills due before it arrives.',
       heldThroughLowPoint: 'Held through the low point',
-      projectedShortfall: 'Short for bills',
+      projectedShortfall: 'Forecast shortfall',
       includedOutflow: 'Included money out',
       expectedInflow: (date: string) => `Expected money in · first on ${date}`,
     },

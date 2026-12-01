@@ -1,3 +1,4 @@
+import { ONBOARDING_STRINGS } from '@/src/constants/copy/domains/onboardingStrings';
 import { PlannedPaymentInterval } from '@/src/types/enums';
 import dayjs from 'dayjs';
 import { incomeRecurrence, isMoneyReady, isSpendableAccount, nextDateOnDayOfMonth } from '../draft';
@@ -192,10 +193,10 @@ describe('projectCashClarityDraft', () => {
     expect(result.safeToSpend).toBe(44176.47);
     expect(result.heldNow).toBe(5823.53);
     expect(result.ahead.find(beat => beat.key === 'salary')?.subtitle).toBe(
-      'Arrives 25 Sep. Not spendable until then.',
+      ONBOARDING_STRINGS.clarityIncomeSubtitle('25 Sep'),
     );
     expect(result.ahead.find(beat => beat.key === 'rent')?.subtitle).toBe(
-      'Due 1 Oct, after income — paid from that payday.',
+      ONBOARDING_STRINGS.clarityPaymentAfter('1 Oct'),
     );
     expect(result.safeToSpend).toBeLessThan(result.liquidNow);
   });

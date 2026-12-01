@@ -56,7 +56,7 @@ it('shows only balance accounts after posted simple journals and keeps them tapp
       entries={buildJournalEntries(items, 'INR', 'POSTED', details.balanceEvaluation)}
     />,
   );
-  expect(view.getByText('After this journal')).toBeTruthy();
+  expect(view.getByText(AppConfig.strings.journalDetails.afterJournal)).toBeTruthy();
   expect(view.getByText('Federal Fi')).toBeTruthy();
   expect(view.queryByText('Food & Drinks')).toBeNull();
   fireEvent.press(view.getByTestId('journal-entry-Federal Fi'));
@@ -66,7 +66,7 @@ it('shows only balance accounts after posted simple journals and keeps them tapp
       entries={buildJournalEntries(items, 'INR', 'PLANNED', details.balanceEvaluation)}
     />,
   );
-  expect(view.queryByText('After this journal')).toBeNull();
+  expect(view.queryByText(AppConfig.strings.journalDetails.afterJournal)).toBeNull();
 });
 
 it('shows both account balances for transfers and none for category reclassifications', () => {
@@ -129,7 +129,7 @@ it('omits accounting for balanced journals and makes incomplete accounting value
   expect(view.queryByTestId('journal-accounting-issues')).toBeNull();
   const unbalanced = items.map(item => (item.id === 'Food' ? { ...item, amount: 100 } : item));
   view.rerender(<JournalAccountingIssues evaluation={journalDetailEvaluation(unbalanced)} />);
-  expect(view.getByText('Unbalanced')).toBeTruthy();
+  expect(view.getByText(AppConfig.strings.journalDetails.unbalanced)).toBeTruthy();
   const missing = [{ ...items[0], currencyCode: 'USD', exchangeRate: undefined }, items[1]];
   view.rerender(<JournalAccountingIssues evaluation={journalDetailEvaluation(missing)} />);
   expect(view.getAllByText('Unavailable')).toHaveLength(3);
@@ -158,7 +158,7 @@ it('keeps notes wrapping and planned actions separate from balances', () => {
     </>,
   );
   expect(view.getByText(details.note!).props.numberOfLines).toBeUndefined();
-  expect(view.getByText(/Not posted yet/)).toBeTruthy();
+  expect(view.getByText(/Not recorded yet/)).toBeTruthy();
   fireEvent.press(view.getByTestId('journal-post'));
   fireEvent.press(view.getByTestId('journal-skip'));
   expect(post).toHaveBeenCalledTimes(1);

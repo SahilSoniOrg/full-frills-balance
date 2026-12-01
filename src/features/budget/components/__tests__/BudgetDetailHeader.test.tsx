@@ -84,7 +84,9 @@ describe('BudgetDetailHeader', () => {
     );
     expect(screen.getByText('Incomplete')).toBeTruthy();
     expect(screen.queryByText('By 20%')).toBeNull();
-    expect(screen.getByText('2 EUR entries without a rate · tap to fix')).toBeTruthy();
+    expect(
+      screen.getByText(AppConfig.strings.budgetDetailRedesign.missingFxEntries(2, 'EUR')),
+    ).toBeTruthy();
     expect(screen.getByText('Days')).toBeTruthy();
     expect(screen.queryByText('Per day left')).toBeNull();
   });

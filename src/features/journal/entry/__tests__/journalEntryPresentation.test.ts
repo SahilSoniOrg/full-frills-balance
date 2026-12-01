@@ -1,3 +1,4 @@
+import { AppConfig } from '@/src/constants';
 import {
   offersPlannedChoice,
   resolveAllocationStatus,
@@ -78,8 +79,12 @@ describe('journalEntryPresentation', () => {
   });
 
   it('resolveJournalEntryHeaderTitle uses one create title across modes', () => {
-    expect(resolveJournalEntryHeaderTitle({ isEdit: false })).toBe('New Entry');
-    expect(resolveJournalEntryHeaderTitle({ isEdit: true })).toBe('Edit Entry');
+    expect(resolveJournalEntryHeaderTitle({ isEdit: false })).toBe(
+      AppConfig.strings.transactionFlow.headers.new,
+    );
+    expect(resolveJournalEntryHeaderTitle({ isEdit: true })).toBe(
+      AppConfig.strings.transactionFlow.headers.edit,
+    );
   });
 
   it('requires a valid basic plan before submit', () => {
@@ -196,7 +201,7 @@ describe('journalEntryPresentation', () => {
           activeMode: 'expert',
           validationIssues: [{ code: 'unbalanced', message: 'Posting plan is not balanced' }],
         }),
-      ).toBe('Make sure the entry balances before saving.');
+      ).toBe(AppConfig.strings.transactionFlow.validation.unbalanced);
     });
 
     it('uses the split validation error contract for allocation mode', () => {

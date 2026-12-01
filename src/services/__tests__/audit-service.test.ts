@@ -1,3 +1,4 @@
+import { AppConfig } from '@/src/constants';
 import { auditRepository } from '@/src/data/repositories/AuditRepository';
 import { revertEntry } from '@/src/services/audit-service';
 import { revertRegistry, RevertHandler } from '@/src/services/revert-registry';
@@ -41,7 +42,7 @@ describe('revertEntry dispatch contract', () => {
 
     expect(result).toEqual({
       success: false,
-      error: expect.stringMatching(/No audit record found/i),
+      error: AppConfig.strings.audit.errors.notFound(logId),
     });
     expect(auditRepository.find).toHaveBeenCalledWith(logId, workplaceId);
     expect(getHandler).not.toHaveBeenCalled();

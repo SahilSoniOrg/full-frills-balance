@@ -1,3 +1,4 @@
+import { AppConfig } from '@/src/constants';
 import { act, fireEvent, render, screen } from '@/src/testing/render';
 import { NavigationDrawer } from '@/src/features/navigation/NavigationDrawer';
 import { NavigationDrawerFrame as WebDrawerFrame } from '../primaryNavigationPresentation.web';
@@ -173,7 +174,9 @@ describe('NavigationDrawer shell', () => {
 
     expect(mockDrawerProps).toMatchObject({ open: true, reduceMotion: true, swipeEnabled: true });
 
-    fireEvent.press(screen.getByLabelText('Active workplace: Personal workplace'));
+    fireEvent.press(
+      screen.getByLabelText(AppConfig.strings.navigation.activeWorkplace('Personal workplace')),
+    );
     expect(mockDrawerProps?.swipeEnabled).toBe(false);
   });
 
@@ -312,7 +315,9 @@ describe('NavigationDrawer shell', () => {
     });
     const { onClose } = renderDrawer();
 
-    fireEvent.press(screen.getByLabelText('Active workplace: Personal workplace'));
+    fireEvent.press(
+      screen.getByLabelText(AppConfig.strings.navigation.activeWorkplace('Personal workplace')),
+    );
     act(() => {
       expect(handlers.at(-1)?.({} as never)).toBe(true);
     });
@@ -336,40 +341,52 @@ describe('NavigationDrawer workplace selector', () => {
   it('marks the active workplace in one radio group and separates workplace actions', () => {
     renderDrawer();
 
-    fireEvent.press(screen.getByLabelText('Active workplace: Personal workplace'));
+    fireEvent.press(
+      screen.getByLabelText(AppConfig.strings.navigation.activeWorkplace('Personal workplace')),
+    );
 
     expect(screen.getAllByText('Personal workplace')).toHaveLength(2);
     expect(
-      screen.getByLabelText('Active workplace: Personal workplace').props.accessibilityState,
+      screen.getByLabelText(AppConfig.strings.navigation.activeWorkplace('Personal workplace'))
+        .props.accessibilityState,
     ).toMatchObject({ expanded: true });
-    expect(screen.getByRole('radiogroup', { name: 'Workplaces' })).toBeTruthy();
+    expect(
+      screen.getByRole('radiogroup', { name: AppConfig.strings.navigation.workplacesGroup }),
+    ).toBeTruthy();
     expect(
       screen.getByRole('radio', { name: 'Personal workplace' }).props.accessibilityState,
     ).toMatchObject({ checked: true });
     expect(
       screen.getByRole('radio', { name: 'Team workplace' }).props.accessibilityState,
     ).toMatchObject({ checked: false });
-    expect(screen.getByText('Create workplace')).toBeTruthy();
-    expect(screen.getByText('Import workplace')).toBeTruthy();
+    expect(screen.getByText(AppConfig.strings.settings.workplacePicker.create)).toBeTruthy();
+    expect(screen.getByText(AppConfig.strings.settings.workplacePicker.import)).toBeTruthy();
   });
 
   it('switches directly to another workplace and collapses the selector', () => {
     renderDrawer();
 
-    fireEvent.press(screen.getByLabelText('Active workplace: Personal workplace'));
+    fireEvent.press(
+      screen.getByLabelText(AppConfig.strings.navigation.activeWorkplace('Personal workplace')),
+    );
     fireEvent.press(screen.getByRole('radio', { name: 'Team workplace' }));
 
     expect(mockSetWorkplaceId).toHaveBeenCalledWith('team');
     expect(
-      screen.getByLabelText('Active workplace: Personal workplace').props.accessibilityState,
+      screen.getByLabelText(AppConfig.strings.navigation.activeWorkplace('Personal workplace'))
+        .props.accessibilityState,
     ).toMatchObject({ expanded: false });
-    expect(screen.queryByRole('radiogroup', { name: 'Workplaces' })).toBeNull();
+    expect(
+      screen.queryByRole('radiogroup', { name: AppConfig.strings.navigation.workplacesGroup }),
+    ).toBeNull();
   });
 
   it('shows switch errors inside the expanded selector', () => {
     mockSwitchError = 'Workplace unavailable';
     renderDrawer();
-    fireEvent.press(screen.getByLabelText('Active workplace: Personal workplace'));
+    fireEvent.press(
+      screen.getByLabelText(AppConfig.strings.navigation.activeWorkplace('Personal workplace')),
+    );
     expect(screen.getByText('Workplace unavailable')).toBeTruthy();
   });
 });

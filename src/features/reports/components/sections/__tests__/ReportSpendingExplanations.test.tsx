@@ -1,3 +1,4 @@
+import { AppConfig } from '@/src/constants';
 import { ReportSpendingSection } from '../ReportSpendingSection';
 import type {
   ReportBreakdownViewState,
@@ -82,12 +83,10 @@ describe('legacy spending heatmap explanations', () => {
       />,
     );
 
-    fireEvent.press(screen.getByRole('button', { name: 'Explain Spending Heatmap' }));
-    expect(
-      screen.getByText(
-        'Each cell sums debit transaction amounts from selected income and expense accounts for one weekday and local hour. Weekdays run Monday to Sunday.',
-      ),
-    ).toBeTruthy();
+    fireEvent.press(
+      screen.getByRole('button', { name: `Explain ${AppConfig.strings.reports.spendingHeatmap}` }),
+    );
+    expect(screen.getByText(AppConfig.strings.reports.heatmap.spendingMeaning)).toBeTruthy();
     expect(screen.getByText('This month')).toBeTruthy();
     expect(screen.getByText('2 Accounts')).toBeTruthy();
     expect(screen.getByText('INR')).toBeTruthy();
@@ -97,12 +96,14 @@ describe('legacy spending heatmap explanations', () => {
       ),
     ).toBeTruthy();
 
-    fireEvent.press(screen.getByRole('button', { name: 'Close Spending Heatmap explanation' }));
-    fireEvent.press(screen.getByRole('button', { name: 'Explain Activity Calendar' }));
-    expect(
-      screen.getByText(
-        "Each cell shows a report history bucket's net expense after refunds. Short ranges use daily buckets; longer ranges use monthly totals plotted at the bucket start date.",
-      ),
-    ).toBeTruthy();
+    fireEvent.press(
+      screen.getByRole('button', {
+        name: `Close ${AppConfig.strings.reports.spendingHeatmap} explanation`,
+      }),
+    );
+    fireEvent.press(
+      screen.getByRole('button', { name: `Explain ${AppConfig.strings.reports.activityCalendar}` }),
+    );
+    expect(screen.getByText(AppConfig.strings.reports.heatmap.calendarMeaning)).toBeTruthy();
   });
 });

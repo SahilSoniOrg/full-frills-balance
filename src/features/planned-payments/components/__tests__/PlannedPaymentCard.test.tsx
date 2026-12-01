@@ -152,7 +152,11 @@ describe('PlannedPaymentCard rendered row', () => {
     expect(accounts.getByText('Housing')).toBeTruthy();
 
     const autoPost = renderCard(makeOccurrence({ isAutoPost: true }));
-    expect(autoPost.getByRole('button', { name: /Auto-post/ })).toBeTruthy();
+    expect(
+      autoPost.getByRole('button', {
+        name: new RegExp(AppConfig.strings.plannedListRedesign.autoPost),
+      }),
+    ).toBeTruthy();
   });
 
   it('renders planned accounts with the shared tinted journal account flow', () => {

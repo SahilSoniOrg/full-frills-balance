@@ -41,7 +41,7 @@ export const smokeScenarios: readonly {
       await driver.launch('picker-ready');
       await driver.tapId('workplace-picker-import');
       await driver.visibleId('restore-source-slice');
-      await driver.visibleText('Choose a file to restore into a new Workplace.');
+      await driver.visibleText('Choose a file to restore into a new space.');
     },
   },
 ];

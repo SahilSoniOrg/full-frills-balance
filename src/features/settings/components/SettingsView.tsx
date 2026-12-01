@@ -52,10 +52,10 @@ export function SettingsView({ actions }: { actions: SettingsActions }) {
     [gmailConnected, gmailFeatureEnabled],
   );
   const searchItems = useMemo(
-    () => createSettingsSearchCatalog(actions, searchCapabilities),
+    () => createSettingsSearchCatalog(actions, searchCapabilities, copyTone),
     [actions, searchCapabilities, copyTone],
   );
-  const hubSections = useMemo(() => getSettingsHubSections(), [copyTone]);
+  const hubSections = useMemo(() => getSettingsHubSections(copyTone), [copyTone]);
 
   return (
     <SettingsLayout

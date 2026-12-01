@@ -15,7 +15,7 @@ import {
   SelectionPickerSheet,
   type SelectionOption,
 } from '@/src/components/filters/SelectionPickerSheet';
-import { AppConfig, Size, Spacing } from '@/src/constants';
+import { AppConfig, getCopyCatalog, Size, Spacing, type CopyToneId } from '@/src/constants';
 import { AuditLogItem } from '@/src/features/audit/components/AuditLogItem';
 import { AuditLogViewModel } from '@/src/features/audit/hooks/useAuditLogViewModel';
 import type {
@@ -47,16 +47,17 @@ function getSourceFilters(): { id: AuditSourceFilter; label: string }[] {
   ];
 }
 
-function getEventFilters(): SelectionOption<AuditEventFilter>[] {
+function getEventFilters(copyTone?: CopyToneId): SelectionOption<AuditEventFilter>[] {
+  const auditCopy = getCopyCatalog(copyTone).ui.audit;
   return [
-    { id: 'all', label: AppConfig.strings.audit.allEvents },
+    { id: 'all', label: auditCopy.allEvents },
     ...AUDIT_EVENT_TYPES.map(eventType => {
       const entityType = eventType.slice(
         0,
         eventType.indexOf('.'),
-      ) as keyof typeof AppConfig.strings.audit.entityLabels;
-      const entityLabel = AppConfig.strings.audit.entityLabels[entityType] || entityType;
-      const eventLabel = AppConfig.strings.audit.eventLabels[eventType] || eventType;
+      ) as keyof typeof auditCopy.entityLabels;
+      const entityLabel = auditCopy.entityLabels[entityType] || entityType;
+      const eventLabel = auditCopy.eventLabels[eventType] || eventType;
       return {
         id: eventType,
         label: `${entityLabel} · ${eventLabel}`,
@@ -104,7 +105,7 @@ export function AuditLogView(vm: AuditLogViewModel & { chrome: ScreenNavChrome }
   } = vm;
   const [isEventPickerVisible, setEventPickerVisible] = useState(false);
   const eventFilterOptions = useMemo(() => {
-    const allEventFilters = getEventFilters();
+    const allEventFilters = getEventFilters(copyTone);
     return entityFilter === 'all'
       ? allEventFilters
       : allEventFilters.filter(
