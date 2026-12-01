@@ -1,3 +1,4 @@
+import { AccountAvatar } from '@/src/components/accounts/AccountAvatar';
 import { JournalEntryCard } from '../JournalEntryCard';
 import type { JournalEntryCardProps, JournalEntryLeg } from '@/src/types/journalEntryCard';
 import { asAccountId } from '@/src/types/ids';
@@ -343,6 +344,52 @@ describe('JournalAccountFlow via JournalEntryCard', () => {
       </ThemeOverride>,
     );
     expect(getByText('Checking')).toHaveStyle({ color: '#C99AFF' });
+  });
+
+  it('renders AccountAvatar with each leg identity', () => {
+    const { UNSAFE_getAllByType } = render(
+      <JournalEntryCard
+        {...entry}
+        accountFlow={{
+          primaryAccount: {
+            ...leg('Checking', 'SOURCE'),
+            variant: 'asset',
+            color: '#CDAA6B',
+            icon: Icon.Safe,
+          },
+          sources: [],
+          destinations: [
+            {
+              ...leg('Savings', 'DESTINATION'),
+              variant: 'asset',
+              color: '#65C6AD',
+              icon: Icon.Bank,
+            },
+          ],
+          neutral: [],
+          showCurrencyCodes: false,
+        }}
+      />,
+    );
+
+    const avatars = UNSAFE_getAllByType(AccountAvatar);
+    expect(avatars).toHaveLength(2);
+    expect(avatars.map(avatar => avatar.props.account)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: 'Checking',
+          accountType: 'asset',
+          color: '#CDAA6B',
+          icon: Icon.Safe,
+        }),
+        expect.objectContaining({
+          name: 'Savings',
+          accountType: 'asset',
+          color: '#65C6AD',
+          icon: Icon.Bank,
+        }),
+      ]),
+    );
   });
 
   it('uses matching account-name typography for source and destination in dark mode', () => {

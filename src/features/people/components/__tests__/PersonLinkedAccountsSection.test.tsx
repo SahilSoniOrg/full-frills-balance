@@ -1,51 +1,76 @@
 import { AccountAvatar } from '@/src/components/accounts/AccountAvatar';
+import { ThemeOverride } from '@/src/contexts/UIContext';
+import { ThemeIds, getThemeColors } from '@/src/constants/design-tokens';
 import { fireEvent, render } from '@/src/testing/render';
 import { AccountType } from '@/src/types/enums';
 import type { AccountId } from '@/src/types/ids';
+import { StyleSheet } from 'react-native';
 import { PersonLinkedAccountsSection } from '../PersonLinkedAccountsSection';
 
 describe('PersonLinkedAccountsSection', () => {
-  it('shows receivable and expense chips with amounts even when receivable matches the hero', () => {
+  it('shows avatar + account name with role-tinted amount caption', () => {
     const onLink = jest.fn();
     const onOpenAccount = jest.fn();
     const onUnlinkAccount = jest.fn();
-    const { queryByText, getByLabelText, getByTestId, UNSAFE_getAllByType } = render(
-      <PersonLinkedAccountsSection
-        personName="Dad"
-        onLink={onLink}
-        onOpenAccount={onOpenAccount}
-        onUnlinkAccount={onUnlinkAccount}
-        formatAmount={(amount, currency) => `${currency} ${amount.toFixed(2)}`}
-        linkedAccounts={[
-          {
-            account: {
-              id: 'recv' as AccountId,
-              name: 'Dad (Receivable · INR)',
-              accountType: AccountType.ASSET,
-              currencyCode: 'INR',
+    const theme = getThemeColors(ThemeIds.DEEP_SPACE, 'light');
+    const { queryByText, getByText, getByLabelText, getByTestId, UNSAFE_getAllByType } = render(
+      <ThemeOverride mode="light" themeId={ThemeIds.DEEP_SPACE}>
+        <PersonLinkedAccountsSection
+          personName="Dad"
+          onLink={onLink}
+          onOpenAccount={onOpenAccount}
+          onUnlinkAccount={onUnlinkAccount}
+          formatAmount={(amount, currency) => `${currency} ${amount.toFixed(2)}`}
+          linkedAccounts={[
+            {
+              account: {
+                id: 'recv' as AccountId,
+                name: 'Dad (Receivable · INR)',
+                accountType: AccountType.ASSET,
+                currencyCode: 'INR',
+                color: '#3B82F6',
+                icon: 'safe',
+              },
+              unassignedState: { ledgerBalanceInNormalDirection: 200 },
             },
-            unassignedState: { ledgerBalanceInNormalDirection: 200 },
-          },
-          {
-            account: {
-              id: 'exp' as AccountId,
-              name: 'Dad',
-              accountType: AccountType.EXPENSE,
-              currencyCode: 'INR',
+            {
+              account: {
+                id: 'exp' as AccountId,
+                name: 'Dad',
+                accountType: AccountType.EXPENSE,
+                currencyCode: 'INR',
+              },
+              unassignedState: { ledgerBalanceInNormalDirection: 4499840.49 },
             },
-            unassignedState: { ledgerBalanceInNormalDirection: 4499840.49 },
-          },
-        ]}
-      />,
+          ]}
+        />
+      </ThemeOverride>,
     );
 
     expect(queryByText('Expense')).toBeNull();
     expect(queryByText('Receivable')).toBeNull();
-    expect(UNSAFE_getAllByType(AccountAvatar)).toHaveLength(2);
-    expect(UNSAFE_getAllByType(AccountAvatar)[0].props.account).toMatchObject({
-      name: 'Dad (Receivable · INR)',
-      accountType: AccountType.ASSET,
-    });
+    expect(getByText('Dad (Receivable · INR)')).toBeTruthy();
+    expect(getByText('Dad')).toBeTruthy();
+    expect(getByText('INR 200.00')).toBeTruthy();
+    expect(getByText('INR 4499840.49')).toBeTruthy();
+
+    expect(StyleSheet.flatten(getByText('Dad (Receivable · INR)').props.style)).toEqual(
+      expect.objectContaining({ color: theme.text }),
+    );
+    expect(StyleSheet.flatten(getByText('INR 200.00').props.style)).toEqual(
+      expect.objectContaining({ color: theme.income }),
+    );
+    expect(StyleSheet.flatten(getByText('INR 4499840.49').props.style)).toEqual(
+      expect.objectContaining({ color: theme.expense }),
+    );
+
+    const avatars = UNSAFE_getAllByType(AccountAvatar);
+    expect(avatars).toHaveLength(2);
+    expect(
+      avatars.find(avatar => avatar.props.account.name === 'Dad (Receivable · INR)'),
+    ).toBeTruthy();
+    expect(avatars.find(avatar => avatar.props.account.name === 'Dad')).toBeTruthy();
+
     expect(
       getByLabelText(
         /Dad \(Receivable · INR\)\. Money you'll get back: INR 200\.00\. Open account for Dad/,

@@ -376,7 +376,6 @@ const styles = StyleSheet.create({
     minWidth: 0,
     flexShrink: 1,
   },
-  icon: { flexShrink: 0 },
   colorTransition: {
     position: 'absolute',
     left: -Spacing.sm,

@@ -12,6 +12,8 @@ import { PressScaleTouchable } from './PressScaleTouchable';
 
 interface FilterChipButtonProps {
   label: string;
+  /** Secondary caption (e.g. amount). When set with `tone`, the caption carries the money tint. */
+  caption?: string;
   icon?: IconName;
   /** Custom leading node (e.g. AccountAvatar). Wins over `icon` when provided. */
   leading?: ReactNode;
@@ -30,6 +32,7 @@ interface FilterChipButtonProps {
 export const FilterChipButton = memo(
   ({
     label,
+    caption,
     icon,
     leading,
     trailingIcon,
@@ -44,12 +47,19 @@ export const FilterChipButton = memo(
   }: FilterChipButtonProps) => {
     const { theme, getVariantColors } = useTheme();
     const accent = !isActive && tone ? getVariantColors(tone).main : null;
+    const onPrimary = resolveThemeColor(theme, theme.onPrimary || theme.surface);
     const iconColor = isActive
-      ? resolveThemeColor(theme, theme.onPrimary || theme.surface)
+      ? onPrimary
       : (accent ?? resolveThemeColor(theme, theme.textSecondary));
+    // With a caption, keep the primary label neutral and put the money tint on the caption.
     const labelColor = isActive
-      ? resolveThemeColor(theme, theme.onPrimary || theme.surface)
-      : (accent ?? resolveThemeColor(theme, theme.text));
+      ? onPrimary
+      : caption
+        ? resolveThemeColor(theme, theme.text)
+        : (accent ?? resolveThemeColor(theme, theme.text));
+    const captionColor = isActive
+      ? onPrimary
+      : (accent ?? resolveThemeColor(theme, theme.textSecondary));
 
     return (
       <PressScaleTouchable
@@ -89,6 +99,11 @@ export const FilterChipButton = memo(
         >
           {label}
         </AppText>
+        {caption ? (
+          <AppText variant="caption" weight="medium" style={{ color: captionColor }}>
+            {caption}
+          </AppText>
+        ) : null}
         {trailingIcon && <AppIcon name={trailingIcon} size={Size.xs} color={iconColor} />}
       </PressScaleTouchable>
     );

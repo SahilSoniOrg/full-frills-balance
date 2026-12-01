@@ -1,3 +1,4 @@
+import { AccountAvatar } from '@/src/components/accounts/AccountAvatar';
 import { SimpleFormAccountSections } from '../SimpleFormAccountSections';
 import { AccountPickerNode } from '../AccountPickerPanel.parts';
 import { ArchiveVisibilityScopeProvider } from '@/src/contexts/ArchiveVisibilityScope';
@@ -12,6 +13,7 @@ import { StyleSheet } from 'react-native';
 import type { AccountPickerListItem } from '../accountPickerRows';
 import { ensurePersonAccount } from '@/src/services/people';
 import { showErrorAlert } from '@/src/services/feedback/alerts';
+import { Icon } from '@/src/types/domainIcons';
 
 jest.mock('@/src/services/people', () => ({
   ...jest.requireActual('@/src/services/people'),
@@ -225,6 +227,34 @@ describe('SimpleFormAccountSections selection and clear', () => {
       expect(screen.queryByTestId('show-archived-button')).toBeNull();
     }
     expect(pillHasWrappingAncestor(sampleId)).toBe(true);
+  });
+
+  it('renders AccountAvatar for non-person account nodes', () => {
+    const account = {
+      ...mockAccounts[0],
+      icon: Icon.Safe,
+      color: '#3B82F6',
+    } as AccountFields;
+
+    const { UNSAFE_getByType } = renderWithScope(
+      <AccountPickerNode
+        account={account}
+        emptyPrompt="Choose account"
+        isExpanded={false}
+        label="Paid from"
+        onPress={jest.fn()}
+        testID="identity-account-node"
+      />,
+    );
+
+    expect(UNSAFE_getByType(AccountAvatar).props).toMatchObject({
+      account: expect.objectContaining({
+        id: account.id,
+        name: account.name,
+        icon: Icon.Safe,
+        color: '#3B82F6',
+      }),
+    });
   });
 
   it('keeps the chevron in the standard header and removes it in compact mode', () => {

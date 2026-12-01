@@ -1,5 +1,5 @@
 import { AccountAvatar } from '@/src/components/accounts/AccountAvatar';
-import { FilterChipButton, Icon, type IconName } from '@/src/components/core';
+import { FilterChipButton, Icon } from '@/src/components/core';
 import { Size } from '@/src/constants';
 import { Box, Inline } from '@/src/design-system';
 import type { ComponentVariant } from '@/src/design-system/variants';
@@ -34,20 +34,18 @@ type Props = {
 
 /** Spoken meaning + money tint for each person-book role (secondary to account identity). */
 function bookPresentation(role: PersonBookRole): {
-  icon: IconName;
   meaning: string;
   tone: ComponentVariant;
 } {
   switch (role) {
     case 'receivable':
-      return { icon: Icon.Wallet, meaning: "Money you'll get back", tone: 'income' };
+      return { meaning: "Money you'll get back", tone: 'income' };
     case 'payable':
-      return { icon: Icon.ArrowUp, meaning: 'Money you need to give', tone: 'expense' };
+      return { meaning: 'Money you need to give', tone: 'expense' };
     case 'expense':
-      return { icon: Icon.TrendingDown, meaning: "Money you won't get back", tone: 'expense' };
+      return { meaning: "Money you won't get back", tone: 'expense' };
     case 'income':
       return {
-        icon: Icon.TrendingUp,
         meaning: "Money from them you don't return",
         tone: 'income',
       };
@@ -82,7 +80,7 @@ export function PersonLinkedAccountsSection({
         {linkedAccounts.map(linked => {
           const role = personAccountRole(linked.account.accountType);
           if (!role) return null;
-          const { meaning } = bookPresentation(role);
+          const { meaning, tone } = bookPresentation(role);
           const amount = formatAmount(
             linked.unassignedState.ledgerBalanceInNormalDirection,
             linked.account.currencyCode,
@@ -91,7 +89,9 @@ export function PersonLinkedAccountsSection({
             <FilterChipButton
               key={linked.account.id}
               leading={<AccountAvatar account={linked.account} size={Size.xs} />}
-              label={amount}
+              label={linked.account.name}
+              caption={amount}
+              tone={tone}
               accessibilityLabel={`${linked.account.name}. ${meaning}: ${amount}. Open account for ${personName}`}
               accessibilityHint={onUnlinkAccount ? 'Long press to unlink' : undefined}
               onPress={() => onOpenAccount(linked.account.id)}
