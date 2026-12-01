@@ -81,6 +81,25 @@ afterEach(() => jest.restoreAllMocks());
 const capture = (id = 'one', origin: 'arrival' | 'catch_up' | 'initial' | 'manual' = 'arrival') =>
   smsSyncPipeline.scanMessages(A, [message(id)], undefined, { origin });
 
+it('queues a review alert for the transaction in a batch forwarded by Shortcuts', async () => {
+  const bankText = message('shortcut-bank');
+  const unrelatedText = {
+    ...bankText,
+    id: 'shortcut-chat',
+    address: '',
+    body: 'I sent 4 photos yesterday.',
+  };
+  await smsSyncPipeline.scanMessages(A, [unrelatedText, bankText], undefined, {
+    origin: 'shortcut',
+  });
+  await service.flush();
+
+  expect(await deviceSmsInboxRepository.findBySourceIds([unrelatedText.id])).toHaveLength(0);
+  const [record] = await deviceSmsInboxRepository.findBySourceIds([bankText.id]);
+  expect(deliver).toHaveBeenCalledTimes(1);
+  expect(deliver.mock.calls[0][2]).toMatchObject({ inboxRecordId: record.id, workplaceId: A });
+});
+
 it('coalesces a burst and drains changes requested during an active delivery pass', async () => {
   const reconcile = jest.mocked(notificationService.reconcileSmsReviews);
   reconcile.mockClear();

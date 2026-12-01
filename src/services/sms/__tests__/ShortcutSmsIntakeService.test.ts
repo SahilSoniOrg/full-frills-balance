@@ -56,9 +56,9 @@ it('drains untouched alerts under the Workplace requested during a write', async
   await Promise.all([initialDrain, nextDrain]);
 
   expect(scan.mock.calls).toEqual([
-    [home, [first], undefined, { origin: 'shortcut' }],
-    [work, [pending], undefined, { origin: 'shortcut' }],
-    [work, [newArrival], undefined, { origin: 'shortcut' }],
+    [home, [first], undefined, { origin: 'catch_up' }],
+    [work, [pending], undefined, { origin: 'catch_up' }],
+    [work, [newArrival], undefined, { origin: 'catch_up' }],
   ]);
   expect(queue.acknowledge.mock.calls).toEqual([['first'], ['pending'], ['new']]);
 });

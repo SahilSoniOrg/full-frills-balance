@@ -3,16 +3,19 @@ import { database } from '@/src/data/database/Database';
 import { logger } from '@/src/services/observability/logger';
 import { preferences } from '@/src/services/preferences';
 import { smsSyncPipeline } from '@/src/services/sms/pipeline/smsSyncPipeline';
+import { smsReviewNotificationService } from '@/src/services/sms/SmsReviewNotificationService';
 import type { WorkplaceId } from '@/src/types/ids';
 import { Platform } from 'react-native';
 
 const queue = Platform.OS === 'ios' ? ShortcutSmsModule : null;
 const RESET_MARKER = 'shortcut-sms-reset-pending';
 type ResetResult = { cleanupError: unknown } | undefined;
+type ShortcutScanRequest = { workplaceId: WorkplaceId; origin: 'shortcut' | 'catch_up' };
 
 class ShortcutSmsIntakeService {
-  private requestedWorkplaceId: WorkplaceId | undefined;
+  private requestedScan: ShortcutScanRequest | undefined;
   private activeRun: Promise<void> | undefined;
+  private captureChange: Promise<void> | undefined;
   private resetRun: Promise<ResetResult> | undefined;
   private recoveryRun: Promise<void> | undefined;
 
@@ -20,25 +23,74 @@ class ShortcutSmsIntakeService {
     return queue !== null && Number.parseInt(String(Platform.Version), 10) >= 17;
   }
 
+  get canToggleCapture(): boolean {
+    return this.canSetUp && typeof queue?.setCaptureEnabled === 'function';
+  }
+
+  get supportsBackgroundImport(): boolean {
+    return this.canSetUp && typeof queue?.finishImportRequest === 'function';
+  }
+
   async getFirstReceivedAt(): Promise<number | null> {
-    return (await queue?.getStatus())?.firstReceivedAt ?? null;
+    return (await this.getStatus())?.firstReceivedAt ?? null;
+  }
+
+  async getStatus() {
+    return queue?.getStatus();
+  }
+
+  async setCaptureEnabled(enabled: boolean): Promise<void> {
+    if (!queue || !this.canToggleCapture || this.captureChange) {
+      throw new Error('Cannot change Shortcut SMS capture');
+    }
+
+    this.captureChange = Promise.resolve()
+      .then(async () => {
+        await queue.setCaptureEnabled(enabled);
+        // Finish any write already in progress before confirming the change.
+        await this.activeRun?.catch(() => undefined);
+      })
+      .finally(() => {
+        this.captureChange = undefined;
+      });
+    await this.captureChange;
+    if (enabled) {
+      void this.process().catch(() => logger.warn('[ShortcutSmsIntake] Queued alerts will retry'));
+    }
   }
 
   process(workplaceId?: WorkplaceId): Promise<void> {
-    if (!queue || this.resetRun) return Promise.resolve();
-    const requestedWorkplaceId = workplaceId ?? preferences.device.activeWorkplaceId;
-    if (!requestedWorkplaceId) return Promise.resolve();
+    return this.requestScan(workplaceId ?? preferences.device.activeWorkplaceId, 'catch_up');
+  }
 
-    this.requestedWorkplaceId = requestedWorkplaceId;
+  private requestScan(
+    workplaceId: WorkplaceId | undefined,
+    origin: ShortcutScanRequest['origin'],
+  ): Promise<void> {
+    if (!queue || this.resetRun || this.captureChange) return Promise.resolve();
+    if (!workplaceId) return Promise.resolve();
+
+    this.requestedScan = { workplaceId, origin };
     this.activeRun ??= Promise.resolve().then(() => this.drain(queue));
     return this.activeRun;
+  }
+
+  async processInBackground(): Promise<void> {
+    await preferences.loadPreferences();
+    const workplaceId = preferences.device.activeWorkplaceId;
+    if (!workplaceId) return;
+    try {
+      await this.requestScan(workplaceId, 'shortcut');
+    } finally {
+      await smsReviewNotificationService.flush();
+    }
   }
 
   resetWithDatabase(operation: () => Promise<void>): Promise<ResetResult> {
     if (!queue) return operation().then(() => undefined);
     if (this.resetRun) return this.resetRun;
 
-    this.requestedWorkplaceId = undefined;
+    this.requestedScan = undefined;
     const nativeQueue = queue;
     this.resetRun = Promise.resolve()
       .then(async () => {
@@ -91,15 +143,15 @@ class ShortcutSmsIntakeService {
   private async drain(nativeQueue: NonNullable<typeof queue>): Promise<void> {
     try {
       await this.recoverStagedReset(nativeQueue);
-      while (!this.resetRun && this.requestedWorkplaceId) {
-        const workplaceId = this.requestedWorkplaceId;
-        this.requestedWorkplaceId = undefined;
+      while (!this.resetRun && !this.captureChange && this.requestedScan) {
+        const scan = this.requestedScan;
+        this.requestedScan = undefined;
 
         try {
-          await this.processPass(nativeQueue, workplaceId);
+          await this.processPass(nativeQueue, scan);
         } catch (error) {
           // Leave the failed alert queued. Honor any request received during this pass.
-          if (!this.requestedWorkplaceId || this.resetRun) throw error;
+          if (!this.requestedScan || this.resetRun) throw error;
         }
       }
     } finally {
@@ -109,7 +161,7 @@ class ShortcutSmsIntakeService {
 
   private async processPass(
     nativeQueue: NonNullable<typeof queue>,
-    workplaceId: WorkplaceId,
+    { workplaceId, origin }: ShortcutScanRequest,
   ): Promise<void> {
     const messages = await nativeQueue.getPending();
     let firstFailure: { error: unknown } | undefined;
@@ -117,13 +169,14 @@ class ShortcutSmsIntakeService {
       // Already-running writes finish. Untouched alerts use the newer review context.
       if (
         this.resetRun ||
-        (this.requestedWorkplaceId && this.requestedWorkplaceId !== workplaceId)
+        this.captureChange ||
+        (this.requestedScan && this.requestedScan.workplaceId !== workplaceId)
       ) {
         break;
       }
       try {
         await smsSyncPipeline.scanMessages(workplaceId, [message], undefined, {
-          origin: 'shortcut',
+          origin,
         });
         await nativeQueue.acknowledge(message.id);
       } catch (error) {

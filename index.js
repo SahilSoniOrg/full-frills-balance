@@ -19,6 +19,23 @@ if (process.env.EXPO_OS !== 'web') {
   require('react-native-quick-crypto').install();
 }
 
+if (process.env.EXPO_OS === 'ios') {
+  const shortcutSmsModule = require('./modules/expo-sms-inbox/shortcut').default;
+  if (shortcutSmsModule?.finishImportRequest) {
+    shortcutSmsModule.addListener('onImportRequested', async ({ requestId }) => {
+      try {
+        const { shortcutSmsIntakeService } =
+          await import('./src/services/sms/ShortcutSmsIntakeService');
+        await shortcutSmsIntakeService.processInBackground();
+      } catch {
+        logger.warn('[ShortcutSmsIntake] Background import will retry');
+      } finally {
+        await shortcutSmsModule.finishImportRequest(requestId);
+      }
+    });
+  }
+}
+
 logger.info('[Boot] JS execution started');
 
 analytics.earlyInitializeSentry();

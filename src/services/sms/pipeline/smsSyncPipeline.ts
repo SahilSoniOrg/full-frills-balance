@@ -71,8 +71,7 @@ const SCAN_POLICIES: Record<SmsScanOrigin, SmsScanPolicy> = {
   catch_up: INCOMING_SCAN,
   initial: MANUAL_SCAN,
   manual: MANUAL_SCAN,
-  // Inbox intake still preserves exact links and detects possible duplicates for review.
-  shortcut: { ...MANUAL_SCAN, reconcileExisting: false },
+  shortcut: INCOMING_SCAN,
 };
 
 class SmsScanCancelledError extends Error {}

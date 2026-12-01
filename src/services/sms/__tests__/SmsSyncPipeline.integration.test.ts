@@ -981,6 +981,21 @@ describe('SmsSyncPipeline integration', () => {
       });
     });
 
+    it.each(['shortcut', 'catch_up'] as const)(
+      'auto-posts eligible SMS from %s when the Workplace has opted in',
+      async origin => {
+        const sms = message(`capture-${origin}`);
+        await addMatcher(cashId, ['SWIGGY'], 'outgoing');
+        await enableCapture(sms);
+
+        await smsSyncPipeline.scanMessages(SMS_TEST_WORKPLACE, [sms], undefined, { origin });
+
+        expect((await fetchInboxByDeviceId(sms.id))?.processingStatus).toBe(
+          InboxProcessingStatus.AUTO_POSTED,
+        );
+      },
+    );
+
     it.each([
       ['outgoing', InboxProcessingStatus.AUTO_POSTED],
       ['incoming', InboxProcessingStatus.PENDING],
