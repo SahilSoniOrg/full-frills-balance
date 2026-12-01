@@ -8,6 +8,7 @@ import { DashboardScreenView } from '@/src/features/dashboard/components/Dashboa
 import { useDashboardViewModel } from '@/src/features/dashboard/hooks/useDashboardViewModel';
 import { useProfilePrefs } from '@/src/hooks/useProfilePrefs';
 import { useSmsPrefs } from '@/src/hooks/useSmsPrefs';
+import { useShortcutSmsStatus } from '@/src/hooks/useShortcutSmsStatus';
 import { useInsightPatterns } from '@/src/hooks/useInsightPatterns';
 import { useSupplementalInsights } from '@/src/hooks/useSupplementalInsights';
 import { useUnreadSmsCount } from '@/src/hooks/useUnreadSmsCount';
@@ -49,6 +50,7 @@ function DashboardScreen() {
   const { workplaceId } = useWorkplace();
   const { isAppReady } = useAppReady();
   const { isAutomaticSmsImportEnabled } = useSmsPrefs();
+  const { isImportActive: isShortcutImportActive } = useShortcutSmsStatus(isActive);
   const { data: insights } = useInsightPatterns(workplaceId, { enabled: isAppReady && isActive });
   const supplementalInsights = useSupplementalInsights(workplaceId, false, isActive);
   const { data: unreadSmsCount } = useUnreadSmsCount(workplaceId, isActive);
@@ -64,7 +66,9 @@ function DashboardScreen() {
   const insightCount = (insights?.length || 0) + supplementalInsights.length;
 
   const onSmsPress =
-    (unreadSmsCount ?? 0) > 0 || (Platform.OS === 'android' && isAutomaticSmsImportEnabled)
+    (unreadSmsCount ?? 0) > 0 ||
+    (Platform.OS === 'android' && isAutomaticSmsImportEnabled) ||
+    isShortcutImportActive
       ? AppNavigation.toTransactionInbox
       : undefined;
 
