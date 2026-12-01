@@ -155,6 +155,29 @@ jest.mock('react-native/Libraries/Components/StatusBar/StatusBar', () => {
 // Mock Expo modules
 jest.mock('expo-font');
 jest.mock('expo-asset');
+jest.mock('expo-notifications', () => ({
+  AndroidImportance: { NONE: 0, MIN: 1, LOW: 2, DEFAULT: 3, HIGH: 4, MAX: 5 },
+  SchedulableTriggerInputTypes: {
+    CALENDAR: 'calendar',
+    DAILY: 'daily',
+    WEEKLY: 'weekly',
+    DATE: 'date',
+    TIME_INTERVAL: 'timeInterval',
+  },
+  addNotificationReceivedListener: jest.fn(() => ({ remove: jest.fn() })),
+  addNotificationResponseReceivedListener: jest.fn(() => ({ remove: jest.fn() })),
+  cancelScheduledNotificationAsync: jest.fn(),
+  dismissNotificationAsync: jest.fn(),
+  getAllScheduledNotificationsAsync: jest.fn().mockResolvedValue([]),
+  getNotificationChannelAsync: jest.fn().mockResolvedValue(null),
+  getPermissionsAsync: jest.fn().mockResolvedValue({ status: 'granted', canAskAgain: true }),
+  getPresentedNotificationsAsync: jest.fn().mockResolvedValue([]),
+  removeNotificationSubscription: jest.fn(),
+  requestPermissionsAsync: jest.fn().mockResolvedValue({ status: 'granted', canAskAgain: true }),
+  scheduleNotificationAsync: jest.fn().mockResolvedValue('notification-id'),
+  setNotificationChannelAsync: jest.fn(),
+  setNotificationHandler: jest.fn(),
+}));
 jest.mock('expo-device', () => ({
   deviceName: 'Test Device',
   modelName: 'Test Model',

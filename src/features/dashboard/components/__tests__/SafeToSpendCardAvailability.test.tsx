@@ -163,7 +163,9 @@ describe('SafeToSpendCard availability', () => {
       />,
     );
     expect(screen.queryByRole('button', { name: 'Forecast details' })).toBeNull();
-    expect(screen.getAllByText('Projection (30-day)')).toHaveLength(1);
+    expect(
+      screen.getAllByText(AppConfig.strings.dashboard.safeToSpendUi.cashBalanceChart(30)),
+    ).toHaveLength(1);
     expect(screen.getByTestId('safe-to-spend-breakdown-metrics')).toBeTruthy();
   });
 
@@ -176,7 +178,9 @@ describe('SafeToSpendCard availability', () => {
         onLegendPress={jest.fn()}
       />,
     );
-    expect(screen.queryByText('Projection (30-day)')).toBeNull();
+    expect(
+      screen.queryByText(AppConfig.strings.dashboard.safeToSpendUi.cashBalanceChart(30)),
+    ).toBeNull();
   });
 
   it('respects the saved chart preference while keeping the breakdown visible', () => {
@@ -191,6 +195,8 @@ describe('SafeToSpendCard availability', () => {
     );
     expect(screen.queryByRole('button', { name: 'Forecast details' })).toBeNull();
     expect(screen.getByTestId('safe-to-spend-breakdown-metrics')).toBeTruthy();
-    expect(screen.queryByText('Projection (30-day)')).toBeNull();
+    expect(
+      screen.queryByText(AppConfig.strings.dashboard.safeToSpendUi.cashBalanceChart(30)),
+    ).toBeNull();
   });
 });
