@@ -5,6 +5,8 @@ import {
 } from '../journalEntryAccountPickerPolicy';
 import { SPLIT_SOURCE_LINE_ID } from '@/src/services/journal/splitJournalHelpers';
 import { AccountId, EMPTY_ACCOUNT_ID } from '@/src/types/ids';
+import { AccountType, TransactionType } from '@/src/types/enums';
+import type { JournalEntryLine } from '@/src/types/domainJournal';
 import { type AccountFields } from '@/src/types/plainDtos';
 
 describe('journalEntryAccountPickerPolicy', () => {
@@ -45,6 +47,88 @@ describe('journalEntryAccountPickerPolicy', () => {
         lines: [],
       }),
     ).toHaveLength(2);
+  });
+
+  it('includes person-linked receivables on Simple Expense destination only', () => {
+    const receivable = {
+      id: 'person-receivable' as AccountId,
+      accountType: AccountType.ASSET,
+      name: 'Maya Receivable',
+    } as AccountFields;
+    const otherAsset = {
+      id: 'other-asset' as AccountId,
+      accountType: AccountType.ASSET,
+      name: 'Savings',
+    } as AccountFields;
+    const expense = {
+      id: 'food' as AccountId,
+      accountType: AccountType.EXPENSE,
+      name: 'Food',
+    } as AccountFields;
+    const lines: JournalEntryLine[] = [
+      {
+        id: 'debit-line' as JournalEntryLine['id'],
+        accountId: expense.id,
+        accountName: expense.name,
+        accountType: AccountType.EXPENSE,
+        amount: '10',
+        transactionType: TransactionType.DEBIT,
+        notes: '',
+        exchangeRate: '',
+      },
+    ];
+
+    const visible = resolveJournalEntrySelectableAccounts({
+      accounts: [receivable, otherAsset, expense],
+      activeLineId: 'debit-line',
+      activeMode: 'basic',
+      transactionType: 'expense',
+      lines,
+      personAccountIds: new Set([receivable.id]),
+    });
+
+    expect(visible.map(account => account.id)).toEqual([expense.id, receivable.id]);
+  });
+
+  it('includes person-linked payables on Simple Income source only', () => {
+    const payable = {
+      id: 'person-payable' as AccountId,
+      accountType: AccountType.LIABILITY,
+      name: 'Maya Payable',
+    } as AccountFields;
+    const otherLiability = {
+      id: 'other-liability' as AccountId,
+      accountType: AccountType.LIABILITY,
+      name: 'Credit card',
+    } as AccountFields;
+    const income = {
+      id: 'salary' as AccountId,
+      accountType: AccountType.INCOME,
+      name: 'Salary',
+    } as AccountFields;
+    const lines: JournalEntryLine[] = [
+      {
+        id: 'credit-line' as JournalEntryLine['id'],
+        accountId: income.id,
+        accountName: income.name,
+        accountType: AccountType.INCOME,
+        amount: '10',
+        transactionType: TransactionType.CREDIT,
+        notes: '',
+        exchangeRate: '',
+      },
+    ];
+
+    const visible = resolveJournalEntrySelectableAccounts({
+      accounts: [payable, otherLiability, income],
+      activeLineId: 'credit-line',
+      activeMode: 'basic',
+      transactionType: 'income',
+      lines,
+      personAccountIds: new Set([payable.id]),
+    });
+
+    expect(visible.map(account => account.id)).toEqual([income.id, payable.id]);
   });
 
   it('applyJournalLineAccountSelection patches the target line', () => {

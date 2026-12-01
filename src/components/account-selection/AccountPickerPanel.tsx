@@ -33,7 +33,11 @@ import Svg, { Path } from 'react-native-svg';
 import { AccountPickerDropdown } from './AccountPickerPanel.parts';
 import { accountPickerStyles as styles } from './AccountPickerPanel.styles';
 import { PersonAccountChooserModal } from './PersonAccountChooserModal';
-import { filterPersonAccountsByType, type PersonPickerGroup } from './personAccountGrouping';
+import {
+  filterPersonAccountsByType,
+  findArchivedMatchingPersonAccount,
+  type PersonPickerGroup,
+} from './personAccountGrouping';
 import { usePersonLinkedAccountSelect } from './usePersonLinkedAccountSelect';
 import { FOLDER_STROKE_WIDTH, useFolderLayoutAnimation } from './useFolderLayoutAnimation';
 
@@ -175,17 +179,18 @@ export function AccountPickerPanel({
       selectionVersion.current += 1;
       resolvingPerson.current = false;
     };
-  }, [activeSide, expansionPosition, personAccountRole, workplace?.workplaceId]);
+  }, [activeSide, personAccountRole, workplace?.workplaceId]);
 
   useEffect(() => {
     if (!pendingPersonAccount || pendingPersonAccount === committedPersonAccount.current) return;
     if (pendingPersonAccount.version !== selectionVersion.current) return;
-    if (!accounts.some(item => item.id === pendingPersonAccount.id)) return;
+    if (!(allAccounts ?? accounts).some(item => item.id === pendingPersonAccount.id)) return;
     committedPersonAccount.current = pendingPersonAccount;
     resolvingPerson.current = false;
     commitSelect(pendingPersonAccount.id);
   }, [
     accounts,
+    allAccounts,
     activeSide,
     commitSelect,
     expansionPosition,
@@ -211,6 +216,19 @@ export function AccountPickerPanel({
         showErrorAlert('Choose a currency before selecting this person.');
         return;
       }
+      if (
+        findArchivedMatchingPersonAccount(
+          person,
+          allAccounts ?? accounts,
+          personAccountRole,
+          currency,
+        )
+      ) {
+        showErrorAlert(
+          `${person.personName}'s account for this currency is archived. Turn on Show archived to select it.`,
+        );
+        return;
+      }
       const version = selectionVersion.current;
       resolvingPerson.current = true;
       try {
@@ -230,7 +248,7 @@ export function AccountPickerPanel({
         }
       }
     },
-    [personAccountRole, workplace],
+    [accounts, allAccounts, personAccountRole, workplace],
   );
 
   const handleClear = useCallback(() => {

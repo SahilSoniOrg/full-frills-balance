@@ -48,6 +48,7 @@ export type JournalEntryAccountPickerRequestOptions = {
 
 export interface UseJournalEntryAccountPickerOptions {
   accounts: AccountFields[];
+  personAccountIds?: ReadonlySet<AccountId>;
   editor: ReturnType<typeof useJournalEditor>;
   activeMode: JournalEntryScreenMode;
   /** Mode-agnostic apply; the shell owns the canonical draft. */
@@ -60,6 +61,7 @@ export interface UseJournalEntryAccountPickerOptions {
 export function useJournalEntryAccountPicker(options: UseJournalEntryAccountPickerOptions) {
   const {
     accounts,
+    personAccountIds,
     editor,
     activeMode,
     applyAccountToActiveLine,
@@ -222,8 +224,9 @@ export function useJournalEntryAccountPicker(options: UseJournalEntryAccountPick
         activeMode,
         transactionType: editor.transactionType,
         lines: editor.lines,
+        personAccountIds,
       }),
-    [accounts, activeLineId, activeMode, editor.transactionType, editor.lines],
+    [accounts, activeLineId, activeMode, editor.transactionType, editor.lines, personAccountIds],
   );
 
   const selectedAccountId = useMemo(() => {

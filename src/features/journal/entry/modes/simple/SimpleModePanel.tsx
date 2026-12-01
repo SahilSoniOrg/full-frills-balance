@@ -8,7 +8,7 @@ import { useGuidedModeController } from '@/src/features/journal/entry/hooks/useG
 import type { JournalEntryShell } from '@/src/features/journal/entry/hooks/useJournalEntryShell';
 import { resolveSimpleTypeAccentColor } from '@/src/features/journal/entry/journalEntryPresentation';
 import { useTheme } from '@/src/hooks/use-theme';
-import type { RefObject } from 'react';
+import { useMemo, type RefObject } from 'react';
 import type { AccountId, OpenItemId, PersonId } from '@/src/types/ids';
 import { StyleSheet, View } from 'react-native';
 
@@ -64,9 +64,14 @@ export function SimpleModePanel({
   onTransferOpenItemPlanChange,
 }: SimpleModePanelProps) {
   const { theme } = useTheme();
+  const personAccountIds = useMemo(
+    () => new Set(peopleGroups?.flatMap(group => group.accountIds) ?? []),
+    [peopleGroups],
+  );
   const { simpleEditor, precision, handleApplyVoiceInput, autopilotActive, firstAutopilotRole } =
     useGuidedModeController({
       accounts,
+      personAccountIds,
       editor,
       guidedAutopilot,
       skipLastUsedTransferAccounts,

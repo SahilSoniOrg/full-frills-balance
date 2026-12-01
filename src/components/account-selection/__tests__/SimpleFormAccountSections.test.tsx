@@ -10,6 +10,24 @@ import { act, fireEvent, render, screen, within } from '@/src/testing/render';
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import type { AccountPickerListItem } from '../accountPickerRows';
+import { ensurePersonAccount } from '@/src/services/people';
+import { showErrorAlert } from '@/src/services/feedback/alerts';
+
+jest.mock('@/src/services/people', () => ({
+  ...jest.requireActual('@/src/services/people'),
+  ensurePersonAccount: jest.fn(),
+}));
+
+jest.mock('@/src/services/feedback/alerts', () => ({
+  showErrorAlert: jest.fn(),
+}));
+
+jest.mock('@/src/contexts/WorkplaceContext', () => ({
+  useOptionalWorkplace: () => ({
+    workplaceId: 'wp-1',
+    defaultCurrencyCode: 'USD',
+  }),
+}));
 
 jest.mock('@shopify/flash-list', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -112,7 +130,79 @@ function pillHasWrappingAncestor(accountId: string): boolean {
 }
 
 describe('SimpleFormAccountSections selection and clear', () => {
+  beforeEach(() => jest.clearAllMocks());
   afterEach(() => jest.restoreAllMocks());
+
+  it('alerts instead of creating a duplicate when the matching person account is archived', async () => {
+    const archivedPayable = {
+      id: asAccountId('maya-payable'),
+      name: 'Maya (Payable · USD)',
+      accountType: AccountType.LIABILITY,
+      currencyCode: 'USD',
+      archivedAt: new Date(),
+    } as AccountFields;
+    const person = {
+      personId: 'maya-id',
+      personName: 'Maya',
+      defaultCurrencyCode: 'USD',
+      accountIds: [archivedPayable.id],
+    };
+
+    renderSections({
+      sourceAccounts: [],
+      allAccounts: [archivedPayable],
+      peopleGroups: [person],
+    });
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('account-picker-person-maya-id'));
+    });
+
+    expect(showErrorAlert).toHaveBeenCalledWith(
+      "Maya's account for this currency is archived. Turn on Show archived to select it.",
+    );
+    expect(ensurePersonAccount).not.toHaveBeenCalled();
+  });
+
+  it('commits a pending person account after the picker collapses on the same side', async () => {
+    const newAccount = {
+      id: asAccountId('maya-new-payable'),
+      name: 'Maya (Payable · USD)',
+      accountType: AccountType.LIABILITY,
+      currencyCode: 'USD',
+    } as AccountFields;
+    jest
+      .mocked(ensurePersonAccount)
+      .mockImplementation(
+        async () => ({ id: newAccount.id }) as Awaited<ReturnType<typeof ensurePersonAccount>>,
+      );
+    const person = {
+      personId: 'maya-id',
+      personName: 'Maya',
+      defaultCurrencyCode: 'USD',
+      accountIds: [],
+    };
+    const onSelectSource = jest.fn();
+    const view = renderSections({
+      sourceAccounts: [],
+      peopleGroups: [person],
+      onSelectSource,
+    });
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('account-picker-person-maya-id'));
+    });
+
+    rerenderSections(view, {
+      expansionPosition: null,
+      sourceAccounts: [newAccount],
+      allAccounts: [newAccount],
+      peopleGroups: [{ ...person, accountIds: [newAccount.id] }],
+      onSelectSource,
+    });
+
+    expect(onSelectSource).toHaveBeenCalledWith(newAccount.id);
+  });
 
   it.each([
     ['typical list', mockAccounts, 'acc-cash', false],

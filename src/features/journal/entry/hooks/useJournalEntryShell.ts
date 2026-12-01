@@ -144,6 +144,10 @@ export function useJournalEntryShell(): JournalEntryShell {
         })),
     [peopleGroups],
   );
+  const personAccountIds = useMemo(
+    () => new Set(peopleGroups.flatMap(group => group.accountIds)),
+    [peopleGroups],
+  );
   const transferOpenItemPlanRef = useRef<{
     personId: PersonId;
     targetAccountId: AccountId;
@@ -411,6 +415,7 @@ export function useJournalEntryShell(): JournalEntryShell {
     accountPickerTitle,
   } = useJournalEntryAccountPicker({
     accounts,
+    personAccountIds,
     editor,
     activeMode,
     applyAccountToActiveLine,

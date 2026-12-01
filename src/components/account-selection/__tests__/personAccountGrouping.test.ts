@@ -6,6 +6,7 @@ import { asAccountId } from '@/src/types/ids';
 import type { AccountFields } from '@/src/types/plainDtos';
 import {
   buildJournalPickerSections,
+  findArchivedMatchingPersonAccount,
   filterPersonAccountsByType,
   formatPersonPickerLabel,
   isPersonPickerSelection,
@@ -119,5 +120,35 @@ describe('journal picker person grouping', () => {
       result.current.sections.flatMap(section => section.data.map(account => account.id)),
     ).toEqual([accounts[1].id]);
     jest.useRealTimers();
+  });
+
+  it('finds an archived person account matching role and currency', () => {
+    const maya = {
+      personId: 'maya-id',
+      personName: 'Maya',
+      accountIds: [asAccountId('maya-archived'), asAccountId('maya-expense')],
+    } as const;
+    const personAccounts: AccountFields[] = [
+      {
+        id: asAccountId('maya-archived'),
+        name: 'Maya (Payable · USD)',
+        accountType: AccountType.LIABILITY,
+        currencyCode: ' usd ',
+        archivedAt: new Date(),
+      } as AccountFields,
+      {
+        id: asAccountId('maya-expense'),
+        name: 'Maya (Expense · USD)',
+        accountType: AccountType.EXPENSE,
+        currencyCode: 'USD',
+      } as AccountFields,
+    ];
+
+    expect(findArchivedMatchingPersonAccount(maya, personAccounts, 'payable', 'USD')).toBe(
+      personAccounts[0],
+    );
+    expect(
+      findArchivedMatchingPersonAccount(maya, personAccounts, 'expense', 'USD'),
+    ).toBeUndefined();
   });
 });

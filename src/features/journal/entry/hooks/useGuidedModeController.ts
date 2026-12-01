@@ -4,11 +4,13 @@ import { useJournalEditor } from '@/src/features/journal/entry/hooks/useJournalE
 import { useSimpleJournalEditor } from '@/src/features/journal/entry/hooks/useSimpleJournalEditor';
 import { useCurrencyPrecision } from '@/src/hooks/use-currencies';
 import type { AccountRole } from '@/src/types/domainJournal';
+import type { AccountId } from '@/src/types/ids';
 import type { AccountFields } from '@/src/types/plainDtos';
 import { useCallback, useMemo } from 'react';
 
 type GuidedModeControllerOptions = {
   accounts: AccountFields[];
+  personAccountIds?: ReadonlySet<AccountId>;
   editor: ReturnType<typeof useJournalEditor>;
   guidedAutopilot: boolean;
   skipLastUsedTransferAccounts: boolean;
@@ -21,6 +23,7 @@ type GuidedModeControllerOptions = {
 /** Canonical controller shared by every visual treatment of simple journal entry. */
 export function useGuidedModeController({
   accounts,
+  personAccountIds,
   editor,
   guidedAutopilot,
   skipLastUsedTransferAccounts,
@@ -37,6 +40,7 @@ export function useGuidedModeController({
 
   const simpleEditor = useSimpleJournalEditor({
     accounts,
+    personAccountIds,
     editor,
     skipLastUsedTransferAccounts,
     onSelectAccountRequest: requestAccountForRole,

@@ -1,6 +1,6 @@
 import { AppConfig } from '@/src/constants';
 import { AccountRole, JournalEntryLine, TabType } from '@/src/types/domainJournal';
-import { TransactionType } from '@/src/types/enums';
+import { AccountType, TransactionType } from '@/src/types/enums';
 import { AccountId, EMPTY_ACCOUNT_ID } from '@/src/types/ids';
 import type { AccountFields } from '@/src/types/plainDtos';
 
@@ -155,15 +155,33 @@ export function buildSimpleFormAccountSections(
     accountPool: AccountFields[];
     sourceId: AccountId;
     destinationId: AccountId;
+    personAccountIds?: ReadonlySet<AccountId>;
   },
 ): SimpleFormSectionConfig[] {
-  const { leafAccounts, accountPool, sourceId, destinationId } = options;
+  const { leafAccounts, accountPool, sourceId, destinationId, personAccountIds } = options;
+
+  const getLegAccounts = (side: TransactionType) => {
+    const guidedAccounts = filterGuidedLegAccounts(leafAccounts, type, side);
+    const personAccountType =
+      type === 'expense' && side === TransactionType.DEBIT
+        ? AccountType.ASSET
+        : type === 'income' && side === TransactionType.CREDIT
+          ? AccountType.LIABILITY
+          : undefined;
+    if (!personAccountType || !personAccountIds) return guidedAccounts;
+    return [
+      ...guidedAccounts,
+      ...leafAccounts.filter(
+        account => personAccountIds.has(account.id) && account.accountType === personAccountType,
+      ),
+    ];
+  };
 
   const transferAccounts =
     type === 'transfer'
       ? ensureSelectedAccountVisible(
           ensureSelectedAccountVisible(
-            filterGuidedLegAccounts(leafAccounts, type, TransactionType.CREDIT),
+            getLegAccounts(TransactionType.CREDIT),
             sourceId,
             accountPool,
           ),
@@ -173,18 +191,10 @@ export function buildSimpleFormAccountSections(
       : null;
   const sourceAccounts =
     transferAccounts ??
-    ensureSelectedAccountVisible(
-      filterGuidedLegAccounts(leafAccounts, type, TransactionType.CREDIT),
-      sourceId,
-      accountPool,
-    );
+    ensureSelectedAccountVisible(getLegAccounts(TransactionType.CREDIT), sourceId, accountPool);
   const destinationAccounts =
     transferAccounts ??
-    ensureSelectedAccountVisible(
-      filterGuidedLegAccounts(leafAccounts, type, TransactionType.DEBIT),
-      destinationId,
-      accountPool,
-    );
+    ensureSelectedAccountVisible(getLegAccounts(TransactionType.DEBIT), destinationId, accountPool);
 
   if (type === 'expense') {
     return [

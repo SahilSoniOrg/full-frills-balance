@@ -32,6 +32,7 @@ import { useSimpleJournalAccountSync } from './useSimpleJournalAccountSync';
 
 export interface UseSimpleJournalEditorProps {
   accounts: AccountFields[];
+  personAccountIds?: ReadonlySet<AccountId>;
   skipLastUsedTransferAccounts?: boolean;
   editor: Pick<
     ReturnType<typeof useJournalEditor>,
@@ -73,6 +74,7 @@ function sideForRole(role: AccountRole): TransactionType {
  */
 export function useSimpleJournalEditor({
   accounts,
+  personAccountIds,
   editor,
   skipLastUsedTransferAccounts,
   onSelectAccountRequest,
@@ -425,11 +427,21 @@ export function useSimpleJournalEditor({
       accountPool: accounts,
       sourceId,
       destinationId,
+      personAccountIds,
     }).map(section => ({
       ...section,
       onSelect: section.role === 'source' ? setSourceId : setDestinationId,
     }));
-  }, [type, leafAccounts, accounts, sourceId, destinationId, setSourceId, setDestinationId]);
+  }, [
+    type,
+    leafAccounts,
+    accounts,
+    sourceId,
+    destinationId,
+    personAccountIds,
+    setSourceId,
+    setDestinationId,
+  ]);
 
   const openAccountPicker = useCallback(
     (role: AccountRole) => {

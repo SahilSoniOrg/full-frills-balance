@@ -146,6 +146,54 @@ describe('useSimpleJournalEditor', () => {
     }));
   });
 
+  it('surfaces person-linked receivables on the Simple Expense destination', () => {
+    const receivable = {
+      id: asAccountId('maya-receivable'),
+      name: 'Maya Receivable',
+      accountType: AccountType.ASSET,
+      currencyCode: 'USD',
+    };
+    const editor = createEditor({ type: 'expense' });
+    const { result } = renderHook(() =>
+      useSimpleJournalEditor({
+        accounts: [...accounts, receivable],
+        editor,
+        onSelectAccountRequest: jest.fn(),
+        personAccountIds: new Set([receivable.id]),
+      }),
+    );
+
+    const destination = result.current.accountSections.find(
+      section => section.role === 'destination',
+    );
+    const destinationIds = destination?.accounts.map(account => account.id);
+    expect(destinationIds).toContain(receivable.id);
+    expect(destinationIds).not.toContain(asAccountId('usd-dest'));
+  });
+
+  it('surfaces person-linked payables on the Simple Income source', () => {
+    const payable = {
+      id: asAccountId('maya-payable'),
+      name: 'Maya Payable',
+      accountType: AccountType.LIABILITY,
+      currencyCode: 'USD',
+    };
+    const editor = createEditor({ type: 'income' });
+    const { result } = renderHook(() =>
+      useSimpleJournalEditor({
+        accounts: [...accounts, payable],
+        editor,
+        onSelectAccountRequest: jest.fn(),
+        personAccountIds: new Set([payable.id]),
+      }),
+    );
+
+    const source = result.current.accountSections.find(section => section.role === 'source');
+    const sourceIds = source?.accounts.map(account => account.id);
+    expect(sourceIds).toContain(payable.id);
+    expect(sourceIds).not.toContain(asAccountId('usd-dest'));
+  });
+
   it('applies cross-currency rates to editor lines when they differ', async () => {
     mockFetchRate.mockImplementation(async (from: string) => {
       if (from === 'EUR') return 1.1;

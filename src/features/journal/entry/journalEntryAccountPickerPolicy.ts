@@ -32,8 +32,9 @@ export function resolveJournalEntrySelectableAccounts(input: {
   activeMode: JournalEntryScreenMode;
   transactionType: TabType;
   lines: JournalEntryLine[];
+  personAccountIds?: ReadonlySet<AccountId>;
 }): AccountFields[] {
-  const { accounts, activeLineId, activeMode, transactionType, lines } = input;
+  const { accounts, activeLineId, activeMode, transactionType, lines, personAccountIds } = input;
   if (!activeLineId) return accounts;
 
   const modeTab =
@@ -46,7 +47,23 @@ export function resolveJournalEntrySelectableAccounts(input: {
     (activeLineId === SPLIT_SOURCE_LINE_ID ? TransactionType.CREDIT : TransactionType.DEBIT);
 
   const leafAccounts = filterToLeafAccounts(accounts);
-  return filterGuidedLegAccounts(leafAccounts, modeTab, lineSide);
+  const guidedAccounts = filterGuidedLegAccounts(leafAccounts, modeTab, lineSide);
+  if (activeMode !== 'basic' || !personAccountIds) return guidedAccounts;
+
+  const personAccountType =
+    modeTab === 'expense' && lineSide === TransactionType.DEBIT
+      ? AccountType.ASSET
+      : modeTab === 'income' && lineSide === TransactionType.CREDIT
+        ? AccountType.LIABILITY
+        : undefined;
+  if (!personAccountType) return guidedAccounts;
+
+  return [
+    ...guidedAccounts,
+    ...leafAccounts.filter(
+      account => personAccountIds.has(account.id) && account.accountType === personAccountType,
+    ),
+  ];
 }
 
 export function resolveJournalEntrySelectedAccountId(input: {

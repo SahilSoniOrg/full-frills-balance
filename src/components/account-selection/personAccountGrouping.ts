@@ -1,6 +1,9 @@
 import type { AccountSection } from '@/src/design-system/accountPresentation';
 import { getAccountSections } from '@/src/design-system/accountPresentation';
 import { toAccountType } from '@/src/domain/accounts/accountClassification';
+import { isAccountArchived } from '@/src/domain/accounts/accountArchive';
+import type { PersonAccountRole } from '@/src/domain/people';
+import { normalizeCurrencyCode } from '@/src/domain/money/currencyPrecision';
 import { AccountType } from '@/src/types/enums';
 import type { AccountId } from '@/src/types/ids';
 import type { AccountFields, PlainAccount } from '@/src/types/plainDtos';
@@ -11,6 +14,36 @@ export interface PersonPickerGroup {
   archived?: boolean;
   defaultCurrencyCode?: string | null;
   accountIds: readonly AccountId[];
+}
+
+export function personAccountTypeForRole(role: PersonAccountRole): AccountType {
+  switch (role) {
+    case 'receivable':
+      return AccountType.ASSET;
+    case 'payable':
+      return AccountType.LIABILITY;
+    case 'expense':
+      return AccountType.EXPENSE;
+    case 'income':
+      return AccountType.INCOME;
+  }
+}
+
+export function findArchivedMatchingPersonAccount(
+  person: PersonPickerGroup,
+  accounts: readonly (AccountFields | PlainAccount)[],
+  role: PersonAccountRole,
+  currencyCode: string,
+): AccountFields | PlainAccount | undefined {
+  const accountType = personAccountTypeForRole(role);
+  const currency = normalizeCurrencyCode(currencyCode);
+  return accounts.find(
+    account =>
+      isAccountArchived(account) &&
+      person.accountIds.includes(account.id) &&
+      toAccountType(account.accountType) === accountType &&
+      normalizeCurrencyCode(account.currencyCode) === currency,
+  );
 }
 
 /** Restrict person-linked accounts without hiding the user's own accounts. */
