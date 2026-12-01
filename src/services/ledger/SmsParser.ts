@@ -27,6 +27,14 @@ export interface ParsedTransaction {
 }
 
 const smsExtractor = new SmsExtractor();
+const TRANSACTION_CONTEXT =
+  /\b(?:amount|debited|credited|refund(?:ed)?|withdraw(?:al|n)?|purchase|payment|paybill|txn|upi|neft|imps|rtgs)\b/i;
+const VERIFICATION_CODE_LABEL = '(?:otp|verification code|one[- ]time (?:password|code))';
+const VERIFICATION_CODE = new RegExp(
+  String.raw`\b${VERIFICATION_CODE_LABEL}\b\s*(?:is\s*)?[:=-]?\s*\d{4,8}\b|` +
+    String.raw`\b\d{4,8}\s+is\s+your\s+${VERIFICATION_CODE_LABEL}\b`,
+  'i',
+);
 
 export class SmsParser {
   static async parse(sms: SmsMessage): Promise<ParsedTransaction> {
@@ -52,7 +60,16 @@ export class SmsParser {
       };
     }
 
-    if (info.direction === 'unknown') {
+    const hasTransactionContext =
+      info.currencyCode ||
+      info.sourceAccountHint ||
+      TRANSACTION_CONTEXT.test(sms.body) ||
+      (info.amount && /\b(?:paid|spent)\b/i.test(sms.body));
+    if (
+      info.direction === 'unknown' ||
+      !hasTransactionContext ||
+      VERIFICATION_CODE.test(sms.body)
+    ) {
       return {
         id: sms.id,
         type: 'unknown',

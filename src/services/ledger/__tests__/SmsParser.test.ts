@@ -11,6 +11,19 @@ describe('SmsParser.toTransactionDirection', () => {
   });
 });
 
+describe('SmsParser non-transaction messages', () => {
+  it.each([
+    'I sent 4 photos yesterday.',
+    'Your package was received at the front desk.',
+    'OTP 123456 to authorize a payment of INR 500.',
+    'Your OTP is: 123456. Enter it to authorize a payment of INR 500.',
+  ])('ignores forwarded non-transaction messages', async body => {
+    const parsed = await SmsParser.parse({ id: 'sms', address: '', body, date: 1 });
+
+    expect(parsed.parseStatus).toBe(InboxParseStatus.IGNORED);
+  });
+});
+
 describe('SmsParser capture amount evidence', () => {
   it.each([
     'Amount INR 1500. INR 450 spent on Card XX1234 at MARKET.',
