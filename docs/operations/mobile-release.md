@@ -59,19 +59,72 @@ Select at least one of `--ios`, `--android`, and `--web`. The command checks ver
 - Web builds and deploys from a Git worktree pinned to the release commit. The coordinator keeps the worktree until the release is complete. The Vercel project is not connected to Git, so Git pushes do not deploy the site.
 - Mobile requires EAS CLI and EAS sign-in. Web uses the repo-pinned Vercel CLI installed by `bun install`. Sign in with `bun run vercel login` and link the checkout with `bun run vercel link`.
 
-#### Upload directly from your machine
+#### Build and submit locally, one platform at a time
 
-Add `--submit direct` to upload local native archives to the stores after you type `publish`.
+Start from a clean checkout with the app version committed. Run `bun install` and `bun run version:check`. For native builds, sign in with `eas login` and install the platform tools listed under [one-time setup](#2-one-time-setup-on-a-new-machine).
+
+##### iOS
+
+1. In your release terminal, export the App Store Connect team key details. Replace the example values with your own.
+
+   ```bash
+   export ASC_API_KEY_ID='your-key-id'
+   export ASC_API_ISSUER_ID='your-issuer-id'
+   export ASC_API_KEY_PATH='/absolute/path/to/AuthKey_your-key-id.p8'
+   ```
+
+2. Build the production IPA locally.
+
+   ```bash
+   bun run release --ios --local --submit direct
+   ```
+
+3. When the IPA is ready, type `publish` to upload it directly to App Store Connect. Apple processes the build before it appears in TestFlight.
+
+##### Android
+
+1. Save the Play service account key as `google-services.json` at the repo root. Git ignores that file. If you keep the key elsewhere, export its path. The account needs permission to release this app to testing tracks.
+
+   ```bash
+   export PLAY_SERVICE_ACCOUNT_KEY_PATH='/absolute/path/to/play-service-account.json'
+   ```
+
+2. Build the production AAB locally.
+
+   ```bash
+   bun run release --android --local --submit direct
+   ```
+
+3. When the AAB is ready, type `publish` to upload it directly to the Google Play internal testing track.
+
+##### Web
+
+1. On a new checkout, sign in and link the Vercel project.
+
+   ```bash
+   bun run vercel login
+   bun run vercel link
+   ```
+
+2. Build the production web app locally.
+
+   ```bash
+   bun run release --web
+   ```
+
+3. Type `publish` to deploy the prebuilt output to Vercel production.
+
+##### Submit a saved build later
+
+Save the release ID printed by the command. At the `publish` prompt, press Enter to stop after the build. When you’re ready to publish, use that platform’s saved ID.
 
 ```bash
-bun run release --ios --local --submit direct
-bun run release --android --local --submit direct
-bun run release:local:all --submit direct
+bun run release:resume <id>
 ```
 
-- iOS uses Xcode's `altool`. Set `ASC_API_KEY_ID` and `ASC_API_ISSUER_ID`, and point `ASC_API_KEY_PATH` to the `AuthKey_<id>.p8` file.
-- Android uses the Play Developer API. Set `PLAY_SERVICE_ACCOUNT_KEY_PATH` to a JSON key with access to the app, or put the key in the gitignored `google-services.json` at the repo root.
-- The coordinator checks for local upload credentials before building. Apple and Google still process the uploads on their own schedules. The Android upload targets the Play internal track.
+Resume remembers the submission mode. Export the same credentials for native uploads, then type `publish` to submit the saved build.
+
+To prepare and publish all three in one command, run `bun run release:local:all --submit direct`.
 
 #### Resume a release
 
