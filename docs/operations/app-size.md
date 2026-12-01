@@ -32,6 +32,7 @@ Requirements: same variant (`APP_VARIANT=production`), same platform, same expor
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-01 | `be79a2900` | 1.0.1 | `export-hbc` | android | production | 15.29 MB (16,033,929 B) | 26 files / 22.2 KB | 22.08 MB |
 | 2026-12-01 | `be79a2900` | 1.0.1 | `export-js` | android | production | 10.23 MB min / 2.70 MB gzip | 26 files / 22.2 KB | 17.02 MB |
+| 2026-12-01 | `081e6c5c4` | 1.0.1 | `export-hbc` | android | production | 15.30 MB (16,036,541 B) | 26 files / 22.2 KB | 15.32 MB (16,061,078 B) |
 
 Archive and installed measurements are not recorded yet — see the next levers.
 
@@ -41,7 +42,7 @@ Ranked by source-map attribution of the minified JS bundle. Sizes are attributed
 
 | Contributor | Attributed size | Status |
 | --- | --- | --- |
-| `public/canvaskit.wasm` (exported verbatim) | 6.77 MB | **Unreferenced** — no `wasm` reference in `src/`; added 2026-02-03 in `091bc2045` |
+| `public/canvaskit.wasm` (exported verbatim) | 6.77 MB | **Unreferenced** — removed 2026-12-01, see bounded reductions |
 | `@sentry/conventions` `attributes.mjs` | 341 KB | Semantic-convention tables; audit import |
 | `@sentry/replay` | 124 KB | Web replay; native app has no replay surface |
 | `@sentry/feedback` | 48 KB | Feedback widget; not exposed in the app |
@@ -59,13 +60,17 @@ Record one row per change, measured with the same configuration immediately befo
 
 | Date | Change | Measurement | Before | After | Delta |
 | --- | --- | --- | --- | --- | --- |
-| — | — | — | — | — | — |
+| 2026-12-01 | Deleted `public/canvaskit.wasm` (7,094,511 B, unreferenced; no `wasm` reference in `src/`, no Skia/CanvasKit dependency, added accidentally in `091bc2045`) | `export-hbc` android production | 23,151,190 B (22.08 MB) | 16,061,078 B (15.32 MB) | **−7,090,112 B (−6.76 MB, −30.6%)** |
+
+The JS bundle moved 16,033,929 B → 16,036,541 B (+2,612 B). That is Hermes bytecode build noise, not a regression: removing a public asset cannot change app code, and it was reproduced on a clean re-export.
+
+Archive impact is smaller than the raw file. Android deflates assets in the APK, and the file compresses 7,094,511 B → 2,841,139 B (2.71 MB), so expect roughly a 2.7 MB download reduction rather than 6.8 MB. Record the real number from the next `aab`/`apk` build.
 
 ## Next levers
 
-1. **Delete `public/canvaskit.wasm` (6.77 MB).** No reference in `src/`, no Skia/CanvasKit dependency, and it is copied into every export. Verify no runtime fetch by URL, then remove.
-2. **Audit Sentry integrations.** Confirm `Sentry.init` does not need `@sentry/replay`, `@sentry/feedback` or the full conventions table, and import narrowly where it does.
-3. **Record the first archive measurement.** `aab`/`apk` is what users download; the JS-export baseline cannot substitute for it.
+1. **Audit Sentry integrations.** Confirm `Sentry.init` does not need `@sentry/replay`, `@sentry/feedback` or the full conventions table, and import narrowly where it does.
+2. **Record the first archive measurement.** `aab`/`apk` is what users download; the JS-export baseline cannot substitute for it. It is also the only way to verify the canvaskit removal's real download delta.
+3. **Keep `public/` free of large unreferenced files.** Anything in `public/` is copied into every export without tree-shaking, so it ships on native too.
 
 ## Guardrails
 
