@@ -103,9 +103,9 @@ type AccountAvatarProps = {
 
 ### Task 4: Phase 1 verification gate
 
-- [ ] `bun run typecheck`, `bun run lint`, targeted account/journal/dashboard/people tests
-- [ ] Manual recognition note in report (two similarly named accounts distinguishable)
-- [ ] No new theme/settings surfaces
+- [x] `bun run typecheck`, `bun run lint`, targeted account/journal/dashboard/people tests
+- [x] Manual recognition note in report (two similarly named accounts distinguishable)
+- [x] No new theme/settings surfaces
 
 ## Explicitly parked
 
