@@ -32,20 +32,22 @@ type Props = {
   formatAmount: (amount: number, currencyCode: string) => string;
 };
 
-/** Spoken meaning + money tint for each person-book role (secondary to account identity). */
+/** Short chip label + spoken meaning + money tint (person name already lives in the hero). */
 function bookPresentation(role: PersonBookRole): {
+  chipLabel: string;
   meaning: string;
   tone: ComponentVariant;
 } {
   switch (role) {
     case 'receivable':
-      return { meaning: "Money you'll get back", tone: 'income' };
+      return { chipLabel: 'Receivable', meaning: "Money you'll get back", tone: 'income' };
     case 'payable':
-      return { meaning: 'Money you need to give', tone: 'expense' };
+      return { chipLabel: 'Payable', meaning: 'Money you need to give', tone: 'expense' };
     case 'expense':
-      return { meaning: "Money you won't get back", tone: 'expense' };
+      return { chipLabel: 'Expense', meaning: "Money you won't get back", tone: 'expense' };
     case 'income':
       return {
+        chipLabel: 'Income',
         meaning: "Money from them you don't return",
         tone: 'income',
       };
@@ -66,6 +68,7 @@ export function PersonLinkedAccountsSection({
         <FilterChipButton
           icon={Icon.Plus}
           label="Link account"
+          density="compact"
           accessibilityLabel="Link existing account"
           onPress={onLink}
           testID="person-hero-empty-linked-accounts"
@@ -76,11 +79,11 @@ export function PersonLinkedAccountsSection({
 
   return (
     <Box paddingHorizontal="xs" testID="person-linked-accounts-strip">
-      <Inline gap="sm" flexWrap="wrap" alignItems="center">
+      <Inline gap="xs" flexWrap="wrap" alignItems="center">
         {linkedAccounts.map(linked => {
           const role = personAccountRole(linked.account.accountType);
           if (!role) return null;
-          const { meaning, tone } = bookPresentation(role);
+          const { chipLabel, meaning, tone } = bookPresentation(role);
           const amount = formatAmount(
             linked.unassignedState.ledgerBalanceInNormalDirection,
             linked.account.currencyCode,
@@ -88,10 +91,11 @@ export function PersonLinkedAccountsSection({
           return (
             <FilterChipButton
               key={linked.account.id}
-              leading={<AccountAvatar account={linked.account} size={Size.xs} />}
-              label={linked.account.name}
+              leading={<AccountAvatar account={linked.account} size={Size.xxs} />}
+              label={chipLabel}
               caption={amount}
               tone={tone}
+              density="compact"
               accessibilityLabel={`${linked.account.name}. ${meaning}: ${amount}. Open account for ${personName}`}
               accessibilityHint={onUnlinkAccount ? 'Long press to unlink' : undefined}
               onPress={() => onOpenAccount(linked.account.id)}
@@ -103,6 +107,7 @@ export function PersonLinkedAccountsSection({
         <FilterChipButton
           icon={Icon.Plus}
           label="Link"
+          density="compact"
           accessibilityLabel="Link existing account"
           onPress={onLink}
           testID="person-hero-link-account-button"

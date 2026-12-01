@@ -8,7 +8,7 @@ import { StyleSheet } from 'react-native';
 import { PersonLinkedAccountsSection } from '../PersonLinkedAccountsSection';
 
 describe('PersonLinkedAccountsSection', () => {
-  it('shows avatar + account name with role-tinted amount caption', () => {
+  it('shows compact role chips with avatar identity and tinted amounts', () => {
     const onLink = jest.fn();
     const onOpenAccount = jest.fn();
     const onUnlinkAccount = jest.fn();
@@ -47,14 +47,14 @@ describe('PersonLinkedAccountsSection', () => {
       </ThemeOverride>,
     );
 
-    expect(queryByText('Expense')).toBeNull();
-    expect(queryByText('Receivable')).toBeNull();
-    expect(getByText('Dad (Receivable · INR)')).toBeTruthy();
-    expect(getByText('Dad')).toBeTruthy();
+    // Person page already shows "Dad"; chips use short role labels instead of full synthetic names.
+    expect(queryByText('Dad (Receivable · INR)')).toBeNull();
+    expect(getByText('Receivable')).toBeTruthy();
+    expect(getByText('Expense')).toBeTruthy();
     expect(getByText('INR 200.00')).toBeTruthy();
     expect(getByText('INR 4499840.49')).toBeTruthy();
 
-    expect(StyleSheet.flatten(getByText('Dad (Receivable · INR)').props.style)).toEqual(
+    expect(StyleSheet.flatten(getByText('Receivable').props.style)).toEqual(
       expect.objectContaining({ color: theme.text }),
     );
     expect(StyleSheet.flatten(getByText('INR 200.00').props.style)).toEqual(

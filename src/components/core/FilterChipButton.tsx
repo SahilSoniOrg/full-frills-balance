@@ -21,6 +21,8 @@ interface FilterChipButtonProps {
   isActive?: boolean;
   /** Colors icon + label with the variant’s main money/status color. Shell stays neutral. */
   tone?: ComponentVariant;
+  /** Tighter padding/gap for dense strips (people linked accounts, etc.). */
+  density?: 'default' | 'compact';
   accessibilityLabel?: string;
   accessibilityHint?: string;
   onPress: () => void;
@@ -38,6 +40,7 @@ export const FilterChipButton = memo(
     trailingIcon,
     isActive,
     tone,
+    density = 'default',
     accessibilityLabel,
     accessibilityHint,
     onPress,
@@ -60,6 +63,7 @@ export const FilterChipButton = memo(
     const captionColor = isActive
       ? onPrimary
       : (accent ?? resolveThemeColor(theme, theme.textSecondary));
+    const isCompact = density === 'compact';
 
     return (
       <PressScaleTouchable
@@ -85,13 +89,17 @@ export const FilterChipButton = memo(
         style={style}
         surfaceStyle={[
           styles.container,
+          isCompact && styles.containerCompact,
           {
             backgroundColor: resolveThemeColor(theme, isActive ? theme.primary : theme.surface),
             borderColor: resolveThemeColor(theme, isActive ? theme.primary : theme.border),
           },
         ]}
       >
-        {leading ?? (icon ? <AppIcon name={icon} size={Size.xs} color={iconColor} /> : null)}
+        {leading ??
+          (icon ? (
+            <AppIcon name={icon} size={isCompact ? Size.xxs : Size.xs} color={iconColor} />
+          ) : null)}
         <AppText
           variant="caption"
           weight={isActive ? 'semibold' : 'medium'}
@@ -104,7 +112,9 @@ export const FilterChipButton = memo(
             {caption}
           </AppText>
         ) : null}
-        {trailingIcon && <AppIcon name={trailingIcon} size={Size.xs} color={iconColor} />}
+        {trailingIcon && (
+          <AppIcon name={trailingIcon} size={isCompact ? Size.xxs : Size.xs} color={iconColor} />
+        )}
       </PressScaleTouchable>
     );
   },
@@ -121,5 +131,10 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.sm,
     borderRadius: Shape.radius.full,
     borderWidth: 1,
+  },
+  containerCompact: {
+    gap: Spacing.xs,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
   },
 });
