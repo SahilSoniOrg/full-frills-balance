@@ -386,11 +386,16 @@ describe('People screens', () => {
     fireEvent.press(getByText('Color'));
     fireEvent.press(getByLabelText('Color #10B981'));
     fireEvent.press(getByText('Done'));
-    fireEvent.changeText(getByTestId('person-payment-handle-input'), 'priya@okaxis');
-    fireEvent.press(getByTestId('person-expand-details-button'));
-    fireEvent.changeText(getByTestId('person-phone-input'), '+91 91111 22222');
-    fireEvent.changeText(getByTestId('person-email-input'), 'priya@example.com');
-    fireEvent.changeText(getByTestId('person-notes-input'), 'Goa trip');
+    for (const [row, input, value] of [
+      ['person-payment-handle-row', 'person-payment-handle-input', 'priya@okaxis'],
+      ['person-phone-row', 'person-phone-input', '+91 91111 22222'],
+      ['person-email-row', 'person-email-input', 'priya@example.com'],
+      ['person-notes-row', 'person-notes-input', 'Goa trip'],
+    ]) {
+      fireEvent.press(getByTestId(row!));
+      fireEvent.changeText(getByTestId(input!), value!);
+      fireEvent.press(getByTestId('person-field-sheet-done'));
+    }
     fireEvent.press(getByTestId('person-pinned-row'));
 
     const submitButtons = getAllByText('Add person');
@@ -411,13 +416,28 @@ describe('People screens', () => {
     );
   });
 
+  it('clears an optional value from its row', async () => {
+    const { getByTestId, getByRole, queryByRole } = render(<PersonCreationScreen />);
+    fireEvent.press(getByTestId('person-phone-row'));
+    fireEvent.changeText(getByTestId('person-phone-input'), '12345');
+    fireEvent.press(getByTestId('person-field-sheet-done'));
+    fireEvent.press(getByRole('button', { name: 'Clear Phone' }));
+    expect(queryByRole('button', { name: 'Clear Phone' })).toBeNull();
+    fireEvent.press(getByTestId('person-phone-row'));
+    expect(getByTestId('person-phone-input').props.value).toBe('');
+  });
+
   it('edits the person profile without showing account management', async () => {
     mockParams = { personId: mockPersonAri.id };
-    const { getByDisplayValue, getByText, queryByText } = render(<PersonCreationScreen />);
+    const { getByDisplayValue, getByTestId, getByText, queryByText } = render(
+      <PersonCreationScreen />,
+    );
     await waitFor(() => expect(getByDisplayValue('Ari')).toBeTruthy());
     expect(queryByText('LINKED ACCOUNTS')).toBeNull();
     expect(queryByText('Link account')).toBeNull();
+    fireEvent.press(getByTestId('person-notes-row'));
     fireEvent.changeText(getByDisplayValue('Flatmate split ledger'), 'Updated note');
+    fireEvent.press(getByTestId('person-field-sheet-done'));
     fireEvent.press(getByText('Save changes'));
     await waitFor(() =>
       expect(mockUpdatePerson).toHaveBeenCalledWith(

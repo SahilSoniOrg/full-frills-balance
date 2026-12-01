@@ -1,87 +1,85 @@
 import { AccountPickerModal } from '@/src/components/account-selection';
 import {
-  AppButton,
-  AppCard,
-  AppInputField,
-  type AppInputFieldProps,
+  AppInput,
   AppText,
-  Badge,
   Icon,
   ListGroup,
   ListRow,
   LoadingView,
   PersonAvatar,
+  PressScaleTouchable,
 } from '@/src/components/core';
-import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
 import { FormRow, UnderlineNameField } from '@/src/components/forms';
 import { EntityFormScreen } from '@/src/components/forms/EntityFormScreen';
+import { FormBottomSheet } from '@/src/components/overlays/FormBottomSheet';
 import { AppearanceEditBadge } from '@/src/components/shared/AppearanceEditBadge';
 import { CurrencyPickerSheet } from '@/src/components/shared/CurrencyPickerSheet';
-import { Spacing, Typography } from '@/src/constants';
+import { SectionLabel } from '@/src/components/shared/SectionLabel';
+import { BorderWidth, Size } from '@/src/constants';
 import { peopleStrings } from '@/src/constants/copy/domains/peopleStrings';
-import { Inline, Stack } from '@/src/design-system';
+import { Box, Inline, Stack } from '@/src/design-system';
 import { usePersonCreationViewModel } from '@/src/features/people/hooks/usePersonCreationViewModel';
-import type { IconName } from '@/src/types/domainIcons';
-import { StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { StyleSheet, type TextInputProps } from 'react-native';
 
-type InlineFieldRowProps = {
-  icon: IconName;
-  label: string;
-  value: string;
-  onChangeText: (value: string) => void;
+type PersonFieldSheetId = 'paymentId' | 'phone' | 'email' | 'notes';
+type FieldSpec = Pick<
+  TextInputProps,
+  'keyboardType' | 'autoCapitalize' | 'autoCorrect' | 'multiline' | 'numberOfLines'
+> & {
+  title: string;
   placeholder: string;
-  multiline?: boolean;
-  testID?: string;
-} & Omit<
-  AppInputFieldProps,
-  'variant' | 'value' | 'onChangeText' | 'placeholder' | 'multiline' | 'testID'
->;
+  helperText?: string;
+  testID: string;
+};
 
-function InlineFieldRow({
-  icon,
-  label,
-  value,
-  onChangeText,
-  placeholder,
-  multiline = false,
-  testID,
-  ...inputProps
-}: InlineFieldRowProps) {
-  return (
-    <ListRow
-      icon={icon}
-      wrap={multiline}
-      title={
-        <View style={[styles.inlineFieldRow, multiline && styles.inlineFieldRowMultiline]}>
-          <AppText
-            variant="bodySmall"
-            color="secondary"
-            weight="medium"
-            style={[styles.inlineFieldLabel, multiline && styles.inlineMultilineLabel]}
-          >
-            {label}
-          </AppText>
-          <View style={styles.inlineFieldControl}>
-            <AppInputField
-              variant="minimal"
-              value={value}
-              onChangeText={onChangeText}
-              placeholder={placeholder}
-              multiline={multiline}
-              numberOfLines={multiline ? 3 : undefined}
-              testID={testID}
-              inputStyle={[styles.inlineInput, multiline && styles.inlineMultilineInput]}
-              {...inputProps}
-            />
-          </View>
-        </View>
-      }
-    />
-  );
-}
+const copy = peopleStrings.form;
+const fieldSpecs: Record<PersonFieldSheetId, FieldSpec> = {
+  paymentId: {
+    title: copy.paymentId,
+    placeholder: copy.paymentIdPlaceholder,
+    helperText: copy.paymentIdHint,
+    autoCapitalize: 'none',
+    autoCorrect: false,
+    testID: 'person-payment-handle-input',
+  },
+  phone: {
+    title: copy.phone,
+    placeholder: copy.phonePlaceholder,
+    keyboardType: 'phone-pad',
+    testID: 'person-phone-input',
+  },
+  email: {
+    title: copy.email,
+    placeholder: copy.emailPlaceholder,
+    keyboardType: 'email-address',
+    autoCapitalize: 'none',
+    autoCorrect: false,
+    testID: 'person-email-input',
+  },
+  notes: {
+    title: copy.notes,
+    placeholder: copy.notesPlaceholder,
+    multiline: true,
+    numberOfLines: 3,
+    testID: 'person-notes-input',
+  },
+};
 
 export function PersonCreationScreen() {
   const vm = usePersonCreationViewModel();
+  const [activeFieldSheet, setActiveFieldSheet] = useState<PersonFieldSheetId | null>(null);
+  const closeFieldSheet = () => setActiveFieldSheet(null);
+  const activeSpec = activeFieldSheet ? fieldSpecs[activeFieldSheet] : null;
+  const fields = {
+    paymentId: { value: vm.paymentHandle, onChangeText: vm.setPaymentHandle },
+    phone: { value: vm.phone, onChangeText: vm.setPhone },
+    email: { value: vm.email, onChangeText: vm.setEmail },
+    notes: { value: vm.notes, onChangeText: vm.setNotes },
+  };
+  const activeField = activeFieldSheet ? fields[activeFieldSheet] : null;
+  const notesPreview = vm.notes.trim().replace(/\s+/g, ' ') || undefined;
+  const submitLabel = vm.isEdit ? copy.saveChanges : copy.addPerson;
 
   if (vm.isLoading) {
     return (
@@ -89,7 +87,7 @@ export function PersonCreationScreen() {
         chrome={vm.chrome}
         submitAction={{
           onPress: () => {},
-          label: vm.isEdit ? 'Save changes' : 'Add person',
+          label: submitLabel,
           disabled: true,
         }}
       >
@@ -103,159 +101,164 @@ export function PersonCreationScreen() {
       chrome={vm.chrome}
       submitAction={{
         onPress: () => void vm.savePerson(),
-        label: vm.isEdit ? 'Save changes' : 'Add person',
+        label: submitLabel,
         disabled: vm.isSaveDisabled,
         requirementHint: vm.requirementHint,
       }}
       scrollProps={{ keyboardShouldPersistTaps: 'handled' }}
     >
-      <View style={styles.contentColumn}>
-        <Stack gap="lg" paddingBottom="xl">
-          <AppCard padding="lg" radius="xxl" elevation="sm">
-            <Stack gap="lg">
-              <Stack gap="md" alignItems="center">
-                <PressScaleTouchable
-                  onPress={vm.openAppearancePicker}
-                  accessibilityRole="button"
-                  accessibilityLabel="Change person appearance"
-                  testID="person-appearance-button"
-                >
-                  <View style={styles.avatarTrigger}>
-                    <PersonAvatar
-                      name={vm.trimmedName || '?'}
-                      icon={vm.icon}
-                      color={vm.color || undefined}
-                      size={76}
-                    />
-                    <AppearanceEditBadge variant="ring" size="md" />
-                  </View>
-                </PressScaleTouchable>
-
-                <View style={styles.nameField}>
-                  <UnderlineNameField
-                    value={vm.name}
-                    onChangeText={vm.setName}
-                    placeholder="Name (e.g. Pri)"
-                    autoFocus={!vm.isEdit}
-                    testID="person-name-input"
-                  />
-                </View>
-
-                {vm.duplicatePerson ? (
-                  <AppText
-                    variant="caption"
-                    color="error"
-                    align="center"
-                    accessibilityRole="alert"
-                    testID="person-duplicate-warning"
-                  >
-                    {vm.duplicatePerson.archived
-                      ? `Archived profile "${vm.duplicatePerson.personName}" already uses this name.`
-                      : `"${vm.duplicatePerson.personName}" already exists in this workplace.`}
-                  </AppText>
-                ) : vm.isPinned || vm.defaultCurrencyCode ? (
-                  <Inline gap="xs" alignItems="center">
-                    {vm.isPinned ? (
-                      <Badge size="sm" variant="primary" icon={Icon.Star}>
-                        Pinned
-                      </Badge>
-                    ) : null}
-                    {vm.defaultCurrencyCode ? (
-                      <Badge size="sm">{vm.defaultCurrencyCode}</Badge>
-                    ) : null}
-                  </Inline>
-                ) : null}
-              </Stack>
-            </Stack>
-          </AppCard>
-
-          <ListGroup header="LEDGER & PAYMENT">
-            <InlineFieldRow
-              icon={Icon.Wallet}
-              label="Payment ID"
-              value={vm.paymentHandle}
-              onChangeText={vm.setPaymentHandle}
-              placeholder="UPI ID, @handle, or IBAN"
-              autoCapitalize="none"
-              testID="person-payment-handle-input"
-            />
-            <FormRow
-              icon={Icon.Transaction}
-              title="Currency"
-              value={vm.defaultCurrencyCode || undefined}
-              placeholder={`${vm.workplaceCurrency} (default)`}
-              onPress={() => vm.setCurrencyPickerOpen(true)}
-              onClear={vm.defaultCurrencyCode ? () => vm.setDefaultCurrencyCode('') : undefined}
-              testID="person-currency-row"
-            />
-            <ListRow
-              icon={Icon.Star}
-              title="Pin to top"
-              subtitle="Show first in People and quick splits"
-              accessibilityLabel="Pin to top"
-              testID="person-pinned-row"
-              trailing={<ListRow.Toggle value={vm.isPinned} onValueChange={vm.setIsPinned} />}
-            />
-          </ListGroup>
-
-          {vm.showMoreDetails ? (
-            <ListGroup
-              header="CONTACT & NOTES"
-              headerAccessory={
-                !vm.hasSecondaryValues ? (
-                  <AppButton variant="ghost" size="sm" onPress={() => vm.setShowMoreDetails(false)}>
-                    Hide
-                  </AppButton>
-                ) : undefined
-              }
+      <Stack paddingBottom="xl">
+        <Stack paddingHorizontal="lg">
+          <SectionLabel label={copy.name} marginTop="none" />
+          <Inline gap="md" alignItems="center">
+            <PressScaleTouchable
+              onPress={vm.openAppearancePicker}
+              accessibilityRole="button"
+              accessibilityLabel={copy.changeAppearance}
+              testID="person-appearance-button"
             >
-              <InlineFieldRow
-                icon={Icon.MessageCircle}
-                label="Phone"
-                value={vm.phone}
-                onChangeText={vm.setPhone}
-                placeholder="Optional phone number"
-                keyboardType="phone-pad"
-                testID="person-phone-input"
+              <PersonAvatar
+                name={vm.trimmedName || '?'}
+                icon={vm.icon}
+                color={vm.color || undefined}
+                size={Size.buttonLg}
+                style={
+                  vm.color ? undefined : { borderWidth: 1, borderColor: vm.theme.accentMedium }
+                }
               />
-              <InlineFieldRow
-                icon={Icon.Mail}
-                label="Email"
-                value={vm.email}
-                onChangeText={vm.setEmail}
-                placeholder="Optional email address"
-                keyboardType="email-address"
-                autoCapitalize="none"
-                testID="person-email-input"
+              <AppearanceEditBadge variant="ring" size="sm" />
+            </PressScaleTouchable>
+            <Box flex={1} minWidth={0}>
+              <UnderlineNameField
+                value={vm.name}
+                onChangeText={vm.setName}
+                placeholder={copy.namePlaceholder}
+                autoFocus={!vm.isEdit}
+                testID="person-name-input"
               />
-              <InlineFieldRow
-                icon={Icon.Document}
-                label="Notes"
-                value={vm.notes}
-                onChangeText={vm.setNotes}
-                placeholder="Split rules, flatmate notes, or reminders"
-                multiline
-                testID="person-notes-input"
-              />
-            </ListGroup>
-          ) : (
-            <ListGroup>
-              <ListRow
-                icon={Icon.Plus}
-                title="Add contact info & notes"
-                subtitle="Phone, email, or reminder notes"
-                chevron
-                onPress={() => vm.setShowMoreDetails(true)}
-                testID="person-expand-details-button"
-              />
-            </ListGroup>
-          )}
+            </Box>
+          </Inline>
+          {vm.duplicatePerson ? (
+            <Box marginTop="sm">
+              <AppText
+                variant="caption"
+                color="error"
+                accessibilityRole="alert"
+                testID="person-duplicate-warning"
+              >
+                {vm.duplicatePerson.archived
+                  ? copy.archivedDuplicate(vm.duplicatePerson.personName)
+                  : copy.duplicate(vm.duplicatePerson.personName)}
+              </AppText>
+            </Box>
+          ) : null}
         </Stack>
-      </View>
+
+        <Box paddingHorizontal="lg">
+          <SectionLabel label={copy.paymentAndDefaults} />
+        </Box>
+        <ListGroup variant="plain">
+          <FormRow
+            icon={Icon.Wallet}
+            title={copy.paymentId}
+            subtitle={copy.paymentIdHint}
+            value={vm.paymentHandle.trim() || undefined}
+            placeholder={copy.add}
+            onPress={() => setActiveFieldSheet('paymentId')}
+            onClear={vm.paymentHandle.trim() ? () => vm.setPaymentHandle('') : undefined}
+            testID="person-payment-handle-row"
+          />
+          <FormRow
+            icon={Icon.Transaction}
+            title={copy.currency}
+            value={vm.defaultCurrencyCode || undefined}
+            placeholder={copy.defaultCurrency(vm.workplaceCurrency)}
+            onPress={() => vm.setCurrencyPickerOpen(true)}
+            onClear={vm.defaultCurrencyCode ? () => vm.setDefaultCurrencyCode('') : undefined}
+            testID="person-currency-row"
+          />
+          <FormRow
+            icon={Icon.Star}
+            title={copy.pinToTop}
+            subtitle={copy.pinHint}
+            trailing={<ListRow.Toggle value={vm.isPinned} onValueChange={vm.setIsPinned} />}
+            testID="person-pinned-row"
+          />
+        </ListGroup>
+        <Box paddingHorizontal="lg">
+          <SectionLabel label={copy.contactAndNotes} />
+        </Box>
+        <ListGroup variant="plain">
+          <FormRow
+            icon={Icon.MessageCircle}
+            title={copy.phone}
+            value={vm.phone.trim() || undefined}
+            placeholder={copy.add}
+            onPress={() => setActiveFieldSheet('phone')}
+            onClear={vm.phone.trim() ? () => vm.setPhone('') : undefined}
+            testID="person-phone-row"
+          />
+          <FormRow
+            icon={Icon.Mail}
+            title={copy.email}
+            value={vm.email.trim() || undefined}
+            placeholder={copy.add}
+            onPress={() => setActiveFieldSheet('email')}
+            onClear={vm.email.trim() ? () => vm.setEmail('') : undefined}
+            testID="person-email-row"
+          />
+          <FormRow
+            icon={Icon.Document}
+            title={copy.notes}
+            value={notesPreview}
+            placeholder={copy.add}
+            onPress={() => setActiveFieldSheet('notes')}
+            onClear={vm.notes.trim() ? () => vm.setNotes('') : undefined}
+            testID="person-notes-row"
+          />
+        </ListGroup>
+      </Stack>
+
+      <FormBottomSheet
+        visible={activeFieldSheet !== null}
+        title={activeSpec?.title ?? ''}
+        onClose={closeFieldSheet}
+        closeTestID="person-field-sheet-close"
+        accessibilityCloseLabel={copy.closeSheet}
+        doneLabel={copy.done}
+        doneTestID="person-field-sheet-done"
+      >
+        {activeSpec && activeField ? (
+          <>
+            <AppInput
+              autoFocus
+              marginBottom={0}
+              accessibilityLabel={activeSpec.title}
+              value={activeField.value}
+              onChangeText={activeField.onChangeText}
+              placeholder={activeSpec.placeholder}
+              keyboardType={activeSpec.keyboardType}
+              autoCapitalize={activeSpec.autoCapitalize}
+              autoCorrect={activeSpec.autoCorrect}
+              multiline={activeSpec.multiline}
+              numberOfLines={activeSpec.numberOfLines}
+              inputStyle={activeSpec.multiline ? undefined : styles.singleLineSheetInput}
+              testID={activeSpec.testID}
+              returnKeyType={activeSpec.multiline ? undefined : 'done'}
+              onSubmitEditing={activeSpec.multiline ? undefined : closeFieldSheet}
+            />
+            {activeSpec.helperText ? (
+              <AppText variant="caption" color="secondary">
+                {activeSpec.helperText}
+              </AppText>
+            ) : null}
+          </>
+        ) : null}
+      </FormBottomSheet>
 
       <CurrencyPickerSheet
         visible={vm.currencyPickerOpen}
-        title="Preferred currency"
+        title={copy.preferredCurrency}
         currencies={vm.currencies}
         selectedCurrency={vm.defaultCurrencyCode || vm.workplaceCurrency}
         onClose={() => vm.setCurrencyPickerOpen(false)}
@@ -280,45 +283,12 @@ export function PersonCreationScreen() {
 }
 
 const styles = StyleSheet.create({
-  contentColumn: {
-    width: '100%',
-    maxWidth: 680,
-    alignSelf: 'center',
-    paddingHorizontal: Spacing.lg,
-  },
-  avatarTrigger: {
-    position: 'relative',
-  },
-  nameField: {
-    width: '100%',
-    maxWidth: 320,
-  },
-  inlineFieldRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-  },
-  inlineFieldRowMultiline: {
-    alignItems: 'flex-start',
-    paddingVertical: Spacing.xs,
-  },
-  inlineFieldLabel: {
-    width: 96,
-  },
-  inlineMultilineLabel: {
-    paddingTop: 2,
-  },
-  inlineFieldControl: {
-    flex: 1,
-    minWidth: 0,
-  },
-  inlineInput: {
+  // AppInputField's paddingVertical + minHeight sinks single-line placeholder text on iOS focus.
+  singleLineSheetInput: {
     paddingVertical: 0,
-    fontSize: Typography.sizes.base,
-  },
-  inlineMultilineInput: {
-    minHeight: 56,
-    paddingTop: 0,
-    textAlignVertical: 'top',
+    minHeight: 0,
+    height: Size.inputMd - BorderWidth.thin * 2,
+    textAlignVertical: 'center',
+    includeFontPadding: false,
   },
 });

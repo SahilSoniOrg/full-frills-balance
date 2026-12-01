@@ -36,7 +36,6 @@ export function usePersonCreationViewModel() {
   const [notes, setNotes] = useState('');
   const [isPinned, setIsPinned] = useState(false);
   const [initialAccountId, setInitialAccountId] = useState<AccountId | ''>('');
-  const [showMoreDetails, setShowMoreDetails] = useState(isEdit);
 
   const [existingPeople, setExistingPeople] = useState<PickerPerson[]>([]);
   const [linkableAccounts, setLinkableAccounts] = useState<LinkableAccount[]>([]);
@@ -67,7 +66,6 @@ export function usePersonCreationViewModel() {
           setEmail(profile.email ?? '');
           setNotes(profile.notes ?? '');
           setIsPinned(Boolean(profile.isPinned));
-          setShowMoreDetails(Boolean(profile.phone || profile.email || profile.notes));
         }
         if (!personId) {
           const linkable = await peopleReadService.listLinkableAccountsForPeople(workplaceId);
@@ -225,7 +223,6 @@ export function usePersonCreationViewModel() {
     : duplicatePerson
       ? `Already exists as "${duplicatePerson.personName}".`
       : undefined;
-  const hasSecondaryValues = Boolean(phone.trim() || email.trim() || notes.trim());
 
   return {
     isEdit,
@@ -252,8 +249,6 @@ export function usePersonCreationViewModel() {
     setIsPinned,
     initialAccountId,
     setInitialAccountId,
-    showMoreDetails,
-    setShowMoreDetails,
     linkableAccounts,
     currencyPickerOpen,
     setCurrencyPickerOpen,
@@ -265,7 +260,6 @@ export function usePersonCreationViewModel() {
     trimmedName,
     isSaveDisabled,
     requirementHint,
-    hasSecondaryValues,
     savePerson,
     openAppearancePicker: openPersonAppearancePicker,
     onAccountPickerSelect,
