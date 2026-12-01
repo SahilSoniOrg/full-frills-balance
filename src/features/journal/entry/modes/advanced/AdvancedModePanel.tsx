@@ -7,6 +7,7 @@ import {
 } from '@/src/features/journal/entry/hooks/useJournalEntryAccountPicker';
 import { useJournalEditor } from '@/src/features/journal/entry/hooks/useJournalEditor';
 import type { AccountFields } from '@/src/types/plainDtos';
+import type { PersonPickerGroup } from '@/src/components/account-selection/personAccountGrouping';
 
 export type AdvancedModePanelProps = {
   accounts: AccountFields[];
@@ -17,6 +18,8 @@ export type AdvancedModePanelProps = {
     intent: CreateAccountIntent,
   ) => void;
   showLineNotes?: boolean;
+  peopleGroups?: readonly PersonPickerGroup[];
+  onCreatePersonRequest?: () => void;
 };
 
 export function AdvancedModePanel({
@@ -25,6 +28,8 @@ export function AdvancedModePanel({
   workplaceCurrency,
   onCreateAccountForTarget,
   showLineNotes = false,
+  peopleGroups,
+  onCreatePersonRequest,
 }: AdvancedModePanelProps) {
   const form = useAdvancedJournalForm({
     editor,
@@ -36,6 +41,8 @@ export function AdvancedModePanel({
     <AdvancedForm
       {...form}
       showLineNotes={showLineNotes}
+      peopleGroups={peopleGroups}
+      onCreatePersonRequest={onCreatePersonRequest}
       onCreateAccountRequestForRow={bindRowAccountCreate('advancedRow', onCreateAccountForTarget)}
     />
   );

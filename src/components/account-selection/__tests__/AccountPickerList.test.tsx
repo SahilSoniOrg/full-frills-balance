@@ -2,6 +2,7 @@ import { ArchiveVisibilityScopeProvider } from '@/src/contexts/ArchiveVisibility
 import { AccountType } from '@/src/types/enums';
 import { asAccountId } from '@/src/types/ids';
 import type { AccountFields } from '@/src/types/plainDtos';
+import { AppConfig } from '@/src/constants';
 import { fireEvent, render, screen } from '@/src/testing/render';
 import { SectionList } from 'react-native';
 import { AccountPickerList, AccountPickerPill } from '../AccountPickerList';
@@ -78,4 +79,73 @@ it('renders and invokes the new person action in the People section', () => {
   expect(button).toBeTruthy();
   fireEvent.press(button);
   expect(onCreatePersonRequest).toHaveBeenCalledTimes(1);
+});
+
+it('uses the People section header for person creation instead of account creation', () => {
+  const onCreatePersonRequest = jest.fn();
+  const onCreateRequest = jest.fn();
+  const peopleAccounts = [accounts[0]];
+  render(
+    <ArchiveVisibilityScopeProvider>
+      <AccountPickerList
+        accounts={peopleAccounts}
+        peopleGroups={[
+          { personId: 'person-1', personName: 'Avery', accountIds: [peopleAccounts[0].id] },
+        ]}
+        selectedIds={new Set()}
+        onSelect={jest.fn()}
+        onClose={jest.fn()}
+        onCreateRequest={onCreateRequest}
+        onCreatePersonRequest={onCreatePersonRequest}
+        isMultiple={false}
+      />
+    </ArchiveVisibilityScopeProvider>,
+  );
+
+  expect(screen.getAllByTestId('account-picker-new-person-button')).toHaveLength(1);
+  expect(screen.queryByLabelText('Create People account')).toBeNull();
+  fireEvent.press(screen.getByTestId('account-picker-new-person-button'));
+  expect(onCreatePersonRequest).toHaveBeenCalledTimes(1);
+  expect(onCreateRequest).not.toHaveBeenCalled();
+});
+
+it('shows a People section with a person action when no person accounts exist', () => {
+  const onCreatePersonRequest = jest.fn();
+  render(
+    <ArchiveVisibilityScopeProvider>
+      <AccountPickerList
+        accounts={accounts}
+        peopleGroups={[]}
+        selectedIds={new Set()}
+        onSelect={jest.fn()}
+        onClose={jest.fn()}
+        onCreatePersonRequest={onCreatePersonRequest}
+        isMultiple={false}
+      />
+    </ArchiveVisibilityScopeProvider>,
+  );
+
+  expect(screen.getByText(AppConfig.strings.accounts.picker.people)).toBeTruthy();
+  const button = screen.getByTestId('account-picker-new-person-button');
+  fireEvent.press(button);
+  expect(onCreatePersonRequest).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the empty accounts message when only the synthetic People section is available', () => {
+  render(
+    <ArchiveVisibilityScopeProvider>
+      <AccountPickerList
+        accounts={[]}
+        peopleGroups={[]}
+        selectedIds={new Set()}
+        onSelect={jest.fn()}
+        onClose={jest.fn()}
+        onCreatePersonRequest={jest.fn()}
+        isMultiple={false}
+      />
+    </ArchiveVisibilityScopeProvider>,
+  );
+
+  expect(screen.getByText(AppConfig.strings.accounts.picker.noAccountsInCategory)).toBeTruthy();
+  expect(screen.getByTestId('account-picker-new-person-button')).toBeTruthy();
 });

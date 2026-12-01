@@ -9,6 +9,7 @@ import {
 } from '@/src/features/journal/entry/hooks/useJournalEntryAccountPicker';
 import type { CreateAccountIntent } from '@/src/components/account-selection';
 import type { WorkplaceId } from '@/src/types/ids';
+import type { PersonPickerGroup } from '@/src/components/account-selection/personAccountGrouping';
 
 export type BatchModePanelProps = {
   editor: ReturnType<typeof useBulkJournalEditor>;
@@ -22,6 +23,8 @@ export type BatchModePanelProps = {
     target: JournalAccountCreateTarget,
     intent: CreateAccountIntent,
   ) => void;
+  peopleGroups?: readonly PersonPickerGroup[];
+  onCreatePersonRequest?: () => void;
 };
 
 export function BatchModePanel({
@@ -33,6 +36,8 @@ export function BatchModePanel({
   onContinue,
   onDone,
   onCreateAccountForTarget,
+  peopleGroups,
+  onCreatePersonRequest,
 }: BatchModePanelProps) {
   return (
     <>
@@ -49,6 +54,8 @@ export function BatchModePanel({
         swapRowAccounts={editor.swapRowAccounts}
         refreshRowRate={editor.refreshRowRate}
         onCreateAccountRequest={bindRowAccountCreate('batchRow', onCreateAccountForTarget)}
+        peopleGroups={peopleGroups}
+        onCreatePersonRequest={onCreatePersonRequest}
         isAtMaxRows={editor.isAtMaxRows}
       />
       <BulkSaveSummaryModal

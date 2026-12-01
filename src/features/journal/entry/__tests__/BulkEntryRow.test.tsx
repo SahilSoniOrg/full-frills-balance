@@ -6,6 +6,7 @@ import type { BulkJournalRow, BulkJournalRowActions } from '../types/bulkJournal
 import { BulkEntryRow } from '../components/BulkEntryRow';
 import { Spacing } from '@/src/constants/design-tokens';
 import { StyleSheet } from 'react-native';
+import type { PersonPickerGroup } from '@/src/components/account-selection/personAccountGrouping';
 
 const mockSegmented = jest.fn((props: unknown) => {
   void props;
@@ -160,5 +161,38 @@ describe('BulkEntryRow layout', () => {
     expect(props).toMatchObject({ value: 'manual', testID: 'bulk-planned-mode-2' });
     props.onChange('post');
     expect(setPlannedMode).toHaveBeenCalledWith('row-2', 'post');
+  });
+
+  it('forwards peopleGroups and onCreatePersonRequest to EntryTransactionCard', () => {
+    const peopleGroups: PersonPickerGroup[] = [
+      { personId: 'person-1', personName: 'Maya', accountIds: [] },
+    ];
+    const onCreatePersonRequest = jest.fn();
+
+    render(
+      <BulkEntryRow
+        row={row}
+        index={0}
+        accounts={accounts}
+        workplaceCurrency="USD"
+        workplaceId={asWorkplaceId('workplace')}
+        rowActions={rowActions}
+        onRemove={jest.fn()}
+        onDateTimePickerRequest={jest.fn()}
+        accountExpansion={null}
+        onToggleAccountExpansion={jest.fn()}
+        onSwapAccounts={jest.fn()}
+        onRefreshRate={jest.fn()}
+        peopleGroups={peopleGroups}
+        onCreatePersonRequest={onCreatePersonRequest}
+      />,
+    );
+
+    const props = mockEntryTransactionCard.mock.calls[0]?.[0] as {
+      peopleGroups?: readonly PersonPickerGroup[];
+      onCreatePersonRequest?: () => void;
+    };
+    expect(props.peopleGroups).toBe(peopleGroups);
+    expect(props.onCreatePersonRequest).toBe(onCreatePersonRequest);
   });
 });

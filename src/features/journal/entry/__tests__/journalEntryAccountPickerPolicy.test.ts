@@ -1,5 +1,6 @@
 import {
   applyJournalLineAccountSelection,
+  resolveExpensePersonSourceBlock,
   resolveJournalEntrySelectableAccounts,
   resolveJournalEntrySelectedAccountId,
 } from '../journalEntryAccountPickerPolicy';
@@ -146,5 +147,52 @@ describe('journalEntryAccountPickerPolicy', () => {
       accountType: 'expense',
       accountCurrency: undefined,
     });
+  });
+
+  it('blocks an expense source that is a person-linked asset account', () => {
+    const personAsset = {
+      id: 'person-asset' as AccountId,
+      accountType: AccountType.ASSET,
+      name: 'Maya',
+    } as AccountFields;
+    const peopleGroups = [
+      { personId: 'person-1', personName: 'Maya', accountIds: [personAsset.id] },
+    ];
+
+    expect(
+      resolveExpensePersonSourceBlock({
+        lines: [{ accountId: personAsset.id, transactionType: TransactionType.CREDIT }],
+        accounts: [personAsset],
+        peopleGroups,
+        peopleLoading: false,
+        peopleError: null,
+      }),
+    ).toBe('reselect_person');
+  });
+
+  it('blocks synthesized batch expense source lines linked to people', () => {
+    const personAsset = {
+      id: 'person-asset' as AccountId,
+      accountType: AccountType.ASSET,
+      name: 'Maya',
+    } as AccountFields;
+    const peopleGroups = [
+      { personId: 'person-1', personName: 'Maya', accountIds: [personAsset.id] },
+    ];
+    const batchRow = { transactionType: 'expense' as const, sourceId: personAsset.id };
+    const expenseLines =
+      batchRow.transactionType === 'expense'
+        ? [{ accountId: batchRow.sourceId, transactionType: TransactionType.CREDIT }]
+        : [];
+
+    expect(
+      resolveExpensePersonSourceBlock({
+        lines: expenseLines,
+        accounts: [personAsset],
+        peopleGroups,
+        peopleLoading: false,
+        peopleError: null,
+      }),
+    ).toBe('reselect_person');
   });
 });

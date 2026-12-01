@@ -422,6 +422,8 @@ export function JournalEntryView(props: JournalEntryShell) {
               workplaceCurrency={valuationCurrency}
               onCreateAccountForTarget={onCreateAccountForTarget}
               showLineNotes={showEntryNotes}
+              peopleGroups={peopleGroups}
+              onCreatePersonRequest={openPersonCreation}
             />
           </>
         ) : (
@@ -434,6 +436,8 @@ export function JournalEntryView(props: JournalEntryShell) {
             onContinue={props.onContinueBatch}
             onDone={props.onDoneBatch}
             onCreateAccountForTarget={onCreateAccountForTarget}
+            peopleGroups={peopleGroups}
+            onCreatePersonRequest={openPersonCreation}
           />
         )}
         {activeMode !== 'batch' ? (

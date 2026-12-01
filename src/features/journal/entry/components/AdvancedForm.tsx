@@ -13,6 +13,7 @@ import type { AccountRole, JournalEntryLine } from '@/src/types/domainJournal';
 import { resolveAllocationStatus } from '@/src/features/journal/entry/journalEntryPresentation';
 import { CurrencyFormatter } from '@/src/utils/currencyFormatter';
 import { StyleSheet, View } from 'react-native';
+import type { PersonPickerGroup } from '@/src/components/account-selection/personAccountGrouping';
 
 type Side = 'from' | 'to';
 
@@ -43,8 +44,12 @@ export function AdvancedForm({
   distributeToLines,
   moveLine,
   onCreateAccountRequestForRow,
+  peopleGroups,
+  onCreatePersonRequest,
 }: AdvancedJournalFormController & {
   showLineNotes?: boolean;
+  peopleGroups?: readonly PersonPickerGroup[];
+  onCreatePersonRequest?: () => void;
   onCreateAccountRequestForRow: (
     rowId: string,
     role: AccountRole,
@@ -115,6 +120,8 @@ export function AdvancedForm({
         onClose={close}
         onCloseIf={closeIf}
         onCreateAccount={onCreateAccountRequestForRow}
+        peopleGroups={peopleGroups}
+        onCreatePersonRequest={onCreatePersonRequest}
         onRemove={removeLine}
         onSelectAccount={selectAccount}
         onChangeAmount={updateAmount}

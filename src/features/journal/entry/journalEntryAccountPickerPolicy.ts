@@ -10,6 +10,7 @@ import {
 import { lineAccountPatch } from '@/src/services/journal/journalEditorHelpers';
 import { JournalEntryScreenMode } from '@/src/features/journal/entry/journalEntryPresentation';
 import { SPLIT_SOURCE_LINE_ID } from '@/src/services/journal/splitJournalHelpers';
+import type { PersonPickerGroup } from '@/src/components/account-selection/personAccountGrouping';
 
 type SplitRowPick = { id: string; accountId?: AccountId };
 
@@ -81,4 +82,33 @@ export function resolveJournalEntrySelectedAccountId(input: {
     return splitRows.find(s => s.id === activeLineId)?.accountId;
   }
   return lines.find(l => l.id === activeLineId)?.accountId;
+}
+
+export function resolveExpensePersonSourceBlock(input: {
+  lines: readonly { accountId: AccountId; transactionType: TransactionType }[];
+  accounts: readonly AccountFields[];
+  peopleGroups: readonly PersonPickerGroup[];
+  peopleLoading: boolean;
+  peopleError: Error | null;
+}): 'wait_people' | 'retry_people' | 'reselect_person' | null {
+  const { lines, accounts, peopleGroups, peopleLoading, peopleError } = input;
+  const hasAssetSource = lines.some(line => {
+    if (line.transactionType !== TransactionType.CREDIT) return false;
+    return (
+      accounts.find(account => account.id === line.accountId)?.accountType === AccountType.ASSET
+    );
+  });
+  if (!hasAssetSource) return null;
+  if (peopleLoading) return 'wait_people';
+  if (peopleError) return 'retry_people';
+
+  const hasPersonLinkedSource = lines.some(line => {
+    if (line.transactionType !== TransactionType.CREDIT) return false;
+    const account = accounts.find(candidate => candidate.id === line.accountId);
+    return (
+      account?.accountType === AccountType.ASSET &&
+      peopleGroups.some(group => group.accountIds.includes(account.id))
+    );
+  });
+  return hasPersonLinkedSource ? 'reselect_person' : null;
 }

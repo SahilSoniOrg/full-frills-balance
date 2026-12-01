@@ -212,20 +212,33 @@ export function AccountPickerList(props: AccountPickerListProps) {
     totalCount,
     filteredCount,
   } = useAccountPickerList({ accounts, excludeParentAccounts, pinnedAccountIds, peopleGroups });
-  const displaySections = useMemo<DisplaySection[]>(
-    () =>
-      sections.map(section => {
-        if (!useCompactAccountPicker) {
-          return { ...section, accountCount: section.data.length };
-        }
-        const data: DisplaySection['data'] = [];
-        for (let index = 0; index < section.data.length; index += PILLS_PER_ROW) {
-          data.push(section.data.slice(index, index + PILLS_PER_ROW));
-        }
-        return { ...section, accountCount: section.data.length, data };
-      }),
-    [sections, useCompactAccountPicker],
-  );
+  const displaySections = useMemo<DisplaySection[]>(() => {
+    const sectionsWithPeopleAction =
+      !isSearchMode && onCreatePersonRequest && !sections.some(section => section.key === 'people')
+        ? [
+            ...sections,
+            {
+              key: 'people',
+              title: AppConfig.strings.accounts.picker.people,
+              data: [] as PickerAccount[],
+            },
+          ]
+        : sections;
+    return sectionsWithPeopleAction.map(section => {
+      if (!useCompactAccountPicker) {
+        return { ...section, accountCount: section.data.length };
+      }
+      const data: DisplaySection['data'] = [];
+      for (let index = 0; index < section.data.length; index += PILLS_PER_ROW) {
+        data.push(section.data.slice(index, index + PILLS_PER_ROW));
+      }
+      return { ...section, accountCount: section.data.length, data };
+    });
+  }, [sections, useCompactAccountPicker, isSearchMode, onCreatePersonRequest]);
+  const syntheticPeopleSection =
+    !isSearchMode && onCreatePersonRequest && !sections.some(section => section.key === 'people')
+      ? displaySections.find(section => section.key === 'people')
+      : undefined;
   const extraData = useMemo(
     () => ({ selectedIds, collapsedSections, isSearchMode }),
     [selectedIds, collapsedSections, isSearchMode],
@@ -283,7 +296,11 @@ export function AccountPickerList(props: AccountPickerListProps) {
           : AppConfig.strings.accounts.accountCount(accountCount);
       const isCollapsed = collapsedSections.has(key) && !isSearchMode;
       const createAction =
-        onCreateRequest && !isSearchMode ? (
+        key === 'people' ? (
+          onCreatePersonRequest && !isSearchMode ? (
+            <NewPersonActionPill onPress={onCreatePersonRequest} />
+          ) : undefined
+        ) : onCreateRequest && !isSearchMode ? (
           <IconButton
             name={Icon.Plus}
             size={Size.iconSm}
@@ -314,7 +331,15 @@ export function AccountPickerList(props: AccountPickerListProps) {
         />
       );
     },
-    [collapsedSections, isSearchMode, theme, toggleSection, onCreateRequest, onClose],
+    [
+      collapsedSections,
+      isSearchMode,
+      theme,
+      toggleSection,
+      onCreateRequest,
+      onCreatePersonRequest,
+      onClose,
+    ],
   );
   const renderItem = useCallback(
     ({ item, section }: { item: PickerAccount | PickerAccount[]; section: DisplaySection }) => {
@@ -421,13 +446,18 @@ export function AccountPickerList(props: AccountPickerListProps) {
           extraData={extraData}
           contentContainerStyle={styles.listContent}
           stickySectionHeadersEnabled
-          ListEmptyComponent={renderEmpty}
-          ListHeaderComponent={
-            !isSearchMode && onCreatePersonRequest ? (
-              <View style={styles.personActionHeader}>
-                <NewPersonActionPill onPress={onCreatePersonRequest} />
-              </View>
-            ) : null
+          ListEmptyComponent={displaySections.length === 0 ? renderEmpty : null}
+          ListFooterComponent={
+            syntheticPeopleSection || (sections.length === 0 && displaySections.length > 0)
+              ? () => (
+                  <>
+                    {syntheticPeopleSection && sections.length > 0
+                      ? renderSectionHeader({ section: syntheticPeopleSection })
+                      : null}
+                    {sections.length === 0 ? renderEmpty() : null}
+                  </>
+                )
+              : null
           }
           renderSectionHeader={renderSectionHeader}
           renderItem={renderItem}
@@ -480,11 +510,6 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1 },
   countIndicator: { marginTop: Spacing.xs, paddingHorizontal: Spacing.xs },
   listWrapper: { flex: 1, minHeight: 0, width: '100%' },
-  personActionHeader: {
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.xs,
-    alignItems: 'flex-start',
-  },
   list: { flex: 1, minHeight: 0, width: '100%' },
   listContent: { flexGrow: 1, paddingBottom: Spacing.xl },
   sectionHeader: { paddingHorizontal: Spacing.lg },

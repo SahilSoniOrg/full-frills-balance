@@ -15,6 +15,7 @@ import { DateTimePickerModal } from '@/src/components/filters/DateTimePickerModa
 import { getBulkJournalRowError } from '../hooks/bulkJournalHelpers';
 import dayjs from 'dayjs';
 import type { WorkplaceId } from '@/src/types/ids';
+import type { PersonPickerGroup } from '@/src/components/account-selection/personAccountGrouping';
 
 interface BulkEntryGridProps {
   rows: BulkJournalRow[];
@@ -29,6 +30,8 @@ interface BulkEntryGridProps {
   swapRowAccounts: (rowId: string) => void;
   refreshRowRate: (rowId: string) => void;
   onCreateAccountRequest?: (rowId: string, role: AccountRole, intent: CreateAccountIntent) => void;
+  peopleGroups?: readonly PersonPickerGroup[];
+  onCreatePersonRequest?: () => void;
   isAtMaxRows: boolean;
 }
 
@@ -46,6 +49,8 @@ export const BulkEntryGrid = React.memo(
     swapRowAccounts,
     refreshRowRate,
     onCreateAccountRequest,
+    peopleGroups,
+    onCreatePersonRequest,
     isAtMaxRows,
   }: BulkEntryGridProps) => {
     const { theme } = useTheme();
@@ -220,6 +225,8 @@ export const BulkEntryGrid = React.memo(
             onRefreshRate={refreshRowRate}
             onSuggestionInteractionChange={onSuggestionInteractionChange}
             onCreateAccountRequest={onCreateAccountRequest}
+            peopleGroups={peopleGroups}
+            onCreatePersonRequest={onCreatePersonRequest}
           />
         </View>
       ),
@@ -233,6 +240,8 @@ export const BulkEntryGrid = React.memo(
         refreshRowRate,
         onSuggestionInteractionChange,
         onCreateAccountRequest,
+        peopleGroups,
+        onCreatePersonRequest,
         rowActions,
         workplaceCurrency,
         workplaceId,

@@ -5,12 +5,16 @@ import { render, screen } from '@/src/testing/render';
 import { AdvancedForm } from '../components/AdvancedForm';
 import { resolveFxPair } from '@/src/domain/accounting/fxPair';
 import type { AdvancedJournalFormController } from '../hooks/useAdvancedJournalForm';
+import type { PersonPickerGroup } from '@/src/components/account-selection/personAccountGrouping';
 import { Text as MockText } from 'react-native';
 
+const mockSplitAllocationRow = jest.fn();
+
 jest.mock('../components/SplitAllocationRow', () => ({
-  SplitAllocationRow: ({ label, row }: { label: string; row: { id: string } }) => (
-    <MockText>{`${label}:${row.id}`}</MockText>
-  ),
+  SplitAllocationRow: (props: { label: string; row: { id: string } }) => {
+    mockSplitAllocationRow(props);
+    return <MockText>{`${props.label}:${props.row.id}`}</MockText>;
+  },
 }));
 
 function controller(
@@ -63,11 +67,49 @@ function controller(
 }
 
 describe('AdvancedForm', () => {
+  beforeEach(() => {
+    mockSplitAllocationRow.mockClear();
+  });
+
   it('renders From and To sides', () => {
     render(<AdvancedForm {...controller()} onCreateAccountRequestForRow={jest.fn()} />);
     const tree = JSON.stringify(screen.toJSON());
     expect(tree).toContain(AppConfig.strings.advancedEntry.intro);
     expect(tree).toContain(AppConfig.strings.advancedEntry.fromTitle);
     expect(tree).toContain(AppConfig.strings.advancedEntry.toTitle);
+  });
+
+  it('forwards peopleGroups and onCreatePersonRequest to From and To rows', () => {
+    const peopleGroups: PersonPickerGroup[] = [
+      { personId: 'person-1', personName: 'Maya', accountIds: [] },
+    ];
+    const onCreatePersonRequest = jest.fn();
+
+    render(
+      <AdvancedForm
+        {...controller()}
+        peopleGroups={peopleGroups}
+        onCreatePersonRequest={onCreatePersonRequest}
+        onCreateAccountRequestForRow={jest.fn()}
+      />,
+    );
+
+    const rowProps = mockSplitAllocationRow.mock.calls.map(
+      ([props]) =>
+        props as {
+          label: string;
+          peopleGroups?: readonly PersonPickerGroup[];
+          onCreatePersonRequest?: () => void;
+        },
+    );
+    expect(rowProps.map(props => props.label)).toEqual([
+      AppConfig.strings.advancedEntry.fromTitle,
+      AppConfig.strings.advancedEntry.toTitle,
+    ]);
+    expect(rowProps).toHaveLength(2);
+    for (const props of rowProps) {
+      expect(props.peopleGroups).toBe(peopleGroups);
+      expect(props.onCreatePersonRequest).toBe(onCreatePersonRequest);
+    }
   });
 });

@@ -10,7 +10,10 @@ import {
   useJournalEntryAccountPicker,
   type JournalAccountCreateTarget,
 } from '@/src/features/journal/entry/hooks/useJournalEntryAccountPicker';
-import { applyJournalLineAccountSelection } from '@/src/features/journal/entry/journalEntryAccountPickerPolicy';
+import {
+  applyJournalLineAccountSelection,
+  resolveExpensePersonSourceBlock,
+} from '@/src/features/journal/entry/journalEntryAccountPickerPolicy';
 import type { AutopilotAppliedAccount } from '@/src/features/journal/entry/components/useSimpleFormExpansion';
 import {
   JournalEntryScreenMode,
@@ -32,7 +35,7 @@ import {
   useJournalSuggestions,
 } from '@/src/features/journal/hooks/useJournalSuggestions';
 import { AccountId, WorkplaceId } from '@/src/types/ids';
-import { AccountType, JournalStatus, TransactionType } from '@/src/types/enums';
+import { JournalStatus, TransactionType } from '@/src/types/enums';
 import { SPLIT_SOURCE_LINE_ID } from '@/src/services/journal/splitJournalHelpers';
 import { useBoundWorkplaceSaveGate } from '@/src/navigation/boundWorkplace';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
@@ -336,32 +339,50 @@ export function useJournalEntryShell(): JournalEntryShell {
 
   const onSubmit = useCallback(() => {
     assertBound();
+    const blockExpenseSource = (
+      block: ReturnType<typeof resolveExpensePersonSourceBlock>,
+    ): boolean => {
+      switch (block) {
+        case 'wait_people':
+          showErrorAlert('Wait for people to finish loading, then save again.');
+          return true;
+        case 'retry_people':
+          retryPeople();
+          showErrorAlert('Could not load people. Please try saving again.');
+          return true;
+        case 'reselect_person':
+          showErrorAlert('Select the person again under Paid with to record what you owe them.');
+          return true;
+        default:
+          return false;
+      }
+    };
     if (
       !editor.isEdit &&
       editor.transactionType === 'expense' &&
       (activeMode === 'basic' || activeMode === 'allocation')
     ) {
-      const sourceId = editor.lines.find(
-        line => line.transactionType === TransactionType.CREDIT,
-      )?.accountId;
-      const sourceAccount = accounts.find(account => account.id === sourceId);
-      if (sourceAccount?.accountType === AccountType.ASSET) {
-        if (peopleLoading) {
-          showErrorAlert('Wait for people to finish loading, then save again.');
-          return;
-        }
-        if (peopleError) {
-          retryPeople();
-          showErrorAlert('Could not load people. Please try saving again.');
-          return;
-        }
-        if (peopleGroups.some(person => person.accountIds.includes(sourceAccount.id))) {
-          showErrorAlert('Select the person again under Paid with to record what you owe them.');
-          return;
-        }
-      }
+      const block = resolveExpensePersonSourceBlock({
+        lines: editor.lines,
+        accounts,
+        peopleGroups,
+        peopleLoading,
+        peopleError,
+      });
+      if (blockExpenseSource(block)) return;
     }
     if (activeMode === 'batch') {
+      for (const row of batchEditor.rows) {
+        if (row.transactionType !== 'expense') continue;
+        const block = resolveExpensePersonSourceBlock({
+          lines: [{ accountId: row.sourceId, transactionType: TransactionType.CREDIT }],
+          accounts,
+          peopleGroups,
+          peopleLoading,
+          peopleError,
+        });
+        if (blockExpenseSource(block)) return;
+      }
       void saveBatch();
       return;
     }
@@ -370,6 +391,7 @@ export function useJournalEntryShell(): JournalEntryShell {
     accounts,
     activeMode,
     assertBound,
+    batchEditor.rows,
     editor.isEdit,
     editor.lines,
     editor.transactionType,

@@ -25,6 +25,7 @@ import { resolveSimpleTypeAccentColor } from '../journalEntryPresentation';
 import { useJournalSuggestions } from '@/src/features/journal/hooks/useJournalSuggestions';
 import type { WorkplaceId } from '@/src/types/ids';
 import dayjs from 'dayjs';
+import type { PersonPickerGroup } from '@/src/components/account-selection/personAccountGrouping';
 
 const BATCH_SUGGESTION_MAX_HEIGHT = Size.xxl * 2 + Size.lg;
 
@@ -43,6 +44,8 @@ interface BulkEntryRowProps {
   onRefreshRate: (id: string) => void;
   onSuggestionInteractionChange?: (interacting: boolean) => void;
   onCreateAccountRequest?: (rowId: string, role: AccountRole, intent: CreateAccountIntent) => void;
+  peopleGroups?: readonly PersonPickerGroup[];
+  onCreatePersonRequest?: () => void;
 }
 
 export const BulkEntryRow = React.memo(
@@ -60,6 +63,8 @@ export const BulkEntryRow = React.memo(
     onRefreshRate,
     onSuggestionInteractionChange,
     onCreateAccountRequest,
+    peopleGroups,
+    onCreatePersonRequest,
   }: BulkEntryRowProps) => {
     const { theme } = useTheme();
     const { suggestions, suggestionState, loadSuggestions } = useJournalSuggestions(
@@ -126,6 +131,8 @@ export const BulkEntryRow = React.memo(
               ? (role, intent) => onCreateAccountRequest(row.id, role, intent)
               : undefined
           }
+          peopleGroups={peopleGroups}
+          onCreatePersonRequest={onCreatePersonRequest}
           accountTestIDPrefix={`bulk-route-${row.id}`}
           meta={{
             description: row.description,
