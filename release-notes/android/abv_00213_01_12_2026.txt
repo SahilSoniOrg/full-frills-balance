@@ -1,0 +1,22 @@
+New release 🚀
+
+You can now track shared expenses under People — split bills, choose whether an expense is repayable, see who owes whom, and settle up or match repayments.
+
+Download: https://play.google.com/store/apps/details?id=in.sahilsoni.fullfrillsbalance
+Website: https://fullfrills.sahilsoni.in
+
+---
+
+Also in this update
+
+* Account icons & colors — Your custom account icons and colors now show across transaction rows, pickers, and Safe to Spend breakdowns too.
+* Themes, widgets & notifications — Widgets and the widget workplace picker follow your phone's light and dark mode even when the app is closed, notifications use your theme's color, and picking a theme applies its matching font.
+* SMS cleanup — Automatic SMS import skips verification codes and unrelated texts, and entry forms show the original text, email, or voice note you're reviewing.
+* Selecting items & swiping — Selecting transactions or accounts swaps the bottom bar for live totals and averages, and swiping across lists won't trigger accidental taps.
+* Reports & charts — Money overview is now the main Reports page (with a button at the top for classic Reports), group accounts chart their combined balance, and Safe to Spend marks the date your forecast crosses it.
+
+---
+
+Big difference you'll notice
+
+* Marking a person's expense as repayable or not lets you separate money you expect back from shared costs you don't need repaid, all on that person's page.

@@ -1,0 +1,22 @@
+New release 🚀
+
+You can now track shared expenses under People — split bills, choose whether an expense is repayable, see who owes whom, and settle up or match repayments. You can also capture bank texts automatically via Apple Shortcuts right as messages arrive.
+
+Download: https://apps.apple.com/us/app/full-frills-balance/id6833898432
+Website: https://fullfrills.sahilsoni.in
+
+---
+
+Also in this update
+
+* Bank texts via Shortcuts — Set up a Message automation with the setup video in SMS settings, pause capture anytime, and let the app skip verification codes and unrelated texts on your device.
+* Account icons & colors — Your custom account icons and colors now show across transaction rows, pickers, and Safe to Spend breakdowns too.
+* Themes & widgets — Widgets follow your device's light and dark mode even when the app is closed, theme tiles preview both looks, and picking a theme applies its matching font.
+* Selecting items & swiping — Selecting transactions or accounts swaps the bottom bar for live totals and averages, and swiping across lists won't trigger accidental taps.
+* Reports, charts & sources — Money overview is now the main Reports page (with a button at the top for classic Reports), group accounts chart their combined balance, Safe to Spend marks its forecast crossing date, and entry forms show their linked text, email, or voice note.
+
+---
+
+Big difference you'll notice
+
+* With Apple Shortcuts set up, a bank text can post automatically or send a review alert right when it arrives — without opening the app first.
