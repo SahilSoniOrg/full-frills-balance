@@ -1,10 +1,10 @@
 import { useTheme } from '@/src/hooks/use-theme';
-import { AppIcon, AppText } from '@/src/components/core';
+import { AppText } from '@/src/components/core';
+import { AccountAvatar } from '@/src/components/accounts/AccountAvatar';
 import { AccountCategoryPill } from '@/src/components/accounts/AccountCategoryPill';
 import { ArchivedAccountIndicator } from '@/src/components/accounts/ArchivedAccountIndicator';
 import { isAccountArchived } from '@/src/domain/accounts/accountArchive';
 import { Shape, Size, Spacing } from '@/src/constants';
-import { getAccountIcon } from '@/src/utils/accountIcon';
 import {
   getAccountTypeVariant,
   resolveAccountAppearance,
@@ -29,7 +29,13 @@ interface AccountInlineLabelProps {
   numberOfLines?: number;
   /** Size of the category pill. */
   pillSize?: 'sm' | 'md';
-  /** Display the account's icon instead of the category marker. */
+  /** Identity marker shown before the name. Defaults to the account icon avatar. */
+  marker?: 'icon' | 'type' | 'none';
+  /**
+   * @deprecated Use `marker` instead.
+   * `true` maps to `marker="icon"`, `false` to `marker="type"`. An explicit
+   * `marker` always wins. Omitted means the default icon marker.
+   */
   showIcon?: boolean;
   /** Match the tinted, single-line account segment used in transaction flows. */
   appearance?: 'inline' | 'transactionFlow';
@@ -43,8 +49,11 @@ interface AccountInlineLabelProps {
 }
 
 /**
- * Compact inline display of an account: [CategoryPill] [ArchivedBadge?] [Name].
+ * Compact inline display of an account: [Avatar|CategoryPill|nothing] [ArchivedBadge?] [Name].
  * Resolves accent and category colors internally so callers don't need to.
+ *
+ * Identity defaults to the account's own icon + colour (`AccountAvatar`); callers
+ * that still need category scanning can opt into `marker="type"`.
  */
 export function AccountInlineLabel({
   account,
@@ -53,7 +62,8 @@ export function AccountInlineLabel({
   weight = 'medium',
   numberOfLines = 1,
   pillSize = 'md',
-  showIcon = false,
+  marker,
+  showIcon,
   appearance = 'inline',
   textColor,
   colors,
@@ -88,6 +98,7 @@ export function AccountInlineLabel({
   const accentColor =
     textColor ?? flowColors?.accentColor ?? colors?.accentColor ?? fallbackColors.accentColor;
   const archived = isAccountArchived(account);
+  const resolvedMarker: 'icon' | 'type' | 'none' = marker ?? (showIcon === false ? 'type' : 'icon');
 
   return (
     <View
@@ -97,19 +108,11 @@ export function AccountInlineLabel({
         appearance === 'transactionFlow' && [styles.flowLabel, { backgroundColor: flowBackground }],
       ]}
     >
-      {showIcon ? (
-        <AppIcon
-          name={getAccountIcon(account)}
-          size={Size.xxs}
-          color={
-            appearance === 'transactionFlow'
-              ? (flowColors?.categoryColor ?? categoryColor)
-              : accentColor
-          }
-        />
-      ) : (
+      {resolvedMarker === 'icon' ? (
+        <AccountAvatar account={account} size={Size.iconXs} />
+      ) : resolvedMarker === 'type' ? (
         <AccountCategoryPill color={categoryColor} size={pillSize} />
-      )}
+      ) : null}
       {archived ? <ArchivedAccountIndicator emphasized /> : null}
       <AppText
         variant={variant}
