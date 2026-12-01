@@ -8,6 +8,7 @@ import { AppConfig, BorderWidth, Opacity, Shape, Size, Spacing } from '@/src/con
 import { transactionCaptureStrings } from '@/src/constants/copy/domains/transactionCaptureStrings';
 import { useEffectivePrivacyMode } from '@/src/contexts/PrivacyScope';
 import { withOpacity } from '@/src/design-system/colorMath';
+import { useAppStrings } from '@/src/hooks/useCopyTone';
 import { useHourCyclePrefs } from '@/src/hooks/useHourCyclePrefs';
 import { useTheme } from '@/src/hooks/use-theme';
 import { formatDateKeepingPattern } from '@/src/utils/dateFormatting';
@@ -42,6 +43,7 @@ export function DuplicateConflictResolutionModal({
   onViewJournal,
 }: DuplicateConflictResolutionModalProps) {
   const { theme } = useTheme();
+  const strings = useAppStrings();
   const { resolvedHourCycle } = useHourCyclePrefs();
   const privateMode = useEffectivePrivacyMode();
   const afterDismiss = useAfterDismiss();
@@ -83,7 +85,7 @@ export function DuplicateConflictResolutionModal({
           layout="stacked"
           actions={[
             {
-              label: 'Merge into Journal',
+              label: `Merge into ${strings.audit.entityLabels.journal}`,
               variant: 'primary',
               onPress: () => executeAction(onMerge),
               testID: 'duplicate-modal-merge-btn',
@@ -96,14 +98,14 @@ export function DuplicateConflictResolutionModal({
               testID: 'duplicate-modal-dismiss-btn',
             },
             {
-              label: 'Post as Separate Entry',
+              label: `Save as Separate ${strings.journal.transaction}`,
               variant: 'outline',
               role: 'secondary',
               onPress: () => executeAction(onPostAnyway),
               testID: 'duplicate-modal-post-anyway-btn',
             },
             {
-              label: 'View Existing Journal',
+              label: `View Existing ${strings.audit.entityLabels.journal}`,
               variant: 'ghost',
               role: 'secondary',
               onPress: () => executeAction(onViewJournal),
@@ -140,8 +142,8 @@ export function DuplicateConflictResolutionModal({
               ))}
           </View>
           <AppText variant="caption" color="secondary">
-            This incoming message matches an existing entry already saved in your books. Review the
-            comparison below and choose an action.
+            This incoming message matches an existing {strings.journal.transaction.toLowerCase()}{' '}
+            already saved in your records. Review the comparison below and choose an action.
           </AppText>
         </View>
 
@@ -219,7 +221,7 @@ export function DuplicateConflictResolutionModal({
                   Raw Text
                 </AppText>
                 <AppText variant="caption" color="secondary" numberOfLines={3}>
-                  {privateMode ? AppConfig.strings.journalDetails.hiddenSms : item.rawBody}
+                  {privateMode ? strings.journalDetails.hiddenSms : item.rawBody}
                 </AppText>
               </View>
             ) : null}
@@ -236,7 +238,7 @@ export function DuplicateConflictResolutionModal({
             <View style={styles.cardHeader}>
               <AppIcon name={Icon.Document} size={Size.iconXs} color={theme.textSecondary} />
               <AppText variant="caption" weight="bold" color="secondary">
-                EXISTING ENTRY
+                EXISTING {strings.journal.transaction.toUpperCase()}
               </AppText>
             </View>
 
@@ -285,10 +287,10 @@ export function DuplicateConflictResolutionModal({
 
             <View style={styles.fieldGroup}>
               <AppText variant="caption" color="secondary">
-                Status
+                {strings.journalDetails.field.status}
               </AppText>
               <AppText variant="caption" weight="semibold" color="secondary">
-                Saved in Books
+                {strings.journalDetails.statuses.POSTED}
               </AppText>
             </View>
           </AppCard>

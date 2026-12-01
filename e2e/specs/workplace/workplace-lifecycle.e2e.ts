@@ -14,7 +14,7 @@ describe('Workplace lifecycle', () => {
     await tapById('primary-navigation-header-trigger');
     await tapById('navigation-drawer-all-settings');
     await tapById('settings-current-workplace');
-    await tapByLabel('Delete workplace');
+    await tapByLabel(/^Delete space/);
     await replaceById('confirmation-value-input', workplaceName);
     await element(by.id('confirmation-value-input')).tapReturnKey();
     await tapById('confirmation-primary-action');

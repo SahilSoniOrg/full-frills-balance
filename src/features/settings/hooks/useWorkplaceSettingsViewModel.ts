@@ -73,7 +73,9 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
         analytics.trackFeatureUsage('settings', 'update_workplace_icon', { icon });
         return true;
       } catch {
-        toast.error('Failed to update workplace.');
+        toast.error(
+          `Failed to update ${AppConfig.strings.audit.entityLabels.workplace.toLowerCase()}.`,
+        );
         return false;
       }
     },
@@ -82,15 +84,17 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
 
   const deleteWorkplace = useCallback(async () => {
     let isLast = false;
+    const spaceEntity = AppConfig.strings.audit.entityLabels.workplace;
+    const spaceLower = spaceEntity.toLowerCase();
     try {
       const workplaces = await workplaceService.getAllWorkplaces();
       if (!workplaces.some(workplace => workplace.id === activeWorkplace.id)) {
-        toast.error('This workplace could not be found. Please try again.');
+        toast.error(`This ${spaceLower} could not be found. Please try again.`);
         return;
       }
       isLast = workplaces.length === 1;
     } catch {
-      toast.error('Failed to load workplaces. Please try again.');
+      toast.error(`${AppConfig.strings.settings.workplacePicker.loadError}. Please try again.`);
       return;
     }
     confirm.show({
@@ -107,12 +111,12 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
         try {
           const result = await deleteActiveWorkplace(activeWorkplace.id);
           if (result.status === 'committed_with_warnings') {
-            toast.warning('Workplace deleted, but some cleanup will be retried.');
+            toast.warning(`${spaceEntity} deleted, but some cleanup will be retried.`);
           } else {
-            toast.success('Workplace deleted.');
+            toast.success(`${spaceEntity} deleted.`);
           }
         } catch {
-          toast.error('Failed to delete workplace. Your books were not changed.');
+          toast.error(`Failed to delete ${spaceLower}. Nothing was changed.`);
         } finally {
           setDeletingWorkplaceId(null);
         }

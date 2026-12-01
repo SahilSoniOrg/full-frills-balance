@@ -1,12 +1,12 @@
 import { AppSegmentedControl, AppText, ListGroup, ListRow, Icon } from '@/src/components/core';
 import { WorkplaceEditorModal } from '@/src/components/workplace/WorkplaceEditorModal';
-import { AppConfig } from '@/src/constants';
 import { CurrencySelector } from '@/src/features/accounts';
 import { SettingsLayout } from '@/src/features/settings/components/SettingsLayout';
 import {
   useWorkplaceSettingsViewModel,
   type WorkplaceSettingsViewModel,
 } from '@/src/features/settings/hooks/useWorkplaceSettingsViewModel';
+import { useAppStrings } from '@/src/hooks/useCopyTone';
 import { useState } from 'react';
 
 interface WorkplaceSettingsViewProps {
@@ -20,32 +20,34 @@ const SAFE_TO_SPEND_OPTIONS = [
 ] as const;
 
 export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
+  const strings = useAppStrings();
   const [isEditorVisible, setIsEditorVisible] = useState(false);
   const { activeWorkplace } = vm;
 
   return (
     <>
-      <SettingsLayout title={AppConfig.strings.settings.sections.workplace}>
+      <SettingsLayout title={strings.settings.sections.workplace}>
         <AppText variant="caption" color="secondary">
-          Switch or create workplaces from the sidebar. These settings apply to the active
-          workplace.
+          Switch or create {strings.settings.hubSections.workplaces.toLowerCase()} from the sidebar.
+          These settings apply to the{' '}
+          {strings.settings.hubSections.currentWorkplaceTitle.toLowerCase()}.
         </AppText>
-        <ListGroup variant="plain" header="Active workplace">
+        <ListGroup variant="plain" header={strings.settings.hubSections.currentWorkplaceTitle}>
           <ListRow
             focusId="active-workplace"
             icon={activeWorkplace.icon}
             title={activeWorkplace.name}
-            subtitle="Rename this workplace or change its icon"
+            subtitle={strings.settings.hubSections.currentWorkplaceDesc}
             onPress={() => setIsEditorVisible(true)}
             testID={`workplace-edit-${activeWorkplace.id}`}
           />
         </ListGroup>
-        <ListGroup variant="plain" header="Active workplace defaults">
+        <ListGroup variant="plain" header={strings.settings.sections.moneyDefaults}>
           <ListRow
             focusId="auto-settle-people"
             icon={Icon.Handshake}
             title="Auto-settle People balances"
-            subtitle="Automatically post non-cash journals to offset same-currency receivables and payables for a Person"
+            subtitle="Automatically record non-cash transactions to offset amounts owed to you and amounts you owe for a person in the same currency"
             testID="auto-settle-people-toggle"
             trailing={
               <ListRow.Toggle
@@ -57,22 +59,22 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
           <ListRow
             focusId="currency"
             icon={Icon.Bank}
-            title={AppConfig.strings.settings.currency.title}
-            subtitle={AppConfig.strings.settings.currency.description}
+            title={strings.settings.currency.title}
+            subtitle={strings.settings.currency.description}
             trailing={
               <CurrencySelector
                 selectedCurrency={vm.workplaceCurrency}
                 currencies={vm.currencies}
                 onSelect={vm.onUpdateCurrency}
-                title={AppConfig.strings.settings.currency.selectTitle}
+                title={strings.settings.currency.selectTitle}
               />
             }
           />
           <ListRow
             icon={Icon.TrendingUp}
             focusId="safe-to-spend-forecast"
-            title={AppConfig.strings.settings.personalization.forecastTitle}
-            subtitle={AppConfig.strings.settings.personalization.forecastDesc}
+            title={strings.settings.personalization.forecastTitle}
+            subtitle={strings.settings.personalization.forecastDesc}
           >
             <AppSegmentedControl
               options={SAFE_TO_SPEND_OPTIONS}
@@ -84,12 +86,12 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
             />
           </ListRow>
         </ListGroup>
-        <ListGroup variant="plain" header="Danger zone">
+        <ListGroup variant="plain" header={strings.settings.sections.dangerZone}>
           <ListRow
             focusId="delete-workplace"
             icon={Icon.Delete}
-            title="Delete workplace"
-            subtitle={`Permanently delete ${activeWorkplace.name} and its books`}
+            title={strings.settings.hubSections.deleteWorkplaceTitle}
+            subtitle={strings.settings.hubSections.deleteWorkplaceDesc}
             onPress={vm.deleteWorkplace}
             destructive
             disabled={vm.deletingWorkplaceId !== null}

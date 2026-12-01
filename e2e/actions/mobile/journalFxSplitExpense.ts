@@ -5,7 +5,7 @@ import { tabs } from '../../screens';
 
 export async function createFxSplitExpense(description: string): Promise<void> {
   await tapById(tabs.activity);
-  await tapByLabel('Open new entry options');
+  await tapByLabel('Open new transaction options');
   await tapById('journal-entry-fab-expense');
   await waitFor(element(by.id('journal-entry-screen')))
     .toExist()

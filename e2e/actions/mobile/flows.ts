@@ -14,7 +14,7 @@ import { tapById, tapByLabel, tapByText, typeById } from './elementActions';
 
 export async function assertAccountNameOnList(
   name: string,
-  sectionFallback: RegExp = /Assets section/,
+  sectionFallback: RegExp = /Money you have section/,
 ): Promise<void> {
   try {
     await assertTextVisible(name, 15000);

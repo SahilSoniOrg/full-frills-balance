@@ -116,7 +116,7 @@ describe(':android: mocked Play update flow', () => {
     // The long-lived demo toast covers the form's first field on this small emulator.
     await element(by.text('RESTART TO UPDATE')).swipe('up');
     await element(by.id(tabs.activity)).tap();
-    await element(by.label('Open new entry options')).tap();
+    await element(by.label('Open new transaction options')).tap();
     await element(by.id('journal-entry-fab-expense')).tap();
     await waitFor(element(by.id('hero-amount-input')))
       .toBeFocused()

@@ -26,7 +26,7 @@ for (const mode of ['create', 'edit'] as const) {
     await page.getByTestId('account-type').click();
     await page.getByTestId('account-type-equity').click();
     await expect(page.getByTestId('account-type-close')).toBeHidden();
-    await expect(page.getByTestId('account-type')).toContainText('Equity');
+    await expect(page.getByTestId('account-type')).toContainText('Starting & adjustments');
     await page.getByTestId('account-subtype').click();
     await page.getByTestId('account-subtype-equity-other').click();
     await expect(page.getByTestId('account-subtype-close')).toBeHidden();

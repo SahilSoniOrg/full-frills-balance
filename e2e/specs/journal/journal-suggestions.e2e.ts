@@ -14,7 +14,7 @@ describe(':ios: journal suggestions', () => {
   it('suggests a saved description and route, then applies it to a new entry', async () => {
     await launchOnboardedApp({ seedProfile: 'journal-suggestions' });
     await element(by.id(tabs.activity)).tap();
-    await element(by.label('Open new entry options')).tap();
+    await element(by.label('Open new transaction options')).tap();
     await element(by.id('journal-entry-fab-expense')).tap();
     await waitFor(element(by.id('journal-entry-screen')))
       .toExist()
@@ -43,7 +43,7 @@ describe(':ios: journal suggestions', () => {
       .toBeVisible()
       .withTimeout(30000);
 
-    await element(by.label('Open new entry options')).tap();
+    await element(by.label('Open new transaction options')).tap();
     await element(by.id('journal-entry-fab-expense')).tap();
     await waitFor(element(by.id('journal-entry-screen')))
       .toExist()

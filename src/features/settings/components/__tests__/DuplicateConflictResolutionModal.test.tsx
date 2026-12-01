@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, within } from '@/src/testing/render';
 import { DuplicateConflictResolutionModal } from '../DuplicateConflictResolutionModal';
 import { ModalSurface } from '@/src/components/overlays/ModalSurface';
+import { DEFAULT_COPY_TONE_ID, setActiveCopyTone } from '@/src/constants/copy/copyTone';
 import { preferences } from '@/src/services/preferences';
 import { JournalId } from '@/src/types/ids';
 import { TransactionInboxItem } from '@/src/types/domainJournal';
@@ -44,11 +45,13 @@ describe('DuplicateConflictResolutionModal', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    setActiveCopyTone(DEFAULT_COPY_TONE_ID);
     preferences.update({ isPrivacyMode: false });
   });
 
   afterEach(() => {
     cleanup();
+    setActiveCopyTone(DEFAULT_COPY_TONE_ID);
     preferences.update({ isPrivacyMode: false });
   });
 
@@ -62,6 +65,11 @@ describe('DuplicateConflictResolutionModal', () => {
     expect(getByText('Close in time')).toBeTruthy();
     expect(getByText('STARBUCKS')).toBeTruthy();
     expect(getByText('Coffee at Starbucks')).toBeTruthy();
+    expect(getByText('Merge into Transaction')).toBeTruthy();
+    expect(getByText('Save as Separate Transaction')).toBeTruthy();
+    expect(getByText('View Existing Transaction')).toBeTruthy();
+    expect(getByText('EXISTING TRANSACTION')).toBeTruthy();
+    expect(getByText('Recorded')).toBeTruthy();
     expect(getByTestId('duplicate-modal-merge-btn')).toBeTruthy();
     expect(getByTestId('duplicate-modal-dismiss-btn')).toBeTruthy();
     expect(getByTestId('duplicate-modal-post-anyway-btn')).toBeTruthy();

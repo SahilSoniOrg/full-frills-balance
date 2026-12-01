@@ -78,7 +78,7 @@ it('offers a uniquely implied FX rate and keeps imported account amounts during 
     .toExist()
     .withTimeout(60000);
   await element(by.id('journal-entry-card-title')).tap();
-  await waitFor(element(by.text('Breakdown')))
+  await waitFor(element(by.text('Transaction lines')))
     .toExist()
     .withTimeout(60000);
   await expect(element(by.text('HKD Cash'))).toExist();
