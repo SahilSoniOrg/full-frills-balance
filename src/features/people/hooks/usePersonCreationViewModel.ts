@@ -4,30 +4,18 @@ import { openAppearancePicker } from '@/src/components/overlays/appearancePicker
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { useCurrencies } from '@/src/hooks/use-currencies';
 import { useConfirmUnsavedChanges } from '@/src/hooks/useConfirmUnsavedChanges';
-import { useObservable } from '@/src/hooks/useObservable';
 import { useTheme } from '@/src/hooks/use-theme';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
-import { peopleStrings } from '@/src/constants/copy/domains/peopleStrings';
-import { confirm, toast } from '@/src/services/feedback/alerts';
-import {
-  createPerson,
-  linkExistingAccount,
-  peopleReadService,
-  unlinkExistingAccount,
-  updatePerson,
-} from '@/src/services/people';
+import { toast } from '@/src/services/feedback/alerts';
+import { createPerson, peopleReadService, updatePerson } from '@/src/services/people';
 import type { IconName } from '@/src/types/domainIcons';
 import type { AccountId, PersonId } from '@/src/types/ids';
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { of } from 'rxjs';
 
 type LinkableAccount = Awaited<
   ReturnType<typeof peopleReadService.listLinkableAccountsForPeople>
 >[number];
-type LinkedAccount = NonNullable<
-  Awaited<ReturnType<typeof peopleReadService.getPersonDetail>>
->['linkedAccounts'][number]['account'];
 type PickerPerson = Awaited<ReturnType<typeof peopleReadService.listPersonPickerGroups>>[number];
 
 export function usePersonCreationViewModel() {
@@ -52,31 +40,10 @@ export function usePersonCreationViewModel() {
 
   const [existingPeople, setExistingPeople] = useState<PickerPerson[]>([]);
   const [linkableAccounts, setLinkableAccounts] = useState<LinkableAccount[]>([]);
-  const [linkedAccounts, setLinkedAccounts] = useState<LinkedAccount[]>([]);
   const [currencyPickerOpen, setCurrencyPickerOpen] = useState(false);
   const [accountPickerOpen, setAccountPickerOpen] = useState(false);
-  const [isLinkingAccount, setIsLinkingAccount] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [leaveAfterSave, setLeaveAfterSave] = useState<(() => void) | null>(null);
-
-  const { version: peopleTick } = useObservable(
-    () => (isEdit ? peopleReadService.observePeopleTick(workplaceId) : of(null)),
-    [isEdit, workplaceId],
-    null,
-  );
-
-  const refreshLinkedAccounts = useCallback(async () => {
-    if (!personId) {
-      setLinkedAccounts([]);
-      return;
-    }
-    const [detail, linkable] = await Promise.all([
-      peopleReadService.getPersonDetail(workplaceId, personId, workplaceCurrency),
-      peopleReadService.listLinkableAccountsForPeople(workplaceId),
-    ]);
-    setLinkedAccounts(detail?.linkedAccounts.map(linked => linked.account) ?? []);
-    setLinkableAccounts(linkable);
-  }, [personId, workplaceCurrency, workplaceId]);
 
   useEffect(() => {
     let active = true;
@@ -102,19 +69,10 @@ export function usePersonCreationViewModel() {
           setIsPinned(Boolean(profile.isPinned));
           setShowMoreDetails(Boolean(profile.phone || profile.email || profile.notes));
         }
-        if (isEdit && personId) {
-          const [detail, linkable] = await Promise.all([
-            peopleReadService.getPersonDetail(workplaceId, personId, workplaceCurrency),
-            peopleReadService.listLinkableAccountsForPeople(workplaceId),
-          ]);
-          if (!active) return;
-          setLinkedAccounts(detail?.linkedAccounts.map(linked => linked.account) ?? []);
-          setLinkableAccounts(linkable);
-        } else {
+        if (!personId) {
           const linkable = await peopleReadService.listLinkableAccountsForPeople(workplaceId);
           if (!active) return;
           setLinkableAccounts(linkable);
-          setLinkedAccounts([]);
         }
       } finally {
         if (active) setIsLoading(false);
@@ -124,70 +82,7 @@ export function usePersonCreationViewModel() {
     return () => {
       active = false;
     };
-  }, [isEdit, personId, workplaceCurrency, workplaceId]);
-
-  useEffect(() => {
-    if (!isEdit || !personId || isLoading) return;
-    let active = true;
-    // Refresh linked books when peopleTick fires after link/unlink elsewhere.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void refreshLinkedAccounts().finally(() => {
-      if (!active) return;
-    });
-    return () => {
-      active = false;
-    };
-  }, [isEdit, isLoading, peopleTick, personId, refreshLinkedAccounts]);
-
-  const handleLinkExistingAccount = useCallback(
-    async (accountId: AccountId) => {
-      if (!personId || isLinkingAccount) return;
-      setIsLinkingAccount(true);
-      setAccountPickerOpen(false);
-      try {
-        await linkExistingAccount(workplaceId, personId, accountId);
-        toast.success('Account linked.');
-        // peopleTick will refresh linked accounts; keep an immediate refresh for snappy UI.
-        await refreshLinkedAccounts();
-      } catch (error) {
-        toast.error(error instanceof Error ? error.message : 'Could not link account.');
-      } finally {
-        setIsLinkingAccount(false);
-      }
-    },
-    [isLinkingAccount, personId, refreshLinkedAccounts, workplaceId],
-  );
-
-  const handleUnlinkExistingAccount = useCallback(
-    (accountId: AccountId) => {
-      if (!personId || isLinkingAccount) return;
-      const account = linkedAccounts.find(entry => entry.id === accountId);
-      if (!account) return;
-      confirm.show({
-        title: peopleStrings.unlinkAccountTitle,
-        message: peopleStrings.unlinkAccountMessage(account.name, name.trim() || 'this person'),
-        confirmText: peopleStrings.unlinkAccountConfirm,
-        destructive: true,
-        onConfirm: () => {
-          void (async () => {
-            setIsLinkingAccount(true);
-            try {
-              await unlinkExistingAccount(workplaceId, personId, accountId);
-              toast.success(peopleStrings.unlinkAccountSuccess);
-              await refreshLinkedAccounts();
-            } catch (error) {
-              toast.error(
-                error instanceof Error ? error.message : peopleStrings.unlinkAccountFailed,
-              );
-            } finally {
-              setIsLinkingAccount(false);
-            }
-          })();
-        },
-      });
-    },
-    [isLinkingAccount, linkedAccounts, name, personId, refreshLinkedAccounts, workplaceId],
-  );
+  }, [personId, workplaceId]);
 
   const fingerprint = useMemo(
     () =>
@@ -318,17 +213,10 @@ export function usePersonCreationViewModel() {
     });
   }, [color, icon, theme.primary]);
 
-  const onAccountPickerSelect = useCallback(
-    (id: AccountId) => {
-      if (isEdit) {
-        void handleLinkExistingAccount(id);
-        return;
-      }
-      setInitialAccountId(id);
-      setAccountPickerOpen(false);
-    },
-    [handleLinkExistingAccount, isEdit],
-  );
+  const onAccountPickerSelect = useCallback((id: AccountId) => {
+    setInitialAccountId(id);
+    setAccountPickerOpen(false);
+  }, []);
 
   const trimmedName = name.trim();
   const isSaveDisabled = !trimmedName || Boolean(duplicatePerson) || isSaving;
@@ -367,12 +255,10 @@ export function usePersonCreationViewModel() {
     showMoreDetails,
     setShowMoreDetails,
     linkableAccounts,
-    linkedAccounts,
     currencyPickerOpen,
     setCurrencyPickerOpen,
     accountPickerOpen,
     setAccountPickerOpen,
-    isLinkingAccount,
     isSaving,
     duplicatePerson,
     selectedAccount,
@@ -383,6 +269,5 @@ export function usePersonCreationViewModel() {
     savePerson,
     openAppearancePicker: openPersonAppearancePicker,
     onAccountPickerSelect,
-    onUnlinkAccount: handleUnlinkExistingAccount,
   };
 }

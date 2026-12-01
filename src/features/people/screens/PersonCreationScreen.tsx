@@ -1,4 +1,4 @@
-import { AppearanceEditBadge } from '@/src/components/shared/AppearanceEditBadge';
+import { AccountPickerModal } from '@/src/components/account-selection';
 import {
   AppButton,
   AppCard,
@@ -7,19 +7,18 @@ import {
   AppText,
   Badge,
   Icon,
-  IconButton,
   ListGroup,
   ListRow,
   LoadingView,
   PersonAvatar,
 } from '@/src/components/core';
-import { AccountListRow } from '@/src/components/accounts/AccountListRow';
-import { AccountPickerModal } from '@/src/components/account-selection';
 import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
-import { CurrencyPickerSheet } from '@/src/components/shared/CurrencyPickerSheet';
-import { EntityFormScreen } from '@/src/components/forms/EntityFormScreen';
 import { FormRow, UnderlineNameField } from '@/src/components/forms';
-import { Size, Spacing, Typography } from '@/src/constants';
+import { EntityFormScreen } from '@/src/components/forms/EntityFormScreen';
+import { AppearanceEditBadge } from '@/src/components/shared/AppearanceEditBadge';
+import { CurrencyPickerSheet } from '@/src/components/shared/CurrencyPickerSheet';
+import { Spacing, Typography } from '@/src/constants';
+import { peopleStrings } from '@/src/constants/copy/domains/peopleStrings';
 import { Inline, Stack } from '@/src/design-system';
 import { usePersonCreationViewModel } from '@/src/features/people/hooks/usePersonCreationViewModel';
 import type { IconName } from '@/src/types/domainIcons';
@@ -197,77 +196,7 @@ export function PersonCreationScreen() {
               testID="person-pinned-row"
               trailing={<ListRow.Toggle value={vm.isPinned} onValueChange={vm.setIsPinned} />}
             />
-            {!vm.isEdit && vm.linkableAccounts.length > 0 ? (
-              <FormRow
-                icon={Icon.Bank}
-                title="Link account"
-                value={
-                  vm.selectedAccount
-                    ? `${vm.selectedAccount.name} (${vm.selectedAccount.currencyCode})`
-                    : undefined
-                }
-                placeholder="Auto-create on first split"
-                onPress={() => vm.setAccountPickerOpen(true)}
-                onClear={vm.initialAccountId ? () => vm.setInitialAccountId('') : undefined}
-                testID="person-initial-account-row"
-              />
-            ) : null}
           </ListGroup>
-
-          {vm.isEdit ? (
-            <ListGroup
-              header="LINKED ACCOUNTS"
-              headerAccessory={
-                vm.linkableAccounts.length > 0 ? (
-                  <AppButton
-                    variant="ghost"
-                    size="sm"
-                    onPress={() => vm.setAccountPickerOpen(true)}
-                    disabled={vm.isLinkingAccount}
-                    testID="person-edit-link-account-button"
-                  >
-                    Link account
-                  </AppButton>
-                ) : undefined
-              }
-            >
-              {vm.linkedAccounts.length === 0 ? (
-                <ListRow
-                  icon={Icon.Bank}
-                  title="No accounts linked"
-                  subtitle={
-                    vm.linkableAccounts.length > 0
-                      ? 'Map an existing ledger account to this person'
-                      : 'Create or split to auto-create person accounts'
-                  }
-                  chevron={vm.linkableAccounts.length > 0}
-                  onPress={
-                    vm.linkableAccounts.length > 0 ? () => vm.setAccountPickerOpen(true) : undefined
-                  }
-                  testID="person-edit-empty-linked-accounts"
-                />
-              ) : (
-                vm.linkedAccounts.map(account => (
-                  <AccountListRow
-                    key={account.id}
-                    item={account}
-                    testID={`person-edit-linked-account-${account.id}`}
-                    trailingAccessory={
-                      <IconButton
-                        name={Icon.Close}
-                        size={Size.iconSm}
-                        variant="clear"
-                        accessibilityLabel={`Unlink ${account.name}`}
-                        onPress={() => vm.onUnlinkAccount(account.id)}
-                        disabled={vm.isLinkingAccount}
-                        testID={`person-edit-unlink-account-${account.id}`}
-                      />
-                    }
-                  />
-                ))
-              )}
-            </ListGroup>
-          ) : null}
 
           {vm.showMoreDetails ? (
             <ListGroup
@@ -336,14 +265,16 @@ export function PersonCreationScreen() {
         }}
       />
 
-      <AccountPickerModal
-        visible={vm.accountPickerOpen}
-        accounts={vm.linkableAccounts}
-        selectedId={!vm.isEdit ? vm.initialAccountId || undefined : undefined}
-        title="Link existing account"
-        onClose={() => vm.setAccountPickerOpen(false)}
-        onSelect={vm.onAccountPickerSelect}
-      />
+      {!vm.isEdit ? (
+        <AccountPickerModal
+          visible={vm.accountPickerOpen}
+          accounts={vm.linkableAccounts}
+          selectedId={vm.initialAccountId || undefined}
+          title={peopleStrings.linkExistingAccount}
+          onClose={() => vm.setAccountPickerOpen(false)}
+          onSelect={vm.onAccountPickerSelect}
+        />
+      ) : null}
     </EntityFormScreen>
   );
 }

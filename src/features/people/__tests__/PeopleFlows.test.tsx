@@ -411,14 +411,12 @@ describe('People screens', () => {
     );
   });
 
-  it('loads existing profile in PersonCreationScreen edit mode and calls updatePerson', async () => {
+  it('edits the person profile without showing account management', async () => {
     mockParams = { personId: mockPersonAri.id };
-    const { getByDisplayValue, getByTestId, getByText } = render(<PersonCreationScreen />);
+    const { getByDisplayValue, getByText, queryByText } = render(<PersonCreationScreen />);
     await waitFor(() => expect(getByDisplayValue('Ari')).toBeTruthy());
-    await waitFor(() =>
-      expect(getByTestId(`person-edit-linked-account-${mockRecvAccount.id}`)).toBeTruthy(),
-    );
-    expect(getByTestId('person-edit-link-account-button')).toBeTruthy();
+    expect(queryByText('LINKED ACCOUNTS')).toBeNull();
+    expect(queryByText('Link account')).toBeNull();
     fireEvent.changeText(getByDisplayValue('Flatmate split ledger'), 'Updated note');
     fireEvent.press(getByText('Save changes'));
     await waitFor(() =>
