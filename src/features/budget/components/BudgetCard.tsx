@@ -87,10 +87,11 @@ export function BudgetCard({
   return (
     <AppCard
       overflow="visible"
-      elevation="sm"
-      padding="sm"
+      elevation="none"
+      padding="md"
+      radius="lg"
       background="surface"
-      style={{ marginBottom: Spacing.md }}
+      style={{ marginBottom: Spacing.sm }}
     >
       <PressScaleTouchable
         onPress={() => onPress(item)}
@@ -158,13 +159,13 @@ export function BudgetCard({
           />
           {(hasSpent || usage.hasUnvaluedEntries) && (
             <Inline justify="space-between" align="center" gap="sm" flexWrap="wrap">
-              <AppText variant="caption" color="secondary" testID="budget-card-spent">
+              <AppText variant="caption" color="secondary" tabular testID="budget-card-spent">
                 {`${spent} ${limit}`}
               </AppText>
               {hasSpent && !usage.hasUnvaluedEntries && (
                 <Inline gap="xs" align="center">
                   <AppIcon name={statusIcon(vm.status)} size={Size.iconXs} color={statusColor} />
-                  <AppText variant="caption" color={statusColor}>
+                  <AppText variant="caption" color={statusColor} tabular>
                     {statusDisplay}
                   </AppText>
                 </Inline>
