@@ -11,6 +11,7 @@ describe('projectCashClarityDraft', () => {
   it('uses liquid cash as Safe to Spend when nothing else is reserved', () => {
     const result = projectCashClarityDraft(draft(), now);
     expect(result.safeToSpend).toBe(50000);
+    expect(result.shortfall).toBe(0);
     expect(result.liquidNow).toBe(50000);
     expect(findSafeToSpendChartPoint(result.chart, result.safeToSpend)?.x).toBe(result.chart[0]?.x);
   });
@@ -155,7 +156,7 @@ describe('projectCashClarityDraft', () => {
     expect(result.ahead.find(beat => beat.key === 'rent')?.amount).toBe(25000);
   });
 
-  it('keeps Safe to Spend at cash on hand until income arrives, with projected room as the row total', () => {
+  it('limits Safe to Spend to the lowest balance and shows the full forecast end balance', () => {
     const result = projectCashClarityDraft(
       draft({
         income: {
@@ -189,7 +190,10 @@ describe('projectCashClarityDraft', () => {
       now,
     );
     expect(result.budgetReserveInWindow).toBeGreaterThan(9000);
-    expect(result.projectedRoom).toBe(50000 + 300000 - 22000 - result.budgetReserveInWindow);
+    expect(result.plannedOutflowInWindow).toBe(22000);
+    expect(result.projectedRoom).toBe(
+      50000 + 300000 - result.plannedOutflowInWindow - result.budgetReserveInWindow,
+    );
     expect(result.safeToSpend).toBe(44176.47);
     expect(result.heldNow).toBe(5823.53);
     expect(result.ahead.find(beat => beat.key === 'salary')?.subtitle).toBe(
@@ -199,6 +203,45 @@ describe('projectCashClarityDraft', () => {
       ONBOARDING_STRINGS.clarityPaymentAfter('1 Oct'),
     );
     expect(result.safeToSpend).toBeLessThan(result.liquidNow);
+  });
+
+  it('keeps Safe to Spend at zero when a bill creates a shortfall before income', () => {
+    const result = projectCashClarityDraft(
+      draft({
+        income: {
+          kind: 'recurring',
+          items: [
+            {
+              id: 'salary',
+              name: 'Salary',
+              source: 'salary',
+              amount: 40000,
+              interval: PlannedPaymentInterval.MONTHLY,
+              intervalN: 1,
+              nextDate: now.add(10, 'day').valueOf(),
+            },
+          ],
+        },
+        commitment: {
+          kind: 'payment',
+          items: [
+            {
+              id: 'rent',
+              name: 'Rent',
+              type: 'rent',
+              amount: 60000,
+              dueDate: now.add(5, 'day').valueOf(),
+            },
+          ],
+        },
+      }),
+      now,
+    );
+
+    expect(result.safeToSpend).toBe(0);
+    expect(result.shortfall).toBe(10000);
+    expect(result.projectedRoom).toBe(30000);
+    expect(findSafeToSpendChartPoint(result.chart, result.safeToSpend)).toBeUndefined();
   });
 
   it('does not treat unset savings as spendable cash', () => {
@@ -215,26 +258,34 @@ describe('projectCashClarityDraft', () => {
     ).toBe(true);
   });
 
-  it('holds an expected card payment from spendable cash', () => {
-    const result = projectCashClarityDraft(
-      draft({
-        accounts: [
-          { id: 'main', kind: 'bank', name: 'Bank', balance: 50000 },
-          {
-            id: 'card',
-            kind: 'card',
-            name: 'Credit Card',
-            balance: 12000,
-            cardPaymentAmount: 10000,
-            cardPaymentDate: now.add(5, 'day').valueOf(),
-          },
-        ],
-      }),
-      now,
-    );
-    expect(result.liquidNow).toBe(50000);
-    expect(result.safeToSpend).toBeLessThan(result.liquidNow);
-  });
+  it.each([
+    { daysUntilPayment: 5, expectedOutflow: 10000, expectedClosingCash: 40000 },
+    { daysUntilPayment: 45, expectedOutflow: 0, expectedClosingCash: 50000 },
+  ])(
+    'explains the effect of a card payment due in $daysUntilPayment days',
+    ({ daysUntilPayment, expectedOutflow, expectedClosingCash }) => {
+      const result = projectCashClarityDraft(
+        draft({
+          accounts: [
+            { id: 'main', kind: 'bank', name: 'Bank', balance: 50000 },
+            {
+              id: 'card',
+              kind: 'card',
+              name: 'Credit Card',
+              balance: 12000,
+              cardPaymentAmount: 10000,
+              cardPaymentDate: now.add(daysUntilPayment, 'day').valueOf(),
+            },
+          ],
+        }),
+        now,
+      );
+      expect(result.liquidNow).toBe(50000);
+      expect(result.plannedOutflowInWindow).toBe(expectedOutflow);
+      expect(result.projectedRoom).toBe(expectedClosingCash);
+      expect(result.safeToSpend).toBe(expectedClosingCash);
+    },
+  );
 
   it('sums more than one spendable account into liquid cash', () => {
     const result = projectCashClarityDraft(

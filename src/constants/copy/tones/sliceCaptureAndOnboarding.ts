@@ -3,20 +3,18 @@ import type { CopyCatalogOverrides, PlayfulCopyOverrides } from '../classic/clas
 export const FRIENDLY_CAPTURE_ONBOARDING = {
   onboarding: {
     clarityDefinition:
-      'Safe to Spend estimates the cash available today after allowing for planned needs.',
+      'Safe to Spend is the lower of your cash today and the lowest projected cash balance, with a minimum of zero.',
     safeToSpend: 'Safe to Spend',
     clarityZero: 'Safe to Spend is zero',
     progressIdentity: 'Space details',
-    projectedRoom: 'After income arrives',
+    projectedRoom: 'Cash left at the end of the forecast',
     dependentAccountRequired: 'Add a spendable account or leave these items for later.',
     deferredSectionsNotice: (sections: string) =>
       `Excluded from this setup: ${sections}. Included items will be saved.`,
     publishFinalization: 'Your records are saved. Setup could not finish; try again.',
     estimateIncomplete: 'Based on the valid details included so far.',
-    clarityShortfall: 'Short for bills',
     clarityFooter:
-      'Safe to Spend estimates what you can use from cash you have after allowing for needs before income arrives.\n\nAfter income arrives shows the estimated room after that income. Later income cannot cover earlier bills.',
-    clarityPaymentAfter: (date: string) => `Due ${date}, after expected income.`,
+      'Income counts on the day you expect it. Cash can run short before you get paid, even if you end the forecast with money left.',
     resumeSessionBody: 'Your progress and unfinished details are saved on this device.',
     publishMissingAccount: 'Add a spendable account or leave the related items for later.',
     publishAmbiguous:
@@ -183,6 +181,7 @@ export const FRIENDLY_CAPTURE_ONBOARDING = {
     captureSourceUnavailableWithoutGmail:
       'Set up Bank texts via Shortcuts and enable Import from Shortcuts in SMS settings. After the first text arrives, you can turn on automatic capture for this Space.',
     inboxActionOpenJournal: 'Open Transaction',
+    linkedTransactionFallback: 'this transaction',
     inboxActionAttachToJournal: 'Attach to transaction',
     inboxActionDetachFromJournal: 'Detach from transaction',
     inboxActionEditReparse: 'Edit & Read again',
@@ -195,10 +194,10 @@ export const FRIENDLY_CAPTURE_ONBOARDING = {
     attachToJournalConfirmTitle: 'Attach to this transaction?',
     attachToJournalConfirmFooter:
       'This will link the inbox item to the transaction. It will not create a new transaction.',
-    attachToJournalSuccessSms: 'SMS details attached to transaction',
-    attachToJournalSuccessEmail: 'Email details attached to transaction',
+    attachToJournalSuccessSms: 'SMS attached to transaction',
+    attachToJournalSuccessEmail: 'Email attached to transaction',
     attachToJournalSuccessVoice: 'Voice details attached to transaction',
-    attachToJournalErrorTitle: 'Attach to Transaction',
+    attachToJournalErrorTitle: 'Couldn’t attach to transaction',
     detachFromJournalConfirmTitle: 'Detach from this transaction?',
     detachFromJournalConfirmFooter:
       'This removes the link only. The transaction stays as-is and the inbox item returns to Pending.',
@@ -323,11 +322,12 @@ export const MINIMAL_CAPTURE_ONBOARDING = {
   onboarding: {
     ...FRIENDLY_CAPTURE_ONBOARDING.onboarding,
     progressIdentity: 'Space details',
-    projectedRoom: 'After income',
-    clarityShortfall: 'Short for bills',
+    projectedRoom: 'Forecast end balance',
     reviewTitle: 'Your cash',
     finishing: 'Preparing space…',
-    clarityDefinition: 'Estimated cash available today after planned needs.',
+    clarityDefinition:
+      'Lower of cash today and the lowest projected cash balance, with a minimum of zero.',
+    clarityFooter: 'Income counts on its expected date.',
   },
   transactionCapture: {
     ...FRIENDLY_CAPTURE_ONBOARDING.transactionCapture,

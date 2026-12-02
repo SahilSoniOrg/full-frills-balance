@@ -26,7 +26,6 @@ export function isCopyToneId(value: unknown): value is CopyToneId {
 }
 
 let activeCopyTone: CopyToneId = DEFAULT_COPY_TONE_ID;
-const listeners = new Set<() => void>();
 
 export function getActiveCopyTone(): CopyToneId {
   return activeCopyTone;
@@ -35,14 +34,4 @@ export function getActiveCopyTone(): CopyToneId {
 export function setActiveCopyTone(nextTone: CopyToneId): void {
   if (activeCopyTone === nextTone) return;
   activeCopyTone = nextTone;
-  for (const listener of listeners) {
-    listener();
-  }
-}
-
-export function subscribeCopyTone(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
 }

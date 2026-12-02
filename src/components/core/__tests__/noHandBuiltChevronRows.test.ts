@@ -18,6 +18,7 @@ const ALLOWED = new Set([
   'features/accounts/components/hierarchy/AccountManagementTreeRow.tsx',
   'features/dashboard/components/SafeToSpendLedger.tsx',
   'features/hub/components/HubWidget.tsx',
+  'features/people/components/PersonLinkedAccountsSection.tsx', // Two-column category cards.
   'features/reports-v2/screen/components/ReportsV2QualityBanner.tsx',
 ]);
 

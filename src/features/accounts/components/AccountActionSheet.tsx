@@ -9,8 +9,10 @@ import {
 } from '@/src/components/core';
 import { ModalSurface } from '@/src/components/overlays/ModalSurface';
 import { Opacity, Shape, Size, Spacing } from '@/src/constants';
+import { getCopyCatalog } from '@/src/constants/copy/copyRegistry';
 import { withOpacity } from '@/src/design-system/colorMath';
 import { AccountCardViewModel } from '@/src/features/accounts/utils/transformAccounts';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 
 export interface AccountActionSheetProps {
   visible: boolean;
@@ -35,6 +37,7 @@ export function AccountActionSheet({
   onToggleArchive,
   onDelete,
 }: AccountActionSheetProps) {
+  const { copyTone } = useCopyTone();
   if (!account) return null;
 
   type Handler = ((account: AccountCardViewModel) => void) | undefined;
@@ -59,7 +62,12 @@ export function AccountActionSheet({
     action('details', 'View Details', Icon.Document, onViewDetails),
     action('edit', 'Edit Account', Icon.Edit, onEdit),
     action('appearance', 'Appearance', Icon.Palette, onRecolor),
-    action('reconcile', 'Reconcile', Icon.ShieldCheck, onReconcile),
+    action(
+      'reconcile',
+      getCopyCatalog(copyTone).ui.accounts.reconciliation.verifyAction,
+      Icon.ShieldCheck,
+      onReconcile,
+    ),
     action(
       'archive',
       account.isArchived ? 'Unarchive Account' : 'Archive Account',

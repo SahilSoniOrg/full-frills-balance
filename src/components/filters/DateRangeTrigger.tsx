@@ -1,13 +1,7 @@
 import { Icon, AppIcon, AppText, PressScaleTouchable } from '@/src/components/core';
-import {
-  AppConfig,
-  getElevationStyle,
-  Opacity,
-  Shape,
-  Size,
-  Spacing,
-  Typography,
-} from '@/src/constants';
+import { getElevationStyle, Opacity, Shape, Size, Spacing, Typography } from '@/src/constants';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
+import { getCopyCatalog } from '@/src/constants/copy/copyRegistry';
 import { useTheme } from '@/src/hooks/use-theme';
 import { DateRange } from '@/src/domain/calendar/dateRanges';
 import { formatDate, formatShortDate } from '@/src/utils/dateFormatting';
@@ -36,11 +30,13 @@ export function DateRangeTrigger({
   fullWidth = false,
 }: DateRangeTriggerProps) {
   const { theme, fonts } = useTheme();
+  const { copyTone } = useCopyTone();
+  const strings = getCopyCatalog(copyTone).ui;
   const showNavigation = !!(onPrevious && onNext) && showNavigationArrows;
 
   const displayText = useMemo(() => {
     if (label) return label;
-    if (!range) return AppConfig.strings.common.allTime;
+    if (!range) return strings.common.allTime;
 
     const start = new Date(range.startDate);
     const end = new Date(range.endDate);
@@ -52,7 +48,7 @@ export function DateRangeTrigger({
     if (range.label) return range.label;
 
     return `${formatShortDate(start)} - ${formatShortDate(end)}`;
-  }, [label, range]);
+  }, [label, range, strings]);
 
   return (
     <View style={[styles.wrapper, style]}>
@@ -69,7 +65,7 @@ export function DateRangeTrigger({
           ]}
           activeOpacity={Opacity.heavy}
           accessibilityRole="button"
-          accessibilityLabel={AppConfig.strings.common.period.previousButton}
+          accessibilityLabel={strings.common.period.previousButton}
         >
           <AppIcon name={Icon.ChevronLeft} size={Size.sm} color={theme.textSecondary} />
         </PressScaleTouchable>
@@ -114,7 +110,7 @@ export function DateRangeTrigger({
           ]}
           activeOpacity={Opacity.heavy}
           accessibilityRole="button"
-          accessibilityLabel={AppConfig.strings.common.period.nextButton}
+          accessibilityLabel={strings.common.period.nextButton}
         >
           <AppIcon name={Icon.ChevronRight} size={Size.sm} color={theme.textSecondary} />
         </PressScaleTouchable>

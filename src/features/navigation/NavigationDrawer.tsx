@@ -21,6 +21,7 @@ import {
 } from '@/src/constants';
 import { transactionCaptureStrings } from '@/src/constants/copy/domains/transactionCaptureStrings';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useObservable } from '@/src/hooks/useObservable';
 import { useTheme } from '@/src/hooks/use-theme';
 import {
@@ -47,9 +48,6 @@ export interface NavigationWorkplace {
 export interface NavigationDrawerProps {
   children: ReactNode;
 }
-
-const copy = AppConfig.strings.navigation;
-const settingsCopy = AppConfig.strings.settings;
 
 function currentRouteHref(pathname: string, params: Record<string, unknown>): string {
   const query = new URLSearchParams();
@@ -150,6 +148,9 @@ function getNavSections(): NavSection[] {
 }
 
 export function NavigationDrawer({ children }: NavigationDrawerProps) {
+  useCopyTone();
+  const copy = AppConfig.strings.navigation;
+  const settingsCopy = AppConfig.strings.settings;
   const workplace = useWorkplace();
   const primaryNav = usePrimaryNavigation();
   if (!primaryNav) {
@@ -229,7 +230,7 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
     activeIdRef.current = activeWorkplace.id;
     setSelectorOpen(false);
     AccessibilityInfo.announceForAccessibility(copy.workplaceNowActive(activeWorkplace.name));
-  }, [activeWorkplace.id, activeWorkplace.name, isSwitching, drawerVisible]);
+  }, [activeWorkplace.id, activeWorkplace.name, isSwitching, drawerVisible, copy]);
 
   const runNavigationAction = (action: () => void) => {
     closeDrawer();

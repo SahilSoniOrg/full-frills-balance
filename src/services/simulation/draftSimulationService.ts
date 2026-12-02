@@ -1,4 +1,4 @@
-import { FlowCategory } from './types';
+import { FlowCategory, FlowSource } from './types';
 import type {
   SimulationBudget,
   SimulationEngineResult,
@@ -8,6 +8,7 @@ import type {
 import type { AccountId } from '@/src/types/ids';
 import { getCurrencyPrecision } from '@/src/domain/money/currencyPrecision';
 import { roundToPrecision } from '@/src/domain/money/money';
+import { getLiquidImpact } from './utils/FlowPolicy';
 import { summarizeSimulationFlows } from './utils/simulationFlowSummary';
 import { runCashFlowSimulationCore } from './runCashFlowSimulationCore';
 
@@ -28,7 +29,10 @@ export interface DraftSimulationScenario {
 
 export function simulateDraftScenario(input: DraftSimulationScenario): {
   readonly safeToSpend: number;
+  readonly shortfall: number;
   readonly flowSummary: ReturnType<typeof summarizeSimulationFlows>;
+  /** Scheduled payments that reduce liquid cash, including card transfers. */
+  readonly plannedOutflowInWindow: number;
   /** Budget capacity materialized inside the configured projection window. */
   readonly budgetReserveInWindow: number;
   readonly projections: SimulationEngineResult['projections'];
@@ -71,20 +75,23 @@ export function simulateDraftScenario(input: DraftSimulationScenario): {
     precision,
   });
 
-  const budgetReserveInWindow = allFlows.reduce(
-    (sum, flow) =>
-      sum +
-      (flow.timeframe === 'FUTURE' &&
-      flow.category === FlowCategory.BUDGET &&
-      flow.kind === 'OUTFLOW'
-        ? flow.amount
-        : 0),
-    0,
-  );
+  let plannedOutflowInWindow = 0;
+  let budgetReserveInWindow = 0;
+  for (const flow of allFlows) {
+    if (flow.timeframe !== 'FUTURE') continue;
+    if (flow.category === FlowCategory.BUDGET && flow.kind === 'OUTFLOW') {
+      budgetReserveInWindow += flow.amount;
+    } else if (flow.origin === FlowSource.PLANNED_PAYMENT) {
+      const impact = getLiquidImpact(flow, liquidAccountIds);
+      if (impact.direction === 'OUTFLOW') plannedOutflowInWindow += impact.amount;
+    }
+  }
 
   return {
     safeToSpend: simulationResult.summary.safeToSpend,
+    shortfall: simulationResult.summary.shortfall,
     flowSummary: summarizeSimulationFlows(allFlows, liquidAccountIds, precision),
+    plannedOutflowInWindow: roundToPrecision(plannedOutflowInWindow, precision),
     budgetReserveInWindow: roundToPrecision(budgetReserveInWindow, precision),
     projections: simulationResult.projections,
   };

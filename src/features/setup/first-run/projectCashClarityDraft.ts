@@ -1,5 +1,5 @@
 import { AppConfig } from '@/src/constants/app-config';
-import { ONBOARDING_STRINGS as copy } from '@/src/constants/copy/domains/onboardingStrings';
+import { ONBOARDING_STRINGS } from '@/src/constants/copy/domains/onboardingStrings';
 import { simulateDraftScenario } from '@/src/services/simulation/draftSimulationService';
 import { getCurrencyPrecision } from '@/src/domain/money/currencyPrecision';
 import { roundToPrecision } from '@/src/domain/money/money';
@@ -47,15 +47,12 @@ export function findSafeToSpendChartPoint(
   chart: readonly ClarityChartPoint[],
   safeToSpend: number,
 ): ClarityChartPoint | undefined {
-  if (chart.length === 0) return undefined;
-  const match = chart.find(point => Math.abs(point.y - safeToSpend) <= 0.01);
-  if (match) return match;
-  if (safeToSpend <= 0) return chart.find(point => point.y <= 0) ?? chart[0];
-  return chart.reduce((lowest, point) => (point.y < lowest.y ? point : lowest));
+  return chart.find(point => point.y === safeToSpend);
 }
 
 export interface CashClarityProjection {
   readonly safeToSpend: number;
+  readonly shortfall: number;
   readonly windowDays: number;
   readonly chart: readonly ClarityChartPoint[];
   readonly liquidNow: number;
@@ -92,6 +89,7 @@ function primaryLiquidId(accounts: readonly DraftAccount[]): AccountId | undefin
 export function projectCashClarityDraft(
   draft: CashClarityDraft,
   now: Dayjs = dayjs(),
+  copy: typeof ONBOARDING_STRINGS = ONBOARDING_STRINGS,
 ): CashClarityProjection {
   const windowDays = AppConfig.defaults.safeToSpendDays;
   const start = now.startOf('day');
@@ -216,7 +214,14 @@ export function projectCashClarityDraft(
     omitted.push(copy.noBufferIncluded);
   }
 
-  const { safeToSpend, flowSummary, budgetReserveInWindow, projections } = simulateDraftScenario({
+  const {
+    safeToSpend,
+    shortfall,
+    flowSummary,
+    plannedOutflowInWindow,
+    budgetReserveInWindow,
+    projections,
+  } = simulateDraftScenario({
     simulationStartMs: start.valueOf(),
     simulationDays: windowDays,
     resultCurrency: currency,
@@ -228,21 +233,24 @@ export function projectCashClarityDraft(
     budgetCategoryMap,
   });
   const expectedIncomeInWindow = flowSummary.totalFutureInflow;
-  const plannedOutflowInWindow = flowSummary.totalPlannedOutflow;
-  const projectedRoom =
-    liquidNow + expectedIncomeInWindow - plannedOutflowInWindow - budgetReserveInWindow;
+  const projectedRoom = projections.at(-1)?.globalBalance ?? roundToPrecision(liquidNow, precision);
   const heldNow = Math.max(0, roundToPrecision(liquidNow - safeToSpend, precision));
-  const { heldLabel, today, ahead } = clarityBeats(draft, {
-    windowDays,
-    start,
-    liquidNow: roundToPrecision(liquidNow, precision),
-    heldNow,
-    safeToSpend,
-    projectedRoom: roundToPrecision(projectedRoom, precision),
-  });
+  const { heldLabel, today, ahead } = clarityBeats(
+    draft,
+    {
+      windowDays,
+      start,
+      liquidNow: roundToPrecision(liquidNow, precision),
+      heldNow,
+      safeToSpend,
+      projectedRoom,
+    },
+    copy,
+  );
 
   return {
     safeToSpend,
+    shortfall,
     windowDays,
     chart: projections.map(point => ({
       x: point.timestamp,
@@ -257,7 +265,7 @@ export function projectCashClarityDraft(
     expectedIncomeInWindow,
     plannedOutflowInWindow,
     budgetReserveInWindow,
-    projectedRoom: roundToPrecision(projectedRoom, precision),
+    projectedRoom,
     heldNow,
     heldLabel,
     today,
@@ -271,7 +279,11 @@ function formatDay(dateMs: number): string {
   return dayjs(dateMs).format('D MMM');
 }
 
-function paymentBeatSubtitle(dueDate: number, firstIncome?: number): string {
+function paymentBeatSubtitle(
+  dueDate: number,
+  firstIncome: number | undefined,
+  copy: typeof ONBOARDING_STRINGS,
+): string {
   const date = formatDay(dueDate);
   if (!firstIncome) return copy.clarityPaymentOnly(date);
   if (dueDate < firstIncome) return copy.clarityPaymentBefore(date);
@@ -288,6 +300,7 @@ function clarityBeats(
     readonly safeToSpend: number;
     readonly projectedRoom: number;
   },
+  copy: typeof ONBOARDING_STRINGS,
 ): {
   readonly heldLabel: string;
   readonly today: readonly ClarityBeat[];
@@ -338,7 +351,7 @@ function clarityBeats(
       label: paymentItemName(item),
       amount: item.amount,
       sign: -1 as const,
-      subtitle: paymentBeatSubtitle(item.dueDate, firstIncome),
+      subtitle: paymentBeatSubtitle(item.dueDate, firstIncome, copy),
     })),
     ...budgetItems.map(item => ({
       key: item.id,

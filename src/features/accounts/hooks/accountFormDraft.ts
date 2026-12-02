@@ -4,9 +4,9 @@ import { getDefaultSubtypeForType } from '@/src/types/accountSubtype';
 import { AccountId, EMPTY_ACCOUNT_ID } from '@/src/types/ids';
 import { AccountSubtype, AccountType } from '@/src/types/enums';
 import {
-  DEFAULT_ACCOUNT_KIND,
   getAccountKind,
   getAccountTypeIcon,
+  getDefaultAccountKind,
   isCarouselAccountType,
   suggestAccountKind,
   type SuggestedAccountKind,
@@ -264,7 +264,7 @@ export function accountFormDraftReducer(
       const isTargetCategory = isCategoryAccountType(action.accountType);
       const subtype =
         action.accountType === AccountType.ASSET
-          ? DEFAULT_ACCOUNT_KIND.subtype
+          ? getDefaultAccountKind().subtype
           : getDefaultSubtypeForType(action.accountType);
       const kind = getAccountKind(action.accountType, subtype);
       return {

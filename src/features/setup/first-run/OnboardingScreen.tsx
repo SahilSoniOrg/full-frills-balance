@@ -2,7 +2,9 @@ import { AppButton, AppText, LoadingView } from '@/src/components/core';
 import { PrivacyAcknowledgementSheet } from '@/src/components/legal/PrivacyAcknowledgementSheet';
 import { Box, Stack } from '@/src/design-system';
 import { ONBOARDING_STRINGS as copy } from '@/src/constants/copy/domains/onboardingStrings';
+import { getCopyCatalog } from '@/src/constants/copy/copyRegistry';
 import { AppConfig } from '@/src/constants/app-config';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { startFirstRunRestoreFromDeviceName } from '../SetupCoordinator';
 import {
   acknowledgeCurrentPrivacyPolicy,
@@ -220,6 +222,7 @@ function publicationMessage(code: CashClarityPublicationError['code']): string {
 }
 
 export function OnboardingScreen() {
+  const { copyTone } = useCopyTone();
   const privacyAcknowledged = useSyncExternalStore(
     subscribeToPrivacyPolicyAcknowledgement,
     hasAcknowledgedCurrentPrivacyPolicy,
@@ -300,8 +303,15 @@ export function OnboardingScreen() {
     [sessionDraft, editableInput, locale],
   );
   const projection = useMemo(
-    () => (prepared ? projectCashClarityDraft(prepared.effectiveDraft) : undefined),
-    [prepared],
+    () =>
+      prepared
+        ? projectCashClarityDraft(
+            prepared.effectiveDraft,
+            undefined,
+            getCopyCatalog(copyTone).onboarding,
+          )
+        : undefined,
+    [prepared, copyTone],
   );
   const spendable = prepared ? hasSpendableAccount(prepared.effectiveDraft.accounts) : false;
 
@@ -1267,6 +1277,7 @@ export function OnboardingScreen() {
           showSafeToSpend ? (
             <SafeToSpendHeader
               amount={projection.safeToSpend}
+              hasShortfall={projection.shortfall > 0}
               currency={session.draft.currency}
               change={latestDraftChange}
               spokenEcho={heard}

@@ -60,16 +60,15 @@ describe('DuplicateConflictResolutionModal', () => {
       <DuplicateConflictResolutionModal {...defaultProps} />,
     );
 
-    expect(getByText('Duplicate Conflict Detected')).toBeTruthy();
+    expect(getByText('Possible duplicate')).toBeTruthy();
     expect(getByText('95% Match')).toBeTruthy();
     expect(getByText('Close in time')).toBeTruthy();
     expect(getByText('STARBUCKS')).toBeTruthy();
     expect(getByText('Coffee at Starbucks')).toBeTruthy();
-    expect(getByText('Merge into Transaction')).toBeTruthy();
-    expect(getByText('Save as Separate Transaction')).toBeTruthy();
-    expect(getByText('View Existing Transaction')).toBeTruthy();
+    expect(getByText('Attach to existing transaction')).toBeTruthy();
+    expect(getByText('Review as a separate transaction')).toBeTruthy();
+    expect(getByText('View existing transaction')).toBeTruthy();
     expect(getByText('EXISTING TRANSACTION')).toBeTruthy();
-    expect(getByText('Recorded')).toBeTruthy();
     expect(getByTestId('duplicate-modal-merge-btn')).toBeTruthy();
     expect(getByTestId('duplicate-modal-dismiss-btn')).toBeTruthy();
     expect(getByTestId('duplicate-modal-post-anyway-btn')).toBeTruthy();
@@ -142,6 +141,6 @@ describe('DuplicateConflictResolutionModal', () => {
         item={{ ...mockItem, duplicateCandidate: undefined }}
       />,
     );
-    expect(queryByText('Duplicate Conflict Detected')).toBeNull();
+    expect(queryByText('Possible duplicate')).toBeNull();
   });
 });

@@ -1,3 +1,4 @@
+import { getCurrencyPrecision } from '@/src/domain/money/currencyPrecision';
 import { AccountSubtype } from '@/src/types/enums';
 import type { AccountId, JournalId } from '@/src/types/ids';
 import {
@@ -521,10 +522,10 @@ export function buildSections({
       ],
       rows: forecast.upcoming
         .slice(0, 20)
-        .map(item =>
+        .map((item, index) =>
           row(
-            item.journalId,
-            item.description ?? 'Planned payment',
+            `${item.journalId}-${index}`,
+            item.description ?? 'Scheduled activity',
             item.amount,
             currency,
             undefined,
@@ -659,7 +660,13 @@ export class ReportsV2Engine implements ReportsV2QueryEngine {
           accounts: planningAccounts,
           actualFacts: actualPlanningFacts,
           plannedFacts: plannedPlanningFacts,
-          period,
+          period:
+            period.startDate === 0 &&
+            actualPlanningFacts.length === 0 &&
+            plannedPlanningFacts.length === 0
+              ? { ...period, startDate: period.endDate }
+              : period,
+          precision: getCurrencyPrecision(query.targetCurrency),
           cashAccountIds,
           startingCashBalance: cashBalances.openingBalances.reduce(
             (total, balance) => total + (balance.reportCurrencyBalance ?? balance.balance),

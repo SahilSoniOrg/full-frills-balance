@@ -9,6 +9,7 @@ import {
 } from '@/src/components/core';
 import { plannedModeOptions } from './JournalEntrySubmitBar';
 import { Spacing, Shape, Size } from '@/src/constants';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useTheme } from '@/src/hooks/use-theme';
 import type { BulkJournalRow, BulkJournalRowActions } from '../types/bulkJournal';
 import type { AccountFields } from '@/src/types/plainDtos';
@@ -66,6 +67,7 @@ export const BulkEntryRow = React.memo(
     peopleGroups,
     onCreatePersonRequest,
   }: BulkEntryRowProps) => {
+    useCopyTone();
     const { theme } = useTheme();
     const { suggestions, suggestionState, loadSuggestions } = useJournalSuggestions(
       workplaceId,

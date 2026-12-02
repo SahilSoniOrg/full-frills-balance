@@ -77,27 +77,6 @@ export function lookupNumber(lookup: NumberLookup | undefined, key: string): num
   return (lookup as Readonly<Record<string, number>>)[key];
 }
 
-export function dateKey(timestamp: number): string {
-  const date = new Date(timestamp);
-  const year = date.getUTCFullYear();
-  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(date.getUTCDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-export function dayTimestamp(timestamp: number): number {
-  const date = new Date(timestamp);
-  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
-}
-
-export function periodDayTimestamps(period: PlanningPeriod): number[] {
-  const start = dayTimestamp(period.startDate);
-  const end = dayTimestamp(period.endDate);
-  const days: number[] = [];
-  for (let current = start; current <= end; current += 86_400_000) days.push(current);
-  return days;
-}
-
 export function periodProgress(period: PlanningPeriod, precision: number): number | null {
   if (period.asOfDate === undefined) return null;
   const duration = period.endDate - period.startDate;

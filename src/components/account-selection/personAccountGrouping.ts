@@ -1,5 +1,6 @@
 import type { AccountSection } from '@/src/design-system/accountPresentation';
 import { getAccountSections } from '@/src/design-system/accountPresentation';
+import type { CopyToneId } from '@/src/constants/copy/copyTone';
 import { toAccountType } from '@/src/domain/accounts/accountClassification';
 import { isAccountArchived } from '@/src/domain/accounts/accountArchive';
 import type { PersonAccountRole } from '@/src/domain/people';
@@ -140,12 +141,15 @@ export function buildJournalPickerSections(
   filteredAccounts: (AccountFields | PlainAccount)[],
   peopleGroups?: readonly PersonPickerGroup[],
   includeArchivedPeople = false,
+  copyTone?: CopyToneId,
 ): AccountSection[] {
-  if (!peopleGroups || peopleGroups.length === 0) return getAccountSections(filteredAccounts);
+  if (!peopleGroups || peopleGroups.length === 0)
+    return getAccountSections(filteredAccounts, copyTone);
 
   const personAccountIds = new Set(peopleGroups.flatMap(group => group.accountIds));
   const mySections = getAccountSections(
     filteredAccounts.filter(account => !personAccountIds.has(account.id)),
+    copyTone,
   );
   const personAccounts = filteredAccounts.filter(account => {
     if (!personAccountIds.has(account.id)) return false;

@@ -15,6 +15,8 @@ import {
   PressScaleTouchable,
 } from '@/src/components/core';
 import { AppConfig, Size, Spacing } from '@/src/constants';
+import { getCopyCatalog } from '@/src/constants/copy/copyRegistry';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { AccountCard } from '@/src/features/accounts/components/AccountCard';
 import { AccountsListModals } from '@/src/features/accounts/components/AccountsListModals';
 import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
@@ -67,6 +69,7 @@ export function AccountsListView({
   currencyCode,
   activeTab,
 }: AccountsListViewProps) {
+  const { copyTone } = useCopyTone();
   const rows = useMemo(() => buildAccountListRows(sections), [sections]);
   const keyExtractor = useCallback((item: AccountListRow) => item.key, []);
 
@@ -103,6 +106,9 @@ export function AccountsListView({
 
   const renderSectionHeader = useCallback(
     ({ section, isFirst }: { section: AccountSectionViewModel; isFirst: boolean }) => {
+      const uiCopy = getCopyCatalog(copyTone).ui;
+      const sectionKey = section.type ?? section.title;
+      const sectionTestIdSuffix = sectionKey.toLowerCase();
       const sectionAccountIds = section.accountIds;
       const isAllSectionSelected =
         sectionAccountIds.length > 0 && sectionAccountIds.every(id => selectedAccountIds.has(id));
@@ -119,7 +125,7 @@ export function AccountsListView({
               checked: isAllSectionSelected ? true : isSomeSectionSelected ? 'mixed' : false,
             }}
             accessibilityLabel={`Select all ${section.title} accounts`}
-            testID={`section-select-${section.title.toLowerCase()}`}
+            testID={`section-select-${sectionTestIdSuffix}`}
           >
             <SelectionIndicator
               selected={isAllSectionSelected ? true : isSomeSectionSelected ? 'mixed' : false}
@@ -133,11 +139,11 @@ export function AccountsListView({
           title={section.title}
           subtitle={
             activeTab === 'categories'
-              ? AppConfig.strings.accounts.categoryCount(section.count)
-              : AppConfig.strings.accounts.accountCount(section.count)
+              ? uiCopy.accounts.categoryCount(section.count)
+              : uiCopy.accounts.accountCount(section.count)
           }
           expanded={!section.isCollapsed}
-          onToggle={() => onToggleSection(section.title)}
+          onToggle={() => onToggleSection(sectionKey)}
           onLongPress={() => {
             Keyboard.dismiss();
             onToggleSectionSelect(sectionAccountIds);
@@ -148,7 +154,7 @@ export function AccountsListView({
             metricListSectionHeaderStyles.container,
             isFirst && metricListSectionHeaderStyles.first,
           ]}
-          testID={`section-control-${section.title.toLowerCase()}`}
+          testID={`section-control-${sectionTestIdSuffix}`}
           trailing={selectionTrailing}
           hideChevron={selectionTrailing != null}
           amount={
@@ -164,6 +170,7 @@ export function AccountsListView({
     },
     [
       activeTab,
+      copyTone,
       currencyCode,
       isSelectionModeActive,
       onToggleSection,

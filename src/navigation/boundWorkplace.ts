@@ -5,8 +5,6 @@ import { asWorkplaceId } from '@/src/types/ids';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 
-export const WORKPLACE_MISMATCH_MESSAGE = AppConfig.strings.navigation.workplaceBound.message;
-
 export function getWorkplaceMismatchMessage(): string {
   return AppConfig.strings.navigation.workplaceBound.message;
 }

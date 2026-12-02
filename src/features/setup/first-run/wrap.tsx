@@ -82,22 +82,18 @@ export function ClarityScene({
 }) {
   const { theme } = useTheme();
   const [explanationVisible, setExplanationVisible] = useState(false);
-  const { detailGroups, hasAnyInput, stsColor, todayBeats } = useClaritySceneViewModel(
-    draft,
-    projection,
-  );
+  const { detailGroups, hasAnyInput, todayBeats } = useClaritySceneViewModel(draft, projection);
   const normalizedOmissions = (omissions ?? []).map((item, index) =>
     typeof item === 'string' ? { id: `omission-${index}`, label: item } : item,
   );
   const published = publishedOutcome !== undefined;
   const estimateAvailable = hasUsableEstimate ?? hasAnyInput;
+  const hasShortfall = estimateAvailable && projection.shortfall > 0;
   const resultStatus = !estimateAvailable
     ? copy.clarityUnknown
-    : projection.safeToSpend < 0
-      ? copy.clarityShortfall
-      : projection.safeToSpend === 0
-        ? copy.clarityZero
-        : copy.safeToSpend;
+    : projection.safeToSpend === 0 && !hasShortfall
+      ? copy.clarityZero
+      : copy.safeToSpend;
   const includedAccountIds = new Set(
     draft.accounts.map(account => publishedDraftAccountId(draft, account)),
   );
@@ -171,7 +167,7 @@ export function ClarityScene({
                   currencyCode={currency}
                   formatStyle="sts"
                   variant="hero"
-                  color={projection.safeToSpend < 0 ? statusTone('shortfall') : 'primary'}
+                  color={hasShortfall ? statusTone('shortfall') : 'primary'}
                   fit={{
                     maxFontSize: Typography.roles.hero.fontSize,
                     minFontSize: Typography.sizes.xxxl + Spacing.xs,
@@ -179,6 +175,20 @@ export function ClarityScene({
                   }}
                   testID="onboarding-clarity-sts"
                 />
+              ) : null}
+              {hasShortfall ? (
+                <Inline align="center" justify="space-between" gap="md">
+                  <AppText variant="caption" color={statusTone('shortfall')}>
+                    {copy.clarityShortfall}
+                  </AppText>
+                  <MoneyText
+                    amount={projection.shortfall}
+                    currencyCode={currency}
+                    formatStyle="compact"
+                    variant="caption"
+                    color={statusTone('shortfall')}
+                  />
+                </Inline>
               ) : null}
               {isIncompleteEstimate ? (
                 <AppText variant="caption" color="secondary">
@@ -304,7 +314,6 @@ export function ClarityScene({
               title={copy.stageNow}
               beats={todayBeats}
               currency={currency}
-              stsColor={stsColor}
             />
           ) : null}
           {estimateAvailable && projection.ahead.length > 0 ? (
@@ -313,7 +322,6 @@ export function ClarityScene({
               title={copy.stageNext}
               beats={projection.ahead}
               currency={currency}
-              stsColor={stsColor}
             />
           ) : null}
 
@@ -366,13 +374,11 @@ function ClarityBeatCard({
   title,
   beats,
   currency,
-  stsColor,
 }: {
   readonly testID: string;
   readonly title: string;
   readonly beats: readonly ClarityBeat[];
   readonly currency: string;
-  readonly stsColor: ComponentVariant;
 }) {
   return (
     <AppCard variant="outline" padding="lg" testID={testID}>
@@ -380,7 +386,7 @@ function ClarityBeatCard({
         <AppText variant="subheading">{title}</AppText>
         <Stack gap="md">
           {beats.map(beat => (
-            <ClarityBeatRow key={beat.key} beat={beat} currency={currency} stsColor={stsColor} />
+            <ClarityBeatRow key={beat.key} beat={beat} currency={currency} />
           ))}
         </Stack>
       </Stack>
@@ -391,15 +397,15 @@ function ClarityBeatCard({
 function ClarityBeatRow({
   beat,
   currency,
-  stsColor,
 }: {
   readonly beat: ClarityBeat;
   readonly currency: string;
-  readonly stsColor: ComponentVariant;
 }) {
   const tint: ComponentVariant =
-    beat.key === 'room' || beat.key === 'sts'
-      ? stsColor
+    beat.key === 'room'
+      ? beat.amount < 0
+        ? statusTone('shortfall')
+        : 'primary'
       : beat.key === 'held'
         ? 'warning'
         : beat.sign === 1

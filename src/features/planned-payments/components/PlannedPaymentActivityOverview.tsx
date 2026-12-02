@@ -16,13 +16,12 @@ import type {
 import type { JournalId } from '@/src/types/ids';
 import dayjs from 'dayjs';
 import { formatDate } from '@/src/utils/dateFormatting';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { PlannedPaymentHistoryCard } from './PlannedPaymentHistoryCard';
 import {
   getPlannedPaymentHistoryPresentation,
   plannedMoneyDiffers,
 } from '../hooks/plannedPaymentDetailsPresentation';
-
-const copy = AppConfig.strings.plannedDetailRedesign;
 
 interface Props {
   csvExport?: ShareableCsvControl;
@@ -79,6 +78,8 @@ export function PlannedPaymentActivityOverview({
   onLongPressItem,
   onToggleSelection,
 }: Props) {
+  useCopyTone();
+  const copy = AppConfig.strings.plannedDetailRedesign;
   const [expanded, setExpanded] = useState(false);
   const { fontScale } = useWindowDimensions();
   const largeText = fontScale > 1.3;

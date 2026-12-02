@@ -1,6 +1,8 @@
+import { AccountType, JournalDisplayType, JournalStatus, TransactionType } from '@/src/types/enums';
+import { asAccountId, asJournalId, asTransactionId, asWorkplaceId } from '@/src/types/ids';
 import { buildSections, ReportsV2Engine } from './reportQueryEngine';
+import type { ReportingFact } from './types/fact';
 import type { ReportQuery } from './types/query';
-import { asWorkplaceId } from '@/src/types/ids';
 
 describe('Reports V2 result rows', () => {
   it('runs section gating through the reader-to-engine seam', async () => {
@@ -34,6 +36,144 @@ describe('Reports V2 result rows', () => {
 
     expect(inputReader).toHaveBeenCalledWith(query);
     expect(result.sections.map(section => section.id)).toEqual(['spending']);
+  });
+
+  it('keeps the opening balance without generating decades of empty forecast points', async () => {
+    const endDate = Date.UTC(2026, 0, 1);
+    const query: ReportQuery = {
+      workplaceId: asWorkplaceId('workplace-1'),
+      period: { startDate: 0, endDate, timeZone: 'UTC' },
+      targetCurrency: 'USD',
+      basis: 'ACTUAL',
+      comparison: 'NONE',
+      granularity: 'AUTO',
+      sections: ['forecast'],
+    };
+    const snapshot = { actualFacts: [], plannedFacts: [], accounts: [], warnings: [] };
+    const openingBalances = [
+      { accountId: asAccountId('checking'), balance: 125, accountType: AccountType.ASSET },
+    ];
+    const engine = new ReportsV2Engine(async () => ({
+      snapshot,
+      period: query.period,
+      comparisonPeriod: null,
+      currentFacts: [],
+      comparisonFacts: undefined,
+      opening: { balances: openingBalances, warnings: [] },
+      closing: { balances: [], warnings: [] },
+      cashBalances: { openingBalances, closingBalances: [] },
+      cashAccountIds: [asAccountId('checking')],
+      budgetRead: { budgets: [], warnings: [] },
+      healthSnapshot: snapshot,
+      planningAccounts: [],
+      healthAccounts: [],
+    }));
+
+    const result = await engine.run(query);
+    const forecast = result.sections.find(section => section.id === 'forecast');
+    expect(result.measures.projectedClosingCash).toMatchObject({ amount: 125 });
+    expect(forecast?.visualizations).toMatchObject([
+      { kind: 'LINE', series: [{ points: [{ date: endDate, value: { amount: 125 } }] }] },
+    ]);
+  });
+
+  it('keeps KWD precision and excludes internal transfers from the 20 upcoming rows', async () => {
+    const startDate = Date.UTC(2026, 0, 1);
+    const query: ReportQuery = {
+      workplaceId: asWorkplaceId('workplace-1'),
+      period: { startDate, endDate: Date.UTC(2026, 0, 2) - 1, timeZone: 'UTC' },
+      targetCurrency: 'KWD',
+      basis: 'ACTUAL_PLUS_PLANNED',
+      comparison: 'NONE',
+      granularity: 'DAY',
+      sections: ['forecast'],
+    };
+    const accountId = asAccountId('checking');
+    const savingsId = asAccountId('savings');
+    const plannedFact = (
+      id: string,
+      journalDate: number,
+      signedBalanceDelta: number,
+    ): ReportingFact => ({
+      workplaceId: query.workplaceId,
+      journalId: asJournalId(id),
+      transactionId: asTransactionId(id),
+      journalDate,
+      transactionDate: journalDate,
+      journalStatus: JournalStatus.PLANNED,
+      accountId,
+      accountType: AccountType.ASSET,
+      accountPath: [accountId],
+      isLeafAccount: true,
+      transactionType: signedBalanceDelta > 0 ? TransactionType.DEBIT : TransactionType.CREDIT,
+      journalDisplayType:
+        signedBalanceDelta > 0 ? JournalDisplayType.INCOME : JournalDisplayType.EXPENSE,
+      amount: Math.abs(signedBalanceDelta),
+      currencyCode: query.targetCurrency,
+      signedBalanceDelta,
+    });
+    const paymentDate = Date.UTC(2026, 0, 1, 18);
+    const snapshot = {
+      actualFacts: [],
+      plannedFacts: [
+        {
+          ...plannedFact('transfer', startDate, -5.432),
+          journalDisplayType: JournalDisplayType.TRANSFER,
+        },
+        {
+          ...plannedFact('transfer', startDate, 5.432),
+          transactionId: asTransactionId('transfer-destination'),
+          accountId: savingsId,
+          accountPath: [savingsId],
+          journalDisplayType: JournalDisplayType.TRANSFER,
+        },
+        plannedFact('receipt', Date.UTC(2026, 0, 1, 9), 0.007),
+        plannedFact('payment', paymentDate, -0.002),
+        ...Array.from({ length: 19 }, (_, index) =>
+          plannedFact(`payment-${index + 2}`, paymentDate + index + 1, -0.001),
+        ),
+      ],
+      accounts: [],
+      warnings: [],
+    };
+    const openingBalances = [{ accountId, balance: 1.234, accountType: AccountType.ASSET }];
+    const engine = new ReportsV2Engine(async () => ({
+      snapshot,
+      period: query.period,
+      comparisonPeriod: null,
+      currentFacts: snapshot.plannedFacts,
+      comparisonFacts: undefined,
+      opening: { balances: openingBalances, warnings: [] },
+      closing: { balances: [], warnings: [] },
+      cashBalances: { openingBalances, closingBalances: [] },
+      cashAccountIds: [accountId, savingsId],
+      budgetRead: { budgets: [], warnings: [] },
+      healthSnapshot: snapshot,
+      planningAccounts: [],
+      healthAccounts: [],
+    }));
+
+    const result = await engine.run(query);
+    const forecast = result.sections.find(section => section.id === 'forecast');
+    const money = (amount: number) => ({ kind: 'MONEY', amount, currencyCode: 'KWD' });
+
+    expect(result.measures).toMatchObject({
+      scheduledInflows: money(0.007),
+      scheduledOutflows: money(0.021),
+      projectedClosingCash: money(1.22),
+    });
+    expect(forecast?.visualizations).toMatchObject([
+      { kind: 'LINE', series: [{ points: [{ date: startDate, value: money(1.22) }] }] },
+    ]);
+    expect(forecast?.rows).toHaveLength(20);
+    expect(forecast?.rows?.slice(0, 2)).toMatchObject([
+      { id: 'receipt-0', journalIds: ['receipt'], value: money(0.007) },
+      { id: 'payment-1', journalIds: ['payment'], value: money(-0.002) },
+    ]);
+    expect(forecast?.rows?.at(-1)).toMatchObject({
+      journalIds: ['payment-19'],
+      value: money(-0.001),
+    });
   });
 
   it('preserves unavailable percentages instead of converting them to zero', () => {

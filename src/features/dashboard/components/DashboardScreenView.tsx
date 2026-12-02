@@ -13,6 +13,7 @@ import type {
 import type { AccountFields } from '@/src/types/plainDtos';
 import { useDashboardFeatureActions } from '@/src/features/dashboard/hooks/useDashboardFeatureActions';
 import { mapSafeToSpendViewModel } from '@/src/features/dashboard/mappers/SafeToSpendMapper';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import React, { useCallback, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { PlannedPaymentsSection } from '@/src/features/dashboard/components/PlannedPaymentsSection';
@@ -63,6 +64,7 @@ export function DashboardScreenView({
   listRef?: React.RefObject<JournalEntryListRef | null>;
   chrome: TabScreenChrome;
 }) {
+  const { copyTone } = useCopyTone();
   const fullSafeToSpendData =
     safeToSpendDetailsReady && safeToSpendData && !('snapshotKind' in safeToSpendData)
       ? safeToSpendData
@@ -131,9 +133,16 @@ export function DashboardScreenView({
           hasUnvaluedEntries: safeToSpendData?.hasUnvaluedEntries ?? false,
           unvaluedStartingBalances: safeToSpendData?.unvaluedStartingBalances,
         },
-        { isLoading: propsIsLoading, currencyCode },
+        { isLoading: propsIsLoading, currencyCode, copyTone },
       ),
-    [safeToSpendData, displayReport, fullSafeToSpendData?.accountMap, propsIsLoading, currencyCode],
+    [
+      safeToSpendData,
+      displayReport,
+      fullSafeToSpendData?.accountMap,
+      propsIsLoading,
+      currencyCode,
+      copyTone,
+    ],
   );
 
   const handleSetInfoVisible = useCallback(

@@ -67,7 +67,7 @@ export function DuplicateConflictResolutionModal({
   return (
     <ModalSurface
       visible={visible}
-      title="Duplicate Conflict Detected"
+      title="Possible duplicate"
       onClose={() => {
         afterDismiss.cancel();
         onClose();
@@ -76,7 +76,7 @@ export function DuplicateConflictResolutionModal({
         afterDismiss.onDismiss();
         onDismiss?.();
       }}
-      accessibilityCloseLabel="Close duplicate conflict dialog"
+      accessibilityCloseLabel="Close possible duplicate dialog"
       contentTestID="duplicate-modal-body"
       maxHeightPercent={90}
       fixedHeight={false}
@@ -85,27 +85,27 @@ export function DuplicateConflictResolutionModal({
           layout="stacked"
           actions={[
             {
-              label: `Merge into ${strings.audit.entityLabels.journal}`,
+              label: `Attach to existing ${strings.journal.transaction.toLowerCase()}`,
               variant: 'primary',
               onPress: () => executeAction(onMerge),
               testID: 'duplicate-modal-merge-btn',
             },
             {
-              label: 'Mark Duplicate & Dismiss',
+              label: 'Dismiss message',
               variant: 'secondary',
               role: 'secondary',
               onPress: () => executeAction(onMarkDuplicateAndDismiss),
               testID: 'duplicate-modal-dismiss-btn',
             },
             {
-              label: `Save as Separate ${strings.journal.transaction}`,
+              label: `Review as a separate ${strings.journal.transaction.toLowerCase()}`,
               variant: 'outline',
               role: 'secondary',
               onPress: () => executeAction(onPostAnyway),
               testID: 'duplicate-modal-post-anyway-btn',
             },
             {
-              label: `View Existing ${strings.audit.entityLabels.journal}`,
+              label: `View existing ${strings.journal.transaction.toLowerCase()}`,
               variant: 'ghost',
               role: 'secondary',
               onPress: () => executeAction(onViewJournal),
@@ -142,8 +142,8 @@ export function DuplicateConflictResolutionModal({
               ))}
           </View>
           <AppText variant="caption" color="secondary">
-            This incoming message matches an existing {strings.journal.transaction.toLowerCase()}{' '}
-            already saved in your records. Review the comparison below and choose an action.
+            This message may refer to an existing {strings.journal.transaction.toLowerCase()}.
+            Review the details below and choose an action.
           </AppText>
         </View>
 
@@ -160,7 +160,7 @@ export function DuplicateConflictResolutionModal({
             <View style={styles.cardHeader}>
               <AppIcon name={Icon.MessageSquare} size={Size.iconXs} color={theme.primary} />
               <AppText variant="caption" weight="bold" color="primary">
-                INCOMING SMS / DRAFT
+                INCOMING MESSAGE
               </AppText>
             </View>
 
@@ -282,15 +282,6 @@ export function DuplicateConflictResolutionModal({
                   resolvedHourCycle,
                   ' ',
                 )}
-              </AppText>
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <AppText variant="caption" color="secondary">
-                {strings.journalDetails.field.status}
-              </AppText>
-              <AppText variant="caption" weight="semibold" color="secondary">
-                {strings.journalDetails.statuses.POSTED}
               </AppText>
             </View>
           </AppCard>

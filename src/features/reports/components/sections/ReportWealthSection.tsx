@@ -33,10 +33,6 @@ export function ReportWealthSection({
     { label: 'Period', value: explanationScope.periodLabel },
     { label: 'Accounts', value: explanationScope.accountScopeLabel },
   ];
-  const explanationDataNotes = [
-    'Amounts use the report currency; historical exchange rates are used when needed.',
-    'Chart selection shows period totals for drill-down; open Help for metric meaning.',
-  ];
 
   const [selectedAreaIndex, setSelectedAreaIndex] = useState<number | undefined>(undefined);
   const [selectedBarIndex, setSelectedBarIndex] = useState<number | undefined>(undefined);
@@ -59,8 +55,8 @@ export function ReportWealthSection({
           successColor={theme.success}
           errorColor={theme.error}
           onViewTransactions={() => onViewTransactions(data.date)}
-          incomeLabel={AppConfig.strings.reports.totalIncome}
-          expenseLabel={AppConfig.strings.reports.totalExpense}
+          incomeLabel={AppConfig.strings.reports.assets}
+          expenseLabel={AppConfig.strings.reports.liabilities}
           backgroundColor={theme.surface}
         />
       );
@@ -84,8 +80,8 @@ export function ReportWealthSection({
           onViewTransactions={() =>
             onViewTransactions(data.startDate, data.endDate, `Period: ${data.label}`)
           }
-          incomeLabel={AppConfig.strings.reports.assets}
-          expenseLabel={AppConfig.strings.reports.liabilitiesShort}
+          incomeLabel={AppConfig.strings.reports.totalIncome}
+          expenseLabel={AppConfig.strings.reports.totalExpense}
           backgroundColor={theme.surface}
         />
       );
@@ -102,11 +98,13 @@ export function ReportWealthSection({
           <View style={styles.explanationHeader}>
             <ContextualExplanation
               title="Net worth history"
-              meaning="Each point reconstructs available assets and liabilities through the selected period using opening balances and dated account changes."
-              interpretation="The area is a reconstructed history, not a separate end-of-day snapshot for every date. Missing balances or exchange rates can make the curve approximate."
+              meaning="Each point estimates what you owned and what you owed on that date. The chart starts with today's balances and works backward through recorded transactions."
+              interpretation="Subtract what you owed from what you owned to get your net worth for that date."
               unit={targetCurrency}
               context={explanationContext}
-              dataNotes={explanationDataNotes}
+              dataNotes={[
+                'The chart uses current exchange rates to convert amounts to the report currency. Missing balances or rates can make the estimates less accurate.',
+              ]}
               testID="report-net-worth-history-explanation"
             />
           </View>
@@ -147,11 +145,13 @@ export function ReportWealthSection({
           <View style={styles.explanationHeader}>
             <ContextualExplanation
               title="Daily momentum"
-              meaning="Each bar compares assets and liabilities for one report period bucket inside the selected range."
-              interpretation="Taller asset bars relative to liability bars mean higher net worth contribution in that bucket. Use the selection tooltip to open matching transactions."
+              meaning="Each pair of bars compares income and spending for a day or month in the selected dates. The amounts include income corrections and refunds."
+              interpretation="Tap a bar to see the totals and open the transactions for those dates."
               unit={targetCurrency}
               context={explanationContext}
-              dataNotes={explanationDataNotes}
+              dataNotes={[
+                'The chart uses historical exchange rates to convert amounts to the report currency.',
+              ]}
               testID="report-daily-momentum-explanation"
             />
           </View>

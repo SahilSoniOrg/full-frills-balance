@@ -3,6 +3,7 @@ import { AppText } from '@/src/components/core/AppText';
 import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
 import { AppConfig, getElevationStyle, Opacity, Shape, Size, Spacing } from '@/src/constants';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { analytics } from '@/src/services/analytics';
 import { useTheme } from '@/src/hooks/use-theme';
 import { Icon } from '@/src/types/domainIcons';
@@ -43,69 +44,73 @@ type MenuAction = {
   testID?: string;
 };
 
-const journal = AppConfig.strings.journal;
-const nav = AppConfig.strings.navigation;
-const entities = AppConfig.strings.audit.entityLabels;
+function getJournalActions(): readonly MenuAction[] {
+  const journal = AppConfig.strings.journal;
+  return [
+    {
+      action: 'expense',
+      label: journal.expense,
+      icon: Icon.Receipt,
+      testID: 'journal-entry-fab-expense',
+    },
+    {
+      action: 'income',
+      label: journal.income,
+      icon: Icon.TrendingUp,
+      testID: 'journal-entry-fab-income',
+    },
+    {
+      action: 'transfer',
+      label: journal.transfer,
+      icon: Icon.SwapHorizontal,
+      testID: 'journal-entry-fab-transfer',
+    },
+  ];
+}
 
-const JOURNAL_ACTIONS: readonly MenuAction[] = [
-  {
-    action: 'expense',
-    label: journal.expense,
-    icon: Icon.Receipt,
-    testID: 'journal-entry-fab-expense',
-  },
-  {
-    action: 'income',
-    label: journal.income,
-    icon: Icon.TrendingUp,
-    testID: 'journal-entry-fab-income',
-  },
-  {
-    action: 'transfer',
-    label: journal.transfer,
-    icon: Icon.SwapHorizontal,
-    testID: 'journal-entry-fab-transfer',
-  },
-];
-
-const MENU_ACTIONS: Record<PrimaryTab, readonly MenuAction[]> = {
-  dashboard: JOURNAL_ACTIONS,
-  activity: JOURNAL_ACTIONS,
-  accounts: [
-    {
-      action: 'account',
-      label: entities.account,
-      icon: Icon.Wallet,
-      testID: 'contextual-add-account',
-    },
-    {
-      action: 'person',
-      label: 'Person',
-      icon: Icon.User,
-      testID: 'contextual-add-person',
-    },
-    {
-      action: 'category',
-      label: nav.category,
-      icon: Icon.Tag,
-      testID: 'contextual-add-category',
-    },
-  ],
-  commitments: [
-    {
-      action: 'budget',
-      label: entities.budget,
-      icon: Icon.PieChart,
-      testID: 'contextual-add-budget',
-    },
-    {
-      action: 'planned-payment',
-      label: entities.planned_payment,
-      icon: Icon.Calendar,
-      testID: 'contextual-add-planned-payment',
-    },
-  ],
-};
+function getMenuActions(): Record<PrimaryTab, readonly MenuAction[]> {
+  const nav = AppConfig.strings.navigation;
+  const entities = AppConfig.strings.audit.entityLabels;
+  const journalActions = getJournalActions();
+  return {
+    dashboard: journalActions,
+    activity: journalActions,
+    accounts: [
+      {
+        action: 'account',
+        label: entities.account,
+        icon: Icon.Wallet,
+        testID: 'contextual-add-account',
+      },
+      {
+        action: 'person',
+        label: 'Person',
+        icon: Icon.User,
+        testID: 'contextual-add-person',
+      },
+      {
+        action: 'category',
+        label: nav.category,
+        icon: Icon.Tag,
+        testID: 'contextual-add-category',
+      },
+    ],
+    commitments: [
+      {
+        action: 'budget',
+        label: entities.budget,
+        icon: Icon.PieChart,
+        testID: 'contextual-add-budget',
+      },
+      {
+        action: 'planned-payment',
+        label: entities.planned_payment,
+        icon: Icon.Calendar,
+        testID: 'contextual-add-planned-payment',
+      },
+    ],
+  };
+}
 
 /** A tab-aware Add control and blocking contextual creation menu. */
 export function ContextualAddMenu({
@@ -114,6 +119,9 @@ export function ContextualAddMenu({
   bottomOffset = 0,
   onAction,
 }: ContextualAddMenuProps) {
+  useCopyTone();
+  const journal = AppConfig.strings.journal;
+  const nav = AppConfig.strings.navigation;
   const { theme } = useTheme();
   const workplaceName = useWorkplace().activeWorkplace.name;
   const insets = useSafeAreaInsets();
@@ -127,7 +135,7 @@ export function ContextualAddMenu({
     setPageSwipeLock?.(lockId, open);
     return () => setPageSwipeLock?.(lockId, false);
   }, [open, setPageSwipeLock]);
-  const actions = MENU_ACTIONS[primaryTab];
+  const actions = getMenuActions()[primaryTab];
   const isJournalTab = primaryTab === 'dashboard' || primaryTab === 'activity';
   const tabLabel = PRIMARY_TABS.find(item => item.tab === primaryTab)?.label ?? 'this screen';
   const addHeading = isJournalTab ? nav.addTransactionHeading : nav.addToTab(tabLabel);

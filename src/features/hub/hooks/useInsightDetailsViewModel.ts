@@ -1,7 +1,7 @@
 import { attachSelectionActions } from '@/src/components/shared/buildSelectionChrome';
 import type { SelectionOverlayProps } from '@/src/components/shared/SelectionOverlay';
 import type { ShareableCsvControl } from '@/src/hooks/useJournalCsvExport';
-import { AppConfig } from '@/src/constants';
+import { AppConfig, getCopyCatalog } from '@/src/constants';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import {
   buildInsightDetailsHeader,
@@ -15,6 +15,7 @@ import {
 } from '@/src/features/journal';
 import { useTheme } from '@/src/hooks/use-theme';
 import { useCalendarDay } from '@/src/hooks/useCalendarDay';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import type { JournalId } from '@/src/types/ids';
 import type { JournalListItem } from '@/src/types/ui';
 import { useMemo } from 'react';
@@ -38,10 +39,11 @@ export interface InsightDetailsViewModel {
 export function useInsightDetailsViewModel(
   params: InsightDetailsRouteParams,
 ): InsightDetailsViewModel {
+  const { copyTone } = useCopyTone();
   const { workplaceId, defaultCurrencyCode: workplaceCurrency } = useWorkplace();
   const { theme } = useTheme();
   const today = useCalendarDay();
-  const strings = AppConfig.strings.dashboard.insightDetails;
+  const strings = getCopyCatalog(copyTone).ui.dashboard.insightDetails;
 
   const journalIds = useMemo(
     () => (params.journalIds ? (params.journalIds.split(',') as JournalId[]) : []),
@@ -72,7 +74,10 @@ export function useInsightDetailsViewModel(
     onShareSelected: journalList.onShareSelected,
   });
 
-  const header = useMemo(() => buildInsightDetailsHeader(params, theme), [params, theme]);
+  const header = useMemo(
+    () => buildInsightDetailsHeader(params, theme, copyTone),
+    [params, theme, copyTone],
+  );
   const selectionChrome = useMemo(
     () => attachSelectionActions(journalList.selectionChrome, bulkOperations.actions),
     [journalList.selectionChrome, bulkOperations.actions],

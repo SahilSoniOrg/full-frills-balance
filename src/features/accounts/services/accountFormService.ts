@@ -2,8 +2,8 @@ import { IconName } from '@/src/components/core';
 import type { AccountFields } from '@/src/types/plainDtos';
 import { getDefaultSubtypeForType } from '@/src/types/accountSubtype';
 import {
-  DEFAULT_ACCOUNT_KIND,
   getAccountTypeIcon,
+  getDefaultAccountKind,
   resolveAccountSubtypeParam,
 } from '@/src/features/accounts/helpers/accountKinds';
 import { isValidIconName } from '@/src/types/domainIcons';
@@ -75,7 +75,7 @@ export function resolveAccountFormDefaults(
   const accountSubtype =
     requestedSubtype ??
     (initialType === AccountType.ASSET
-      ? DEFAULT_ACCOUNT_KIND.subtype
+      ? getDefaultAccountKind().subtype
       : getDefaultSubtypeForType(initialType));
   const defaultIcon = getAccountTypeIcon(initialType);
 

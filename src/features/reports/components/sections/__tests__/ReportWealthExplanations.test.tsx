@@ -63,7 +63,7 @@ describe('legacy wealth chart explanations', () => {
     fireEvent.press(screen.getByRole('button', { name: 'Explain Net worth history' }));
     expect(
       screen.getByText(
-        'Each point reconstructs available assets and liabilities through the selected period using opening balances and dated account changes.',
+        "Each point estimates what you owned and what you owed on that date. The chart starts with today's balances and works backward through recorded transactions.",
       ),
     ).toBeTruthy();
     expect(screen.getByText('Last 30 days')).toBeTruthy();
@@ -74,7 +74,7 @@ describe('legacy wealth chart explanations', () => {
     fireEvent.press(screen.getByRole('button', { name: 'Explain Daily momentum' }));
     expect(
       screen.getByText(
-        'Each bar compares assets and liabilities for one report period bucket inside the selected range.',
+        'Each pair of bars compares income and spending for a day or month in the selected dates. The amounts include income corrections and refunds.',
       ),
     ).toBeTruthy();
   });

@@ -1,5 +1,6 @@
 import type { AccountFields } from '@/src/types/plainDtos';
 import { useVisibleAccounts } from '@/src/contexts/ArchiveVisibilityScope';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { AccountId } from '@/src/types/ids';
 import { PlainAccount } from '@/src/types/plainDtos';
 import { buildJournalPickerSections, type PersonPickerGroup } from './personAccountGrouping';
@@ -31,6 +32,7 @@ export function useAccountPickerList({
   peopleGroups?: readonly PersonPickerGroup[];
   includeArchivedPeople?: boolean;
 }) {
+  const { copyTone } = useCopyTone();
   const [searchQuery, setSearchQuery] = useState('');
   const debouncedSearch = useDebounce(searchQuery, 150);
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(new Set());
@@ -69,9 +71,9 @@ export function useAccountPickerList({
 
   const sections = useMemo(() => {
     return enabled
-      ? buildJournalPickerSections(filteredAccounts, peopleGroups, includeArchivedPeople)
+      ? buildJournalPickerSections(filteredAccounts, peopleGroups, includeArchivedPeople, copyTone)
       : [];
-  }, [enabled, filteredAccounts, peopleGroups, includeArchivedPeople]);
+  }, [enabled, filteredAccounts, peopleGroups, includeArchivedPeople, copyTone]);
 
   const toggleSection = useCallback((sectionKey: string) => {
     setCollapsedSections(prev => {

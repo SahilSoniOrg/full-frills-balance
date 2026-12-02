@@ -5,6 +5,7 @@ import {
   type LiveAccountsSummaryData,
 } from '@/src/services/ReactiveDataService';
 import { useObservable } from '@/src/hooks/useObservable';
+import { AccountType } from '@/src/types/enums';
 import type { AccountId } from '@/src/types/ids';
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { EMPTY, of } from 'rxjs';
@@ -87,7 +88,9 @@ export function AccountsGroupProvider({
     { keepPreviousData: false, resetKey: workplaceId },
   );
 
-  const [collapsedSections, setCollapsedSections] = useState(() => new Set(['Equity']));
+  const [collapsedSections, setCollapsedSections] = useState(
+    () => new Set<string>([AccountType.EQUITY]),
+  );
   const [expandedAccountIds, setExpandedAccountIds] = useState(() => new Set<AccountId>());
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
@@ -103,7 +106,7 @@ export function AccountsGroupProvider({
   useEffect(() => {
     if (previousWorkplaceIdRef.current === workplaceId) return;
     previousWorkplaceIdRef.current = workplaceId;
-    setCollapsedSections(new Set(['Equity']));
+    setCollapsedSections(new Set([AccountType.EQUITY]));
     setExpandedAccountIds(new Set());
     setSearchQuery('');
     setIsSearching(false);

@@ -8,6 +8,26 @@ import {
 } from '../copyTone';
 import { ONBOARDING_STRINGS } from '../domains/onboardingStrings';
 import { journalDetailsStrings } from '../domains/journalDetailsStrings';
+import React, { useMemo } from 'react';
+import { AppText } from '@/src/components/core';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
+import { preferences } from '@/src/services/preferences';
+import { act, cleanup, fireEvent, render, screen } from '@/src/testing/render';
+import { Pressable } from 'react-native';
+
+function MemoizedCopyToneProbe() {
+  const { copyTone, setCopyTone } = useCopyTone();
+  const value = useMemo(() => getCopyCatalog(copyTone).ui.dashboard.shortfall, [copyTone]);
+  return React.createElement(
+    React.Fragment,
+    null,
+    React.createElement(AppText, { testID: 'memoized-copy-tone' }, `${copyTone}:${value}`),
+    React.createElement(Pressable, {
+      testID: 'switch-copy-tone',
+      onPress: () => setCopyTone('classic'),
+    }),
+  );
+}
 
 function callSample(fn: (...args: unknown[]) => unknown): unknown {
   const attempts: unknown[][] = [
@@ -117,6 +137,7 @@ describe('copyCatalog 4-tone system', () => {
       'ui.settings.maintenance',
       'ui.settings.smsAlerts',
       'ui.settings.maintenanceDialogs',
+      'ui.audit',
       'ui.transactionFlow.validation',
       'ui.transactionFlow.splitEntry.validation',
       'privacyNotice',
@@ -192,10 +213,25 @@ describe('copyCatalog 4-tone system', () => {
     expect(getActiveCopyTone()).toBe('classic');
     expect(AppConfig.strings.journalDetails.title).toBe('Journal details');
     expect(journalDetailsStrings.title).toBe('Journal details');
+    expect(ONBOARDING_STRINGS.projectedRoom).toBe('Projected closing balance');
 
     setActiveCopyTone('friendly');
     expect(AppConfig.strings.journalDetails.title).not.toBe('Journal details');
     expect(journalDetailsStrings.title).toBe(AppConfig.strings.journalDetails.title);
-    expect(ONBOARDING_STRINGS.projectedRoom).not.toBe('Projected room');
+    expect(ONBOARDING_STRINGS.projectedRoom).toBe('Cash left at the end of the forecast');
+  });
+
+  it('recomputes memoized copy when the Wording preference changes', () => {
+    act(() => preferences.clearPreferences());
+    render(React.createElement(MemoizedCopyToneProbe));
+    expect(screen.getByTestId('memoized-copy-tone').props.children).toBe('friendly:Below zero');
+
+    fireEvent.press(screen.getByTestId('switch-copy-tone'));
+    expect(preferences.getSnapshot().copyTone).toBe('classic');
+    expect(screen.getByTestId('memoized-copy-tone').props.children).toBe(
+      'classic:Holding Back for Bills',
+    );
+    cleanup();
+    act(() => preferences.clearPreferences());
   });
 });

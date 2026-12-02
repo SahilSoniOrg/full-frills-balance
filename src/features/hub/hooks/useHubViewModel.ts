@@ -1,5 +1,6 @@
-import { AppConfig } from '@/src/constants';
+import { getCopyCatalog } from '@/src/constants';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useInsightPatterns, useDismissedInsightPatterns } from '@/src/hooks/useInsightPatterns';
 import { useSupplementalInsights } from '@/src/hooks/useSupplementalInsights';
 import { useUnreadSmsCount } from '@/src/hooks/useUnreadSmsCount';
@@ -29,7 +30,7 @@ export interface HubViewModel {
   retryInsights?: () => void;
   unreadSmsCount: number;
   currencyCode: string;
-  strings: typeof AppConfig.strings.dashboard.hub;
+  strings: ReturnType<typeof getCopyCatalog>['ui']['dashboard']['hub'];
   dismissInsight: (id: string) => Promise<void>;
   restoreInsight: (id: string) => Promise<void>;
   onOpenInbox: () => void;
@@ -38,7 +39,8 @@ export interface HubViewModel {
 }
 
 export function useHubViewModel(): HubViewModel {
-  const hubStrings = AppConfig.strings.dashboard.hub;
+  const { copyTone } = useCopyTone();
+  const hubStrings = getCopyCatalog(copyTone).ui.dashboard.hub;
   const { workplaceId, defaultCurrencyCode } = useWorkplace();
   const [activeTab, setActiveTabState] = useState<HubTab>('active');
 

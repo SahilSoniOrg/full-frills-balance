@@ -1,11 +1,12 @@
 import { Keyboard } from 'react-native';
-import { AppConfig } from '@/src/constants/app-config';
+import { getCopyCatalog } from '@/src/constants/copy/copyRegistry';
+import type { CopyToneId } from '@/src/constants/copy/copyTone';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import type { AccountFields } from '@/src/types/plainDtos';
 import { AccountFormDraftDispatch } from '@/src/features/accounts/hooks/form/useAccountFormDraft';
 import { AccountMetadataValues } from '@/src/features/accounts/services/accountMetadataDomain';
 import { AccountId } from '@/src/types/ids';
 import { useCallback, useMemo, useState } from 'react';
-import { accountFormStrings as copy } from '@/src/constants/copy/domains/accountFormStrings';
 
 export interface AccountMetadataFormModel {
   activeSheet: 'statementDay' | 'dueDay' | 'emiDay' | 'credit' | 'loan' | null;
@@ -60,6 +61,7 @@ export function useAccountFormMetadata(args: {
     accounts,
     localFormError,
   } = args;
+  const { copyTone } = useCopyTone();
 
   const [activeSheet, updateActiveSheet] = useState<AccountMetadataFormModel['activeSheet']>(null);
   const setActiveSheet = useCallback((sheet: AccountMetadataFormModel['activeSheet']) => {
@@ -75,10 +77,11 @@ export function useAccountFormMetadata(args: {
   );
 
   const payFromAccountName = useMemo(() => {
-    if (!metadataValues.payFromAccountId) return AppConfig.strings.common.none;
+    const noneLabel = getCopyCatalog(copyTone).ui.common.none;
+    if (!metadataValues.payFromAccountId) return noneLabel;
     const account = accounts.find(a => a.id === metadataValues.payFromAccountId);
-    return account ? account.name : AppConfig.strings.common.none;
-  }, [metadataValues.payFromAccountId, accounts]);
+    return account ? account.name : noneLabel;
+  }, [copyTone, metadataValues.payFromAccountId, accounts]);
 
   return useMemo(
     (): AccountMetadataFormModel => ({
@@ -87,9 +90,9 @@ export function useAccountFormMetadata(args: {
       statementDayValue: parseDay(metadataValues.statementDay),
       dueDayValue: parseDay(metadataValues.dueDay),
       emiDayValue: parseDay(metadataValues.emiDay),
-      statementDayLabel: dayLabel(metadataValues.statementDay),
-      dueDayLabel: dayLabel(metadataValues.dueDay),
-      emiDayLabel: dayLabel(metadataValues.emiDay),
+      statementDayLabel: dayLabel(metadataValues.statementDay, copyTone),
+      dueDayLabel: dayLabel(metadataValues.dueDay, copyTone),
+      emiDayLabel: dayLabel(metadataValues.emiDay, copyTone),
       statementDay: metadataValues.statementDay,
       setStatementDay: v => updateField('statementDay', v),
       dueDay: metadataValues.dueDay,
@@ -118,6 +121,7 @@ export function useAccountFormMetadata(args: {
     }),
     [
       activeSheet,
+      copyTone,
       setActiveSheet,
       metadataValues,
       updateField,
@@ -133,7 +137,9 @@ function parseDay(value: string): number | null {
   return Number.isInteger(day) && day >= 1 && day <= 31 ? day : null;
 }
 
-function dayLabel(value: string): string | null {
+function dayLabel(value: string, copyTone?: CopyToneId): string | null {
   const day = parseDay(value);
-  return day === null ? null : day === 31 ? copy.lastDay : copy.day(day);
+  if (day === null) return null;
+  const formCopy = getCopyCatalog(copyTone).accountForm;
+  return day === 31 ? formCopy.lastDay : formCopy.day(day);
 }

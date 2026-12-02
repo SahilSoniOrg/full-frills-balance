@@ -13,11 +13,11 @@ import {
 } from '@/src/components/core';
 import { SelectionIndicator } from '@/src/components/shared/SelectionIndicator';
 import { Stack, Inline } from '@/src/design-system';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useTheme } from '@/src/hooks/use-theme';
 import { formatDate } from '@/src/utils/dateFormatting';
 import { JournalDisplayType } from '@/src/types/enums';
 import { getVariantColors, type ComponentVariant } from '@/src/design-system/variants';
-const copy = AppConfig.strings.plannedDetailRedesign;
 
 export interface PlannedPaymentHistoryCardProps {
   testID: string;
@@ -64,6 +64,8 @@ export function PlannedPaymentHistoryCard({
   onPress,
   onLongPress,
 }: PlannedPaymentHistoryCardProps) {
+  useCopyTone();
+  const copy = AppConfig.strings.plannedDetailRedesign;
   const { theme } = useTheme();
   const formatMoney = useMoneyFormat();
   const date = formatDate(journalDate);

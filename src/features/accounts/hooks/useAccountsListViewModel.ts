@@ -1,5 +1,5 @@
 import { buildListSelectionChrome } from '@/src/components/shared/buildSelectionChrome';
-import { AppConfig } from '@/src/constants';
+import { getCopyCatalog } from '@/src/constants/copy/copyRegistry';
 import { useVisibleAccounts } from '@/src/contexts/ArchiveVisibilityScope';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import {
@@ -37,6 +37,7 @@ import {
 } from '@/src/features/accounts/utils/transformAccounts';
 import { useTheme } from '@/src/hooks/use-theme';
 import { useAccountDisplayPrefs } from '@/src/hooks/useAccountDisplayPrefs';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { usePersonAccountDisplayLabels } from '@/src/hooks/usePersonAccountDisplayLabels';
 import { pruneSelectedIds } from '@/src/hooks/selectionState';
 import { useSelection } from '@/src/hooks/useSelection';
@@ -61,6 +62,7 @@ export function useAccountsListViewModel(
   const routeFocused = useIsFocused();
   const isFocused = routeFocused && enabled;
   const { theme, onContrast } = useTheme();
+  const { copyTone } = useCopyTone();
   const { workplaceId, defaultCurrencyCode: workplaceCurrency } = useWorkplace();
   const { showAccountMonthlyStats } = useAccountDisplayPrefs();
   const { data: dashboardData, isLoading, error, retry, version } = useAccountsGroupData();
@@ -339,10 +341,11 @@ export function useAccountsListViewModel(
   );
 
   const sections = useMemo(() => {
+    void copyTone;
     const accountsForTab = filterAccountsForListTab(displayAccounts, activeTab);
     const rawSections = transformAccountsToSections(accountsForTab, transformOptions);
     return filterAccountSectionsForTab(rawSections, activeTab);
-  }, [displayAccounts, transformOptions, activeTab]);
+  }, [displayAccounts, transformOptions, activeTab, copyTone]);
 
   const bulk = useAccountsBulkOperations({
     workplaceId,
@@ -384,6 +387,7 @@ export function useAccountsListViewModel(
 
   const selectionChrome = useMemo(() => {
     if (!selection.isSelectionModeActive) return undefined;
+    const uiCopy = getCopyCatalog(copyTone).ui;
     const hasSelectedParent = accounts.some(
       account =>
         account.parentAccountId != null && selection.selectedIds.has(account.parentAccountId),
@@ -397,7 +401,7 @@ export function useAccountsListViewModel(
       label:
         sections.length === 1 && !hasSelectedParent
           ? sections[0].label
-          : AppConfig.strings.selection.directBalances,
+          : uiCopy.selection.directBalances,
       incomplete: selectedTotal.incomplete,
       sections,
     };
@@ -406,8 +410,8 @@ export function useAccountsListViewModel(
       selectableIds: allSelectableAccountIds,
       itemTypeLabel:
         activeTab === 'categories'
-          ? AppConfig.strings.selection.itemTypes.category
-          : AppConfig.strings.selection.itemTypes.account,
+          ? uiCopy.selection.itemTypes.category
+          : uiCopy.selection.itemTypes.account,
       exitSelectionMode: selection.exitSelectionMode,
       selectAll: handleSelectAll,
       clearItems: selection.clearItems,
@@ -420,6 +424,7 @@ export function useAccountsListViewModel(
     accounts,
     allSelectableAccountIds,
     activeTab,
+    copyTone,
     selection.exitSelectionMode,
     handleSelectAll,
     selection.clearItems,

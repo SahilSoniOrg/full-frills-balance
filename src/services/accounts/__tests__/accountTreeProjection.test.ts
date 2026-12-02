@@ -76,7 +76,7 @@ describe('flattenAccountTree', () => {
       ]),
     );
 
-    expect(rows.map(row => row.sectionLabel)).toEqual(['Assets', undefined, 'Equity']);
+    expect(rows.map(row => row.isSectionStart)).toEqual([true, undefined, true]);
   });
 
   it('keeps a collapsed type section visible while hiding its accounts', () => {
@@ -90,6 +90,6 @@ describe('flattenAccountTree', () => {
     );
 
     expect(rows.map(row => row.accountId)).toEqual(['asset', 'equity']);
-    expect(rows[0]).toMatchObject({ sectionLabel: 'Assets', isSectionCollapsed: true });
+    expect(rows[0]).toMatchObject({ isSectionStart: true, isSectionCollapsed: true });
   });
 });

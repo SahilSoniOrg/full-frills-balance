@@ -19,6 +19,7 @@ import { BorderWidth, Size } from '@/src/constants';
 import { peopleStrings } from '@/src/constants/copy/domains/peopleStrings';
 import { Box, Inline, Stack } from '@/src/design-system';
 import { usePersonCreationViewModel } from '@/src/features/people/hooks/usePersonCreationViewModel';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useState } from 'react';
 import { StyleSheet, type TextInputProps } from 'react-native';
 
@@ -33,40 +34,44 @@ type FieldSpec = Pick<
   testID: string;
 };
 
-const copy = peopleStrings.form;
-const fieldSpecs: Record<PersonFieldSheetId, FieldSpec> = {
-  paymentId: {
-    title: copy.paymentId,
-    placeholder: copy.paymentIdPlaceholder,
-    helperText: copy.paymentIdHint,
-    autoCapitalize: 'none',
-    autoCorrect: false,
-    testID: 'person-payment-handle-input',
-  },
-  phone: {
-    title: copy.phone,
-    placeholder: copy.phonePlaceholder,
-    keyboardType: 'phone-pad',
-    testID: 'person-phone-input',
-  },
-  email: {
-    title: copy.email,
-    placeholder: copy.emailPlaceholder,
-    keyboardType: 'email-address',
-    autoCapitalize: 'none',
-    autoCorrect: false,
-    testID: 'person-email-input',
-  },
-  notes: {
-    title: copy.notes,
-    placeholder: copy.notesPlaceholder,
-    multiline: true,
-    numberOfLines: 3,
-    testID: 'person-notes-input',
-  },
-};
+function getFieldSpecs(copy: typeof peopleStrings.form): Record<PersonFieldSheetId, FieldSpec> {
+  return {
+    paymentId: {
+      title: copy.paymentId,
+      placeholder: copy.paymentIdPlaceholder,
+      helperText: copy.paymentIdHint,
+      autoCapitalize: 'none',
+      autoCorrect: false,
+      testID: 'person-payment-handle-input',
+    },
+    phone: {
+      title: copy.phone,
+      placeholder: copy.phonePlaceholder,
+      keyboardType: 'phone-pad',
+      testID: 'person-phone-input',
+    },
+    email: {
+      title: copy.email,
+      placeholder: copy.emailPlaceholder,
+      keyboardType: 'email-address',
+      autoCapitalize: 'none',
+      autoCorrect: false,
+      testID: 'person-email-input',
+    },
+    notes: {
+      title: copy.notes,
+      placeholder: copy.notesPlaceholder,
+      multiline: true,
+      numberOfLines: 3,
+      testID: 'person-notes-input',
+    },
+  };
+}
 
 export function PersonCreationScreen() {
+  useCopyTone();
+  const copy = peopleStrings.form;
+  const fieldSpecs = getFieldSpecs(copy);
   const vm = usePersonCreationViewModel();
   const [activeFieldSheet, setActiveFieldSheet] = useState<PersonFieldSheetId | null>(null);
   const closeFieldSheet = () => setActiveFieldSheet(null);

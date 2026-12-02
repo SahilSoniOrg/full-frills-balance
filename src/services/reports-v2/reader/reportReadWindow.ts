@@ -4,13 +4,13 @@ import type { ReportQuery } from '../types/query';
 
 export function resolveEffectiveReportPeriod(
   period: ReportPeriod,
-  earliestPostedDate: number | null,
+  earliestFactDate: number | null,
 ): ReportPeriod {
   if (period.startDate > 0) return period;
-  if (earliestPostedDate == null || !Number.isFinite(earliestPostedDate)) return period;
+  if (earliestFactDate == null || !Number.isFinite(earliestFactDate)) return period;
   return {
     ...period,
-    startDate: Math.min(Math.max(0, earliestPostedDate), period.endDate),
+    startDate: Math.min(Math.max(0, earliestFactDate), period.endDate),
   };
 }
 

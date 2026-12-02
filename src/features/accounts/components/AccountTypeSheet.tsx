@@ -1,5 +1,6 @@
 import { AppIcon } from '@/src/components/core';
 import { SelectionPickerSheet } from '@/src/components/filters/SelectionPickerSheet';
+import { getCopyCatalog } from '@/src/constants/copy/copyRegistry';
 import { accountFormStrings as copy } from '@/src/constants/copy/domains/accountFormStrings';
 import { Opacity } from '@/src/constants/design-tokens';
 import { Box } from '@/src/design-system';
@@ -8,6 +9,7 @@ import {
   getAccountTypeDescription,
   getAccountTypeIcon,
 } from '@/src/features/accounts/helpers/accountKinds';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useTheme } from '@/src/hooks/use-theme';
 import { AccountType } from '@/src/types/enums';
 import { withOpacity } from '@/src/design-system/colorMath';
@@ -32,7 +34,9 @@ export function AccountTypeSheet({
   onClose: () => void;
 }) {
   const { theme } = useTheme();
+  const { copyTone } = useCopyTone();
   const options = useMemo(() => {
+    const formCopy = getCopyCatalog(copyTone).accountForm;
     const types = showAllTypes
       ? [...ACCOUNT_TYPES, ...CATEGORY_TYPES]
       : isCategory
@@ -42,8 +46,8 @@ export function AccountTypeSheet({
       const color = theme[getAccountTypeColorKey(type)];
       return {
         id: type,
-        label: copy.typeNames[type],
-        description: getAccountTypeDescription(type),
+        label: formCopy.typeNames[type],
+        description: getAccountTypeDescription(type, copyTone),
         testID: `account-type-${type.toLowerCase()}`,
         leading: (
           <Box
@@ -59,7 +63,7 @@ export function AccountTypeSheet({
         ),
       };
     });
-  }, [isCategory, showAllTypes, theme]);
+  }, [copyTone, isCategory, showAllTypes, theme]);
 
   return (
     <SelectionPickerSheet

@@ -25,300 +25,288 @@ const metricExplanations: Readonly<Record<string, MetricExplanationMap>> = {
   overview: {
     'gross-income': {
       title: 'Gross income',
-      meaning: 'Positive posted changes on the selected leaf income accounts before reversals.',
-      interpretation: 'Income reversals are subtracted separately to calculate net income.',
+      meaning: 'The total of entries that increased income in the selected income accounts.',
+      interpretation: 'Net income subtracts entries that reduced income, such as corrections.',
       unit: 'Report currency',
     },
     'net-income': {
       title: 'Net income',
-      meaning: 'Gross income minus income reversals on the selected leaf income accounts.',
-      interpretation:
-        'This is income after reversals; it does not measure changes in cash or account balances.',
+      meaning: 'Income in the selected accounts after subtracting entries that reduced it.',
+      interpretation: 'For changes in cash and bank balances, see the Cash flow report.',
       unit: 'Report currency',
     },
     'net-expense': {
       title: 'Net spending',
-      meaning: 'Gross expense activity minus refunds in the selected period.',
-      interpretation:
-        'A larger amount means more spending remained after refunds. Only classified expense entries on leaf accounts are included.',
+      meaning: 'Total spending in the selected accounts after subtracting refunds.',
+      interpretation: 'If refunds exceed spending, the total is below zero.',
       unit: 'Report currency',
     },
     'net-flow': {
       title: 'Net flow',
       meaning:
-        'Net income minus net spending. Income and spending are each net of reversals and refunds.',
+        'Net income minus net spending. Income reflects corrections, and spending reflects refunds.',
       interpretation:
-        'Above zero means income exceeded spending in this period; below zero means spending exceeded income.',
+        'Above zero means income was higher than spending. Below zero means spending was higher than income.',
       unit: 'Report currency',
     },
     'savings-rate': {
       title: 'Savings rate',
       meaning:
-        'Net flow divided by net income, shown as a percentage. It is unavailable when net income is zero or negative.',
+        'The share of your net income left after subtracting net spending. No rate is shown when net income is zero or negative.',
       interpretation:
-        'A higher positive rate means more of reported net income remained after spending. It is not a cash balance change.',
+        'A rate of 20% means net spending used 80% of net income. A negative rate means net spending exceeded net income.',
       unit: 'Percent of net income',
     },
   },
   'cash-flow': {
     'cash-inflows': {
       title: 'Cash inflows',
-      meaning: 'Positive balance changes recorded in the selected cash and bank accounts.',
+      meaning: 'The total of entries that added money to the selected cash and bank accounts.',
       interpretation:
-        'This can include transfers between cash accounts and borrowing proceeds, so it can differ from income.',
+        'Transfers into those accounts and money you borrowed can count toward this total.',
       unit: 'Report currency',
     },
     'cash-outflows': {
       title: 'Cash outflows',
       meaning:
-        'Negative balance changes recorded in the selected cash and bank accounts, shown as a positive total.',
+        'The total of entries that took money out of the selected cash and bank accounts, shown as a positive amount.',
       interpretation:
-        'This can include transfers, debt payments, and spending paid from a selected cash account.',
+        'Transfers out, debt payments, and purchases paid from those accounts can count toward this total.',
       unit: 'Report currency',
     },
     'cash-net': {
       title: 'Net cash movement',
-      meaning: 'Cash inflows minus cash outflows across selected liquid accounts.',
+      meaning: 'Cash inflows minus cash outflows in the selected cash and bank accounts.',
       interpretation:
-        'Above zero means those accounts gained cash overall. Transfers and borrowing count, so this is not the same as net income minus spending.',
+        'Above zero means more money came in than went out. Transfers and borrowing count when they change the total in those accounts.',
       unit: 'Report currency',
     },
     'opening-cash': {
       title: 'Opening cash',
       meaning:
-        'The report calculation sums available balances for selected leaf asset accounts at the start of the period.',
+        'The total available balance in the selected cash and bank accounts when the period began.',
       interpretation:
-        'The calculation includes asset accounts beyond cash and bank accounts. If no opening balance snapshot is available, the displayed value falls back to zero.',
+        'Missing account balances can make the total incomplete. If no balances are available, the report shows zero.',
       unit: 'Report currency',
-      basisNote: 'This is a starting balance snapshot, not a period inflow.',
+      basisNote: 'Uses actual balances just before the selected period.',
     },
     'closing-cash': {
       title: 'Closing cash',
       meaning:
-        'The report calculation sums available balances for selected leaf asset accounts at the end of the period.',
+        'The total available balance in the selected cash and bank accounts when the period ended.',
       interpretation:
-        'The calculation includes asset accounts beyond cash and bank accounts. If no closing balance snapshot is available, the displayed value falls back to zero.',
+        'Missing account balances can make the total incomplete. If no balances are available, the report shows zero.',
       unit: 'Report currency',
-      basisNote: 'This is an ending balance snapshot, not net cash movement.',
+      basisNote: 'Uses actual balances at the end of the selected period.',
     },
   },
   spending: {
     'gross-spending': {
       title: 'Gross spending',
-      meaning:
-        'Positive posted changes on selected leaf expense accounts before refunds are subtracted.',
+      meaning: 'Total spending in the selected accounts before subtracting refunds.',
       interpretation: 'Refunds are shown separately and reduce net spending.',
       unit: 'Report currency',
     },
     refunds: {
       title: 'Refunds',
-      meaning: 'The absolute amount of negative posted changes on selected leaf expense accounts.',
-      interpretation: 'Refunds are shown as a positive amount and subtracted from gross spending.',
+      meaning: 'The total of entries that reduced spending in the selected accounts.',
+      interpretation:
+        'The report shows refunds as a positive amount and subtracts them from gross spending.',
       unit: 'Report currency',
     },
     'net-spending': {
       title: 'Net spending',
-      meaning: 'Gross expense activity minus refunds in the selected period.',
-      interpretation:
-        'A larger amount means more spending remained after refunds. Only classified expense entries on leaf accounts are included.',
+      meaning: 'Total spending in the selected accounts after subtracting refunds.',
+      interpretation: 'If refunds exceed spending, the total is below zero.',
       unit: 'Report currency',
     },
     'spending-journals': {
       title: 'Spending transactions',
-      meaning: 'The number of distinct journals with selected leaf expense-account activity.',
-      interpretation: 'A journal is counted once even if it contains multiple expense lines.',
-      unit: 'Journals',
+      meaning: 'The number of transactions with activity in the selected spending accounts.',
+      interpretation:
+        'A transaction counts once even if you split it across several spending categories.',
+      unit: 'Transactions',
     },
     'average-spend': {
       title: 'Average transaction',
       meaning:
-        'Gross spending divided by the number of selected expense-account postings used by the calculation.',
+        'Total spending before refunds, divided by the number of entries in the selected spending accounts.',
       interpretation:
-        'This denominator counts expense lines, so a journal with multiple expense lines can contribute more than once. Refunds are not subtracted.',
-      unit: 'Report currency per expense line',
+        'Each part of a split purchase counts as a separate entry. Refund entries also count toward the number of entries.',
+      unit: 'Report currency per spending entry',
     },
   },
   income: {
     'gross-income-detail': {
       title: 'Gross income',
-      meaning: 'Positive posted changes on selected leaf income accounts before reversals.',
-      interpretation: 'Income reversals are shown separately and reduce net income.',
+      meaning: 'The total of entries that increased income in the selected income accounts.',
+      interpretation: 'Net income subtracts entries that reduced income, such as corrections.',
       unit: 'Report currency',
     },
     'income-reversals': {
       title: 'Income reversals',
-      meaning: 'The absolute amount of negative posted changes on selected leaf income accounts.',
-      interpretation: 'Reversals are shown as a positive amount and subtracted from gross income.',
+      meaning:
+        'The total of entries that reduced income in the selected accounts, such as corrections.',
+      interpretation:
+        'The report shows reversals as a positive amount and subtracts them from gross income.',
       unit: 'Report currency',
     },
     'net-income-detail': {
       title: 'Net income',
-      meaning: 'Gross income minus income reversals on selected leaf income accounts.',
-      interpretation:
-        'This is income after reversals; it does not measure changes in cash or account balances.',
+      meaning: 'Income in the selected accounts after subtracting entries that reduced it.',
+      interpretation: 'For changes in cash and bank balances, see the Cash flow report.',
       unit: 'Report currency',
     },
     'income-journals': {
       title: 'Income transactions',
-      meaning: 'The number of distinct journals with selected leaf income-account activity.',
-      interpretation: 'A journal is counted once even if it contains multiple income lines.',
-      unit: 'Journals',
+      meaning: 'The number of transactions with activity in the selected income accounts.',
+      interpretation:
+        'A transaction counts once even if you split it across several income categories.',
+      unit: 'Transactions',
     },
   },
   'net-worth': {
     assets: {
       title: 'Assets',
-      meaning: 'The sum of available asset account balances at the end of the selected period.',
+      meaning:
+        'The value of what you owned, using the balances available at the end of the period.',
       interpretation:
-        'Accounts without a readable balance are omitted, so missing balances can make this total incomplete.',
+        'This can include accounts such as cash, bank accounts, and investments. Missing balances can make the total incomplete.',
       unit: 'Report currency',
-      basisNote:
-        'This is an end-of-period balance snapshot; planned activity does not change the snapshot.',
+      basisNote: 'Uses actual balances at the end of the selected period.',
     },
     liabilities: {
       title: 'Liabilities',
-      meaning: 'The sum of available liability account balances at the end of the selected period.',
+      meaning: 'What you owed at the end of the period, based on the available debt balances.',
       interpretation:
-        'Accounts without a readable balance are omitted, so missing balances can make this total incomplete.',
+        'This can include credit card balances and loans. Missing balances can make the total incomplete.',
       unit: 'Report currency',
-      basisNote:
-        'This is an end-of-period balance snapshot; planned activity does not change the snapshot.',
+      basisNote: 'Uses actual balances at the end of the selected period.',
     },
     'net-worth': {
       title: 'Net worth',
-      meaning: 'Available ending assets minus available ending liabilities.',
+      meaning: 'The value of what you owned minus what you owed at the end of the period.',
       interpretation:
-        'Above zero means reported assets exceed liabilities. Accounts without a readable balance are omitted, so missing balances or exchange rates can make the total incomplete.',
+        'Below zero means you owed more than you owned. Missing balances or exchange rates can make the total incomplete.',
       unit: 'Report currency',
-      basisNote:
-        'This is an end-of-period balance snapshot; planned activity does not change the snapshot.',
+      basisNote: 'Uses actual balances at the end of the selected period.',
     },
     'net-worth-change': {
       title: 'Net worth change',
-      meaning:
-        'Ending net worth minus the opening balance snapshot taken just before the selected period.',
+      meaning: 'Net worth at the end of the period minus net worth just before the period began.',
       interpretation:
-        'Positive means reported net worth increased over the period. It can differ from net flow because balance revaluations and other balance changes also affect it. Accounts without a readable balance are omitted.',
+        'Above zero means your reported net worth grew. Changes in account values, such as exchange rate changes, can affect this figure too. Missing balances can make it incomplete.',
       unit: 'Report currency',
-      basisNote: 'This compares actual opening and ending balance snapshots.',
+      basisNote: 'Compares actual balances at the start and end of the period.',
     },
   },
   budgets: {
     budgeted: {
       title: 'Budgeted',
       meaning:
-        'The sum of each included budget amount for every budget cycle that overlaps the selected period.',
+        'For each included budget, the report adds the amount for every budget period that overlaps the selected dates.',
       interpretation:
-        'A partial cycle that overlaps the range counts as a full cycle in this total.',
+        'The full amount counts even if the report covers only part of a budget period.',
       unit: 'Report currency',
     },
     'budget-actual': {
       title: 'Actual spending',
-      meaning: 'Posted expense activity in the included budgets, after refunds.',
+      meaning: 'Recorded spending during the selected period after subtracting refunds.',
       interpretation:
-        'Planned spending is kept separate and is not included in budget utilization.',
+        'The total includes spending outside your budgets. Planned spending appears separately.',
       unit: 'Report currency',
     },
     'budget-planned': {
       title: 'Planned spending',
-      meaning: 'Scheduled expense activity in the included budgets, after planned refunds.',
+      meaning: 'Scheduled spending during the selected period after subtracting scheduled refunds.',
       interpretation:
-        'This is planned activity, not posted spending. It is reported separately from actual budget use.',
+        'The total includes scheduled spending outside your budgets. Only actual spending counts toward the percentage used.',
       unit: 'Report currency',
     },
   },
   debt: {
     'debt-opening': {
       title: 'Opening debt',
-      meaning: 'The selected liability accounts’ balances at the start of the period.',
+      meaning: 'What you owed in the selected debt accounts when the period began.',
       interpretation:
-        'If an opening balance cannot be found, the calculator starts that account at zero before applying recorded changes; the result can understate debt.',
+        'An account starts at zero if its starting balance is missing. This can make the total too low.',
       unit: 'Report currency',
     },
     'debt-closing': {
       title: 'Closing debt',
       meaning:
-        'Opening debt plus posted balance changes for the selected liability accounts during the period.',
+        'What you owed at the start of the period, plus any recorded increases and minus any decreases.',
       interpretation:
-        'Missing opening balances or exchange rates can make the result incomplete. Scheduled payments are not included in this closing balance.',
+        'This balance uses actual activity only. Missing starting balances or exchange rates can make it incomplete.',
       unit: 'Report currency',
     },
     'debt-borrowings': {
       title: 'Borrowings',
-      meaning:
-        'Positive posted balance changes for the selected liability accounts during the period.',
+      meaning: 'The total of recorded increases in what you owe across the selected debt accounts.',
       interpretation:
-        'This is new debt recorded in the period; other balance adjustments are not classified as borrowings.',
+        'New loans, credit card charges, and other changes that increase the balance can count.',
       unit: 'Report currency',
     },
     'debt-payments': {
       title: 'Debt payments',
-      meaning:
-        'The absolute amounts of posted changes classified as debt payments or paydowns, plus negative liability balance changes.',
+      meaning: 'The total of recorded debt payments and other changes that lowered what you owe.',
       interpretation:
-        'Payments are shown as a positive amount. The total does not separate principal from interest or fees.',
+        'The report shows changes to debt balances as a positive amount. Interest or fees recorded in separate accounts are not included.',
       unit: 'Report currency',
     },
     'debt-utilization': {
-      title: 'Debt utilization',
+      title: 'Debt as a share of credit limits',
       meaning:
-        'Closing balances divided by recorded positive credit limits, summed across the selected liability accounts.',
+        'Total debt at the end of the period divided by the combined credit limits on file, shown as a percentage.',
       interpretation:
-        'Unavailable means no positive credit limit is recorded. Accounts without a recorded limit do not contribute to the denominator.',
+        'Debt from accounts without a credit limit still counts. The percentage appears only when the combined limit is above zero.',
       unit: 'Percent of recorded credit limits',
     },
   },
   forecast: {
     'scheduled-inflows': {
       title: 'Scheduled inflows',
-      meaning:
-        'Planned positive balance movements in the selected cash accounts during the period.',
-      interpretation:
-        'These are expected amounts from scheduled activity, not posted cash received.',
+      meaning: 'The total scheduled to come into the selected cash accounts during the period.',
+      interpretation: 'Money scheduled to go out is shown separately.',
       unit: 'Report currency',
-      basisNote:
-        'Forecasts include planned activity when it is available in the selected report basis.',
+      basisNote: 'Uses scheduled activity when the report includes it.',
     },
     'scheduled-outflows': {
       title: 'Scheduled outflows',
-      meaning:
-        'Planned negative balance movements in the selected cash accounts during the period, shown as a positive total.',
-      interpretation: 'These are expected amounts from scheduled activity, not posted cash paid.',
+      meaning: 'The total scheduled to go out of the selected cash accounts during the period.',
+      interpretation: 'Money scheduled to come in is shown separately.',
       unit: 'Report currency',
-      basisNote:
-        'Forecasts include planned activity when it is available in the selected report basis.',
+      basisNote: 'Uses scheduled activity when the report includes it.',
     },
     'projected-closing-cash': {
       title: 'Projected closing cash',
       meaning:
-        'Available opening cash plus actual and planned cash movements through the end of the period.',
+        'An estimate of the cash balance at the end of the period. It starts with the opening balance and adds or subtracts actual and scheduled amounts.',
       interpretation:
-        'This is a projection, not a balance snapshot. It depends on recorded opening balances and scheduled entries being complete.',
+        'Missing starting balances or scheduled transactions can make the estimate incomplete.',
       unit: 'Report currency',
-      basisNote:
-        'Forecasts include planned activity when it is available in the selected report basis.',
+      basisNote: 'Uses scheduled activity when the report includes it.',
     },
   },
   health: {
     'health-errors': {
       title: 'Report errors',
-      meaning: 'The count of error-level findings from report health checks and this report run.',
+      meaning: 'The number of errors found when checking the data and preparing the report.',
       interpretation:
-        'Open the Report health details to see the affected data and whether totals may be incomplete.',
-      unit: 'Findings',
+        'Open Report health to see which data is affected. Errors can leave some totals incomplete.',
+      unit: 'Errors',
     },
     'health-warnings': {
       title: 'Report warnings',
-      meaning: 'The count of warning-level findings from report health checks and this report run.',
-      interpretation:
-        'Warnings flag data that may need review; open the details to see the affected accounts or entries.',
-      unit: 'Findings',
+      meaning: 'The number of warnings found when checking the data and preparing the report.',
+      interpretation: 'Open Report health to see which accounts or transactions may need a look.',
+      unit: 'Warnings',
     },
     'health-info': {
       title: 'Report information',
-      meaning: 'The count of informational findings from report health checks and this report run.',
-      interpretation: 'Information items provide context and do not necessarily indicate an error.',
-      unit: 'Findings',
+      meaning: 'The number of notes from checking the data and preparing the report.',
+      interpretation: 'Open Report health to see details about how the report was calculated.',
+      unit: 'Notes',
     },
   },
 };
@@ -327,48 +315,47 @@ const visualizationExplanations: Readonly<Record<string, ReportExplanationCopy>>
   overview: {
     title: 'Income and spending by period',
     meaning:
-      'Each group compares net income with net spending for one chart interval. Spending is drawn below zero for comparison.',
+      'Each group shows income after reversals and spending after refunds for the same dates.',
     interpretation:
-      'Compare the bars in each interval; this chart is not stacked and does not show cash account movements.',
-    unit: 'Report currency per interval',
+      'The spending bar points down when spending exceeds refunds. It points up when refunds exceed spending.',
+    unit: 'Report currency per group',
   },
   'cash-flow': {
     title: 'Net cash movement by period',
     meaning:
-      'Each point is cash inflows minus outflows for selected cash and bank accounts in that interval.',
+      'Each point shows money added to the selected cash and bank accounts minus money taken out.',
     interpretation:
-      'A positive point means cash increased in those accounts. Transfers and borrowing can contribute.',
-    unit: 'Report currency per interval',
+      'Above zero means the accounts gained cash overall for those dates. Transfers and borrowing can affect the total.',
+    unit: 'Report currency per point',
   },
   spending: {
     title: 'Net spending by period',
-    meaning: 'Each bar is gross expense activity minus refunds in that interval.',
-    interpretation: 'Higher bars mean more net spending for that part of the selected period.',
-    unit: 'Report currency per interval',
+    meaning: 'Each bar shows spending after subtracting refunds for those dates.',
+    interpretation: 'A bar below zero means refunds exceeded spending for those dates.',
+    unit: 'Report currency per bar',
   },
   income: {
     title: 'Net income by period',
-    meaning: 'Each bar is gross income minus income reversals in that interval.',
-    interpretation: 'Higher bars mean more net income for that part of the selected period.',
-    unit: 'Report currency per interval',
+    meaning: 'Each bar shows income after subtracting reversals for those dates.',
+    interpretation:
+      'A bar below zero means income was reduced by more than was recorded as earned for those dates.',
+    unit: 'Report currency per bar',
   },
   'net-worth': {
     title: 'Net worth over time',
     meaning:
-      'Each point starts with the opening balance snapshot and applies dated account changes through that interval.',
-    interpretation:
-      'This is a reconstructed history, not a separate balance snapshot for each date. Unrecorded adjustments or missing balances can make it approximate.',
+      'The chart starts with what you owned minus what you owed when the period began. Each point includes account changes through the end of its time interval.',
+    interpretation: 'Missing balances or transactions can make these estimates incomplete.',
     unit: 'Report currency',
-    basisNote: 'Planned changes appear only when included in the selected report basis.',
+    basisNote: 'Includes scheduled changes when the report includes planned activity.',
   },
   forecast: {
     title: 'Projected cash over time',
-    meaning: 'Each point is opening cash plus actual and planned movements through that date.',
-    interpretation:
-      'The line is a projection; later points depend on scheduled activity being complete.',
+    meaning:
+      'Each point estimates the cash balance for that date using the starting balance, actual activity, and scheduled activity.',
+    interpretation: 'Missing starting balances or scheduled transactions can affect the estimate.',
     unit: 'Report currency',
-    basisNote:
-      'Forecasts include planned activity when it is available in the selected report basis.',
+    basisNote: 'Uses scheduled activity when the report includes it.',
   },
 };
 
@@ -388,7 +375,7 @@ export function explanationForVisualization(
   if (visualization.kind === 'STACKED_BAR') {
     return {
       ...copy,
-      interpretation: `${copy.interpretation} Series are stacked within each interval.`,
+      interpretation: `${copy.interpretation} Each bar combines the amounts for those dates in one stack.`,
     };
   }
   return copy;
@@ -396,11 +383,11 @@ export function explanationForVisualization(
 
 export function explanationForBudgetUtilization(): ReportExplanationCopy {
   return {
-    title: 'Budget utilization',
+    title: 'Percent of budget used',
     meaning:
-      'For each budget, actual net spending divided by the budget amount accrued for cycles overlapping the selected period.',
+      'For each budget, actual spending after refunds as a percentage of the budget. The full budget amount counts for each budget period that overlaps the selected dates.',
     interpretation:
-      '100% means actual spending equals the accrued budget. Above 100% means it is over budget. Planned spending is excluded; utilization is unavailable when the accrued budget is zero.',
+      '100% means you used the full budget. Above 100% means you went over. Only actual spending counts. A zero budget has no percentage.',
     unit: 'Percent of budget',
   };
 }
@@ -412,8 +399,8 @@ export function explanationContextItems(
   return [
     { label: 'Period', value: context.periodLabel },
     { label: 'Accounts', value: context.accountScopeLabel },
-    { label: 'Activity basis', value: context.basisLabel },
-    ...(basisNote ? [{ label: 'Balance or forecast basis', value: basisNote }] : []),
+    { label: 'Selected activity setting', value: context.basisLabel },
+    ...(basisNote ? [{ label: 'Calculation details', value: basisNote }] : []),
     { label: 'Comparison', value: context.comparisonLabel },
     { label: 'Archived accounts', value: context.archivedAccountsLabel },
   ];
@@ -448,18 +435,18 @@ export function explanationContextFromFilters(
 export function reportExplanationDataNotes(warnings: readonly ReportWarning[]): string[] {
   const warningCodes = new Set(warnings.map(warning => warning.code));
   return [
-    'Money values use the report currency and historical exchange rates where conversion is needed.',
+    'Amounts are shown in the report currency. The report uses historical exchange rates when converting amounts.',
     warningCodes.has('MISSING_EXCHANGE_RATE')
-      ? 'Cross-currency entries without an available historical rate are omitted; report amounts may be incomplete.'
+      ? 'The report skips amounts it cannot convert because an exchange rate is missing. Totals may be incomplete.'
       : undefined,
     warningCodes.has('MISSING_ACCOUNT')
-      ? 'Entries that refer to a missing account may be omitted.'
+      ? 'The report may skip transactions linked to missing accounts.'
       : undefined,
     warningCodes.has('STALE_BALANCE_PROJECTION')
-      ? 'Some stored balances differ from ledger-derived balances; review Report health before relying on balance totals.'
+      ? 'Some saved balances differ from the balances calculated from transactions. Check Report health for details.'
       : undefined,
     warningCodes.has('INVALID_AMOUNT')
-      ? 'Some invalid amounts were found; affected totals may be incomplete.'
+      ? 'Some amounts could not be used. Totals that rely on them may be incomplete.'
       : undefined,
   ].filter((note): note is string => Boolean(note));
 }

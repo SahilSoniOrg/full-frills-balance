@@ -1,7 +1,7 @@
 import type { CreateAccountIntent } from '@/src/components/account-selection';
 import type { AccountFields } from '@/src/types/plainDtos';
 import { useJournalEditor } from '@/src/features/journal/entry/hooks/useJournalEditor';
-import { AppConfig } from '@/src/constants';
+import { getCopyCatalog } from '@/src/constants';
 import { AccountId, asAccountId } from '@/src/types/ids';
 import { AccountType, TransactionType } from '@/src/types/enums';
 import {
@@ -20,6 +20,7 @@ import {
 } from '@/src/navigation/accountCreationReturn';
 import { SPLIT_SOURCE_LINE_ID } from '@/src/services/journal/splitJournalHelpers';
 import { useLocalSearchParams, useNavigation } from 'expo-router';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 type SplitRowPick = { id: string; accountId?: AccountId };
@@ -59,6 +60,7 @@ export interface UseJournalEntryAccountPickerOptions {
 }
 
 export function useJournalEntryAccountPicker(options: UseJournalEntryAccountPickerOptions) {
+  const { copyTone } = useCopyTone();
   const {
     accounts,
     personAccountIds,
@@ -249,10 +251,9 @@ export function useJournalEntryAccountPicker(options: UseJournalEntryAccountPick
       (editor.transactionType === 'income' &&
         activeLine?.transactionType === TransactionType.CREDIT);
 
-    return isCategorySelection
-      ? AppConfig.strings.transactionFlow.simpleEntry.chooseCategory
-      : AppConfig.strings.transactionFlow.simpleEntry.chooseAccount;
-  }, [activeLineId, activeMode, editor.lines, editor.transactionType]);
+    const strings = getCopyCatalog(copyTone).ui.transactionFlow.simpleEntry;
+    return isCategorySelection ? strings.chooseCategory : strings.chooseAccount;
+  }, [activeLineId, activeMode, editor.lines, editor.transactionType, copyTone]);
 
   return {
     showAccountPicker,

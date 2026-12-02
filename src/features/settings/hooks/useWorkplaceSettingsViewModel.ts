@@ -111,12 +111,14 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
         try {
           const result = await deleteActiveWorkplace(activeWorkplace.id);
           if (result.status === 'committed_with_warnings') {
-            toast.warning(`${spaceEntity} deleted, but some cleanup will be retried.`);
+            toast.warning(`${spaceEntity} deleted, but some follow-up steps had problems.`);
           } else {
             toast.success(`${spaceEntity} deleted.`);
           }
         } catch {
-          toast.error(`Failed to delete ${spaceLower}. Nothing was changed.`);
+          toast.error(
+            `Could not confirm whether the ${spaceLower} was deleted. Check your spaces.`,
+          );
         } finally {
           setDeletingWorkplaceId(null);
         }

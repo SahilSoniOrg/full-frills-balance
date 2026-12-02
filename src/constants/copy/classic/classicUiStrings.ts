@@ -162,6 +162,7 @@ export const CLASSIC_UI_STRINGS = {
     exportScopeSelected: 'Choose workplaces',
     exportScopeSelectedCount: (count: number) =>
       `${count} workplace${count === 1 ? '' : 's'} selected`,
+    exportScopeAllCount: (count: number) => `${count} workplace${count === 1 ? '' : 's'}`,
   },
   dashboard: {
     emptyTitle: 'A fresh start',
@@ -554,6 +555,11 @@ export const CLASSIC_UI_STRINGS = {
       loadError: 'Could not load your workplaces',
       loadErrorSubtitle: 'Try again.',
       retry: 'Retry',
+      editorTitle: 'Edit workplace',
+      editorNameLabel: 'Name',
+      editorIconLabel: 'Icon',
+      editorChangeIconLabel: 'Change workplace icon',
+      editorChangeIcon: 'Change icon',
     },
     widgetWorkplacePrompt: {
       title: 'Switch workplace?',
@@ -571,12 +577,12 @@ export const CLASSIC_UI_STRINGS = {
       deleteMessage: (name: string, isLast: boolean) => {
         const details = [
           `This permanently deletes “${name}”, including its audit history, accounts, journals, entries, budgets, planned payments, and other Workplace data.`,
-          'Export the audit history archive first if you need to keep a copy.',
+          'Create a backup first if you want to restore this workplace later.',
           'This cannot be undone.',
         ].join(' ');
         if (isLast)
           return `${details} It is your only Workplace, so you will return to Workplace setup.`;
-        return `${details} Because it is currently active, you will choose another Workplace after deletion.`;
+        return `${details} You will return to your remaining workplaces after deletion.`;
       },
       deleteConfirm: 'Delete workplace',
     },
@@ -1512,7 +1518,8 @@ export const CLASSIC_UI_STRINGS = {
     details: {
       screenTitle: 'Planned Payment Details',
       deleteConfirmTitle: 'Delete Planned Payment',
-      deleteConfirmMessage: 'This permanently removes this planned payment rule.',
+      deleteConfirmMessage:
+        'This permanently removes this planned payment and its unrecorded entries. Recorded transactions remain.',
       postNowTitle: 'Post Planned Payment Now',
       postNowMessage: (date: string, amount: string) =>
         `Record the scheduled entry for ${date} (${amount}).`,

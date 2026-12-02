@@ -17,12 +17,13 @@ import {
 } from '@/src/components/core';
 import { disclosureChevronIcon } from '@/src/components/core/DisclosureChevron';
 import { ArchivedAccountIndicator } from '@/src/components/accounts/ArchivedAccountIndicator';
-import { BorderWidth, Opacity, Shape, Size, Spacing, Typography } from '@/src/constants';
+import { AppConfig, BorderWidth, Opacity, Shape, Size, Spacing, Typography } from '@/src/constants';
 import { Box, Stack, Inline } from '@/src/design-system';
 import { AccountId } from '@/src/types/ids';
 
 import { getAccountStatsConfig } from '@/src/features/accounts/helpers/accountFlowLabels';
 import { AccountCardViewModel } from '@/src/features/accounts/utils/transformAccounts';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useHourCyclePrefs } from '@/src/hooks/useHourCyclePrefs';
 import { useTheme } from '@/src/hooks/use-theme';
 import { formatRelativeReconciledDate } from '@/src/utils/dateFormatting';
@@ -60,6 +61,7 @@ function AccountCardBase({
   isSelectionModeActive = false,
 }: AccountCardProps) {
   const { theme } = useTheme();
+  const { copyTone } = useCopyTone();
   const [isPressed, setIsPressed] = useState(false);
   const cardMotion = usePressScale('subtle');
   const { resolvedHourCycle } = useHourCyclePrefs();
@@ -77,13 +79,12 @@ function AccountCardBase({
 
   const categoryIconBg = account.categoryIconBg || withOpacity(account.categoryColor, Opacity.soft);
 
-  const reconciledDateText = useMemo(
-    () =>
-      account.reconciledAt
-        ? formatRelativeReconciledDate(account.reconciledAt, resolvedHourCycle)
-        : null,
-    [account.reconciledAt, resolvedHourCycle],
-  );
+  const reconciledDateText = useMemo(() => {
+    void copyTone;
+    return account.reconciledAt
+      ? formatRelativeReconciledDate(account.reconciledAt, resolvedHourCycle)
+      : null;
+  }, [account.reconciledAt, resolvedHourCycle, copyTone]);
 
   // Card body press vs IconButton must stay siblings: RN-web maps
   // accessibilityRole="button" to a real <button>, and nested buttons hydrate badly.
@@ -105,7 +106,9 @@ function AccountCardBase({
       ? `approximately ${formatMoney(account.workplaceBalance, workplaceCurrencyCode)}`
       : null,
     account.isArchived ? 'Archived' : null,
-    reconciledDateText ? `Reconciled ${reconciledDateText}` : null,
+    reconciledDateText
+      ? `${AppConfig.strings.accounts.reconciliation.verifiedThroughLabel} ${reconciledDateText}`
+      : null,
   ]
     .filter(Boolean)
     .join(', ');

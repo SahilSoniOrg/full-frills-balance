@@ -58,6 +58,7 @@ const STS_COMPACT_FIT = {
 /** Keeps the estimate prominent, then collapses it while the keyboard is open. */
 export function SafeToSpendHeader({
   amount,
+  hasShortfall,
   currency,
   change,
   spokenEcho,
@@ -65,6 +66,7 @@ export function SafeToSpendHeader({
   isIncompleteEstimate = false,
 }: {
   readonly amount: number;
+  readonly hasShortfall: boolean;
   readonly currency: string;
   readonly change?: string | null;
   readonly spokenEcho?: string | null;
@@ -76,10 +78,10 @@ export function SafeToSpendHeader({
   const note = spokenEcho ?? change ?? (isIncompleteEstimate ? copy.estimateIncomplete : undefined);
   const amountColor = !hasUsableEstimate
     ? 'secondary'
-    : amount > 0
-      ? 'primary'
-      : amount < 0
-        ? 'error'
+    : hasShortfall
+      ? 'error'
+      : amount > 0
+        ? 'primary'
         : 'secondary';
   const amountText = (variant: 'subheading' | 'hero') => (
     <MoneyText

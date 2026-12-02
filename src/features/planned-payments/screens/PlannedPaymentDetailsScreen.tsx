@@ -4,20 +4,23 @@ import {
 } from '@/src/components/shared/DetailHeaderMenuActions';
 import { buildDetailNavChrome } from '@/src/components/layout/buildDetailNavChrome';
 import type { ScreenNavChrome } from '@/src/components/layout/screenChrome';
-import { AppConfig } from '@/src/constants';
+import { getCopyCatalog } from '@/src/constants';
 import { withPrivacyScope } from '@/src/contexts/PrivacyScope';
 import { PlannedPaymentDetailsView } from '@/src/features/planned-payments/components/PlannedPaymentDetailsView';
 import { usePlannedPaymentDetailsViewModel } from '@/src/features/planned-payments/hooks/usePlannedPaymentDetailsViewModel';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { PlannedPaymentStatus } from '@/src/types/enums';
 import { useLocalSearchParams } from 'expo-router';
 import { useMemo } from 'react';
 
 function PlannedPaymentDetailsScreen() {
+  const { copyTone } = useCopyTone();
   const { id } = useLocalSearchParams<{ id: string }>();
   const vm = usePlannedPaymentDetailsViewModel(id);
   const { outstandingJournalId, onOpenJournal } = vm;
-  const strings = AppConfig.strings.commitmentsRedesign;
   const chrome = useMemo<ScreenNavChrome>(() => {
+    const { commitmentsRedesign: strings, plannedPayments } = getCopyCatalog(copyTone).ui;
+    const screenTitle = plannedPayments.details.screenTitle;
     const actions: DetailMenuAction[] = vm.headerActions
       ? [
           { label: strings.edit, onPress: vm.headerActions.onEdit, testID: 'edit-button' },
@@ -48,8 +51,8 @@ function PlannedPaymentDetailsScreen() {
     const phase = vm.isLoading ? 'loading' : vm.isMissing ? 'missing' : 'ready';
     const detailChrome = buildDetailNavChrome({
       phase,
-      readyTitle: vm.nameText ?? AppConfig.strings.plannedPayments.details.screenTitle,
-      loadingTitle: AppConfig.strings.plannedPayments.details.screenTitle,
+      readyTitle: vm.nameText ?? screenTitle,
+      loadingTitle: screenTitle,
       onBack: vm.onBack,
       headerActions: actions.length ? <DetailHeaderMenuActions actions={actions} /> : undefined,
     });
@@ -59,7 +62,7 @@ function PlannedPaymentDetailsScreen() {
       selection: vm.selectionChrome,
     };
   }, [
-    strings,
+    copyTone,
     vm.headerActions,
     vm.isLoading,
     vm.isMissing,

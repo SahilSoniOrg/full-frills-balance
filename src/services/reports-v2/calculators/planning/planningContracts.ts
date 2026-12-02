@@ -212,13 +212,15 @@ export type ForecastInput = FactStreamsInput & {
   cashAccountIds?: readonly string[];
   startingCashBalance?: number;
   startingCashBalances?: NumberLookup;
-  period: PlanningPeriod;
+  period: PlanningPeriod & { timeZone?: string };
   lowBalanceThreshold?: number;
   precision?: number;
 };
 
 export type ForecastTimelinePoint = {
+  /** A local date can appear twice if the clock rolls back into it. */
   date: string;
+  /** Start of the span in epoch milliseconds. Balances include activity through its end. */
   timestamp: number;
   actualInflow: number;
   actualOutflow: number;

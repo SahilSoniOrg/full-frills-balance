@@ -1,7 +1,8 @@
 import { Icon, AppIcon, AppText, PressScaleTouchable } from '@/src/components/core';
 import { ModalActions } from '@/src/components/overlays/ModalActions';
 import { ModalSurface } from '@/src/components/overlays/ModalSurface';
-import { AppConfig, Size, Spacing } from '@/src/constants';
+import { Size, Spacing } from '@/src/constants';
+import { useAppStrings } from '@/src/hooks/useCopyTone';
 import { Box, Stack } from '@/src/design-system';
 import type { BackupScope } from '@/src/services/export';
 import type { PlainWorkplace } from '@/src/types/plainDtos';
@@ -31,7 +32,7 @@ export function BackupScopeSheet({
   onConfirm: () => void;
   confirmLabel?: string;
 }) {
-  const copy = AppConfig.strings.update;
+  const copy = useAppStrings().update;
   const options: { scope: BackupScope; title: string; description: string }[] = [
     {
       scope: 'active',
@@ -42,7 +43,7 @@ export function BackupScopeSheet({
     {
       scope: 'all',
       title: copy.exportScopeAll,
-      description: `${workplaces.length} workplaces`,
+      description: copy.exportScopeAllCount(workplaces.length),
     },
     {
       scope: 'selected',

@@ -1,9 +1,11 @@
+import { AppConfig, CopyToneIds, DEFAULT_COPY_TONE_ID } from '@/src/constants';
+import { preferences } from '@/src/services/preferences';
 import { Icon } from '@/src/types/domainIcons';
 import { AccountActionSheet } from '../AccountActionSheet';
 import { AccountCardViewModel } from '../../utils/transformAccounts';
 import { AccountType } from '@/src/types/enums';
 import { AccountId } from '@/src/types/ids';
-import { fireEvent, render } from '@/src/testing/render';
+import { act, cleanup, fireEvent, render } from '@/src/testing/render';
 
 const mockAccount: AccountCardViewModel = {
   id: 'acc-1' as AccountId,
@@ -25,6 +27,11 @@ const mockAccount: AccountCardViewModel = {
 };
 
 describe('AccountActionSheet', () => {
+  afterEach(() => {
+    cleanup();
+    preferences.update({ copyTone: DEFAULT_COPY_TONE_ID });
+  });
+
   it('renders actions for active account', () => {
     const { getByText, getAllByText } = render(
       <AccountActionSheet
@@ -44,9 +51,35 @@ describe('AccountActionSheet', () => {
     expect(getByText('View Details')).toBeTruthy();
     expect(getByText('Edit Account')).toBeTruthy();
     expect(getByText('Appearance')).toBeTruthy();
-    expect(getByText('Reconcile')).toBeTruthy();
+    expect(getByText(AppConfig.strings.accounts.reconciliation.verifyAction)).toBeTruthy();
     expect(getByText('Archive Account')).toBeTruthy();
     expect(getByText('Delete Account')).toBeTruthy();
+  });
+
+  it('updates the verification action label when copy tone changes', () => {
+    const { getByText } = render(
+      <AccountActionSheet
+        visible={true}
+        account={mockAccount}
+        onClose={jest.fn()}
+        onViewDetails={jest.fn()}
+        onEdit={jest.fn()}
+        onRecolor={jest.fn()}
+        onReconcile={jest.fn()}
+        onToggleArchive={jest.fn()}
+        onDelete={jest.fn()}
+      />,
+    );
+
+    expect(getByText('Check balance')).toBeTruthy();
+    act(() => {
+      preferences.update({ copyTone: CopyToneIds.CLASSIC });
+    });
+    expect(getByText('Reconcile')).toBeTruthy();
+    act(() => {
+      preferences.update({ copyTone: CopyToneIds.MINIMAL });
+    });
+    expect(getByText('Check')).toBeTruthy();
   });
 
   it('renders Unarchive label when account is archived', () => {

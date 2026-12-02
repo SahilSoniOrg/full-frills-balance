@@ -1,6 +1,7 @@
-import { peopleStrings } from '@/src/constants/copy/domains/peopleStrings';
+import { getCopyCatalog } from '@/src/constants';
 import { useEffectivePrivacyMode } from '@/src/contexts/PrivacyScope';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useObservable } from '@/src/hooks/useObservable';
 import { peopleReadService } from '@/src/services/people';
 import { formatMoneyAmount } from '@/src/utils/currencyFormatter';
@@ -20,6 +21,7 @@ export type PeopleBalanceOverviewProps = {
 const EMPTY_PEOPLE: readonly PeopleListEntry[] = [];
 
 export function usePeopleListViewModel() {
+  const { copyTone } = useCopyTone();
   const { workplaceId, defaultCurrencyCode } = useWorkplace();
   const isPrivacyMode = useEffectivePrivacyMode();
   const [peopleSnapshot, setPeopleSnapshot] = useState<{
@@ -78,6 +80,7 @@ export function usePeopleListViewModel() {
   }, [visiblePeople, query]);
   const activePeopleCount = activePeople.length;
   const balanceOverview = useMemo((): PeopleBalanceOverviewProps => {
+    const peopleCopy = getCopyCatalog(copyTone).people;
     const owedToYouByCurrency = new Map<string, number>();
     const youOweByCurrency = new Map<string, number>();
     for (const row of activePeople) {
@@ -99,14 +102,14 @@ export function usePeopleListViewModel() {
     for (const [currency, amount] of owedToYouByCurrency) {
       if (currency !== defaultCurrencyCode && amount > 0) {
         secondaryCurrencyLines.push(
-          `${currency} · ${peopleStrings.owedToYou} ${formatMoneyAmount(amount, currency, isPrivacyMode)}`,
+          `${currency} · ${peopleCopy.owedToYou} ${formatMoneyAmount(amount, currency, isPrivacyMode)}`,
         );
       }
     }
     for (const [currency, amount] of youOweByCurrency) {
       if (currency !== defaultCurrencyCode && amount > 0) {
         secondaryCurrencyLines.push(
-          `${currency} · ${peopleStrings.youOwe} ${formatMoneyAmount(amount, currency, isPrivacyMode)}`,
+          `${currency} · ${peopleCopy.youOwe} ${formatMoneyAmount(amount, currency, isPrivacyMode)}`,
         );
       }
     }
@@ -117,7 +120,7 @@ export function usePeopleListViewModel() {
       youOwe: youOweByCurrency.get(defaultCurrencyCode) ?? 0,
       secondaryCurrencyLines,
     };
-  }, [activePeople, defaultCurrencyCode, isPrivacyMode]);
+  }, [activePeople, defaultCurrencyCode, isPrivacyMode, copyTone]);
 
   return {
     defaultCurrencyCode,

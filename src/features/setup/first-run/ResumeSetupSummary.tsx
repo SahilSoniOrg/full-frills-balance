@@ -26,10 +26,10 @@ export function ResumeSetupSummary({
   );
   const safeToSpendColor = !prepared.hasUsableEstimate
     ? 'secondary'
-    : projection.safeToSpend > 0
-      ? 'primary'
-      : projection.safeToSpend < 0
-        ? 'error'
+    : projection.shortfall > 0
+      ? 'error'
+      : projection.safeToSpend > 0
+        ? 'primary'
         : 'secondary';
   const balanceColor = !prepared.hasUsableEstimate
     ? 'secondary'

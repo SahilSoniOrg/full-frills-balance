@@ -5,7 +5,8 @@ import {
   metricListSectionHeaderStyles,
 } from '@/src/components/shared/MetricListBody';
 import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
-import { AppConfig } from '@/src/constants';
+import { getCopyCatalog } from '@/src/constants';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { useCallback, useMemo } from 'react';
 import type { PeopleListEntry } from '../hooks/usePeopleListViewModel';
@@ -52,6 +53,7 @@ export function PeopleListView({
   onRetry,
   onPersonPress,
 }: PeopleListViewProps) {
+  const { copyTone } = useCopyTone();
   const hasFilters = Boolean(query.trim()) || includeArchived;
   const archivedOnlyHidden = !hasFilters && people.length === 0 && hasArchivedPeople;
   const showHero = !isSearching && !query.trim();
@@ -73,7 +75,7 @@ export function PeopleListView({
         return (
           <ListSectionHeader
             title="People"
-            subtitle={AppConfig.strings.common.personCount(item.count)}
+            subtitle={getCopyCatalog(copyTone).ui.common.personCount(item.count)}
             style={[metricListSectionHeaderStyles.container, metricListSectionHeaderStyles.first]}
           />
         );
@@ -86,7 +88,7 @@ export function PeopleListView({
         />
       );
     },
-    [defaultCurrencyCode, onPersonPress],
+    [defaultCurrencyCode, onPersonPress, copyTone],
   );
 
   const listHeader = showHero ? (

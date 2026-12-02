@@ -5,6 +5,7 @@ import { AppButton, AppIcon, AppText, Icon } from '@/src/components/core';
 import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
 import { AppConfig, Spacing, Shape, Size } from '@/src/constants';
 import { MAX_BULK_JOURNAL_ROWS } from '@/src/constants/ledger-constants';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useTheme } from '@/src/hooks/use-theme';
 import type { BulkJournalRow, BulkJournalRowActions } from '../types/bulkJournal';
 import { BulkEntryRow } from './BulkEntryRow';
@@ -53,6 +54,7 @@ export const BulkEntryGrid = React.memo(
     onCreatePersonRequest,
     isAtMaxRows,
   }: BulkEntryGridProps) => {
+    useCopyTone();
     const { theme } = useTheme();
     const isInteractingWithSuggestionsRef = useRef(false);
     const listRef = useRef<FlashListRef<BulkJournalRow>>(null);

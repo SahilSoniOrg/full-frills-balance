@@ -3,8 +3,17 @@ import { AccountCard } from '../AccountCard';
 import { AccountCardViewModel } from '../../utils/transformAccounts';
 import { AccountType } from '@/src/types/enums';
 import { AccountId } from '@/src/types/ids';
-import { fireEvent, render } from '@/src/testing/render';
-import { AppConfig, Opacity, Shape, Spacing, Typography } from '@/src/constants';
+import { act, fireEvent, render } from '@/src/testing/render';
+import {
+  AppConfig,
+  CopyToneIds,
+  DEFAULT_COPY_TONE_ID,
+  Opacity,
+  Shape,
+  Spacing,
+  Typography,
+  setActiveCopyTone,
+} from '@/src/constants';
 import { preferences } from '@/src/services/preferences';
 import { formatRelativeReconciledDate } from '@/src/utils/dateFormatting';
 import type { ComponentProps } from 'react';
@@ -54,7 +63,11 @@ function renderCard({
 
 describe('AccountCard', () => {
   beforeEach(() => preferences.privacy.setIsPrivacyMode(false));
-  afterEach(() => preferences.privacy.setIsPrivacyMode(false));
+  afterEach(() => {
+    preferences.privacy.setIsPrivacyMode(false);
+    setActiveCopyTone(DEFAULT_COPY_TONE_ID);
+    preferences.update({ copyTone: DEFAULT_COPY_TONE_ID });
+  });
 
   it('renders account title and formatted balance', () => {
     expect(renderCard().getByText('Checking Account')).toBeTruthy();
@@ -232,8 +245,24 @@ describe('AccountCard', () => {
     expect(card.props.accessibilityLabel).toContain('level 3');
     expect(card.props.accessibilityLabel).toContain('balance $1,500.00');
     expect(card.props.accessibilityLabel).toContain(
-      `Reconciled ${formatRelativeReconciledDate(reconciledAt, preferences.hourCycle.resolved)}`,
+      `${AppConfig.strings.accounts.reconciliation.verifiedThroughLabel} ${formatRelativeReconciledDate(reconciledAt, preferences.hourCycle.resolved)}`,
     );
+  });
+
+  it('updates its memoized accessibility reconciliation label when copy tone changes', () => {
+    const reconciledAt = new Date(2026, 8, 30, 13, 48);
+    const screen = renderCard({ account: { ...mockAccount, reconciledAt } });
+    expect(
+      screen.getByRole('button', { name: /Checking Account/ }).props.accessibilityLabel,
+    ).toContain('Checked through');
+
+    act(() => {
+      setActiveCopyTone(CopyToneIds.CLASSIC);
+      preferences.update({ copyTone: CopyToneIds.CLASSIC });
+    });
+    expect(
+      screen.getByRole('button', { name: /Checking Account/ }).props.accessibilityLabel,
+    ).toContain('Reconciled through');
   });
 
   it('masks the accessible balance when privacy mode is enabled', () => {

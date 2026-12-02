@@ -6,6 +6,7 @@ import { SectionLabel } from '@/src/components/shared/SectionLabel';
 import { Size, Spacing } from '@/src/constants/design-tokens';
 import { getReadableColor } from '@/src/design-system/colorMath';
 import { useTheme } from '@/src/hooks/use-theme';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { RecurrenceEngine } from '@/src/services/forward-finance/recurrence/RecurrenceEngine';
 import type { RecurrenceInterval } from '@/src/services/forward-finance/recurrence/types';
 import {
@@ -30,26 +31,6 @@ export interface ScheduleSheetProps {
   intervalTestIDPrefix?: string;
 }
 
-const INTERVAL_TAB_LABELS: Record<IntervalType, string> = {
-  DAILY: copy.day,
-  WEEKLY: copy.week,
-  MONTHLY: copy.month,
-  YEARLY: copy.year,
-};
-
-const INTERVAL_UNIT_LABELS: Record<IntervalType, string> = {
-  DAILY: copy.dayUnit,
-  WEEKLY: copy.weekUnit,
-  MONTHLY: copy.monthUnit,
-  YEARLY: copy.yearUnit,
-};
-
-const tabs: { id: RecurrenceInterval; label: string }[] = INTERVAL_TYPES.map(id => ({
-  id,
-  label: INTERVAL_TAB_LABELS[id],
-}));
-const months = copy.monthShortNames;
-const weekdays = copy.weekdayShortNames;
 const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const anchorTimestamp = (startDate: number) =>
   RecurrenceEngine.computeFirstOccurrence(startDate, { intervalType: 'DAILY', intervalN: 1 });
@@ -83,6 +64,7 @@ export function ScheduleSheet({
   onClose,
   intervalTestIDPrefix,
 }: ScheduleSheetProps) {
+  useCopyTone();
   const [draft, setDraft] = useState(value);
   const [previousProps, setPreviousProps] = useState({ visible, value });
   if (visible && (!previousProps.visible || !sameSchedule(previousProps.value, value))) {
@@ -92,6 +74,24 @@ export function ScheduleSheet({
     setPreviousProps({ visible, value });
   }
   const { theme } = useTheme();
+  const intervalTabLabels: Record<IntervalType, string> = {
+    DAILY: copy.day,
+    WEEKLY: copy.week,
+    MONTHLY: copy.month,
+    YEARLY: copy.year,
+  };
+  const intervalUnitLabels: Record<IntervalType, string> = {
+    DAILY: copy.dayUnit,
+    WEEKLY: copy.weekUnit,
+    MONTHLY: copy.monthUnit,
+    YEARLY: copy.yearUnit,
+  };
+  const tabs: { id: RecurrenceInterval; label: string }[] = INTERVAL_TYPES.map(id => ({
+    id,
+    label: intervalTabLabels[id],
+  }));
+  const months = copy.monthShortNames;
+  const weekdays = copy.weekdayShortNames;
   // Tokens are readable in Deep Space; the guard keeps other themes' accents legible.
   const accent = getReadableColor(theme.primary, theme.surfaceSecondary);
   const update = (patch: Partial<ScheduleValue>) => setDraft(current => ({ ...current, ...patch }));
@@ -252,7 +252,7 @@ export function ScheduleSheet({
               <AppIcon name={Icon.Add} size={22} color={theme.textSecondary} />
             </PressScaleTouchable>
             <AppText variant="bodySmall" color="secondary">
-              {INTERVAL_UNIT_LABELS[draftPolicy.type]}
+              {intervalUnitLabels[draftPolicy.type]}
             </AppText>
           </View>
         </View>

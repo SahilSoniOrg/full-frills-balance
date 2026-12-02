@@ -22,7 +22,8 @@ export const plannedPaymentFormStrings = {
   ends: 'Ends',
   never: 'Never',
   recordAutomatically: 'Record automatically',
-  automaticDescription: 'Adds the entry on each date',
+  automaticDescription:
+    'Posts due entries when the app starts, after you create or change a schedule, or when you resume a paused schedule. This only updates your records.',
   note: 'Note',
   addNote: 'Add',
   notePlaceholder: 'Add a note (optional)',

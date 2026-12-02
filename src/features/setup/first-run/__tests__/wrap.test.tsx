@@ -144,6 +144,7 @@ describe('ClarityScene progressive explanation', () => {
     },
     projection: {
       safeToSpend: 0,
+      shortfall: 0,
       windowDays: 30,
       chart: [],
       liquidNow: 0,
@@ -168,6 +169,21 @@ describe('ClarityScene progressive explanation', () => {
     expect(screen.getByText(copy.clarityUnknown)).toBeTruthy();
     expect(screen.queryByTestId('onboarding-clarity-sts')).toBeNull();
     expect(screen.queryByTestId('onboarding-clarity-formula')).toBeNull();
+  });
+
+  it('shows the projected shortfall alongside a zero Safe to Spend amount', () => {
+    render(
+      <ClarityScene
+        {...emptyResult}
+        hasUsableEstimate
+        projection={{ ...emptyResult.projection, shortfall: 25 }}
+      />,
+    );
+
+    expect(screen.getByText(copy.safeToSpend)).toBeTruthy();
+    expect(screen.getByTestId('onboarding-clarity-sts')).toHaveTextContent(/^0$/);
+    expect(screen.getByText('Projected cash shortfall')).toBeTruthy();
+    expect(screen.getByText('25')).toBeTruthy();
   });
 
   it('shows preserved metadata without inventing a balance or an estimate', () => {
@@ -225,6 +241,7 @@ describe('ClarityScene progressive explanation', () => {
         }}
         projection={{
           safeToSpend: 100,
+          shortfall: 0,
           windowDays: 30,
           chart: [],
           liquidNow: 100,

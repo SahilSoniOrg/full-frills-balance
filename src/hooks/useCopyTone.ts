@@ -1,11 +1,6 @@
 import { AppConfig } from '@/src/constants/app-config';
-import {
-  DEFAULT_COPY_TONE_ID,
-  setActiveCopyTone,
-  type CopyToneId,
-} from '@/src/constants/copy/copyTone';
+import { DEFAULT_COPY_TONE_ID, type CopyToneId } from '@/src/constants/copy/copyTone';
 import { usePreference } from '@/src/hooks/usePreference';
-import { useCallback } from 'react';
 
 export type CopyToneState = {
   copyTone: CopyToneId;
@@ -20,15 +15,7 @@ export function useCopyTone(): CopyToneState {
   const { value: storedCopyTone, setValue: setStoredCopyTone } = usePreference('copyTone');
   const copyTone = storedCopyTone ?? DEFAULT_COPY_TONE_ID;
 
-  const setCopyTone = useCallback(
-    (nextTone: CopyToneId) => {
-      setActiveCopyTone(nextTone);
-      setStoredCopyTone(nextTone);
-    },
-    [setStoredCopyTone],
-  );
-
-  return { copyTone, setCopyTone };
+  return { copyTone, setCopyTone: setStoredCopyTone };
 }
 
 /** Reactive shorthand that subscribes to Wording changes and returns the active UI strings. */

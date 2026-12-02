@@ -1,4 +1,6 @@
 import { act, fireEvent, render } from '@/src/testing/render';
+import { CopyToneIds, DEFAULT_COPY_TONE_ID, setActiveCopyTone } from '@/src/constants';
+import { preferences } from '@/src/services/preferences';
 import { useSharedValue } from 'react-native-reanimated';
 import { useTheme } from '@/src/hooks/use-theme';
 import { asAccountId } from '@/src/types/ids';
@@ -12,10 +14,12 @@ function Fixture({
   onFinish,
   onCancel,
   onMoveDown,
+  isSectionStart = false,
 }: {
   onFinish: () => void;
   onCancel: () => void;
   onMoveDown?: () => void;
+  isSectionStart?: boolean;
 }) {
   const { theme } = useTheme();
   const dragMotion = {
@@ -31,7 +35,14 @@ function Fixture({
         accountType: AccountType.ASSET,
         currencyCode: 'INR',
       }}
-      row={{ accountId: asAccountId('first'), depth: 0, childCount: 0, isExpanded: false }}
+      row={{
+        accountId: asAccountId('first'),
+        accountType: AccountType.ASSET,
+        depth: 0,
+        childCount: 0,
+        isExpanded: false,
+        isSectionStart,
+      }}
       isOrganizing
       isPending={false}
       isActive={false}
@@ -58,6 +69,11 @@ beforeEach(() => {
   panGestures.length = 0;
 });
 
+afterEach(() => {
+  setActiveCopyTone(DEFAULT_COPY_TONE_ID);
+  preferences.update({ copyTone: DEFAULT_COPY_TONE_ID });
+});
+
 it('does not finish a cancelled active drag or cancel a drag that never started', () => {
   const onFinish = jest.fn();
   const onCancel = jest.fn();
@@ -82,4 +98,21 @@ it('exposes ordering buttons and disables a move past the first sibling', () => 
   expect(screen.getByRole('button', { name: 'Move First up' })).toBeDisabled();
   fireEvent.press(screen.getByRole('button', { name: 'Move First down' }));
   expect(onMoveDown).toHaveBeenCalledTimes(1);
+});
+
+it('renders section headers using the active copy tone', () => {
+  const screen = render(<Fixture onFinish={jest.fn()} onCancel={jest.fn()} isSectionStart />);
+  expect(screen.getByText('Money you have')).toBeTruthy();
+
+  act(() => {
+    setActiveCopyTone(CopyToneIds.MINIMAL);
+    preferences.update({ copyTone: CopyToneIds.MINIMAL });
+  });
+  expect(screen.getByText('Have')).toBeTruthy();
+
+  act(() => {
+    setActiveCopyTone(CopyToneIds.CLASSIC);
+    preferences.update({ copyTone: CopyToneIds.CLASSIC });
+  });
+  expect(screen.getByText('Assets')).toBeTruthy();
 });

@@ -4,6 +4,7 @@ import { AppConfig } from '@/src/constants';
 import { BorderWidth, Opacity, Shape, Size, Spacing } from '@/src/constants/design-tokens';
 import { JOURNAL_ENTRY_MODE_OPTIONS } from '@/src/features/journal/entry/journalEntryMode';
 import type { JournalEntryScreenMode } from '@/src/features/journal/entry/journalEntryPresentation';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useTheme } from '@/src/hooks/use-theme';
 import { SelectionCheckmark } from '@/src/components/shared/SelectionIndicator';
 import React from 'react';
@@ -28,6 +29,7 @@ export const JournalEntryModePickerModal = React.memo(function JournalEntryModeP
   onHelpMode,
   onClose,
 }: JournalEntryModePickerModalProps) {
+  useCopyTone();
   const { theme } = useTheme();
 
   return (

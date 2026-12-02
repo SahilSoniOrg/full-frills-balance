@@ -11,7 +11,7 @@ describe('Reports V2 read window', () => {
     expect(resolveEffectiveReportPeriod(period, Date.UTC(2020, 0, 1))).toEqual(period);
   });
 
-  it('moves all-time start to the first posted journal instead of Unix epoch', () => {
+  it('moves all-time start to the first fact date', () => {
     expect(
       resolveEffectiveReportPeriod(
         { startDate: 0, endDate: period.endDate, timeZone: 'UTC' },

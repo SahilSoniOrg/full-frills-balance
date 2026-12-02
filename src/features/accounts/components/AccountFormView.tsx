@@ -25,6 +25,7 @@ import {
 import { resolveCurrencySymbol } from '@/src/components/shared/currencyPickerOptions';
 import type { AccountFormViewModel } from '@/src/features/accounts/hooks/useAccountFormViewModel';
 import { useTheme } from '@/src/hooks/use-theme';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { EMPTY_ACCOUNT_ID } from '@/src/types/ids';
 import { resolveAccountAppearance } from '@/src/design-system/accountPresentation';
 import { getReadableColor, withOpacity } from '@/src/design-system/colorMath';
@@ -38,6 +39,8 @@ import { shouldShowAccountMatchersSection } from '../helpers/accountMatcherSecti
 
 export function AccountFormView(vm: AccountFormViewModel & { chrome: ScreenNavChrome }) {
   const { theme } = useTheme();
+  const { copyTone } = useCopyTone();
+  const typeDescription = getAccountTypeDescription(vm.accountType, copyTone);
   const entity = vm.isCategory ? 'category' : 'account';
   const accountId = vm.accountId;
   const { accentColor, categoryColor } = resolveAccountAppearance(
@@ -136,7 +139,7 @@ export function AccountFormView(vm: AccountFormViewModel & { chrome: ScreenNavCh
             accessibilityRole="button"
             accessibilityState={{ disabled: vm.isParent }}
             accessibilityLabel={`${copy.type}: ${copy.typeNames[vm.accountType]}`}
-            accessibilityHint={getAccountTypeDescription(vm.accountType)}
+            accessibilityHint={typeDescription}
             testID={`${entity}-type`}
           >
             <View
@@ -200,7 +203,7 @@ export function AccountFormView(vm: AccountFormViewModel & { chrome: ScreenNavCh
           </PressScaleTouchable>
         </View>
         <AppText variant="caption" color="secondary" style={styles.selectorDescription}>
-          {getAccountTypeDescription(vm.accountType)}
+          {typeDescription}
         </AppText>
       </AppCard>
       <View style={styles.balanceSection}>

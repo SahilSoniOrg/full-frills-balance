@@ -167,6 +167,7 @@ export const FRIENDLY_UI_CORE = {
     exportScopeAll: 'All spaces',
     exportScopeSelected: 'Choose spaces',
     exportScopeSelectedCount: (count: number) => `${count} space${count === 1 ? '' : 's'} selected`,
+    exportScopeAllCount: (count: number) => `${count} space${count === 1 ? '' : 's'}`,
   },
   dashboard: {
     emptyTitle: 'A fresh start',
@@ -181,13 +182,13 @@ export const FRIENDLY_UI_CORE = {
     noDismissedNotifications: 'No dismissed notifications.',
     restore: 'Restore',
     manageDismissed: 'Manage',
-    assets: 'Cash in Hand & Bank',
+    assets: 'Cash accounts',
     debts: 'Upcoming Bills & Cards',
     budgets: 'Money Set Aside',
     bills: 'Bills',
-    shortfall: 'Short for bills',
+    shortfall: 'Below zero',
     shortfallUnit: 'short',
-    shortfallSubtitle: 'Bills due before payday exceed your current cash.',
+    shortfallSubtitle: 'The forecast reaches a negative balance.',
     neededForObligations: 'Set aside',
     afterObligations: 'Available to spend',
     afterCommitmentsForDays: (days: number) => `After commitments over ${days} days`,
@@ -206,22 +207,22 @@ export const FRIENDLY_UI_CORE = {
       },
     },
     noDataForBreakdown:
-      'Bills before payday exceed your current cash, so there is no extra cushion right now. Tap info to see how bills are counted.',
+      'The forecast falls below zero, so no amount is available. Tap info to see what is included.',
     safeToSpendExplanation: {
       title: 'How Safe to Spend Works',
       intro:
-        'Safe to Spend is the lower of your cash today and the lowest available balance in the forecast. If that low point is below zero, it shows as Short for bills. Income only helps from the day it arrives.',
+        'Safe to Spend is the lower of your cash today and the lowest projected balance over the forecast. It is zero if the forecast falls below zero. Income counts from its expected date.',
       unlocks:
         'Money needed for upcoming bills is accounted for in the estimate, even if your bank balance looks high.',
       formulaTitle: 'Forecast inputs',
       formulaItems: [
-        'Cash you have: money in your everyday checking and wallet.',
+        'Cash accounts: balances in cash, wallet, checking, savings, money market, and emergency-fund accounts.',
         (days: number) =>
           `Money coming in: expected paychecks and deposits in the next ${days} days.`,
         (days: number) =>
           `Money set aside: bills, rent, subscriptions, and budgets over the next ${days} days.`,
         'Card balances: money owed soon that is already included in money set aside.',
-        'Safe to Spend: the lower of cash today and the lowest forecast balance, or zero if that balance is negative.',
+        'Safe to Spend: the lower of cash today and the lowest projected balance, with a floor of zero.',
       ],
       bucketTitle: 'Forecast inputs (dated, not a simple sum)',
       exampleTitle: 'Current Picture',
@@ -238,7 +239,8 @@ export const FRIENDLY_UI_CORE = {
     },
     legendDetails: {
       safeTitle: 'Safe to Spend',
-      safeDesc: (days: number) => `What you can comfortably spend over the next ${days} days.`,
+      safeDesc: (days: number) =>
+        `The lower of cash today and the lowest projected balance over ${days} days, with a floor of zero.`,
       committedTitle: 'Money Set Aside',
       committedDesc: (days: number) =>
         `Money counted for bills, upcoming payments, and category budgets in the next ${days} days.`,
@@ -260,7 +262,7 @@ export const FRIENDLY_UI_CORE = {
       debtsPrefix: 'Upcoming:',
       inflowPrefix: 'Incoming:',
       financiallySecure: 'Available',
-      assetsBucket: 'Cash in Hand & Bank',
+      assetsBucket: 'Cash accounts',
       debtsBucket: 'Upcoming Bills & Cards',
       debtsHint: 'Balances you still owe and have not matched to a repayment plan.',
       debtsCallout: 'The amount due is already included in money set aside.',
@@ -428,7 +430,7 @@ export const FRIENDLY_UI_CORE = {
       },
       expert: {
         label: 'Advanced',
-        subtitle: 'One custom transaction with several money out and money in lines',
+        subtitle: 'One custom transaction with multiple From and To lines',
         bestFor: 'Best for fees, payroll, adjustments, or split funding',
       },
       batch: {
@@ -638,8 +640,29 @@ export const MINIMAL_UI_CORE: CopyOverrides<UiCore> = {
     emptySubtitle: 'Add a transaction to see your balance.',
     triggeringTransactionsTitle: 'Source activity',
     noDismissedNotifications: 'No dismissed notifications.',
-    shortfall: 'Short for bills',
-    shortfallSubtitle: 'Bills before payday exceed current cash.',
+    shortfall: 'Below zero',
+    shortfallSubtitle: 'The forecast reaches a negative balance.',
+    noDataForBreakdown:
+      'The forecast falls below zero, so no amount is available. Tap info for details.',
+    safeToSpendExplanation: {
+      ...FRIENDLY_UI_CORE.dashboard.safeToSpendExplanation,
+      intro:
+        'Safe to Spend is the lower of cash today and the lowest projected balance over the forecast. It is zero if the forecast falls below zero. Income counts from its expected date.',
+      formulaItems: [
+        'Cash: cash, wallet, checking, savings, money market, and emergency-fund accounts.',
+        ...FRIENDLY_UI_CORE.dashboard.safeToSpendExplanation.formulaItems.slice(1, 4),
+        'Safe to Spend: the lower of cash today and the lowest projected balance, with a floor of zero.',
+      ],
+    },
+    legendDetails: {
+      ...FRIENDLY_UI_CORE.dashboard.legendDetails,
+      safeDesc: (days: number) =>
+        `Lower of cash today and the lowest projected balance over ${days} days; zero if negative.`,
+    },
+    safeToSpendUi: {
+      ...FRIENDLY_UI_CORE.dashboard.safeToSpendUi,
+      assetsBucket: 'Cash',
+    },
     insightDetails: { ...FRIENDLY_UI_CORE.dashboard.insightDetails, title: 'Details' },
   },
   journal: {

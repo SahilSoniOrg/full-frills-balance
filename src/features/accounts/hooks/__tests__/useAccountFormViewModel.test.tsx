@@ -8,6 +8,12 @@ import { act, renderHook } from '@testing-library/react-native';
 import { AccountSubtype, AccountType } from '@/src/types/enums';
 import { Icon } from '@/src/types/domainIcons';
 import { AppConfig } from '@/src/constants/app-config';
+import {
+  CopyToneIds,
+  DEFAULT_COPY_TONE_ID,
+  setActiveCopyTone,
+} from '@/src/constants/copy/copyTone';
+import { preferences } from '@/src/services/preferences';
 import { asAccountId } from '@/src/types/ids';
 import { useAccountFormViewModel } from '../useAccountFormViewModel';
 import {
@@ -21,7 +27,11 @@ const mockOpenAppearancePicker = openAppearancePicker as jest.MockedFunction<
 >;
 
 beforeEach(() => resetAccountFormViewModelTestState());
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  setActiveCopyTone(DEFAULT_COPY_TONE_ID);
+  preferences.update({ copyTone: DEFAULT_COPY_TONE_ID });
+  jest.restoreAllMocks();
+});
 
 describe('account kind view model with the real draft reducer', () => {
   it('suggests without switching, then accepts atomically and retains the draft', () => {
@@ -504,4 +514,33 @@ it('keeps a parent account kind locked while retaining appearance customization'
   expect(screen.getByTestId('account-type')).toBeDisabled();
   expect(screen.getByTestId('account-subtype')).toBeDisabled();
   expect(screen.getByTestId('account-appearance')).toBeTruthy();
+});
+
+it('updates memoized form strings and AccountTypeSheet options when copy tone changes', () => {
+  const screen = render(<AccountFormHarness />);
+  fireEvent.press(screen.getByTestId('account-type'));
+  expect(screen.getByTestId('account-type-asset')).toHaveTextContent(/Money you have/);
+  expect(screen.getByTestId('account-type-equity')).toHaveTextContent(/Starting & adjustments/);
+
+  act(() => {
+    setActiveCopyTone(CopyToneIds.CLASSIC);
+    preferences.update({ copyTone: CopyToneIds.CLASSIC });
+  });
+  expect(screen.getByTestId('account-type-asset')).toHaveTextContent(/Asset/);
+  expect(screen.getByTestId('account-type-liability')).toHaveTextContent(/Liability/);
+});
+
+it('updates the selected account type description when wording changes', () => {
+  mockAccountFormVmState.mockParams = { type: 'equity', subtype: 'OPENING_BALANCE' };
+  const screen = render(<AccountFormHarness />);
+  expect(screen.getByTestId('account-type')).toHaveProp(
+    'accessibilityHint',
+    'Starting & adjustments',
+  );
+
+  act(() => preferences.update({ copyTone: CopyToneIds.CLASSIC }));
+  expect(screen.getByTestId('account-type')).toHaveProp(
+    'accessibilityHint',
+    'Starting balances and adjustments',
+  );
 });

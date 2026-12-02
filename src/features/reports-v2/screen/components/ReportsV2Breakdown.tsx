@@ -51,7 +51,11 @@ export function ReportsV2Breakdown({
   if (!section.rows?.length)
     return (
       <EmptyStateView
-        title="No activity in this period"
+        title={
+          section.id === 'forecast'
+            ? 'No scheduled activity in this period'
+            : 'No activity in this period'
+        }
         subtitle="Try a wider range or include planned activity."
         style={styles.empty}
       />

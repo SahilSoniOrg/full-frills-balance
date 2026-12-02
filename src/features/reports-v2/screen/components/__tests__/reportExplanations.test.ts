@@ -48,9 +48,9 @@ describe('reports v2 explanations', () => {
 
   it('explains budget utilization and unavailable zero-budget values', () => {
     const copy = explanationForBudgetUtilization();
-    expect(copy.meaning).toContain('actual net spending divided by the budget amount');
-    expect(copy.interpretation).toContain('Planned spending is excluded');
-    expect(copy.interpretation).toContain('unavailable when the accrued budget is zero');
+    expect(copy.meaning).toContain('actual spending after refunds as a percentage of the budget');
+    expect(copy.interpretation).toContain('Only actual spending counts');
+    expect(copy.interpretation).toContain('A zero budget has no percentage');
   });
 
   it('labels forecasts as projections and net worth history as reconstructed', () => {
@@ -59,8 +59,8 @@ describe('reports v2 explanations', () => {
       kind: 'LINE',
       series: [],
     });
-    expect(forecast?.interpretation).toContain('projection, not a balance snapshot');
-    expect(history?.interpretation).toContain('reconstructed history');
+    expect(forecast?.meaning).toContain('estimate');
+    expect(history?.meaning).toContain('through the end of its time interval');
   });
 
   it('carries selected scope and data-quality notes into the explanation', () => {
@@ -78,8 +78,8 @@ describe('reports v2 explanations', () => {
       expect.arrayContaining([
         { label: 'Period', value: 'This month' },
         { label: 'Accounts', value: '2 accounts' },
-        { label: 'Activity basis', value: 'Actual + planned' },
-        { label: 'Balance or forecast basis', value: 'Actual balance snapshots' },
+        { label: 'Selected activity setting', value: 'Actual + planned' },
+        { label: 'Calculation details', value: 'Actual balance snapshots' },
       ]),
     );
     expect(
@@ -90,10 +90,6 @@ describe('reports v2 explanations', () => {
           message: 'rate missing',
         },
       ]),
-    ).toEqual(
-      expect.arrayContaining([
-        expect.stringContaining('entries without an available historical rate are omitted'),
-      ]),
-    );
+    ).toEqual(expect.arrayContaining([expect.stringContaining('skips amounts it cannot convert')]));
   });
 });

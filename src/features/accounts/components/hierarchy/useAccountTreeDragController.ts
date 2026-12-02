@@ -203,7 +203,7 @@ export function useAccountTreeDragController({
       const sourceGeometry = getAccountTreeRowGeometry(rows, accountId, rowHeights);
       if (!sourceGeometry) return;
       const sourceRow = rows.find(row => row.accountId === accountId);
-      const sourceHeaderHeight = sourceRow?.sectionLabel ? ACCOUNT_TREE_SECTION_HEADER_HEIGHT : 0;
+      const sourceHeaderHeight = sourceRow?.isSectionStart ? ACCOUNT_TREE_SECTION_HEADER_HEIGHT : 0;
       const sourceAccountHeight = Math.max(
         ACCOUNT_TREE_ROW_MIN_HEIGHT,
         sourceGeometry.height - sourceHeaderHeight,

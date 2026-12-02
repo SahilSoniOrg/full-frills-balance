@@ -1,23 +1,25 @@
 import { DetailHeaderMenuActions } from '@/src/components/shared/DetailHeaderMenuActions';
 import { buildDetailNavChrome } from '@/src/components/layout/buildDetailNavChrome';
 import type { ScreenNavChrome } from '@/src/components/layout/screenChrome';
-import { AppConfig } from '@/src/constants';
+import { getCopyCatalog } from '@/src/constants/copy/copyRegistry';
 import { withPrivacyScope } from '@/src/contexts/PrivacyScope';
 import { BudgetDetailView } from '@/src/features/budget/components/BudgetDetailView';
 import { useBudgetDetailViewModel } from '@/src/features/budget/hooks/useBudgetDetailViewModel';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { useMemo } from 'react';
 
 function BudgetDetailScreenInner() {
+  const { copyTone } = useCopyTone();
   const vm = useBudgetDetailViewModel();
-  const strings = AppConfig.strings.commitmentsRedesign;
+  const { commitmentsRedesign: strings, budget: budgetCopy } = getCopyCatalog(copyTone).ui;
   const chrome = useMemo<ScreenNavChrome>(() => {
     const phase = vm.isLoading ? 'loading' : vm.isMissing ? 'missing' : 'ready';
     return {
       ...buildDetailNavChrome({
         phase,
-        readyTitle: vm.budget?.name ?? AppConfig.strings.budget.details.screenTitle,
-        loadingTitle: AppConfig.strings.budget.details.screenTitle,
+        readyTitle: vm.budget?.name ?? budgetCopy.details.screenTitle,
+        loadingTitle: budgetCopy.details.screenTitle,
         onBack: AppNavigation.back,
         headerActions: (
           <DetailHeaderMenuActions
@@ -49,6 +51,7 @@ function BudgetDetailScreenInner() {
     vm.onAddExpense,
     vm.selectionChrome,
     strings,
+    budgetCopy,
   ]);
   return <BudgetDetailView {...vm} chrome={chrome} />;
 }

@@ -1,5 +1,5 @@
 import { useAccounts, type CreateAccountIntent } from '@/src/components/account-selection';
-import { AppConfig } from '@/src/constants';
+import { AppConfig, getCopyCatalog } from '@/src/constants';
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import type { AccountFields, PlainInboxRecord } from '@/src/types/plainDtos';
@@ -18,7 +18,6 @@ import type { AutopilotAppliedAccount } from '@/src/features/journal/entry/compo
 import {
   JournalEntryScreenMode,
   parseTransactionIntentSeed,
-  resolveJournalEntryHeaderTitle,
 } from '@/src/features/journal/entry/journalEntryPresentation';
 import { useJournalEntryModeState } from '@/src/features/journal/entry/hooks/useJournalEntryModeState';
 import { usePeopleTransferSeed } from '@/src/features/journal/entry/hooks/usePeopleTransferSeed';
@@ -46,6 +45,7 @@ import type { PersonPickerGroup } from '@/src/components/account-selection/perso
 import type { SplitParticipant } from '@/src/features/journal/entry/components/SplitPeopleParticipantsBar';
 import type { OpenItemId, PersonId } from '@/src/types/ids';
 import { useObservable } from '@/src/hooks/useObservable';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useLocalSearchParams } from 'expo-router';
 import { showErrorAlert } from '@/src/services/feedback/alerts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -118,6 +118,7 @@ export interface JournalEntryShell {
 }
 
 export function useJournalEntryShell(): JournalEntryShell {
+  const { copyTone } = useCopyTone();
   const params = useLocalSearchParams();
   const seed = parseTransactionIntentSeed(params);
   const { defaultCurrencyCode: workplaceCurrency } = useWorkplace();
@@ -452,10 +453,8 @@ export function useJournalEntryShell(): JournalEntryShell {
     [editor, accounts, activeMode],
   );
 
-  const headerTitle = useMemo(
-    () => resolveJournalEntryHeaderTitle({ isEdit: editor.isEdit, isCopy: editor.isCopy }),
-    [editor.isCopy, editor.isEdit],
-  );
+  const { headers, banners } = getCopyCatalog(copyTone).ui.transactionFlow;
+  const headerTitle = editor.isEdit ? headers.edit : editor.isCopy ? headers.copy : headers.new;
 
   return {
     editor,
@@ -480,9 +479,7 @@ export function useJournalEntryShell(): JournalEntryShell {
     loadState: editor.loadState,
     headerTitle,
     showEditBanner: editor.isEdit || editor.isCopy,
-    editBannerText: editor.isCopy
-      ? AppConfig.strings.transactionFlow.banners.copying
-      : AppConfig.strings.transactionFlow.banners.editing,
+    editBannerText: editor.isCopy ? banners.copying : banners.editing,
     showAccountPicker,
     onCloseAccountPicker,
     onAccountPickerDismiss,

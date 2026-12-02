@@ -1,5 +1,6 @@
 import { ACCOUNT_COLOR_PALETTE } from '@/src/constants/account-constants';
-import { accountFormStrings as copy } from '@/src/constants/copy/domains/accountFormStrings';
+import { getCopyCatalog } from '@/src/constants/copy/copyRegistry';
+import type { CopyToneId } from '@/src/constants/copy/copyTone';
 import { Icon, type IconName } from '@/src/types/domainIcons';
 import { AccountSubtype, AccountType } from '@/src/types/enums';
 import {
@@ -23,64 +24,69 @@ export interface AccountKind extends SuggestedAccountKind {
   tone: 'asset' | 'liability' | 'income' | 'expense' | 'neutral';
 }
 
-export const ACCOUNT_KINDS: readonly AccountKind[] = [
-  {
-    key: 'cash',
-    type: AccountType.ASSET,
-    subtype: AccountSubtype.CASH,
-    label: copy.kinds.cash,
-    icon: Icon.Transaction,
-    caption: copy.assetCaption,
-    tone: 'asset',
-  },
-  {
-    key: 'wallet',
-    type: AccountType.ASSET,
-    subtype: AccountSubtype.WALLET,
-    label: copy.kinds.wallet,
-    icon: Icon.Wallet,
-    caption: copy.assetCaption,
-    tone: 'asset',
-  },
-  {
-    key: 'bank',
-    type: AccountType.ASSET,
-    subtype: AccountSubtype.BANK_CHECKING,
-    label: copy.kinds.bank,
-    icon: Icon.Bank,
-    caption: copy.assetCaption,
-    tone: 'asset',
-  },
-  {
-    key: 'savings',
-    type: AccountType.ASSET,
-    subtype: AccountSubtype.BANK_SAVINGS,
-    label: copy.kinds.savings,
-    icon: Icon.Safe,
-    caption: copy.assetCaption,
-    tone: 'asset',
-  },
-  {
-    key: 'credit_card',
-    type: AccountType.LIABILITY,
-    subtype: AccountSubtype.CREDIT_CARD,
-    label: copy.kinds.creditCard,
-    icon: Icon.CreditCard,
-    caption: copy.liabilityCaption,
-    tone: 'liability',
-  },
-  {
-    key: 'loan',
-    type: AccountType.LIABILITY,
-    subtype: AccountSubtype.LOAN,
-    label: copy.kinds.loan,
-    icon: Icon.Bank,
-    caption: copy.liabilityCaption,
-    tone: 'liability',
-  },
-];
+export function getAccountKinds(copyTone?: CopyToneId): readonly AccountKind[] {
+  const copy = getCopyCatalog(copyTone).accountForm;
+  return [
+    {
+      key: 'cash',
+      type: AccountType.ASSET,
+      subtype: AccountSubtype.CASH,
+      label: copy.kinds.cash,
+      icon: Icon.Transaction,
+      caption: copy.assetCaption,
+      tone: 'asset',
+    },
+    {
+      key: 'wallet',
+      type: AccountType.ASSET,
+      subtype: AccountSubtype.WALLET,
+      label: copy.kinds.wallet,
+      icon: Icon.Wallet,
+      caption: copy.assetCaption,
+      tone: 'asset',
+    },
+    {
+      key: 'bank',
+      type: AccountType.ASSET,
+      subtype: AccountSubtype.BANK_CHECKING,
+      label: copy.kinds.bank,
+      icon: Icon.Bank,
+      caption: copy.assetCaption,
+      tone: 'asset',
+    },
+    {
+      key: 'savings',
+      type: AccountType.ASSET,
+      subtype: AccountSubtype.BANK_SAVINGS,
+      label: copy.kinds.savings,
+      icon: Icon.Safe,
+      caption: copy.assetCaption,
+      tone: 'asset',
+    },
+    {
+      key: 'credit_card',
+      type: AccountType.LIABILITY,
+      subtype: AccountSubtype.CREDIT_CARD,
+      label: copy.kinds.creditCard,
+      icon: Icon.CreditCard,
+      caption: copy.liabilityCaption,
+      tone: 'liability',
+    },
+    {
+      key: 'loan',
+      type: AccountType.LIABILITY,
+      subtype: AccountSubtype.LOAN,
+      label: copy.kinds.loan,
+      icon: Icon.Bank,
+      caption: copy.liabilityCaption,
+      tone: 'liability',
+    },
+  ];
+}
 
-export const DEFAULT_ACCOUNT_KIND = ACCOUNT_KINDS[2];
+export function getDefaultAccountKind(copyTone?: CopyToneId): AccountKind {
+  return getAccountKinds(copyTone)[2];
+}
 const ACCOUNT_SUBTYPE_PAIRS = Object.entries(ACCOUNT_SUBTYPES_BY_TYPE).flatMap(([type, subtypes]) =>
   subtypes.map(subtype => `${type}:${subtype}`),
 );
@@ -103,20 +109,20 @@ const CATEGORY_ICONS: Partial<Record<AccountSubtype, IconName>> = {
   [AccountSubtype.TRANSFER]: Icon.SwapHorizontal,
 };
 
-export const CATEGORY_KINDS: readonly AccountKind[] = [
-  AccountType.EXPENSE,
-  AccountType.INCOME,
-].flatMap(type =>
-  ACCOUNT_SUBTYPES_BY_TYPE[type].map(subtype => ({
-    key: `${type.toLowerCase()}_${subtype.toLowerCase()}`,
-    type,
-    subtype,
-    label: formatAccountSubtypeLabel(subtype),
-    icon: CATEGORY_ICONS[subtype] ?? (type === AccountType.INCOME ? Icon.TrendingUp : Icon.Tag),
-    caption: type === AccountType.INCOME ? copy.incomeCategory : copy.expenseCategory,
-    tone: type === AccountType.INCOME ? ('income' as const) : ('expense' as const),
-  })),
-);
+export function getCategoryKinds(copyTone?: CopyToneId): readonly AccountKind[] {
+  const copy = getCopyCatalog(copyTone).accountForm;
+  return [AccountType.EXPENSE, AccountType.INCOME].flatMap(type =>
+    ACCOUNT_SUBTYPES_BY_TYPE[type].map(subtype => ({
+      key: `${type.toLowerCase()}_${subtype.toLowerCase()}`,
+      type,
+      subtype,
+      label: formatAccountSubtypeLabel(subtype, copyTone),
+      icon: CATEGORY_ICONS[subtype] ?? (type === AccountType.INCOME ? Icon.TrendingUp : Icon.Tag),
+      caption: type === AccountType.INCOME ? copy.incomeCategory : copy.expenseCategory,
+      tone: type === AccountType.INCOME ? ('income' as const) : ('expense' as const),
+    })),
+  );
+}
 
 export function isCarouselAccountType(type: AccountType): boolean {
   return (
@@ -143,7 +149,8 @@ export function getAccountTypeIcon(type: AccountType): IconName {
   }
 }
 
-export function getAccountTypeDescription(type: AccountType): string {
+export function getAccountTypeDescription(type: AccountType, copyTone?: CopyToneId): string {
+  const copy = getCopyCatalog(copyTone).accountForm;
   switch (type) {
     case AccountType.ASSET:
       return copy.assetCaption;
@@ -168,20 +175,30 @@ export function resolveAccountSubtypeParam(
     : null;
 }
 
-export function getAccountKind(type: AccountType, subtype: AccountSubtype): AccountKind | null {
+export function getAccountKind(
+  type: AccountType,
+  subtype: AccountSubtype,
+  copyTone?: CopyToneId,
+): AccountKind | null {
   if (!isCarouselAccountType(type) || !isSubtypeAllowedForType(type, subtype)) return null;
   if (type === AccountType.INCOME || type === AccountType.EXPENSE) {
-    return CATEGORY_KINDS.find(kind => kind.type === type && kind.subtype === subtype) ?? null;
+    return (
+      getCategoryKinds(copyTone).find(kind => kind.type === type && kind.subtype === subtype) ??
+      null
+    );
   }
-  const standard = ACCOUNT_KINDS.find(kind => kind.type === type && kind.subtype === subtype);
+  const standard = getAccountKinds(copyTone).find(
+    kind => kind.type === type && kind.subtype === subtype,
+  );
   if (standard) return standard;
+  const copy = getCopyCatalog(copyTone).accountForm;
   const isAsset = type === AccountType.ASSET;
   const isEquity = type === AccountType.EQUITY;
   return {
     key: `${type.toLowerCase()}_${subtype.toLowerCase()}`,
     type,
     subtype,
-    label: formatAccountSubtypeLabel(subtype),
+    label: formatAccountSubtypeLabel(subtype, copyTone),
     icon: isEquity
       ? Icon.Scale
       : isAsset
@@ -207,12 +224,15 @@ export function getAccountSubtypeColor(type: AccountType, subtype: AccountSubtyp
 export function getAccountCarouselKinds(
   type: AccountType,
   subtype: AccountSubtype,
+  copyTone?: CopyToneId,
 ): readonly AccountKind[] {
-  const selected = getAccountKind(type, subtype);
+  const selected = getAccountKind(type, subtype, copyTone);
   if (!selected) return [];
-  if (type === AccountType.INCOME || type === AccountType.EXPENSE) return CATEGORY_KINDS;
-  if (ACCOUNT_KINDS.some(kind => kind.key === selected.key)) return ACCOUNT_KINDS;
-  const items = [...ACCOUNT_KINDS];
+  if (type === AccountType.INCOME || type === AccountType.EXPENSE)
+    return getCategoryKinds(copyTone);
+  const accountKinds = getAccountKinds(copyTone);
+  if (accountKinds.some(kind => kind.key === selected.key)) return accountKinds;
+  const items = [...accountKinds];
   const groupEnd = items.reduce((last, kind, index) => (kind.type === type ? index : last), -1);
   items.splice(groupEnd + 1, 0, selected);
   return items;
@@ -222,8 +242,10 @@ export function resolveAccountKindPresentation(
   type: AccountType,
   subtype: AccountSubtype,
   isEditMode: boolean,
+  copyTone?: CopyToneId,
 ) {
-  const kind = getAccountKind(type, subtype);
+  const copy = getCopyCatalog(copyTone).accountForm;
+  const kind = getAccountKind(type, subtype, copyTone);
   return {
     balanceLabel: isEditMode
       ? copy.currentBalance
@@ -232,7 +254,7 @@ export function resolveAccountKindPresentation(
         : copy.balanceNow,
     submitLabel: isEditMode
       ? copy.saveChanges
-      : copy.addKind((kind?.label ?? formatAccountSubtypeLabel(subtype)).toLowerCase()),
+      : copy.addKind((kind?.label ?? formatAccountSubtypeLabel(subtype, copyTone)).toLowerCase()),
   } as const;
 }
 

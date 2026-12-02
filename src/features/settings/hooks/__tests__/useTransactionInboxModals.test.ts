@@ -5,6 +5,7 @@ import { JournalId, WorkplaceId } from '@/src/types/ids';
 import { TransactionInboxItem } from '@/src/types/domainJournal';
 import { smsService } from '@/src/services/sms-service';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
+import { toast } from '@/src/services/feedback/alerts';
 
 jest.mock('@/src/services/sms-service', () => ({
   smsService: {
@@ -196,7 +197,7 @@ describe('useTransactionInboxModals', () => {
     expect(result.current.selectedDuplicateItem).toBeNull();
   });
 
-  it('merges duplicate item and marks SMS processed', async () => {
+  it('attaches the SMS to the existing transaction and confirms the attachment', async () => {
     const { result } = renderHook(() =>
       useTransactionInboxModals({
         workplaceId: mockWorkplaceId,
@@ -210,6 +211,7 @@ describe('useTransactionInboxModals', () => {
     });
 
     expect(smsService.finalizeManualImport).toHaveBeenCalledWith('wp-1', 'inbox-1', 'j-dup-1');
+    expect(toast.success).toHaveBeenCalledWith('SMS attached to transaction');
   });
 
   it('triggers split import via handleImport with mode split', () => {

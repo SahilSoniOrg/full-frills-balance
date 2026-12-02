@@ -3,12 +3,26 @@ import { PlannedPaymentInterval } from '@/src/types/enums';
 
 const strings = AppConfig.strings.plannedPayments;
 
-const UNITS: Record<PlannedPaymentInterval, { long: string; short: string; single: string }> = {
-  [PlannedPaymentInterval.DAILY]: { long: 'day', short: 'day', single: strings.everyDay },
-  [PlannedPaymentInterval.WEEKLY]: { long: 'week', short: 'wk', single: strings.everyWeek },
-  [PlannedPaymentInterval.MONTHLY]: { long: 'month', short: 'mo', single: strings.everyMonth },
-  [PlannedPaymentInterval.YEARLY]: { long: 'year', short: 'yr', single: strings.everyYear },
+const UNITS: Record<PlannedPaymentInterval, { long: string; short: string }> = {
+  [PlannedPaymentInterval.DAILY]: { long: 'day', short: 'day' },
+  [PlannedPaymentInterval.WEEKLY]: { long: 'week', short: 'wk' },
+  [PlannedPaymentInterval.MONTHLY]: { long: 'month', short: 'mo' },
+  [PlannedPaymentInterval.YEARLY]: { long: 'year', short: 'yr' },
 };
+
+function singleUnitLabel(intervalType: PlannedPaymentInterval): string {
+  switch (intervalType) {
+    case PlannedPaymentInterval.DAILY:
+      return strings.everyDay;
+    case PlannedPaymentInterval.WEEKLY:
+      return strings.everyWeek;
+    case PlannedPaymentInterval.YEARLY:
+      return strings.everyYear;
+    case PlannedPaymentInterval.MONTHLY:
+    default:
+      return strings.everyMonth;
+  }
+}
 
 /** `long` reads "Monthly" / "Every 2 months"; `short` is the compact list form "1 mo" / "2 wk". */
 export function formatRecurrence(
@@ -21,5 +35,7 @@ export function formatRecurrence(
   if (style === 'short') {
     return `${count} ${unit.short === 'day' && count !== 1 ? 'days' : unit.short}`;
   }
-  return count === 1 ? unit.single : strings.everyN(count, unit.long);
+  return count === 1
+    ? singleUnitLabel(intervalType as PlannedPaymentInterval)
+    : strings.everyN(count, unit.long);
 }

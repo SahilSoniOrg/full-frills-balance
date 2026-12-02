@@ -2,13 +2,17 @@ import { Icon, IconButton } from '@/src/components/core';
 import { ScreenWithChrome } from '@/src/components/layout';
 import type { TabScreenChrome } from '@/src/components/layout/screenChrome';
 import { SearchableTabHeaderActions } from '@/src/components/shared/SearchableTabHeaderActions';
+import { getCopyCatalog } from '@/src/constants';
 import { Size } from '@/src/constants/design-tokens';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { useCallback, useMemo, useState } from 'react';
 import { PeopleListView } from '../components/PeopleListView';
 import { usePeopleListViewModel } from '../hooks/usePeopleListViewModel';
 
 export function PeopleListScreen() {
+  const { copyTone } = useCopyTone();
+  const archiveCopy = getCopyCatalog(copyTone).ui.accounts.archive;
   const vm = usePeopleListViewModel();
   const [isSearching, setIsSearching] = useState(false);
 
@@ -38,7 +42,9 @@ export function PeopleListScreen() {
                 variant={vm.includeArchived ? 'primary' : 'surface'}
                 onPress={() => setIncludeArchived(current => !current)}
                 testID="people-show-archived-button"
-                accessibilityLabel={vm.includeArchived ? 'Hide archived' : 'Show archived'}
+                accessibilityLabel={
+                  vm.includeArchived ? archiveCopy.hideArchived : archiveCopy.showArchived
+                }
                 accessibilityState={{ selected: vm.includeArchived }}
               />
             ) : null
@@ -46,7 +52,15 @@ export function PeopleListScreen() {
         />
       ),
     }),
-    [isSearching, setIncludeArchived, setQuery, vm.hasArchivedPeople, vm.includeArchived, vm.query],
+    [
+      archiveCopy,
+      isSearching,
+      setIncludeArchived,
+      setQuery,
+      vm.hasArchivedPeople,
+      vm.includeArchived,
+      vm.query,
+    ],
   );
 
   return (

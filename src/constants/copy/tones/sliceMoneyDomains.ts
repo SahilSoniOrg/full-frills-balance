@@ -37,14 +37,15 @@ export const FRIENDLY_MONEY_DOMAINS = {
   },
   budgetForm: {},
   plannedPaymentForm: {
-    fxAutomatic: 'Estimated at today’s rate. The final conversion is calculated when recorded.',
+    fxAutomatic:
+      'Estimate uses the current rate. The rate available when recorded is used; without one, the payment stays pending.',
     fxManual: 'Review and edit the conversion each time you record. Automatic recording is off.',
     fxLegacy: 'Existing schedule. Choose a mode to use the From account’s currency.',
     reviewDescription: 'Changes apply only to this scheduled date.',
     postPayment: 'Record payment',
     fxManualRecording: 'Manual conversion requires review for each scheduled date',
     automaticDescription:
-      'Adds the transaction to your records in the app on each scheduled date. It does not move money at your bank.',
+      'The app records due payments when it starts, after you create or change a schedule, or when you resume a paused schedule. This only updates your records.',
   },
   formPrimitives: {},
   ui: {
@@ -177,6 +178,13 @@ export const PLAYFUL_MONEY_DOMAINS = {
 
 export const MINIMAL_MONEY_DOMAINS = {
   ...FRIENDLY_MONEY_DOMAINS,
+  plannedPaymentForm: {
+    ...FRIENDLY_MONEY_DOMAINS.plannedPaymentForm,
+    fxAutomatic:
+      'Estimate uses the current rate. Recording uses the rate available then; without one, it stays pending.',
+    automaticDescription:
+      'Records due payments in the app at startup, after you create or change a schedule, or when you resume a paused schedule.',
+  },
   accountForm: {
     ...FRIENDLY_MONEY_DOMAINS.accountForm,
     equityCaption: 'Starting',

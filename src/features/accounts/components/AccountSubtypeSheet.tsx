@@ -7,6 +7,7 @@ import {
   getAccountKind,
   getAccountSubtypeColor,
 } from '@/src/features/accounts/helpers/accountKinds';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { ACCOUNT_SUBTYPES_BY_TYPE } from '@/src/types/accountSubtype';
 import type { AccountSubtype, AccountType } from '@/src/types/enums';
 import { withOpacity } from '@/src/design-system/colorMath';
@@ -25,10 +26,11 @@ export function AccountSubtypeSheet({
   onSelect: (subtype: AccountSubtype) => void;
   onClose: () => void;
 }) {
+  const { copyTone } = useCopyTone();
   const options = useMemo(
     () =>
       ACCOUNT_SUBTYPES_BY_TYPE[accountType].map(subtype => {
-        const kind = getAccountKind(accountType, subtype)!;
+        const kind = getAccountKind(accountType, subtype, copyTone)!;
         const color = getAccountSubtypeColor(accountType, subtype);
         return {
           id: subtype,
@@ -48,7 +50,7 @@ export function AccountSubtypeSheet({
           ),
         };
       }),
-    [accountType],
+    [accountType, copyTone],
   );
 
   return (

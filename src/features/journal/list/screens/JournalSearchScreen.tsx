@@ -5,9 +5,11 @@ import { transactionCaptureStrings as captureCopy } from '@/src/constants/copy/d
 import { JournalSearchView } from '@/src/features/journal/list/components/JournalSearchView';
 import { useJournalSearchViewModel } from '@/src/features/journal/list/hooks/useJournalSearchViewModel';
 import { withPrivacyScope } from '@/src/contexts/PrivacyScope';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 
 function JournalSearchScreen() {
+  useCopyTone();
   const vm = useJournalSearchViewModel();
 
   const exportAction = journalCsvExportHeaderAction(vm.csvExport);

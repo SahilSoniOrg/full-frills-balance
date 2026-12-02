@@ -1,4 +1,4 @@
-import { WORKPLACE_MISMATCH_MESSAGE, assertBoundWorkplace } from '@/src/navigation/boundWorkplace';
+import { assertBoundWorkplace, getWorkplaceMismatchMessage } from '@/src/navigation/boundWorkplace';
 import { asWorkplaceId } from '@/src/types/ids';
 
 describe('assertBoundWorkplace', () => {
@@ -8,7 +8,7 @@ describe('assertBoundWorkplace', () => {
 
   it('refuses writes when the active workplace diverged from launch', () => {
     expect(() => assertBoundWorkplace(asWorkplaceId('home'), asWorkplaceId('other'))).toThrow(
-      WORKPLACE_MISMATCH_MESSAGE,
+      getWorkplaceMismatchMessage(),
     );
   });
 });

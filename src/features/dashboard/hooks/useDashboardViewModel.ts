@@ -1,7 +1,8 @@
-import { AppConfig } from '@/src/constants';
+import { AppConfig, getCopyCatalog } from '@/src/constants';
 import { useAppReady } from '@/src/contexts/app-shell/appReady';
 import { useOnboardingSession } from '@/src/contexts/app-shell/AppOnboardingProvider';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useDashboardPreferences } from '@/src/hooks/useDashboardPreferences';
 import { attachSelectionActions } from '@/src/components/shared/buildSelectionChrome';
 import type { SelectionOverlayProps } from '@/src/components/shared/SelectionOverlay';
@@ -69,6 +70,7 @@ type DashboardExplanationSection = 'assets' | 'income' | 'committed' | 'debts';
 type DashboardLegendItem = 'safe' | 'committed' | 'debts';
 
 export function useDashboardViewModel(): DashboardViewModel {
+  const { copyTone } = useCopyTone();
   const isActive = usePrimaryPageActive('dashboard');
   const { workplaceId, defaultCurrencyCode } = useWorkplace();
   const { isInitialized } = useAppReady();
@@ -154,7 +156,7 @@ export function useDashboardViewModel(): DashboardViewModel {
     [selectedLegendItem],
   );
 
-  const { strings } = AppConfig;
+  const strings = getCopyCatalog(copyTone).ui;
 
   const journalListCore = useJournalEntryList({
     workplaceId,

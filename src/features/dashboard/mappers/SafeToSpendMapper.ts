@@ -1,4 +1,4 @@
-import { AppConfig } from '@/src/constants';
+import { getCopyCatalog, type CopyToneId } from '@/src/constants';
 import type { AccountFields } from '@/src/types/plainDtos';
 import { SafeToSpendDashboard } from '@/src/services/simulation/safeToSpendDashboardProjection';
 import type { UnvaluedStartingBalance } from '@/src/services/simulation/types';
@@ -10,6 +10,7 @@ import { ResolvedCopy, SafeToSpendViewModel } from '../types/SafeToSpendViewMode
 interface MapperOptions {
   isLoading: boolean;
   currencyCode: string;
+  copyTone?: CopyToneId;
 }
 
 interface SafeToSpendMapperInput {
@@ -39,7 +40,8 @@ export function mapSafeToSpendViewModel(
   result: SafeToSpendMapperInput,
   options: MapperOptions,
 ): SafeToSpendViewModel {
-  const { isLoading, currencyCode } = options;
+  const { isLoading, currencyCode, copyTone } = options;
+  const { safeToSpendUi, safeToSpendExplanation } = getCopyCatalog(copyTone).ui.dashboard;
 
   if (!result.report) {
     return {
@@ -67,14 +69,8 @@ export function mapSafeToSpendViewModel(
       isPositiveSafeToSpend: false,
       isLoading: true,
       safeToSpendDays: result.safeToSpendDays || 60,
-      labels: resolveLabels(
-        AppConfig.strings.dashboard.safeToSpendUi,
-        result.safeToSpendDays || 60,
-      ),
-      info: resolveLabels(
-        AppConfig.strings.dashboard.safeToSpendExplanation,
-        result.safeToSpendDays || 60,
-      ),
+      labels: resolveLabels(safeToSpendUi, result.safeToSpendDays || 60),
+      info: resolveLabels(safeToSpendExplanation, result.safeToSpendDays || 60),
     };
   }
 
@@ -145,8 +141,8 @@ export function mapSafeToSpendViewModel(
     safeToSpendDays: result.safeToSpendDays,
     ...(hasUnvaluedEntries ? { hasUnvaluedEntries: true } : {}),
     ...(unvaluedStartingBalances?.length ? { unvaluedStartingBalances } : {}),
-    labels: resolveLabels(AppConfig.strings.dashboard.safeToSpendUi, result.safeToSpendDays),
-    info: resolveLabels(AppConfig.strings.dashboard.safeToSpendExplanation, result.safeToSpendDays),
+    labels: resolveLabels(safeToSpendUi, result.safeToSpendDays),
+    info: resolveLabels(safeToSpendExplanation, result.safeToSpendDays),
 
     // Derived UI Groupings — raw amounts; display via MoneyText / useMoneyFormat
     income: selectIncomeEntries(report.allFlows),

@@ -85,7 +85,7 @@ export const ONBOARDING_STRINGS = {
   clarityDefinition:
     'Safe to Spend is the cash you can use today without putting planned needs at risk.',
   clarityCalculation:
-    'Safe to Spend = the lowest your cash is projected to reach. Later income can’t cover earlier bills.',
+    'Take the lower of today’s cash and the lowest projected cash balance. If that amount is negative, Safe to Spend is zero.',
   clarityExplainAction: 'How this works',
   clarityExplainTitle: 'How Safe to Spend works',
   overNextDays: (days: number) => `over the next ${days} days`,
@@ -94,15 +94,15 @@ export const ONBOARDING_STRINGS = {
   upcomingPayments: 'Upcoming payments',
   plannedPayment: 'Planned payment',
   foodBuffer: 'Food buffer',
-  projectedRoom: 'Projected room',
-  clarityHeld: 'Held until money arrives',
+  projectedRoom: 'Projected closing balance',
+  clarityHeld: 'Held for planned spending',
   clarityHeldNoIncome: 'Already spoken for',
   clarityIncomeSubtitle: (date: string) => `Arrives ${date}. Not spendable until then.`,
   clarityIncomeOutside: 'Outside the next 30 days, so it is not counted yet.',
-  clarityPaymentAfter: (date: string) => `Due ${date}, after income — paid from that payday.`,
-  clarityPaymentBefore: (date: string) => `Due ${date}, before income — held in today’s number.`,
-  clarityPaymentOnly: (date: string) => `Due ${date}. Held from cash you have.`,
-  clarityBufferSubtitle: 'Monthly boundary. Only the part needed before income is held today.',
+  clarityPaymentAfter: (date: string) => `Due ${date}, after expected income.`,
+  clarityPaymentBefore: (date: string) => `Due ${date}, before expected income.`,
+  clarityPaymentOnly: (date: string) => `Due ${date}.`,
+  clarityBufferSubtitle: 'Reserved for spending during the forecast.',
   clarityBufferNoIncome: 'Monthly boundary held from cash you have.',
   noIncomeIncluded: 'No expected income included',
   noPaymentIncluded: 'No planned payment reserved',
@@ -110,7 +110,7 @@ export const ONBOARDING_STRINGS = {
   clarityNoCashYet:
     'Add an account when you are ready. This number will follow the cash you actually have.',
   clarityFooter:
-    'Safe to Spend is cash you already have, after holding what you will need before money arrives.\n\nProjected room is the same answers added up for after that money lands.\n\nThe total is what you can spend today without worrying about rent, bills, or money you’ve set aside.',
+    'The forecast counts income on its expected date. An earlier shortfall keeps Safe to Spend at zero even if the closing balance is positive.',
   reviewTitle: 'Your first cash picture',
   enterDashboard: 'Enter my dashboard',
   finishing: 'Preparing your space…',
@@ -143,7 +143,7 @@ export const ONBOARDING_STRINGS = {
   estimateIncomplete: 'Based on the valid entries included so far.',
   cardPaymentOptionalHint: 'Leave blank or enter 0 for no planned payment.',
   addSpendableAccount: 'Add a spendable account',
-  clarityShortfall: 'Shortfall',
+  clarityShortfall: 'Projected cash shortfall',
   clarityZero: 'Safe to spend is zero',
   editAction: 'Edit',
   welcome: {

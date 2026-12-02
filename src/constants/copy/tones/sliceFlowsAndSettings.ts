@@ -33,8 +33,8 @@ export const FRIENDLY_FLOWS_SETTINGS = {
       tooFewLines: 'Add at least two lines.',
       missingAccount: 'Choose an account for every line.',
       duplicateLine: 'Each line must be unique.',
-      missingDebit: 'Add a money out line before saving.',
-      missingCredit: 'Add a money in line before saving.',
+      missingDebit: 'Add a line under To before saving.',
+      missingCredit: 'Add a line under From before saving.',
       unbalanced: 'Make sure the totals match before saving.',
     },
     splitEntry: {
@@ -62,8 +62,8 @@ export const FRIENDLY_FLOWS_SETTINGS = {
     },
     entries: (count: number) => `${count} line${count === 1 ? '' : 's'}`,
     afterJournal: 'After this transaction',
-    credits: 'Money in',
-    debits: 'Money out',
+    credits: 'Credit total',
+    debits: 'Debit total',
     plannedOut: (amount: string, account: string) =>
       `Not recorded yet. Recording adds ${amount} out of ${account} to your records in the app. It does not move money at your bank.`,
     plannedIn: (amount: string, account: string) =>
@@ -107,6 +107,11 @@ export const FRIENDLY_FLOWS_SETTINGS = {
       opening: 'Opening space…',
       switching: 'Switching space…',
       loadError: 'Could not load your spaces',
+      editorTitle: 'Edit space',
+      editorNameLabel: 'Name',
+      editorIconLabel: 'Icon',
+      editorChangeIconLabel: 'Change space icon',
+      editorChangeIcon: 'Change icon',
     },
     widgetWorkplacePrompt: {
       title: 'Switch space?',
@@ -117,10 +122,13 @@ export const FRIENDLY_FLOWS_SETTINGS = {
     workplaceManagement: {
       deleteTitle: 'Delete space?',
       deleteMessage: (name: string, isLast: boolean) => {
-        const details = `This permanently deletes “${name}”, including its change history, accounts, transactions, lines, budgets, planned payments, and other space data. Export the change history archive first if you need a copy. This cannot be undone.`;
+        const details = [
+          `This permanently deletes “${name}” and all its records, including accounts, transactions, budgets, planned payments, and change history.`,
+          'Create a backup of this space first if you want to restore its records later.',
+        ].join(' ');
         return isLast
           ? `${details} This is your only space, so you will return to space setup.`
-          : `${details} Because it is currently active, you will choose another space after deletion.`;
+          : details;
       },
       deleteConfirm: 'Delete space',
     },
@@ -150,10 +158,10 @@ export const FRIENDLY_FLOWS_SETTINGS = {
       integrityFailed: 'Check failed',
       balanceAuditAllGoodTitle: 'All transactions balance',
       balanceAuditAllGoodMessage: (checked: number) =>
-        `Checked ${checked} recorded transactions. Money in and money out match in each one.`,
+        `Checked ${checked} recorded transactions. Debit and credit totals match in each one.`,
       balanceAuditFoundTitle: 'Transactions need attention',
       balanceAuditFoundMessage: (unbalanced: number, checked: number) =>
-        `${unbalanced} of ${checked} recorded transactions have totals that don’t match. Review their amounts or exchange rates.`,
+        `${unbalanced} of ${checked} recorded transactions need review. Check their amounts and exchange rates.`,
       cleanupTitle: 'Erase deleted items?',
       cleanupMessage:
         'This permanently erases synced items marked as deleted, including transactions, lines, and accounts. Unsynced deletions are kept for sync. This cannot be undone. Continue?',
@@ -179,7 +187,7 @@ export const FRIENDLY_FLOWS_SETTINGS = {
       integrityBtn: 'Check & repair records',
       integrityTitle: 'Checking records',
       balanceAuditDesc:
-        'Find recorded transactions where money in and money out do not match, such as older imports missing exchange rates.',
+        'Find recorded transactions that don’t balance or have missing information, such as exchange rates.',
       balanceAuditBtn: 'Find mismatched transactions',
       seedMockDesc:
         'Explore a sample space with realistic accounts and bills. Your records stay unchanged.',
@@ -264,8 +272,8 @@ export const FRIENDLY_FLOWS_SETTINGS = {
 
 export const PLAYFUL_FLOWS_SETTINGS = {
   audit: {
-    emptyLogs: 'A clean slate. Changes will show up here.',
-    emptyFilteredLogs: 'Nothing fits this filter yet.',
+    emptyLogs: 'No recorded changes yet',
+    emptyFilteredLogs: 'No changes match this filter',
   },
   settings: { workplacePicker: { createSubtitle: 'Make a little room for new records' } },
 } satisfies CopyOverrides<FlowsAndSettings>;

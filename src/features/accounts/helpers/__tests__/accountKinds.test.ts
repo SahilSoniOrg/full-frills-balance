@@ -1,16 +1,28 @@
+import {
+  CopyToneIds,
+  DEFAULT_COPY_TONE_ID,
+  setActiveCopyTone,
+} from '@/src/constants/copy/copyTone';
 import { AccountSubtype, AccountType } from '@/src/types/enums';
 import {
-  ACCOUNT_KINDS,
-  CATEGORY_KINDS,
-  DEFAULT_ACCOUNT_KIND,
   getAccountCarouselKinds,
+  getAccountKind,
+  getAccountKinds,
+  getAccountTypeDescription,
+  getCategoryKinds,
+  getDefaultAccountKind,
   resolveAccountKindPresentation,
   suggestAccountKind,
 } from '../accountKinds';
 
 describe('account kind definitions', () => {
+  afterEach(() => {
+    setActiveCopyTone(DEFAULT_COPY_TONE_ID);
+  });
+
   it('lists the six kinds in carousel order with the bank default', () => {
-    expect(ACCOUNT_KINDS.map(({ key }) => key)).toEqual([
+    const accountKinds = getAccountKinds();
+    expect(accountKinds.map(({ key }) => key)).toEqual([
       'cash',
       'wallet',
       'bank',
@@ -18,17 +30,44 @@ describe('account kind definitions', () => {
       'credit_card',
       'loan',
     ]);
-    expect(DEFAULT_ACCOUNT_KIND.key).toBe('bank');
+    expect(getDefaultAccountKind().key).toBe('bank');
     expect(
-      ACCOUNT_KINDS.filter(kind => kind.type === AccountType.ASSET).every(
-        kind => kind.caption === 'Money you have',
-      ),
+      accountKinds
+        .filter(kind => kind.type === AccountType.ASSET)
+        .every(kind => kind.caption === 'Money you have'),
     ).toBe(true);
     expect(
-      ACCOUNT_KINDS.filter(kind => kind.type === AccountType.LIABILITY).every(
-        kind => kind.caption === 'Money you owe',
-      ),
+      accountKinds
+        .filter(kind => kind.type === AccountType.LIABILITY)
+        .every(kind => kind.caption === 'Money you owe'),
     ).toBe(true);
+  });
+
+  it('evaluates kind labels and captions dynamically against the active copy tone', () => {
+    expect(getAccountTypeDescription(AccountType.EQUITY)).toBe('Starting & adjustments');
+
+    setActiveCopyTone(CopyToneIds.MINIMAL);
+    expect(getAccountTypeDescription(AccountType.EQUITY)).toBe('Starting');
+    expect(getAccountKind(AccountType.EQUITY, AccountSubtype.OPENING_BALANCE)?.caption).toBe(
+      'Starting',
+    );
+
+    setActiveCopyTone(CopyToneIds.CLASSIC);
+    expect(getAccountKinds().find(kind => kind.key === 'bank')?.caption).toBe('Money you have');
+    expect(getCategoryKinds().find(kind => kind.type === AccountType.EXPENSE)?.caption).toBe(
+      'Expense category',
+    );
+  });
+
+  it('uses the requested tone for subtype labels as well as captions', () => {
+    setActiveCopyTone(CopyToneIds.FRIENDLY);
+    const kind = getAccountKind(
+      AccountType.EQUITY,
+      AccountSubtype.OPENING_BALANCE,
+      CopyToneIds.CLASSIC,
+    );
+    expect(kind?.label).toBe('Opening Balance');
+    expect(kind?.caption).toBe('Starting balances and adjustments');
   });
 });
 
@@ -113,20 +152,21 @@ describe('nonstandard carousel kinds', () => {
     );
   });
   it('keeps the category carousel separate from financial accounts and equity', () => {
+    const categoryKinds = getCategoryKinds();
     expect(getAccountCarouselKinds(AccountType.EXPENSE, AccountSubtype.FOOD)).toEqual(
-      CATEGORY_KINDS,
+      categoryKinds,
     );
     expect(getAccountCarouselKinds(AccountType.INCOME, AccountSubtype.SALARY)).toEqual(
-      CATEGORY_KINDS,
+      categoryKinds,
     );
     expect(
-      CATEGORY_KINDS.every(
+      categoryKinds.every(
         kind => kind.type === AccountType.EXPENSE || kind.type === AccountType.INCOME,
       ),
     ).toBe(true);
-    expect(new Set(CATEGORY_KINDS.map(kind => kind.key)).size).toBe(CATEGORY_KINDS.length);
+    expect(new Set(categoryKinds.map(kind => kind.key)).size).toBe(categoryKinds.length);
     expect(
-      CATEGORY_KINDS.filter(kind => kind.subtype === AccountSubtype.TAX).map(kind => kind.key),
+      categoryKinds.filter(kind => kind.subtype === AccountSubtype.TAX).map(kind => kind.key),
     ).toEqual(['expense_tax', 'income_tax']);
     expect(getAccountCarouselKinds(AccountType.EQUITY, AccountSubtype.OPENING_BALANCE)[0].key).toBe(
       'equity_opening_balance',

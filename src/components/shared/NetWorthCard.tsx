@@ -1,4 +1,5 @@
 import { useTheme } from '@/src/hooks/use-theme';
+import { useAppStrings } from '@/src/hooks/useCopyTone';
 import { MetricHeroCard } from './MetricHeroCard';
 
 interface NetWorthCardProps {
@@ -17,6 +18,7 @@ export const NetWorthCard = ({
   isLoading = false,
 }: NetWorthCardProps) => {
   const { theme } = useTheme();
+  const strings = useAppStrings();
 
   return (
     <MetricHeroCard
@@ -26,13 +28,13 @@ export const NetWorthCard = ({
       isLoading={isLoading}
       left={{
         dotColor: theme.asset,
-        label: 'Assets',
+        label: strings.accounts.sections.assets,
         amount: totalAssets,
         moneyColor: 'asset',
       }}
       right={{
         dotColor: theme.liability,
-        label: 'Liabilities',
+        label: strings.accounts.sections.liabilities,
         amount: totalLiabilities,
         moneyColor: 'liability',
       }}

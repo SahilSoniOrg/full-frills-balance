@@ -4,6 +4,7 @@ import { ModalActions } from '@/src/components/overlays/ModalActions';
 import { openAppearancePicker } from '@/src/components/overlays/appearancePickerSession';
 import { ModalSurface } from '@/src/components/overlays/ModalSurface';
 import { Spacing } from '@/src/constants';
+import { useAppStrings } from '@/src/hooks/useCopyTone';
 import type { IconName } from '@/src/types/domainIcons';
 import { useState } from 'react';
 import { StyleSheet } from 'react-native';
@@ -24,6 +25,8 @@ export function WorkplaceEditorModal({
   onClose,
   onSave,
 }: WorkplaceEditorModalProps) {
+  const strings = useAppStrings();
+  const copy = strings.settings.workplacePicker;
   const [pendingName, setPendingName] = useState(name);
   const [pendingIcon, setPendingIcon] = useState(icon);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
@@ -47,7 +50,7 @@ export function WorkplaceEditorModal({
     <ModalSurface
       keyboardAvoiding
       visible={visible && !iconPickerOpen}
-      title="Edit workplace"
+      title={copy.editorTitle}
       onClose={onClose}
       fixedHeight={false}
       scrollable
@@ -55,9 +58,9 @@ export function WorkplaceEditorModal({
       footer={
         <ModalActions
           actions={[
-            { label: 'Cancel', role: 'secondary', variant: 'ghost', onPress: onClose },
+            { label: strings.common.cancel, role: 'secondary', variant: 'ghost', onPress: onClose },
             {
-              label: 'Save',
+              label: strings.common.save,
               onPress: save,
               disabled: !pendingName.trim(),
               testID: 'workplace-editor-save-button',
@@ -67,7 +70,7 @@ export function WorkplaceEditorModal({
       }
     >
       <AppInput
-        label="Name"
+        label={copy.editorNameLabel}
         value={pendingName}
         onChangeText={setPendingName}
         autoFocus
@@ -75,12 +78,12 @@ export function WorkplaceEditorModal({
       />
       <Stack gap="xs">
         <AppText variant="body" weight="medium">
-          Icon
+          {copy.editorIconLabel}
         </AppText>
         <PressScaleTouchable
           onPress={() => void openIconPicker()}
           accessibilityRole="button"
-          accessibilityLabel="Change workplace icon"
+          accessibilityLabel={copy.editorChangeIconLabel}
           testID="workplace-editor-icon-button"
         >
           <Stack gap="xs" align="center">
@@ -97,7 +100,7 @@ export function WorkplaceEditorModal({
               <WorkplaceIconAdornment icon={pendingIcon} size="compact" />
             </Box>
             <AppText variant="caption" color="secondary">
-              Change icon
+              {copy.editorChangeIcon}
             </AppText>
           </Stack>
         </PressScaleTouchable>

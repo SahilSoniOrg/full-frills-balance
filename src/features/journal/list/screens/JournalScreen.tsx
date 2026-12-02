@@ -1,6 +1,6 @@
 import type { TabScreenChrome } from '@/src/components/layout/screenChrome';
 import { journalCsvExportHeaderAction } from '@/src/components/journal/JournalCsvExportButton';
-import { AppConfig, Size } from '@/src/constants';
+import { AppConfig, getCopyCatalog, Size } from '@/src/constants';
 import { PrivacyToggleButton } from '@/src/components/shared/PrivacyToggleButton';
 import { ScreenHeaderActions } from '@/src/components/shared/ScreenHeaderActions';
 import { Icon } from '@/src/types/domainIcons';
@@ -8,6 +8,7 @@ import { JournalListView } from '@/src/features/journal/components/JournalListVi
 import { useJournalList } from '@/src/features/journal/hooks/useJournalList';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useMemo, useEffect } from 'react';
 import {
   usePrimaryPageActive,
@@ -15,6 +16,8 @@ import {
 } from '@/src/navigation/primaryPageNavigation';
 
 function JournalScreen() {
+  const { copyTone } = useCopyTone();
+  const { journal: strings } = getCopyCatalog(copyTone).ui;
   const { workplaceId } = useWorkplace();
   const isActive = usePrimaryPageActive('activity');
   const setPageSwipeLock = usePrimaryPageNavigation()?.setPageSwipeLock;
@@ -24,10 +27,9 @@ function JournalScreen() {
       enabled: isActive,
       pageSize: AppConfig.pagination.dashboardPageSize,
       emptyState: {
-        title: AppConfig.strings.journal.emptyTitle,
-        subtitle: AppConfig.strings.journal.emptySubtitle,
+        title: strings.emptyTitle,
+        subtitle: strings.emptySubtitle,
       },
-      loadingMoreText: AppConfig.strings.common.loading,
     },
     workplaceId,
   );
@@ -44,12 +46,20 @@ function JournalScreen() {
   const chrome = useMemo<TabScreenChrome>(() => {
     const exportAction = journalCsvExportHeaderAction(csvExport);
     return {
-      screenTitle: AppConfig.strings.journal.transactions,
+      screenTitle: strings.transactions,
       kind: 'tab',
       headerActions: (
         <ScreenHeaderActions
           actions={[
-            ...(exportAction ? [exportAction] : []),
+            ...(exportAction
+              ? [
+                  {
+                    ...exportAction,
+                    accessibilityLabel: strings.csvExport.label,
+                    accessibilityHint: strings.csvExport.hint,
+                  },
+                ]
+              : []),
             {
               name: Icon.Search,
               size: Size.iconSm,
@@ -63,7 +73,7 @@ function JournalScreen() {
       ),
       selection: journalList.selection.chrome,
     };
-  }, [csvExport, journalList.selection.chrome]);
+  }, [csvExport, journalList.selection.chrome, strings]);
 
   return (
     <JournalListView

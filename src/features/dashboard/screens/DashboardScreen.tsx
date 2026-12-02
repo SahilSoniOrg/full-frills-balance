@@ -1,11 +1,12 @@
 import type { JournalEntryListRef } from '@/src/components/journal/JournalEntryListView';
 import type { TabScreenChrome } from '@/src/components/layout/screenChrome';
-import { AppConfig } from '@/src/constants';
+import { getCopyCatalog } from '@/src/constants';
 import { useAppReady } from '@/src/contexts/app-shell/appReady';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { DashboardHeaderActions } from '@/src/features/dashboard/components/DashboardHeaderActions';
 import { DashboardScreenView } from '@/src/features/dashboard/components/DashboardScreenView';
 import { useDashboardViewModel } from '@/src/features/dashboard/hooks/useDashboardViewModel';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useProfilePrefs } from '@/src/hooks/useProfilePrefs';
 import { useSmsPrefs } from '@/src/hooks/useSmsPrefs';
 import { useShortcutSmsStatus } from '@/src/hooks/useShortcutSmsStatus';
@@ -42,6 +43,7 @@ function trackDashboardFirstPaint() {
 }
 
 function DashboardScreen() {
+  const { copyTone } = useCopyTone();
   const isFocused = useIsFocused();
   const isActive = usePrimaryPageActive('dashboard');
   const setPageSwipeLock = usePrimaryPageNavigation()?.setPageSwipeLock;
@@ -82,7 +84,7 @@ function DashboardScreen() {
   const chrome = useMemo<TabScreenChrome>(
     () => ({
       kind: 'tab',
-      screenTitle: AppConfig.strings.dashboard.greeting(userName),
+      screenTitle: getCopyCatalog(copyTone).ui.dashboard.greeting(userName),
       headerActions: (
         <DashboardHeaderActions
           onSearchPress={AppNavigation.toJournalSearch}
@@ -94,7 +96,7 @@ function DashboardScreen() {
       ),
       selection: selectionChrome,
     }),
-    [insightCount, onSmsPress, unreadSmsCount, userName, selectionChrome],
+    [insightCount, onSmsPress, unreadSmsCount, userName, selectionChrome, copyTone],
   );
 
   return <DashboardScreenView {...vm} listRef={listRef} chrome={chrome} />;

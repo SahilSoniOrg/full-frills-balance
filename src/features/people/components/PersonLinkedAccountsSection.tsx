@@ -17,6 +17,7 @@ import { Size } from '@/src/constants/design-tokens';
 import { Box, Inline, Stack } from '@/src/design-system';
 import { getCurrencyPrecision } from '@/src/domain/money/currencyPrecision';
 import { safeAdd } from '@/src/domain/money/money';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { AccountType } from '@/src/types/enums';
 import type { AccountId } from '@/src/types/ids';
 import { useState } from 'react';
@@ -43,19 +44,21 @@ type Props = {
   formatAmount: (amount: number, currencyCode: string) => string;
 };
 
-const accountCategories = peopleStrings.accountCategories;
-const categoryRows = [
-  [
-    { type: AccountType.ASSET, label: accountCategories.receivable, tone: 'income' },
-    { type: AccountType.LIABILITY, label: accountCategories.payable, tone: 'expense' },
-  ],
-  [
-    { type: AccountType.EXPENSE, label: accountCategories.expense, tone: 'expense' },
-    { type: AccountType.INCOME, label: accountCategories.income, tone: 'income' },
-  ],
-] as const;
+function getCategoryRows() {
+  const accountCategories = peopleStrings.accountCategories;
+  return [
+    [
+      { type: AccountType.ASSET, label: accountCategories.receivable, tone: 'income' },
+      { type: AccountType.LIABILITY, label: accountCategories.payable, tone: 'expense' },
+    ],
+    [
+      { type: AccountType.EXPENSE, label: accountCategories.expense, tone: 'expense' },
+      { type: AccountType.INCOME, label: accountCategories.income, tone: 'income' },
+    ],
+  ] as const;
+}
 
-type Category = (typeof categoryRows)[number][number];
+type Category = ReturnType<typeof getCategoryRows>[number][number];
 
 function summarizeCategory(
   accounts: readonly LinkedAccount[],
@@ -83,9 +86,13 @@ export function PersonLinkedAccountsSection({
   onUnlinkAccount,
   formatAmount,
 }: Props) {
-  const [sheet, setSheet] = useState<{ category: Category; visible: boolean } | null>(null);
+  useCopyTone();
+  const categoryRows = getCategoryRows();
+  const [sheet, setSheet] = useState<{ type: Category['type']; visible: boolean } | null>(null);
   const afterDismiss = useAfterDismiss();
-  const selected = sheet?.category;
+  const selected = sheet
+    ? categoryRows.flat().find(category => category.type === sheet.type)
+    : undefined;
 
   const close = () => setSheet(current => current && { ...current, visible: false });
   const runAfterClose = (action: () => void) => {
@@ -111,7 +118,7 @@ export function PersonLinkedAccountsSection({
                 <PressScaleTouchable
                   accessibilityRole="button"
                   accessibilityLabel={`${category.label}, ${summary.text}`}
-                  onPress={() => setSheet({ category, visible: true })}
+                  onPress={() => setSheet({ type: category.type, visible: true })}
                   testID={`person-account-category-${category.type}`}
                 >
                   <AppCard variant="outline" radius="lg" padding="sm">

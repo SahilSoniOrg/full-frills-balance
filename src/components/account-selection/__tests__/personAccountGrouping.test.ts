@@ -2,6 +2,7 @@ import { AppConfig } from '@/src/constants';
 import { act, renderHook } from '@testing-library/react-native';
 import React from 'react';
 import { ArchiveVisibilityScopeProvider } from '@/src/contexts/ArchiveVisibilityScope';
+import { preferences } from '@/src/services/preferences';
 import { AccountType } from '@/src/types/enums';
 import { asAccountId } from '@/src/types/ids';
 import type { AccountFields } from '@/src/types/plainDtos';
@@ -121,6 +122,23 @@ describe('journal picker person grouping', () => {
       result.current.sections.flatMap(section => section.data.map(account => account.id)),
     ).toEqual([accounts[1].id]);
     jest.useRealTimers();
+  });
+
+  it('updates account section headings when the wording changes', () => {
+    preferences.update({ copyTone: 'friendly' });
+    const { result, unmount } = renderHook(
+      () => useAccountPickerList({ accounts: [accounts[0]!], excludeParentAccounts: false }),
+      {
+        wrapper: ({ children }) =>
+          React.createElement(ArchiveVisibilityScopeProvider, null, children),
+      },
+    );
+
+    expect(result.current.sections[0]?.title).toBe('Money you have');
+    act(() => preferences.update({ copyTone: 'classic' }));
+    expect(result.current.sections[0]?.title).toBe('Assets');
+    unmount();
+    preferences.update({ copyTone: 'friendly' });
   });
 
   it('finds an archived person account matching role and currency', () => {

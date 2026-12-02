@@ -1,4 +1,4 @@
-import { AppConfig } from '@/src/constants';
+import { getCopyCatalog, type CopyToneId } from '@/src/constants';
 import { journalFlowSign } from '@/src/domain/accounting/presentationPolicy';
 import { displayTypeFlowSign } from '@/src/services/journal/journalTimelinePresentation';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
@@ -11,6 +11,7 @@ import { useJournal } from '@/src/features/journal/hooks/useJournal';
 import { useJournalDetailsActions } from '@/src/features/journal/hooks/useJournalDetailsActions';
 import { useJournalLegs } from '@/src/features/journal/hooks/useJournals';
 import { useCalendarDay } from '@/src/hooks/useCalendarDay';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useHourCyclePrefs } from '@/src/hooks/useHourCyclePrefs';
 import { useObservable } from '@/src/hooks/useObservable';
 import { currencyReadService } from '@/src/services/currency-read-service';
@@ -18,8 +19,10 @@ import { inferSimpleTabTypeFromTwoLegs } from '@/src/services/journal/journalEdi
 import { ORPHANED_PLANNED_JOURNAL_NOTICE } from '@/src/services/planned-payment/projectablePlannedJournals';
 import { plannedPaymentReadService } from '@/src/services/planned-payment/plannedPaymentReadService';
 import { peopleReadService } from '@/src/services/people';
+import type { DisplayTransaction } from '@/src/types/domainReadModels';
 import { JournalStatus, TransactionType } from '@/src/types/enums';
 import type { JournalId, PersonId } from '@/src/types/ids';
+import type { PlainJournal, PlainPlannedPayment } from '@/src/types/plainDtos';
 import { formatDate } from '@/src/utils/dateFormatting';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { useLocalSearchParams } from 'expo-router';
@@ -79,7 +82,56 @@ export interface JournalDetailsViewModel {
   details: JournalDetailsSections | null;
 }
 
+// Keep the legacy copy reads in one computation keyed by the subscribed tone.
+function buildJournalDetailsPresentation({
+  journal,
+  transactions,
+  summaryContext,
+  linkedPayment,
+  onRevertToScheduled,
+  copyTone,
+}: {
+  journal: PlainJournal;
+  transactions: DisplayTransaction[];
+  summaryContext: Parameters<typeof buildJournalSummary>[1];
+  linkedPayment: PlainPlannedPayment | null;
+  onRevertToScheduled: () => void;
+  copyTone: CopyToneId;
+}) {
+  const strings = getCopyCatalog(copyTone).ui.journalDetails;
+  const { evaluation, hourCycle } = summaryContext;
+  const formatTimestamp = (value: number | undefined) =>
+    value !== undefined && Number.isFinite(value)
+      ? formatDate(value, { includeTime: true, hourCycle })
+      : undefined;
+
+  return {
+    summary: buildJournalSummary(journal, summaryContext),
+    entries: buildJournalEntries(
+      buildJournalSplitItems(transactions, AppNavigation.toAccountDetails, evaluation),
+      journal.currencyCode,
+      journal.status,
+      evaluation,
+    ),
+    schedule: linkedPayment
+      ? buildJournalSchedule(linkedPayment, journal.journalDate, {
+          onPress: () => AppNavigation.toPlannedPaymentDetails(linkedPayment.id),
+          onRevert:
+            journal.status === JournalStatus.POSTED || journal.status === JournalStatus.SKIPPED
+              ? onRevertToScheduled
+              : undefined,
+        })
+      : undefined,
+    timestamps: [
+      { label: strings.created, value: formatTimestamp(journal.createdAt) },
+      { label: strings.updated, value: formatTimestamp(journal.updatedAt) },
+    ].flatMap(({ label, value }) => (value ? [{ label, value }] : [])),
+    links: buildReversalLinks(journal, AppNavigation.toJournalDetails),
+  };
+}
+
 export function useJournalDetailsViewModel(): JournalDetailsViewModel {
+  const { copyTone } = useCopyTone();
   const { journalId } = useLocalSearchParams<{ journalId: JournalId }>();
   const { workplaceId, defaultCurrencyCode } = useWorkplace();
   const { resolvedHourCycle } = useHourCyclePrefs();
@@ -245,17 +297,6 @@ export function useJournalDetailsViewModel(): JournalDetailsViewModel {
         : undefined,
     [journal, transactions, currencies, isLoadingTransactions, isLoadingCurrencies],
   );
-  const entries = useMemo(
-    () =>
-      buildJournalEntries(
-        buildJournalSplitItems(transactions, AppNavigation.toAccountDetails, balanceEvaluation),
-        journal?.currencyCode ?? '',
-        status ?? '',
-        balanceEvaluation,
-      ),
-    [transactions, balanceEvaluation, journal?.currencyCode, status],
-  );
-
   const flowSign = useMemo(() => {
     const lines = transactions.flatMap(item => {
       if (!item.accountType) return [];
@@ -273,22 +314,43 @@ export function useJournalDetailsViewModel(): JournalDetailsViewModel {
     return lines.length > 0 ? journalFlowSign(lines) : displayTypeFlowSign(journal?.displayType);
   }, [transactions, balanceEvaluation, journal?.displayType]);
 
+  const presentation = useMemo(
+    () =>
+      journal
+        ? buildJournalDetailsPresentation({
+            journal,
+            transactions,
+            summaryContext: {
+              evaluation: balanceEvaluation,
+              flowSign,
+              entryCount: transactions.length,
+              today,
+              hourCycle: resolvedHourCycle,
+            },
+            linkedPayment,
+            onRevertToScheduled: handleRevertToScheduled,
+            copyTone,
+          })
+        : null,
+    [
+      journal,
+      transactions,
+      balanceEvaluation,
+      flowSign,
+      today,
+      resolvedHourCycle,
+      linkedPayment,
+      handleRevertToScheduled,
+      copyTone,
+    ],
+  );
+
   const details = useMemo((): JournalDetailsSections | null => {
-    if (!journal) return null;
-    const strings = AppConfig.strings.journalDetails;
-    const formatTimestamp = (value: number | undefined) =>
-      value !== undefined && Number.isFinite(value)
-        ? formatDate(value, { includeTime: true, hourCycle: resolvedHourCycle })
-        : undefined;
+    if (!journal || !presentation) return null;
+    const { summary, entries, schedule, timestamps, links } = presentation;
     return {
       journalId: journal.id,
-      summary: buildJournalSummary(journal, {
-        evaluation: balanceEvaluation,
-        flowSign,
-        entryCount: transactions.length,
-        today,
-        hourCycle: resolvedHourCycle,
-      }),
+      summary,
       note: journal.notes || undefined,
       planned:
         status === JournalStatus.PLANNED
@@ -335,25 +397,14 @@ export function useJournalDetailsViewModel(): JournalDetailsViewModel {
           : undefined,
       balanceEvaluation,
       budget,
-      schedule: linkedPayment
-        ? buildJournalSchedule(linkedPayment, journal.journalDate, {
-            onPress: () => AppNavigation.toPlannedPaymentDetails(linkedPayment.id),
-            onRevert:
-              status === JournalStatus.POSTED || status === JournalStatus.SKIPPED
-                ? handleRevertToScheduled
-                : undefined,
-          })
-        : undefined,
+      schedule,
       source,
       history: {
         ...history,
         onOpenFullLog: () =>
           AppNavigation.toAuditLog({ entityType: 'journal', entityId: journalId }),
-        timestamps: [
-          { label: strings.created, value: formatTimestamp(journal.createdAt) },
-          { label: strings.updated, value: formatTimestamp(journal.updatedAt) },
-        ].flatMap(({ label, value }) => (value ? [{ label, value }] : [])),
-        links: buildReversalLinks(journal, AppNavigation.toJournalDetails),
+        timestamps,
+        links,
       },
     };
   }, [
@@ -361,14 +412,9 @@ export function useJournalDetailsViewModel(): JournalDetailsViewModel {
     journalId,
     status,
     balanceEvaluation,
-    flowSign,
-    transactions.length,
-    today,
-    resolvedHourCycle,
     isOrphaned,
     plannedPaymentPending,
-    linkedPayment,
-    entries,
+    presentation,
     peopleMeta,
     budget,
     source,
@@ -376,7 +422,6 @@ export function useJournalDetailsViewModel(): JournalDetailsViewModel {
     handlePost,
     handleSkip,
     pendingAction,
-    handleRevertToScheduled,
   ]);
 
   return {

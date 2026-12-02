@@ -1,4 +1,9 @@
 import { Icon } from '@/src/types/domainIcons';
+import {
+  CopyToneIds,
+  DEFAULT_COPY_TONE_ID,
+  setActiveCopyTone,
+} from '@/src/constants/copy/copyTone';
 import { Theme } from '@/src/constants/design-tokens';
 import { AccountType } from '@/src/types/enums';
 import { AccountId } from '@/src/types/ids';
@@ -264,5 +269,35 @@ describe('transformAccountsToSections', () => {
 
     expect(expenseCard?.icon).toBeDefined();
     expect(incomeCard?.icon).toBeDefined();
+  });
+
+  it('keeps Equity collapsed across all wording tones when keyed by AccountType.EQUITY', () => {
+    const equityAccount: PlainAccount = {
+      id: 'acc_eq' as AccountId,
+      name: 'Opening Balances',
+      accountType: AccountType.EQUITY,
+      currencyCode: 'USD',
+    };
+    const collapsedSections = new Set<string>([AccountType.EQUITY]);
+    try {
+      for (const tone of [
+        CopyToneIds.FRIENDLY,
+        CopyToneIds.PLAYFUL,
+        CopyToneIds.MINIMAL,
+        CopyToneIds.CLASSIC,
+      ]) {
+        setActiveCopyTone(tone);
+        const sections = transformAccountsToSections([equityAccount], {
+          ...defaultOptions,
+          collapsedSections,
+        });
+        expect(sections).toHaveLength(1);
+        expect(sections[0].type).toBe(AccountType.EQUITY);
+        expect(sections[0].isCollapsed).toBe(true);
+        expect(sections[0].data).toEqual([]);
+      }
+    } finally {
+      setActiveCopyTone(DEFAULT_COPY_TONE_ID);
+    }
   });
 });

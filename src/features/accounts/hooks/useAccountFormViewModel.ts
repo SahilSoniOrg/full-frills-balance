@@ -1,6 +1,6 @@
 import { IconName } from '@/src/components/core';
 import { formatRequirementHint } from '@/src/components/forms/requirementHint';
-import { AppConfig } from '@/src/constants/app-config';
+import { getCopyCatalog } from '@/src/constants/copy/copyRegistry';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { AccountId } from '@/src/types/ids';
 import { AccountSubtype, AccountType } from '@/src/types/enums';
@@ -33,6 +33,7 @@ import { useAccountPersistence } from '@/src/features/accounts/hooks/useAccountP
 import { useAccountValidation } from '@/src/features/accounts/hooks/useAccountValidation';
 import { resolveAccountFormDefaults } from '@/src/features/accounts/services/accountFormService';
 import { useCurrencies } from '@/src/hooks/use-currencies';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useObservable } from '@/src/hooks/useObservable';
 import { accountQueries } from '@/src/services/accounts/accountQueries';
 import { BalanceChangeCounterparty } from '@/src/services/accounts/balanceChangeClassification';
@@ -127,6 +128,7 @@ export function useAccountFormViewModel(): AccountFormViewModel {
     workplaceId?: string;
   }>();
   const { workplaceId, defaultCurrencyCode: workplaceCurrency } = useWorkplace();
+  const { copyTone } = useCopyTone();
 
   const accountId = params.accountId;
   const typeParam = params.type;
@@ -305,10 +307,11 @@ export function useAccountFormViewModel(): AccountFormViewModel {
   );
 
   const parentAccountName = useMemo(() => {
-    if (!core.parentAccountId) return AppConfig.strings.common.none;
+    const noneLabel = getCopyCatalog(copyTone).ui.common.none;
+    if (!core.parentAccountId) return noneLabel;
     const parent = potentialParents.find(a => a.id === core.parentAccountId);
-    return parent ? parent.name : AppConfig.strings.common.none;
-  }, [core.parentAccountId, potentialParents]);
+    return parent ? parent.name : noneLabel;
+  }, [copyTone, core.parentAccountId, potentialParents]);
 
   const payFromAccountOptions = useMemo(
     () => filterPayFromAccountOptions(accounts, accountId),

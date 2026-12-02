@@ -7,12 +7,12 @@ import { EntityFormScreen } from '@/src/components/forms/EntityFormScreen';
 import { AppInput, AppToggle, Icon, ListGroup } from '@/src/components/core';
 import type { ScreenNavChrome } from '@/src/components/layout/screenChrome';
 import { FormBottomSheet } from '@/src/components/overlays/FormBottomSheet';
-import { Spacing } from '@/src/constants';
-import { plannedPaymentFormStrings as copy } from '@/src/constants/copy/domains/plannedPaymentFormStrings';
+import { getCopyCatalog, Spacing } from '@/src/constants';
 import { CURRENCY_SYMBOLS } from '@/src/constants/currency-definitions';
 import type { PlannedPaymentFormScreenModel } from '@/src/features/planned-payments/hooks/usePlannedPaymentForm';
 
 import { formatDate } from '@/src/utils/dateFormatting';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -48,6 +48,8 @@ export function PlannedPaymentFormView({
   selectSource,
   selectDestination,
 }: PlannedPaymentFormViewProps) {
+  const { copyTone } = useCopyTone();
+  const copy = getCopyCatalog(copyTone).plannedPaymentForm;
   const [pickingDate, setPickingDate] = useState<'start' | 'end' | null>(null);
   const [noteVisible, setNoteVisible] = useState(false);
 
@@ -57,7 +59,7 @@ export function PlannedPaymentFormView({
       kind: 'nav',
       onBack,
     }),
-    [id, onBack],
+    [copy, id, onBack],
   );
 
   return (

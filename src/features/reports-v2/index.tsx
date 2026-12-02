@@ -2,9 +2,11 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { withPrivacyScope } from '@/src/contexts/PrivacyScope';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { privacyNavChrome } from '@/src/components/layout/privacyNavChrome';
 import type { ScreenNavChrome } from '@/src/components/layout/screenChrome';
-import { AppConfig, Size } from '@/src/constants';
+import { Size } from '@/src/constants';
+import { getCopyCatalog } from '@/src/constants/copy/copyRegistry';
 import { Icon } from '@/src/types/domainIcons';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { reportsV2Engine } from '@/src/services/reports-v2/reportQueryEngine';
@@ -12,6 +14,7 @@ import { observeReportInputChanges } from '@/src/services/reports-v2/reportInput
 import { ReportsV2View } from './screen/ReportsV2View';
 
 function ReportsV2Screen() {
+  const { copyTone } = useCopyTone();
   const { workplaceId, defaultCurrencyCode } = useWorkplace();
   const [refreshVersion, setRefreshVersion] = useState(0);
   const hasFocusedOnce = useRef(false);
@@ -27,19 +30,19 @@ function ReportsV2Screen() {
   );
   const chrome = useMemo<ScreenNavChrome>(
     () =>
-      privacyNavChrome(AppConfig.strings.reportsV2.title, AppNavigation.back, {
+      privacyNavChrome(getCopyCatalog(copyTone).ui.reportsV2.title, AppNavigation.back, {
         actions: [
           {
             name: Icon.PieChart,
             size: Size.iconSm,
             variant: 'surface',
             onPress: AppNavigation.toReports,
-            accessibilityLabel: `Open ${AppConfig.strings.reports.title}`,
+            accessibilityLabel: `Open ${getCopyCatalog(copyTone).ui.reports.title}`,
             testID: 'reports-header-button',
           },
         ],
       }),
-    [],
+    [copyTone],
   );
   return (
     <ReportsV2View

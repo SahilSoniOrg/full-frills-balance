@@ -1,6 +1,7 @@
 import type { ColorKey, Theme } from '@/src/constants/design-tokens';
-import { AppConfig } from '@/src/constants/app-config';
+import { getCopyCatalog } from '@/src/constants/copy/copyRegistry';
 import { createLiveCopyProxy } from '@/src/constants/copy/copyTypes';
+import type { CopyToneId } from '@/src/constants/copy/copyTone';
 import type { AccountFields } from '@/src/types/plainDtos';
 import { AccountType } from '@/src/types/enums';
 import type { ComponentVariant } from '@/src/design-system/variants';
@@ -20,13 +21,20 @@ export const ACCOUNT_TYPE_ORDER: AccountType[] = [
   AccountType.EQUITY,
 ];
 
-export const ACCOUNT_TYPE_SECTION_TITLES: Record<AccountType, string> = createLiveCopyProxy(() => ({
-  [AccountType.ASSET]: AppConfig.strings.accounts.sections.assets,
-  [AccountType.LIABILITY]: AppConfig.strings.accounts.sections.liabilities,
-  [AccountType.EQUITY]: AppConfig.strings.accounts.sections.equity,
-  [AccountType.INCOME]: AppConfig.strings.accounts.sections.income,
-  [AccountType.EXPENSE]: AppConfig.strings.accounts.sections.expenses,
-}));
+function accountTypeSectionTitles(copyTone?: CopyToneId): Record<AccountType, string> {
+  const sections = getCopyCatalog(copyTone).ui.accounts.sections;
+  return {
+    [AccountType.ASSET]: sections.assets,
+    [AccountType.LIABILITY]: sections.liabilities,
+    [AccountType.EQUITY]: sections.equity,
+    [AccountType.INCOME]: sections.income,
+    [AccountType.EXPENSE]: sections.expenses,
+  };
+}
+
+export const ACCOUNT_TYPE_SECTION_TITLES: Record<AccountType, string> = createLiveCopyProxy(() =>
+  accountTypeSectionTitles(),
+);
 
 export const ACCOUNT_TYPE_VARIANTS: Record<AccountType, ComponentVariant> = {
   [AccountType.ASSET]: 'asset',
@@ -36,8 +44,8 @@ export const ACCOUNT_TYPE_VARIANTS: Record<AccountType, ComponentVariant> = {
   [AccountType.EXPENSE]: 'expense',
 };
 
-export function getAccountTypeSectionTitle(type: AccountType): string {
-  return ACCOUNT_TYPE_SECTION_TITLES[type];
+export function getAccountTypeSectionTitle(type: AccountType, copyTone?: CopyToneId): string {
+  return copyTone ? accountTypeSectionTitles(copyTone)[type] : ACCOUNT_TYPE_SECTION_TITLES[type];
 }
 
 export function getAccountTypeVariant(typeOrLabel: string | AccountType): ComponentVariant {
@@ -71,7 +79,10 @@ export type AccountSection = {
   type?: AccountType;
 };
 
-export function getAccountSections(accounts: AccountFields[]): AccountSection[] {
+export function getAccountSections(
+  accounts: AccountFields[],
+  copyTone?: CopyToneId,
+): AccountSection[] {
   const groups = groupAccountsByType(accounts);
   const sections: AccountSection[] = [];
 
@@ -80,7 +91,7 @@ export function getAccountSections(accounts: AccountFields[]): AccountSection[] 
       const sortedData = [...groups[type]].sort((a, b) => (a.orderNum || 0) - (b.orderNum || 0));
       sections.push({
         key: `type-${type}`,
-        title: getAccountTypeSectionTitle(type),
+        title: getAccountTypeSectionTitle(type, copyTone),
         data: sortedData,
         type,
       });
@@ -94,7 +105,7 @@ export function getAccountSections(accounts: AccountFields[]): AccountSection[] 
   if (unclassified.length > 0) {
     sections.push({
       key: 'fallback-other',
-      title: AppConfig.strings.accounts.sections.other,
+      title: getCopyCatalog(copyTone).ui.accounts.sections.other,
       data: unclassified,
     });
   }

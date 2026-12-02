@@ -4,8 +4,11 @@ import { Icon, AppIcon, AppText } from '@/src/components/core';
 import { DisclosureChevron } from '@/src/components/core/DisclosureChevron';
 import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
 import { Opacity, Shape, Size, Spacing, Typography } from '@/src/constants';
+import { getAccountTypeSectionTitle } from '@/src/design-system/accountPresentation';
+import { toAccountType } from '@/src/domain/accounts/accountClassification';
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion';
 import { useTheme } from '@/src/hooks/use-theme';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import type { FlattenedAccountTreeRow } from '@/src/services/accounts/accountTreeProjection';
 import type { AccountTreeDropKind } from '@/src/services/accounts/accountTreeTargets';
 import type { AccountFields } from '@/src/types/plainDtos';
@@ -141,6 +144,7 @@ export function AccountManagementTreeRow({
   onToggleTypeSection,
   onLayout,
 }: AccountManagementTreeRowProps) {
+  useCopyTone();
   const reduceMotion = useReducedMotion();
   const intentProgress = useSharedValue(0);
   const dragStarted = useSharedValue(false);
@@ -267,14 +271,18 @@ export function AccountManagementTreeRow({
   const recordLayout = (event: LayoutChangeEvent) =>
     onLayout(account.id, event.nativeEvent.layout.height);
   const rowPaddingLeft = Spacing.md + row.depth * ACCOUNT_TREE_DEPTH_INDENT;
+  const resolvedAccountType = row.accountType ? toAccountType(row.accountType) : null;
+  const sectionTitle = resolvedAccountType
+    ? getAccountTypeSectionTitle(resolvedAccountType)
+    : row.accountType;
 
   return (
     <View onLayout={recordLayout}>
-      {row.sectionLabel && row.accountType && (
+      {row.isSectionStart && sectionTitle && row.accountType && (
         <ListSectionHeader
           size="sm"
           pressFeedback={false}
-          title={row.sectionLabel}
+          title={sectionTitle}
           expanded={!row.isSectionCollapsed}
           onToggle={() => onToggleTypeSection(row.accountType!)}
           style={[styles.sectionHeader, { backgroundColor: theme.background }]}

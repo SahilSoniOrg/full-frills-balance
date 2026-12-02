@@ -11,13 +11,12 @@ import {
   PressScaleTouchable,
   SearchField,
 } from '@/src/components/core';
-import { AppConfig, Size, Spacing } from '@/src/constants';
-import { transactionCaptureStrings as captureCopy } from '@/src/constants/copy/domains/transactionCaptureStrings';
+import { getCopyCatalog, Size, Spacing } from '@/src/constants';
 import { JournalListView } from '@/src/features/journal/components/JournalListView';
 import type { ScreenNavChrome } from '@/src/components/layout';
 import type { JournalSearchViewModel } from '@/src/features/journal/list/hooks/useJournalSearchViewModel';
 import { Inline } from '@/src/design-system';
-import { useMemo } from 'react';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { Keyboard, StyleSheet, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 
@@ -25,9 +24,8 @@ type JournalSearchViewProps = JournalSearchViewModel & {
   chrome: ScreenNavChrome;
 };
 
-const searchCopy = AppConfig.strings.journal.search;
-
 export function JournalSearchView({ chrome, ...vm }: JournalSearchViewProps) {
+  const { copyTone } = useCopyTone();
   const {
     attachMode,
     reportScopeLabel,
@@ -47,142 +45,122 @@ export function JournalSearchView({ chrome, ...vm }: JournalSearchViewProps) {
     clearFilters,
   } = vm;
   const accountCount = accountIds.length;
-  const filterHeader = useMemo(
-    () => (
-      <View style={styles.filterContainer} testID="journal-search-screen">
-        {attachMode ? (
-          <AppText variant="caption" color="secondary" testID="journal-search-attach-hint">
-            {captureCopy.attachToJournalHint}
+  const { ui, transactionCapture } = getCopyCatalog(copyTone);
+  const searchCopy = ui.journal.search;
+  const filterHeader = (
+    <View style={styles.filterContainer} testID="journal-search-screen">
+      {attachMode ? (
+        <AppText variant="caption" color="secondary" testID="journal-search-attach-hint">
+          {transactionCapture.attachToJournalHint}
+        </AppText>
+      ) : null}
+      {reportScopeLabel ? (
+        <Inline
+          align="center"
+          justify="space-between"
+          gap="sm"
+          paddingHorizontal="sm"
+          paddingVertical="xs"
+        >
+          <AppText variant="caption" weight="semibold" style={styles.reportScopeLabel}>
+            {searchCopy.reportScopeLabel(reportScopeLabel)}
           </AppText>
-        ) : null}
-        {reportScopeLabel ? (
-          <Inline
-            align="center"
-            justify="space-between"
-            gap="sm"
-            paddingHorizontal="sm"
-            paddingVertical="xs"
+          <PressScaleTouchable
+            accessibilityRole="button"
+            accessibilityLabel={searchCopy.clearReportScopeA11y}
+            testID="journal-search-clear-report-scope"
+            onPress={clearReportScope}
+            hitSlop={Spacing.sm}
           >
-            <AppText variant="caption" weight="semibold" style={styles.reportScopeLabel}>
-              {searchCopy.reportScopeLabel(reportScopeLabel)}
+            <AppText variant="caption" color="primary" weight="semibold">
+              {searchCopy.clearReportScope}
             </AppText>
-            <PressScaleTouchable
-              accessibilityRole="button"
-              accessibilityLabel={searchCopy.clearReportScopeA11y}
-              testID="journal-search-clear-report-scope"
-              onPress={clearReportScope}
-              hitSlop={Spacing.sm}
-            >
-              <AppText variant="caption" color="primary" weight="semibold">
-                {searchCopy.clearReportScope}
-              </AppText>
-            </PressScaleTouchable>
-          </Inline>
-        ) : null}
-        <SearchField
-          placeholder={searchCopy.placeholder}
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-          autoFocus
-          testID="journal-search-input"
+          </PressScaleTouchable>
+        </Inline>
+      ) : null}
+      <SearchField
+        placeholder={searchCopy.placeholder}
+        value={searchQuery}
+        onChangeText={setSearchQuery}
+        autoFocus
+        testID="journal-search-input"
+      />
+
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.chipContainer}
+        keyboardShouldPersistTaps="always"
+      >
+        <DateRangeTrigger
+          range={dateRange}
+          onPress={() => {
+            Keyboard.dismiss();
+            openDatePicker();
+          }}
+          showNavigationArrows={false}
         />
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipContainer}
-          keyboardShouldPersistTaps="always"
-        >
-          <DateRangeTrigger
-            range={dateRange}
-            onPress={() => {
-              Keyboard.dismiss();
-              openDatePicker();
-            }}
-            showNavigationArrows={false}
-          />
+        <FilterChipButton
+          label={accountCount > 0 ? searchCopy.accountsCount(accountCount) : searchCopy.allAccounts}
+          icon={Icon.Wallet}
+          isActive={accountCount > 0}
+          onPress={() => {
+            Keyboard.dismiss();
+            openAccountPicker();
+          }}
+        />
 
-          <FilterChipButton
-            label={
-              accountCount > 0 ? searchCopy.accountsCount(accountCount) : searchCopy.allAccounts
-            }
-            icon={Icon.Wallet}
-            isActive={accountCount > 0}
-            onPress={() => {
-              Keyboard.dismiss();
-              openAccountPicker();
-            }}
-          />
+        <AppSegmentedControl
+          options={[
+            { label: 'All', id: '' },
+            { label: 'Income', id: 'INCOME' },
+            { label: 'Expense', id: 'EXPENSE' },
+            { label: 'Transfer', id: 'TRANSFER' },
+          ]}
+          value={displayType}
+          onChange={val => {
+            Keyboard.dismiss();
+            setDisplayType(val);
+          }}
+        />
+      </ScrollView>
 
-          <AppSegmentedControl
-            options={[
-              { label: 'All', id: '' },
-              { label: 'Income', id: 'INCOME' },
-              { label: 'Expense', id: 'EXPENSE' },
-              { label: 'Transfer', id: 'TRANSFER' },
-            ]}
-            value={displayType}
-            onChange={val => {
-              Keyboard.dismiss();
-              setDisplayType(val);
-            }}
+      <Inline align="center" gap="sm">
+        <CalculatorAmountInput
+          placeholder={searchCopy.minAmount}
+          value={minAmount}
+          onChangeText={setMinAmount}
+          containerStyle={{ flex: 1 }}
+          testID="journal-search-min-amount"
+        />
+        <AppText variant="caption" color="secondary">
+          {searchCopy.amountRangeTo}
+        </AppText>
+        <CalculatorAmountInput
+          placeholder={searchCopy.maxAmount}
+          value={maxAmount}
+          onChangeText={setMaxAmount}
+          containerStyle={{ flex: 1 }}
+          testID="journal-search-max-amount"
+        />
+        {(searchQuery ||
+          accountCount > 0 ||
+          dateRange ||
+          minAmount ||
+          maxAmount ||
+          displayType ||
+          reportScopeLabel) && (
+          <IconButton
+            name={Icon.Close}
+            size={Size.iconXs}
+            onPress={clearFilters}
+            accessibilityLabel={ui.common.clearFilters}
+            style={styles.clearButton}
           />
-        </ScrollView>
-
-        <Inline align="center" gap="sm">
-          <CalculatorAmountInput
-            placeholder={searchCopy.minAmount}
-            value={minAmount}
-            onChangeText={setMinAmount}
-            containerStyle={{ flex: 1 }}
-            testID="journal-search-min-amount"
-          />
-          <AppText variant="caption" color="secondary">
-            {searchCopy.amountRangeTo}
-          </AppText>
-          <CalculatorAmountInput
-            placeholder={searchCopy.maxAmount}
-            value={maxAmount}
-            onChangeText={setMaxAmount}
-            containerStyle={{ flex: 1 }}
-            testID="journal-search-max-amount"
-          />
-          {(searchQuery ||
-            accountCount > 0 ||
-            dateRange ||
-            minAmount ||
-            maxAmount ||
-            displayType ||
-            reportScopeLabel) && (
-            <IconButton
-              name={Icon.Close}
-              size={Size.iconXs}
-              onPress={clearFilters}
-              accessibilityLabel={AppConfig.strings.common.clearFilters}
-              style={styles.clearButton}
-            />
-          )}
-        </Inline>
-      </View>
-    ),
-    [
-      accountCount,
-      attachMode,
-      clearFilters,
-      clearReportScope,
-      dateRange,
-      displayType,
-      maxAmount,
-      minAmount,
-      openAccountPicker,
-      openDatePicker,
-      reportScopeLabel,
-      searchQuery,
-      setDisplayType,
-      setMaxAmount,
-      setMinAmount,
-      setSearchQuery,
-    ],
+        )}
+      </Inline>
+    </View>
   );
 
   return (
@@ -194,7 +172,7 @@ export function JournalSearchView({ chrome, ...vm }: JournalSearchViewProps) {
           isLoadingMore: vm.isLoadingMore,
           error: vm.error,
           retry: vm.retry,
-          loadingMoreText: AppConfig.strings.common.loading,
+          loadingMoreText: ui.common.loading,
           emptyTitle: searchCopy.emptyTitle,
           emptySubtitle: searchCopy.emptySubtitle,
           onEndReached: vm.onEndReached,

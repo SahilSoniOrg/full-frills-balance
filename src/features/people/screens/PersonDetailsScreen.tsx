@@ -22,6 +22,7 @@ import { ScreenSectionHeader } from '@/src/components/shared/ScreenSectionHeader
 import { peopleStrings } from '@/src/constants/copy/domains/peopleStrings';
 import { Layout, Size, Spacing } from '@/src/constants/design-tokens';
 import { useEffectivePrivacyMode, withPrivacyScope } from '@/src/contexts/PrivacyScope';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { Box, Inline, Stack } from '@/src/design-system';
 import { formatMoneyAmount } from '@/src/utils/currencyFormatter';
 import { AccountType } from '@/src/types/enums';
@@ -38,6 +39,7 @@ import { derivePersonHeroBalance } from '../helpers/derivePersonHeroBalance';
 import { usePersonDetailsViewModel } from '../hooks/usePersonDetailsViewModel';
 
 function PersonDetailsScreenContent() {
+  useCopyTone();
   const vm = usePersonDetailsViewModel();
   const isPrivacyMode = useEffectivePrivacyMode();
   const phase = vm.isLoading ? 'loading' : vm.detail ? 'ready' : 'missing';

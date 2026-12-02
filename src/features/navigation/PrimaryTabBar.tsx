@@ -3,6 +3,7 @@ import { coveredInteractionProps } from '@/src/components/shared/coveredInteract
 import { AppConfig, Opacity, Shape, Size, Spacing } from '@/src/constants';
 import { useKeyboard } from '@/src/design-system/Keyboard';
 import { useWindowSafeAreaLayout } from '@/src/design-system/SafeArea';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useTheme } from '@/src/hooks/use-theme';
 import { PRIMARY_TABS, primaryTabFromRouteName } from '@/src/navigation/primaryNavigation';
 import { PRIMARY_PAGES, primaryRouteForGroup } from '@/src/navigation/primaryPages';
@@ -49,6 +50,7 @@ export function PrimaryTabBar({
   onAddAction,
   covered = false,
 }: PrimaryTabBarProps) {
+  useCopyTone();
   const { theme } = useTheme();
   const { isKeyboardVisible } = useKeyboard();
   const { insets } = useWindowSafeAreaLayout();

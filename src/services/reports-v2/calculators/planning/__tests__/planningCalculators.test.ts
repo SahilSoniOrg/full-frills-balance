@@ -197,6 +197,15 @@ describe('Reports V2 planning calculators', () => {
   });
 
   describe('calculateForecast', () => {
+    const cashFact = (journalId: string, journalDate: number, signedBalanceDelta: number) => ({
+      journalId,
+      journalDate,
+      accountId: 'checking',
+      accountType: 'ASSET',
+      amount: Math.abs(signedBalanceDelta),
+      signedBalanceDelta,
+    });
+
     it('projects cash from posted movement plus planned cash facts without merging the streams', () => {
       const result = calculateForecast({
         accounts: [
@@ -221,7 +230,7 @@ describe('Reports V2 planning calculators', () => {
           {
             journalId: 'actual-paycheck',
             transactionId: 'actual-paycheck-line',
-            journalDate: DAY_1,
+            journalDate: Date.UTC(2026, 0, 1, 10, 15),
             journalStatus: 'POSTED',
             accountId: 'checking',
             accountType: 'ASSET',
@@ -235,7 +244,7 @@ describe('Reports V2 planning calculators', () => {
           {
             journalId: 'planned-rent',
             transactionId: 'planned-rent-line',
-            journalDate: DAY_2,
+            journalDate: Date.UTC(2026, 0, 2, 21),
             journalStatus: 'PLANNED',
             accountId: 'checking',
             accountType: 'ASSET',
@@ -272,6 +281,288 @@ describe('Reports V2 planning calculators', () => {
         }),
       ]);
       expect(result.warnings).toEqual([]);
+    });
+
+    it('uses report dates and includes only the selected instants on partial days', () => {
+      const startDate = Date.UTC(2026, 0, 1, 19);
+      const secondDayStart = Date.UTC(2026, 0, 2, 18, 30);
+      const endDate = Date.UTC(2026, 0, 2, 19);
+      const result = calculateForecast({
+        cashAccountIds: ['checking'],
+        startingCashBalance: 100,
+        actualFacts: [
+          cashFact('before-period', startDate - 1, 1000),
+          cashFact('period-start', startDate, 10),
+          cashFact('first-day-end', secondDayStart - 1, 20),
+          cashFact('second-day-start', secondDayStart, 40),
+        ],
+        plannedFacts: [
+          cashFact('after-period', endDate + 1, -1000),
+          cashFact('period-end', endDate, -200),
+        ],
+        period: { startDate, endDate, timeZone: 'Asia/Kolkata' },
+        lowBalanceThreshold: 0,
+      });
+
+      expect(result.timeline).toMatchObject([
+        { date: '2026-01-02', timestamp: startDate, actualNetMovement: 30, projectedBalance: 130 },
+        {
+          date: '2026-01-03',
+          timestamp: secondDayStart,
+          actualNetMovement: 40,
+          plannedNetMovement: -200,
+          actualBalance: 170,
+          projectedBalance: -30,
+        },
+      ]);
+      expect(result.upcoming).toMatchObject([
+        { journalId: 'period-end', date: '2026-01-03', timestamp: endDate, amount: -200 },
+      ]);
+      expect(result.warnings).toEqual([
+        { code: 'LOW_PROJECTED_BALANCE', date: '2026-01-03', balance: -30, threshold: 0 },
+      ]);
+      expect(result.totals.endingProjectedBalance).toBe(-30);
+    });
+
+    it('keeps fractional-millisecond movements on the correct side of midnight', () => {
+      const midnight = Date.UTC(2026, 0, 2);
+      const result = calculateForecast({
+        cashAccountIds: ['checking'],
+        startingCashBalance: 0,
+        actualFacts: [cashFact('before-midnight', midnight - 0.5, 10)],
+        plannedFacts: [cashFact('at-midnight', midnight, -4)],
+        period: { startDate: Date.UTC(2026, 0, 1), endDate: midnight },
+      });
+
+      expect(result.timeline).toMatchObject([
+        { date: '2026-01-01', actualNetMovement: 10, projectedBalance: 10 },
+        { date: '2026-01-02', plannedNetMovement: -4, projectedBalance: 6 },
+      ]);
+      expect(result.upcoming).toMatchObject([{ journalId: 'at-midnight', date: '2026-01-02' }]);
+    });
+
+    it('handles a fractional-millisecond start just before an offset change', () => {
+      const rollback = Date.parse('2010-03-04T15:00:00Z');
+      const result = calculateForecast({
+        cashAccountIds: ['checking'],
+        startingCashBalance: 0,
+        actualFacts: [cashFact('before', rollback - 1.5, 10), cashFact('after', rollback, 20)],
+        period: {
+          startDate: rollback - 1.5,
+          endDate: rollback + 1,
+          timeZone: 'Antarctica/Casey',
+        },
+      });
+
+      expect(result.timeline).toMatchObject([
+        { date: '2010-03-05', actualNetMovement: 10, projectedBalance: 10 },
+        { date: '2010-03-04', actualNetMovement: 20, projectedBalance: 30 },
+      ]);
+    });
+
+    it('keeps the balance and warnings in timestamp order when a local date reopens', () => {
+      const startDate = Date.parse('2010-03-03T13:00:00Z');
+      const march5Start = Date.parse('2010-03-04T13:00:00Z');
+      const rollback = Date.parse('2010-03-04T15:00:00Z');
+      const endDate = Date.parse('2010-03-04T15:59:59.999Z');
+      const result = calculateForecast({
+        cashAccountIds: ['checking'],
+        startingCashBalance: 100,
+        actualFacts: [
+          cashFact('late-deposit', rollback, 50),
+          cashFact('first-deposit', startDate, 10),
+        ],
+        plannedFacts: [
+          cashFact('outside-period', endDate + 1, 1000),
+          cashFact('reopened-date-payment', endDate, -20),
+          cashFact('scheduled-withdrawal', march5Start, -125),
+        ],
+        period: { startDate, endDate, timeZone: 'Antarctica/Casey' },
+        lowBalanceThreshold: 0,
+      });
+
+      expect(result.timeline).toMatchObject([
+        {
+          date: '2010-03-04',
+          timestamp: startDate,
+          actualNetMovement: 10,
+          plannedNetMovement: 0,
+          projectedBalance: 110,
+        },
+        {
+          date: '2010-03-05',
+          timestamp: march5Start,
+          actualNetMovement: 0,
+          plannedNetMovement: -125,
+          projectedBalance: -15,
+        },
+        {
+          date: '2010-03-04',
+          timestamp: rollback,
+          actualNetMovement: 50,
+          plannedNetMovement: -20,
+          projectedBalance: 15,
+        },
+      ]);
+      expect(result.upcoming).toMatchObject([
+        {
+          journalId: 'scheduled-withdrawal',
+          date: '2010-03-05',
+          timestamp: march5Start,
+          amount: -125,
+        },
+        { journalId: 'reopened-date-payment', date: '2010-03-04', timestamp: endDate, amount: -20 },
+      ]);
+      expect(result.warnings).toEqual([
+        { code: 'LOW_PROJECTED_BALANCE', date: '2010-03-05', balance: -15, threshold: 0 },
+      ]);
+      expect(result.totals).toMatchObject({
+        actualNetMovement: 60,
+        plannedNetMovement: -145,
+        endingProjectedBalance: 15,
+      });
+    });
+
+    it('reports opposing scheduled movements separately and nets them for the balance', () => {
+      const deposit = Date.UTC(2026, 0, 1, 10);
+      const payment = Date.UTC(2026, 0, 1, 18);
+      const result = calculateForecast({
+        cashAccountIds: ['checking'],
+        startingCashBalance: 100,
+        plannedFacts: [cashFact('payment', payment, -500), cashFact('deposit', deposit, 500)],
+        period: { startDate: DAY_1, endDate: DAY_2 - 1 },
+      });
+
+      expect(result.timeline).toMatchObject([
+        { plannedInflow: 500, plannedOutflow: 500, plannedNetMovement: 0, projectedBalance: 100 },
+      ]);
+      expect(result.upcoming).toMatchObject([
+        { journalId: 'deposit', amount: 500 },
+        { journalId: 'payment', amount: -500 },
+      ]);
+      expect(result.totals).toMatchObject({
+        plannedInflow: 500,
+        plannedOutflow: 500,
+        plannedNetMovement: 0,
+        endingProjectedBalance: 100,
+      });
+    });
+
+    it('nets selected cash legs per scheduled journal before classifying cash movement', () => {
+      const morning = Date.UTC(2026, 0, 1, 10);
+      const evening = Date.UTC(2026, 0, 1, 18);
+      const transferWithFee = { plannedPaymentId: 'payment-1', description: 'Transfer with fee' };
+      const input = {
+        startingCashBalance: 100,
+        plannedFacts: [
+          {
+            ...cashFact('transfer-with-fee', evening, 45),
+            ...transferWithFee,
+            accountId: 'savings',
+          },
+          cashFact('transfer', morning, -50),
+          cashFact('deposit', morning, 20),
+          { ...cashFact('transfer', morning, 50), accountId: 'savings' },
+          { ...cashFact('transfer-with-fee', evening, -50), ...transferWithFee },
+        ],
+        period: { startDate: DAY_1, endDate: DAY_2 - 1 },
+      };
+
+      const result = calculateForecast({ ...input, cashAccountIds: ['checking', 'savings'] });
+
+      expect(result.totals).toMatchObject({
+        plannedInflow: 20,
+        plannedOutflow: 5,
+        plannedNetMovement: 15,
+        endingProjectedBalance: 115,
+      });
+      expect(result.upcoming).toMatchObject([
+        { journalId: 'deposit', timestamp: morning, amount: 20 },
+        {
+          journalId: 'transfer-with-fee',
+          timestamp: evening,
+          amount: -5,
+          plannedPaymentId: 'payment-1',
+          description: 'Transfer with fee',
+        },
+      ]);
+
+      const checkingOnly = calculateForecast({ ...input, cashAccountIds: ['checking'] });
+
+      expect(checkingOnly.totals).toMatchObject({ plannedInflow: 20, plannedOutflow: 100 });
+      expect(checkingOnly.upcoming).toMatchObject([
+        { journalId: 'transfer', timestamp: morning, amount: -50 },
+        { journalId: 'deposit', timestamp: morning, amount: 20 },
+        { journalId: 'transfer-with-fee', timestamp: evening, amount: -50 },
+      ]);
+    });
+
+    it.each([
+      {
+        transition: 'spring forward',
+        timeZone: 'America/New_York',
+        firstDate: '2026-03-08',
+        secondDate: '2026-03-09',
+        startDate: Date.UTC(2026, 2, 8, 5),
+        nextDay: Date.UTC(2026, 2, 9, 4),
+      },
+      {
+        transition: 'fall back',
+        timeZone: 'America/New_York',
+        firstDate: '2026-11-01',
+        secondDate: '2026-11-02',
+        startDate: Date.UTC(2026, 10, 1, 4),
+        nextDay: Date.UTC(2026, 10, 2, 5),
+      },
+      {
+        transition: 'skipped midnight',
+        timeZone: 'Asia/Beirut',
+        firstDate: '2019-03-30',
+        secondDate: '2019-03-31',
+        startDate: Date.UTC(2019, 2, 29, 22),
+        nextDay: Date.UTC(2019, 2, 30, 22),
+      },
+      {
+        transition: 'skipped calendar date',
+        timeZone: 'Pacific/Apia',
+        firstDate: '2011-12-29',
+        secondDate: '2011-12-31',
+        startDate: Date.UTC(2011, 11, 29, 10),
+        nextDay: Date.UTC(2011, 11, 30, 10),
+      },
+      {
+        transition: 'repeated midnight',
+        timeZone: 'Asia/Amman',
+        firstDate: '2021-10-28',
+        secondDate: '2021-10-29',
+        startDate: Date.UTC(2021, 9, 27, 21),
+        nextDay: Date.UTC(2021, 9, 28, 21),
+      },
+    ])(
+      'assigns cash to the correct dates across $transition',
+      ({ timeZone, firstDate, secondDate, startDate, nextDay }) => {
+        const result = calculateForecast({
+          cashAccountIds: ['checking'],
+          actualFacts: [
+            cashFact('last-millisecond', nextDay - 1, 10),
+            cashFact('next-day-start', nextDay, 20),
+          ],
+          period: { startDate, endDate: nextDay, timeZone },
+        });
+
+        expect(result.timeline).toMatchObject([
+          { date: firstDate, timestamp: startDate, actualNetMovement: 10, actualBalance: 10 },
+          { date: secondDate, timestamp: nextDay, actualNetMovement: 20, actualBalance: 30 },
+        ]);
+      },
+    );
+
+    it('keeps one point per day for periods longer than the chart bucket cap', () => {
+      const result = calculateForecast({
+        period: { startDate: DAY_1, endDate: Date.UTC(2026, 2, 1) },
+      });
+
+      expect(result.timeline).toHaveLength(60);
     });
   });
 

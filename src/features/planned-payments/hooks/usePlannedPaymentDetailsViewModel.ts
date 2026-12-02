@@ -1,7 +1,7 @@
 import type { SelectionAction } from '@/src/components/shared/SelectionActionBar';
 import { buildListSelectionChrome } from '@/src/components/shared/buildSelectionChrome';
 import type { SelectionOverlayProps } from '@/src/components/shared/SelectionOverlay';
-import { AppConfig } from '@/src/constants';
+import { getCopyCatalog } from '@/src/constants';
 import type { ProvisionalPlannedPaymentCandidate } from '@/src/services/planned-payment/provisionalPlannedPaymentCandidates';
 import { Theme } from '@/src/constants/design-tokens';
 import { useEffectivePrivacyMode } from '@/src/contexts/PrivacyScope';
@@ -46,6 +46,7 @@ import { logger } from '@/src/services/observability/logger';
 import { toast } from '@/src/services/feedback/alerts';
 import { formatDate } from '@/src/utils/dateFormatting';
 import { useCalendarDay } from '@/src/hooks/useCalendarDay';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import {
   getNextPlannedPaymentOccurrences,
   plannedPaymentDetailService,
@@ -183,6 +184,7 @@ function getFiniteNumberParam(value: string | string[] | undefined): number | un
 }
 
 export function usePlannedPaymentDetailsViewModel(id: string): PlannedPaymentDetailsViewModel {
+  const { copyTone } = useCopyTone();
   const { theme } = useTheme();
   const { workplaceId } = useWorkplace();
   const isPrivacyMode = useEffectivePrivacyMode();
@@ -552,6 +554,7 @@ export function usePlannedPaymentDetailsViewModel(id: string): PlannedPaymentDet
   );
   const selectionChrome = useMemo(() => {
     if (!isSelectionModeActive) return undefined;
+    const selectionCopy = getCopyCatalog(copyTone).ui.selection;
     const selectedTotal = selectedPlannedPaymentTotal(
       history,
       selectedIds,
@@ -562,10 +565,10 @@ export function usePlannedPaymentDetailsViewModel(id: string): PlannedPaymentDet
       selectedIds,
       selectableIds: selectableHistoryIds,
       amountSummary: {
-        label: AppConfig.strings.selection.paymentAmounts,
+        label: selectionCopy.paymentAmounts,
         ...selectedTotal,
       },
-      itemTypeLabel: AppConfig.strings.selection.itemTypes.payment,
+      itemTypeLabel: selectionCopy.itemTypes.payment,
       selectAll,
       clearItems,
       exitSelectionMode,
@@ -582,6 +585,7 @@ export function usePlannedPaymentDetailsViewModel(id: string): PlannedPaymentDet
     clearItems,
     exitSelectionMode,
     bulkOperations.actions,
+    copyTone,
   ]); // selectionChrome
 
   const onOpenJournal = useCallback((journalId: JournalId) => {
@@ -657,6 +661,7 @@ export function usePlannedPaymentDetailsViewModel(id: string): PlannedPaymentDet
       };
     }
 
+    const copy = getCopyCatalog(copyTone).ui;
     const intervalLabel = formatPlannedPaymentInterval(item);
     const outstanding = item.outstandingJournalId
       ? activity?.find(
@@ -704,15 +709,13 @@ export function usePlannedPaymentDetailsViewModel(id: string): PlannedPaymentDet
       intervalLabel,
       nextOccurrenceText:
         item.nextDueOccurrence === undefined
-          ? AppConfig.strings.plannedPayments.noUpcomingOccurrence
+          ? copy.plannedPayments.noUpcomingOccurrence
           : new Date(item.nextDueOccurrence).toLocaleDateString(),
       isAutoPost: item.isAutoPost,
       description: item.description,
       startDateText: formatDate(item.startDate),
       endDateText:
-        item.endDate == null
-          ? AppConfig.strings.plannedDetailRedesign.noEndDate
-          : formatDate(item.endDate),
+        item.endDate == null ? copy.plannedDetailRedesign.noEndDate : formatDate(item.endDate),
       occurrenceAmount,
       outstandingJournalId: outstanding?.id,
       activitySummary: activity ? summarizePlannedPaymentActivity(activity, today) : undefined,
@@ -798,5 +801,6 @@ export function usePlannedPaymentDetailsViewModel(id: string): PlannedPaymentDet
     isPrivacyMode,
     today,
     selectionProps,
+    copyTone,
   ]);
 }

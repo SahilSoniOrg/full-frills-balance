@@ -18,12 +18,14 @@ import { MoneyText } from '@/src/components/shared/MoneyText';
 import { SelectionIndicator } from '@/src/components/shared/SelectionIndicator';
 import { useEffectivePrivacyMode, withPrivacyScope } from '@/src/contexts/PrivacyScope';
 import { Box, Inline, Stack } from '@/src/design-system';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { formatMoneyAmount } from '@/src/utils/currencyFormatter';
 import { formatShortDate } from '@/src/utils/dateFormatting';
 import { PersonOpenItemRow } from '../components/PersonOpenItemRow';
 import { useSettleUpViewModel } from '../hooks/useSettleUpViewModel';
 
 function SettleUpScreenContent() {
+  useCopyTone();
   const vm = useSettleUpViewModel();
   const isPrivacyMode = useEffectivePrivacyMode();
   const phase = vm.isLoading ? 'loading' : vm.detail ? 'ready' : 'missing';
@@ -182,7 +184,7 @@ function SettleUpScreenContent() {
             {vm.debtAccounts.length === 0 ? (
               <ListRow
                 leading={<IconTile icon={Icon.Alert} tint="warning" />}
-                title="No receivable or payable account linked yet."
+                title="No accounts for money owed are linked yet."
                 subtitle="Link an account on the Person screen first."
                 wrap
               />

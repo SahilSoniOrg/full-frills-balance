@@ -7,8 +7,8 @@ export interface FlattenedAccountTreeRow {
   depth: number;
   childCount: number;
   isExpanded: boolean;
-  /** Set on the first visible root in each account-type section. */
-  sectionLabel?: string;
+  /** True on the first visible root in each account-type section. */
+  isSectionStart?: boolean;
   isSectionCollapsed?: boolean;
 }
 
@@ -61,10 +61,8 @@ export function flattenAccountTree<T extends OrderedAccount>(
       item.depth === 0 && !!accountType && collapsedAccountTypes.has(accountType);
     const isExpanded =
       !isSectionCollapsed && childIds.length > 0 && expandedAccountIds.has(item.accountId);
-    const sectionLabel =
-      item.depth === 0 && accountType && !firstRootByType.has(accountType)
-        ? formatAccountTypeLabel(accountType)
-        : undefined;
+    const isSectionStart =
+      item.depth === 0 && accountType != null && !firstRootByType.has(accountType);
     if (item.depth === 0 && accountType) firstRootByType.add(accountType);
     rows.push({
       accountId: item.accountId,
@@ -72,7 +70,7 @@ export function flattenAccountTree<T extends OrderedAccount>(
       depth: item.depth,
       childCount: childIds.length,
       isExpanded,
-      sectionLabel,
+      isSectionStart: isSectionStart || undefined,
       isSectionCollapsed: isSectionCollapsed || undefined,
     });
 
@@ -84,21 +82,4 @@ export function flattenAccountTree<T extends OrderedAccount>(
   }
 
   return rows;
-}
-
-function formatAccountTypeLabel(accountType: string): string {
-  const pluralLabels: Record<string, string> = {
-    ASSET: 'Assets',
-    LIABILITY: 'Liabilities',
-    EQUITY: 'Equity',
-    INCOME: 'Income',
-    EXPENSE: 'Expenses',
-  };
-  const knownLabel = pluralLabels[accountType];
-  if (knownLabel) return knownLabel;
-  return accountType
-    .toLowerCase()
-    .split('_')
-    .map(part => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(' ');
 }

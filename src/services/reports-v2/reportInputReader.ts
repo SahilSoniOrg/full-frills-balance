@@ -236,17 +236,17 @@ export async function readReportInputs(query: ReportQuery): Promise<ReportInputS
   const snapshot = healthSnapshot
     ? scopeLedgerSnapshot(healthSnapshot, query)
     : await readReportLedger(query, { factPeriod });
-  const earliestPostedDate = snapshot.actualFacts.reduce(
+  const currentFacts = [...snapshot.actualFacts, ...snapshot.plannedFacts];
+  const earliestFactDate = currentFacts.reduce(
     (earliest, fact) => Math.min(earliest, fact.journalDate),
     Number.POSITIVE_INFINITY,
   );
   const period = resolveEffectiveReportPeriod(
     query.period,
-    Number.isFinite(earliestPostedDate) ? earliestPostedDate : null,
+    Number.isFinite(earliestFactDate) ? earliestFactDate : null,
   );
   const comparisonPeriod = resolveComparisonPeriod(query, period);
   const queryForRead = { ...query, period };
-  const currentFacts = [...snapshot.actualFacts, ...snapshot.plannedFacts];
   const comparisonFacts = comparisonPeriod
     ? currentFacts.filter(
         fact =>

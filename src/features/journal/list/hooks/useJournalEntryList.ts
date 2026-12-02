@@ -1,5 +1,6 @@
-import { AppConfig } from '@/src/constants';
+import { AppConfig, getCopyCatalog } from '@/src/constants';
 import { useAppReady } from '@/src/contexts/app-shell/appReady';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { useJournals } from '@/src/features/journal/hooks/useJournals';
 import { buildTimelineGroupingOptions } from '@/src/features/journal/list/hooks/journalDayNetGrouping';
@@ -140,6 +141,7 @@ export function useJournalEntryList({
   disableSelection = false,
 }: UseJournalEntryListParams): JournalEntryListCore {
   const { isInitialized } = useAppReady();
+  const { copyTone } = useCopyTone();
   const { defaultShareFormat } = useSharePrefs();
   const { defaultCurrencyCode: workplaceCurrency } = useWorkplace();
   const baseCurrency = baseCurrencyOverride ?? workplaceCurrency;
@@ -273,33 +275,32 @@ export function useJournalEntryList({
     [selectionActive, selectedIds, timelineRows],
   );
   const { selectAll: selectItems } = selectionControl;
-  const selectionChrome = useMemo<JournalEntryListCore['selectionChrome']>(
-    () =>
-      selectionActive
-        ? buildListSelectionChrome({
-            selectedIds,
-            selectableIds,
-            amountSummary: selectedTotal && {
-              ...selectedTotal,
-              label: AppConfig.strings.selection.signedTotal,
-              signed: true,
-            },
-            itemTypeLabel: AppConfig.strings.selection.itemTypes.transaction,
-            selectAll: () => selectItems(selectableIds),
-            clearItems,
-            exitSelectionMode,
-          })
-        : undefined,
-    [
-      selectionActive,
+  const selectionChrome = useMemo<JournalEntryListCore['selectionChrome']>(() => {
+    if (!selectionActive) return undefined;
+    const strings = getCopyCatalog(copyTone).ui.selection;
+    return buildListSelectionChrome({
       selectedIds,
       selectableIds,
-      selectedTotal,
-      selectItems,
+      amountSummary: selectedTotal && {
+        ...selectedTotal,
+        label: strings.signedTotal,
+        signed: true,
+      },
+      itemTypeLabel: strings.itemTypes.transaction,
+      selectAll: () => selectItems(selectableIds),
       clearItems,
       exitSelectionMode,
-    ],
-  );
+    });
+  }, [
+    selectionActive,
+    selectedIds,
+    selectableIds,
+    selectedTotal,
+    selectItems,
+    clearItems,
+    exitSelectionMode,
+    copyTone,
+  ]);
 
   useEffect(() => {
     if (selectedIds.size === 0 || isLoading) return;

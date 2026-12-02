@@ -12,6 +12,7 @@ import { smsService } from '@/src/services/sms-service';
 import { analytics } from '@/src/services/analytics';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { showErrorAlert, toast } from '@/src/services/feedback/alerts';
+import { transactionCaptureStrings as copy } from '@/src/constants/copy/domains/transactionCaptureStrings';
 
 interface UseTransactionInboxModalsProps {
   workplaceId: WorkplaceId;
@@ -133,7 +134,7 @@ export function useTransactionInboxModals({
         inboxId: item.id,
         channel: item.channel,
         journal: linkedJournalAsEnriched(item.linkedJournal),
-        journalLabel: item.linkedJournal.description?.trim() || 'this journal',
+        journalLabel: item.linkedJournal.description?.trim() || copy.linkedTransactionFallback,
         hourCycle: resolvedHourCycle,
         defaultCurrencyCode,
       });
@@ -156,11 +157,13 @@ export function useTransactionInboxModals({
         );
         toast.success(
           item.channel === 'email'
-            ? 'Email details merged into journal'
-            : 'SMS details merged into journal',
+            ? copy.attachToJournalSuccessEmail
+            : item.channel === 'voice'
+              ? copy.attachToJournalSuccessVoice
+              : copy.attachToJournalSuccessSms,
         );
       } catch (error) {
-        showErrorAlert(error, 'Merge Duplicate', true);
+        showErrorAlert(error, copy.attachToJournalErrorTitle, true);
       }
     },
     [workplaceId],

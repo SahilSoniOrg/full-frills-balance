@@ -26,6 +26,7 @@ import { JournalListModals } from '@/src/features/journal';
 import { Stack, Inline, Separator } from '@/src/design-system';
 import { PlannedPaymentStatus } from '@/src/types/enums';
 import { useCalendarDay } from '@/src/hooks/useCalendarDay';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import type { PlannedPaymentDetailsViewModel } from '../hooks/usePlannedPaymentDetailsViewModel';
 import { PlannedPaymentActivityOverview } from './PlannedPaymentActivityOverview';
 import {
@@ -34,12 +35,12 @@ import {
   presentPlannedPaymentDetailsHeader,
 } from '../hooks/plannedPaymentDetailsPresentation';
 
-const copy = AppConfig.strings.plannedDetailRedesign;
-
 export function PlannedPaymentDetailsView({
   chrome,
   ...vm
 }: PlannedPaymentDetailsViewModel & { chrome: ScreenNavChrome }) {
+  useCopyTone();
+  const copy = AppConfig.strings.plannedDetailRedesign;
   const { history = [], selectedIds, isSelectionModeActive } = vm;
   const formatMoney = useMoneyFormat();
   const today = useCalendarDay();

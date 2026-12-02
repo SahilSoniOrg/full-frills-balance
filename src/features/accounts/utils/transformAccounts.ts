@@ -169,7 +169,7 @@ export function transformAccountsToSections(
       }
     };
 
-    const isCollapsed = collapsedSections.has(section.title);
+    const isCollapsed = collapsedSections.has(section.type ?? section.title);
     if (!isCollapsed) rootAccounts.forEach(root => flatten(root, 0));
 
     return {

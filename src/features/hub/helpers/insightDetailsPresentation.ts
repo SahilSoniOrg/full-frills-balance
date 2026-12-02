@@ -1,4 +1,4 @@
-import { AppConfig } from '@/src/constants';
+import { AppConfig, getCopyCatalog, type CopyToneId } from '@/src/constants';
 import type { Theme } from '@/src/constants/design-tokens';
 import { Icon, type IconName } from '@/src/components/core';
 import { resolveInsightSeverityPresentation } from '@/src/features/hub/helpers/insightSeverityChrome';
@@ -34,8 +34,10 @@ export type InsightDetailsHeaderModel = {
 export function buildInsightDetailsHeader(
   params: InsightDetailsRouteParams,
   theme: Theme,
+  copyTone?: CopyToneId,
 ): InsightDetailsHeaderModel {
-  const strings = AppConfig.strings.dashboard.insightDetails;
+  const { insightDetails: strings, triggeringTransactionsTitle } =
+    getCopyCatalog(copyTone).ui.dashboard;
   const { color: severityColor, label: severityLabel } = resolveInsightSeverityPresentation(
     params.severity,
     theme,
@@ -63,6 +65,6 @@ export function buildInsightDetailsHeader(
     whyThisAppeared: strings.whyThisAppeared,
     recommendedActionLabel: strings.recommendedAction,
     basisText: strings.basisText(AppConfig.insights.lookbackDays),
-    transactionsTitle: AppConfig.strings.dashboard.triggeringTransactionsTitle,
+    transactionsTitle: triggeringTransactionsTitle,
   };
 }

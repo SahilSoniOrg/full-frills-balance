@@ -66,7 +66,7 @@ describe('ReportsV2Breakdown', () => {
       />,
     );
 
-    expect(screen.getByRole('button', { name: 'Explain Budget utilization' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Explain Percent of budget used' })).toBeTruthy();
   });
 
   it('forwards a row tap as a scoped journal drill-down', () => {

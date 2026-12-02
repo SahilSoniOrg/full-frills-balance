@@ -6,7 +6,8 @@ import {
 } from '@/src/features/journal/components/JournalListView';
 import type { JournalListModalsProps } from '@/src/features/journal/components/JournalListModals';
 import { attachSelectionActions } from '@/src/components/shared/buildSelectionChrome';
-import { AppConfig } from '@/src/constants';
+import { AppConfig, getCopyCatalog } from '@/src/constants';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useDateRangeFilter } from '@/src/hooks/useDateRangeFilter';
 import { EnrichedJournal } from '@/src/types/domainReadModels';
 import { WorkplaceId } from '@/src/types/ids';
@@ -48,13 +49,14 @@ export function useJournalList(
     pageSize = AppConfig.defaults.journalPageSize,
     enabled = true,
     emptyState,
-    loadingMoreText = AppConfig.strings.common.loading,
+    loadingMoreText,
     initialDateRange,
     defaultToCurrentMonth = true,
     initialItems,
   }: UseJournalListParams,
   workplaceId: WorkplaceId,
 ): JournalListModel {
+  const { copyTone } = useCopyTone();
   const mountTimeRef = useRef<number | null>(null);
   if (mountTimeRef.current === null) mountTimeRef.current = getPerfNow();
 
@@ -111,10 +113,10 @@ export function useJournalList(
       isLoadingMore: core.isLoadingMore,
       error: core.error,
       retry: core.retry,
-      loadingMoreText,
+      loadingMoreText: loadingMoreText ?? getCopyCatalog(copyTone).ui.common.loading,
       emptyTitle: emptyState.title,
       emptySubtitle: periodLabel
-        ? AppConfig.strings.journal.emptyInPeriod(periodLabel)
+        ? getCopyCatalog(copyTone).ui.journal.emptyInPeriod(periodLabel)
         : emptyState.subtitle,
       onEndReached: core.onEndReached,
     }),
@@ -130,6 +132,7 @@ export function useJournalList(
       emptyState.title,
       emptyState.subtitle,
       periodLabel,
+      copyTone,
     ],
   );
 

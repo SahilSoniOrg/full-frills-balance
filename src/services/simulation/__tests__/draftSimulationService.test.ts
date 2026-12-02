@@ -3,6 +3,43 @@ import { PlannedPaymentInterval } from '@/src/types/enums';
 import { asAccountId } from '@/src/types/ids';
 import dayjs from 'dayjs';
 
+it('excludes scheduled transfers between liquid accounts from planned outflow', () => {
+  const cash = asAccountId('cash');
+  const savings = asAccountId('savings');
+  const start = dayjs('2026-04-01').startOf('day').valueOf();
+  const result = simulateDraftScenario({
+    simulationStartMs: start,
+    simulationDays: 30,
+    resultCurrency: 'INR',
+    startingBalances: new Map([
+      [cash, 1000],
+      [savings, 0],
+    ]),
+    liquidAccountIds: [cash, savings],
+    liabilityBalances: [],
+    plannedPayments: [
+      {
+        id: 'scheduled-transfer',
+        name: 'Move to spendable savings',
+        amount: 125,
+        currencyCode: 'INR',
+        fromAccountId: cash,
+        toAccountId: savings,
+        nextOccurrence: start,
+        intervalType: PlannedPaymentInterval.MONTHLY,
+        intervalN: 1,
+      },
+    ],
+    budgets: [],
+    budgetCategoryMap: new Map(),
+  });
+
+  const closing = result.projections.at(-1);
+  expect(closing?.accountBalances.get(savings)).toBe(125);
+  expect(closing?.globalBalance).toBe(1000);
+  expect(result.plannedOutflowInWindow).toBe(0);
+});
+
 describe('draft simulation currency precision', () => {
   it.each([
     ['KWD', 1.001, 3],

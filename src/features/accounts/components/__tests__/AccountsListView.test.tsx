@@ -159,7 +159,7 @@ describe('AccountsListView', () => {
     );
     const { getByTestId, queryByTestId, rerender } = render(view(false));
     fireEvent.press(getByTestId('section-control-asset'));
-    expect(onToggleSection).toHaveBeenCalledWith('Asset');
+    expect(onToggleSection).toHaveBeenCalledWith('ASSET');
     expect(queryByTestId('section-select-asset')).toBeNull();
 
     rerender(view(true));

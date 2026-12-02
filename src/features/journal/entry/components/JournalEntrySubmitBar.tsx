@@ -7,8 +7,10 @@ import {
 } from '@/src/components/core';
 import { SubmitFooter } from '@/src/components/forms/SubmitFooter';
 import type { PlannedJournalMode } from '@/src/services/journal/journalDomainService';
+import { AppConfig } from '@/src/constants';
 import { Opacity, Shape, Size, Spacing, Typography } from '@/src/constants/design-tokens';
 import { useKeyboard } from '@/src/design-system/Keyboard';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useTheme } from '@/src/hooks/use-theme';
 import React from 'react';
 import { Keyboard, StyleSheet, View } from 'react-native';
@@ -30,9 +32,14 @@ export interface JournalEntrySubmitBarProps {
 
 export const plannedModeOptions = (isEdit: boolean) =>
   [
-    { id: 'auto', label: 'Auto-post' },
+    { id: 'auto', label: AppConfig.strings.plannedDetailRedesign.autoPost },
     { id: 'manual', label: 'Remind me' },
-    { id: 'post', label: isEdit ? 'Keep posted' : 'Post now' },
+    {
+      id: 'post',
+      label: isEdit
+        ? `Keep ${AppConfig.strings.journalDetails.statuses.POSTED.toLowerCase()}`
+        : AppConfig.strings.journalDetails.post,
+    },
   ] as const;
 
 export const JournalEntrySubmitBar = React.memo(function JournalEntrySubmitBar({
@@ -47,6 +54,7 @@ export const JournalEntrySubmitBar = React.memo(function JournalEntrySubmitBar({
   onPlannedModeChange,
   isEdit = false,
 }: JournalEntrySubmitBarProps) {
+  useCopyTone();
   const { theme } = useTheme();
   const { isKeyboardVisible } = useKeyboard();
 

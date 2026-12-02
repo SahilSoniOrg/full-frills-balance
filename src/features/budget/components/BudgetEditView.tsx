@@ -17,11 +17,12 @@ import { SectionLabel } from '@/src/components/shared/SectionLabel';
 import { CurrencySideControl } from '@/src/features/accounts';
 import { ScreenWithChrome } from '@/src/components/layout';
 import type { ScreenNavChrome } from '@/src/components/layout/screenChrome';
-import { AppConfig, Shape, Size, Spacing } from '@/src/constants';
+import { Shape, Size, Spacing } from '@/src/constants';
 import { CURRENCY_SYMBOLS } from '@/src/constants/currency-definitions';
-import { budgetFormStrings as copy } from '@/src/constants/copy/domains/budgetFormStrings';
+import { getCopyCatalog } from '@/src/constants/copy/copyRegistry';
 import { FadeIn, Inline, Stack } from '@/src/design-system';
 import { useMoneyFormat } from '@/src/components/shared/moneyFormat';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useTheme } from '@/src/hooks/use-theme';
 import { getCurrencyPrecision } from '@/src/domain/money/currencyPrecision';
 import { getReadableColor } from '@/src/design-system/colorMath';
@@ -65,6 +66,8 @@ export function BudgetEditView({
   budget,
   onCancel,
 }: BudgetEditViewModel) {
+  const { copyTone } = useCopyTone();
+  const { budgetForm: copy, ui: strings } = getCopyCatalog(copyTone);
   const { theme } = useTheme();
   const formatMoney = useMoneyFormat();
   const [isAccountPickerVisible, setIsAccountPickerVisible] = useState(false);
@@ -77,28 +80,28 @@ export function BudgetEditView({
 
   const loadingChrome = useMemo<ScreenNavChrome>(
     () => ({
-      screenTitle: AppConfig.strings.common.loading,
+      screenTitle: getCopyCatalog(copyTone).ui.common.loading,
       kind: 'nav',
       onBack: onCancel,
     }),
-    [onCancel],
+    [onCancel, copyTone],
   );
 
   const formChrome = useMemo<ScreenNavChrome>(
     () => ({
       screenTitle: budget
-        ? AppConfig.strings.budget.formTitleEdit
-        : AppConfig.strings.budget.formTitleNew,
+        ? getCopyCatalog(copyTone).ui.budget.formTitleEdit
+        : getCopyCatalog(copyTone).ui.budget.formTitleNew,
       kind: 'nav',
       onBack: onCancel,
     }),
-    [budget, onCancel],
+    [budget, onCancel, copyTone],
   );
 
   if (loading) {
     return (
       <ScreenWithChrome chrome={loadingChrome}>
-        <LoadingView loading={true} text={AppConfig.strings.budget.loading} />
+        <LoadingView loading={true} text={strings.budget.loading} />
       </ScreenWithChrome>
     );
   }
@@ -225,7 +228,7 @@ export function BudgetEditView({
                 code={currencyCode}
                 symbol={currencySymbol}
                 onPress={() => setIsCurrencyPickerVisible(true)}
-                accessibilityLabel={`${AppConfig.strings.accounts.selectCurrency}: ${currencyCode}`}
+                accessibilityLabel={`${strings.accounts.selectCurrency}: ${currencyCode}`}
                 testID="budget-currency"
               />
               <CalculatorAmountInput

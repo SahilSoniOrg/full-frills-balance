@@ -1,7 +1,8 @@
-import { ONBOARDING_STRINGS as copy } from '@/src/constants/copy/domains/onboardingStrings';
+import { getCopyCatalog } from '@/src/constants/copy/copyRegistry';
 import type { ComponentVariant } from '@/src/design-system/variants';
 import dayjs from 'dayjs';
 import { useMemo } from 'react';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { incomeItemName, paymentItemName, type CashClarityDraft } from './draft';
 import type { CashClarityProjection, ClarityBeat } from './projectCashClarityDraft';
 import type { FlowSign } from '@/src/domain/accounting/presentationPolicy';
@@ -35,7 +36,6 @@ export interface ClarityDetailGroup {
 
 export interface ClaritySceneViewModel {
   readonly hasAnyInput: boolean;
-  readonly stsColor: ComponentVariant;
   readonly todayBeats: readonly ClarityBeat[];
   readonly detailGroups: readonly ClarityDetailGroup[];
 }
@@ -44,7 +44,9 @@ export function useClaritySceneViewModel(
   draft: CashClarityDraft,
   projection: CashClarityProjection,
 ): ClaritySceneViewModel {
+  const { copyTone } = useCopyTone();
   return useMemo(() => {
+    const copy = getCopyCatalog(copyTone).onboarding;
     const income = draft.income.kind === 'recurring' ? draft.income.items : [];
     const payments = draft.commitment.kind === 'payment' ? draft.commitment.items : [];
     const budgets = draft.budget.kind === 'set' ? draft.budget.items : [];
@@ -123,10 +125,8 @@ export function useClaritySceneViewModel(
 
     return {
       hasAnyInput: detailGroups.length > 0,
-      stsColor:
-        projection.safeToSpend > 0 ? 'primary' : projection.safeToSpend < 0 ? 'error' : 'secondary',
       todayBeats: projection.today.filter(beat => beat.key !== 'sts'),
       detailGroups,
     };
-  }, [draft, projection]);
+  }, [copyTone, draft, projection]);
 }

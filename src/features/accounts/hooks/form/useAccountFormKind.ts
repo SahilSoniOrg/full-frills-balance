@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { AccountType } from '@/src/types/enums';
-import { accountFormStrings as copy } from '@/src/constants/copy/domains/accountFormStrings';
+import { getCopyCatalog } from '@/src/constants/copy/copyRegistry';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import {
   getAccountCarouselKinds,
   getAccountKind,
@@ -32,6 +33,7 @@ export function useAccountFormKind(args: {
   hasSubtypeRouteParam: boolean;
   canChangeKind?: boolean;
 }): AccountFormKindApi {
+  const { copyTone } = useCopyTone();
   const { core, dispatch, isEditMode, hasSubtypeRouteParam, canChangeKind = true } = args;
   const { accountType, accountSubtype, accountName, kindTouched, dismissedKindSuggestion } = core;
   const suggestion = suggestAccountKind(accountName, {
@@ -72,8 +74,8 @@ export function useAccountFormKind(args: {
     if (kindSuggestion) dispatch({ type: 'DISMISS_KIND_SUGGESTION', suggestion: kindSuggestion });
   }, [kindSuggestion, dispatch]);
 
-  const selectedKind = getAccountKind(accountType, accountSubtype);
-  const carouselKinds = getAccountCarouselKinds(accountType, accountSubtype)
+  const selectedKind = getAccountKind(accountType, accountSubtype, copyTone);
+  const carouselKinds = getAccountCarouselKinds(accountType, accountSubtype, copyTone)
     .filter(kind => canChangeKind || kind.key === selectedKind?.key)
     .map(kind => (kind.key === selectedKind?.key ? { ...kind, icon: core.selectedIcon } : kind));
   const selectKindKey = useCallback(
@@ -83,20 +85,25 @@ export function useAccountFormKind(args: {
     },
     [carouselKinds, setAccountKind],
   );
+  const copy = getCopyCatalog(copyTone).accountForm;
 
   return {
     selectKindKey,
     kindLabel: selectedKind?.label ?? null,
     kindSuggestionMessage: kindSuggestion
       ? copy.suggestion(
-          getAccountKind(kindSuggestion.type, kindSuggestion.subtype)!.label.toLowerCase(),
+          getAccountKind(
+            kindSuggestion.type,
+            kindSuggestion.subtype,
+            copyTone,
+          )!.label.toLowerCase(),
         )
       : null,
     setAccountKind,
     acceptKindSuggestion,
     dismissKindSuggestion,
     carouselKinds,
-    selectedKindKey: getAccountKind(accountType, accountSubtype)?.key ?? null,
-    ...resolveAccountKindPresentation(accountType, accountSubtype, isEditMode),
+    selectedKindKey: selectedKind?.key ?? null,
+    ...resolveAccountKindPresentation(accountType, accountSubtype, isEditMode, copyTone),
   };
 }

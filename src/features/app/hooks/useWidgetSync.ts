@@ -8,6 +8,7 @@ import {
 } from '@/src/constants/design-tokens';
 import { useAppLock } from '@/src/contexts/app-shell/AppLockProvider';
 import { useAppReady } from '@/src/contexts/app-shell/appReady';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { usePrivacyPrefs } from '@/src/hooks/usePrivacyPrefs';
 import { useThemePrefs } from '@/src/hooks/useThemePrefs';
 import { useTheme } from '@/src/hooks/use-theme';
@@ -131,6 +132,7 @@ export function useWidgetSync(workplaceId: WorkplaceId, defaultCurrencyCode: str
   const { isAppCurrentlyLocked } = useAppLock();
   const { isAppReady } = useAppReady();
   const { theme, themeMode } = useTheme();
+  const { copyTone } = useCopyTone();
 
   // Delay safeToSpend calculation until the app is ready to avoid blocking hydration
   const { data: headline } = useObservable<SafeToSpendHeadline | null>(
@@ -284,5 +286,6 @@ export function useWidgetSync(workplaceId: WorkplaceId, defaultCurrencyCode: str
     isDataPresent,
     isAppReady,
     workplaceId,
+    copyTone,
   ]);
 }
