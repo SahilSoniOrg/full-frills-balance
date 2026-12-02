@@ -111,7 +111,7 @@ function AccountGroup({
   const cueSpace = stacked && connected && !isSource ? stackedCueSpace : 0;
   const showCue = cueSpace > 0 && width != null;
   const groupWidth =
-    width == null ? undefined : Math.min(width + (showCue ? cueSpace : 0), maxWidth ?? Infinity);
+    !showCue || width == null ? undefined : Math.min(width + cueSpace, maxWidth ?? Infinity);
   return (
     <View
       style={[stacked ? styles.stackedGroup : styles.inlineGroup, { width: groupWidth }]}
@@ -149,14 +149,28 @@ function AccountGroup({
 function JournalEntryFooterRow({
   children,
   trailing,
+  onTrailingLayout,
 }: {
   children?: ReactNode;
   trailing?: ReactNode;
+  onTrailingLayout?: (width: number) => void;
 }) {
   return (
     <View style={footerStyles.row}>
       {children != null && <View style={footerStyles.content}>{children}</View>}
-      {trailing != null && <View style={footerStyles.trailing}>{trailing}</View>}
+      {trailing != null && (
+        <View
+          testID="transaction-flow-trailing"
+          style={footerStyles.trailing}
+          onLayout={
+            onTrailingLayout
+              ? event => onTrailingLayout(Math.ceil(event.nativeEvent.layout.width))
+              : undefined
+          }
+        >
+          {trailing}
+        </View>
+      )}
     </View>
   );
 }
@@ -173,6 +187,7 @@ export function JournalAccountFlow({
   const { theme, themeMode, fonts } = useTheme();
   const { fontScale } = useWindowDimensions();
   const [availableWidth, setAvailableWidth] = useState<number>();
+  const [trailingWidth, setTrailingWidth] = useState<number>(0);
   const [layout, setLayout] = useState<FlowLayout | null>(null);
   const legs = [
     ...(accountFlow.primaryAccount ? [accountFlow.primaryAccount] : []),
@@ -189,6 +204,10 @@ export function JournalAccountFlow({
   ];
   const neutral = [...(primary?.role === 'NEUTRAL' ? [primary] : []), ...accountFlow.neutral];
   const connected = sources.length > 0 && destinations.length > 0;
+  const inlineTrailingReserve =
+    neutral.length === 0 && trailing != null && trailingWidth > 0 ? trailingWidth + Spacing.sm : 0;
+  const inlineAvailableWidth =
+    availableWidth == null ? undefined : Math.max(0, availableWidth - inlineTrailingReserve);
   const layoutKey = JSON.stringify([
     availableWidth,
     fontScale,
@@ -202,11 +221,11 @@ export function JournalAccountFlow({
   const currentLayout = layout?.key === layoutKey ? layout : null;
   const stacked =
     connected &&
-    (availableWidth == null ||
+    (inlineAvailableWidth == null ||
       currentLayout?.sourceWidth == null ||
       currentLayout.destinationWidth == null ||
       currentLayout.sourceWidth + currentLayout.destinationWidth + inlineConnectorSpace >
-        availableWidth);
+        inlineAvailableWidth);
 
   const measure = (field: FlowLayoutField, width: number) => {
     setLayout(previous => {
@@ -258,7 +277,12 @@ export function JournalAccountFlow({
           style={styles.flow}
         >
           {stacked && sourceGroup}
-          <JournalEntryFooterRow trailing={neutral.length === 0 ? trailing : undefined}>
+          <JournalEntryFooterRow
+            trailing={neutral.length === 0 ? trailing : undefined}
+            onTrailingLayout={width => {
+              setTrailingWidth(previous => (Math.abs(previous - width) < 1 ? previous : width));
+            }}
+          >
             <View style={styles.inline}>
               {!stacked && sourceGroup}
               {!stacked && connected && (
