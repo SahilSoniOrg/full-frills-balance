@@ -49,17 +49,17 @@ export function SafeToSpendCardLayout({
         </View>
       ) : (
         <View testID="safe-to-spend-card-layout-stacked">
-          <Stack gap="sm">
+          <Stack gap="md">
             {summary}
             {warning}
             {breakdown || metrics ? (
-              <Stack gap="xs">
+              <Stack gap="sm">
                 {breakdown}
                 {metrics}
               </Stack>
             ) : null}
             {chart ? (
-              <Stack gap="sm">
+              <Stack gap="md">
                 {breakdown ? <Separator /> : null}
                 {chart}
                 <Separator />

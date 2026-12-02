@@ -67,7 +67,7 @@ export function SafeToSpendBreakdownMetrics({
         setContentWidth(previousWidth => (previousWidth === width ? previousWidth : width));
       }}
     >
-      <Inline gap={useColumns ? 'xl' : 'sm'} wrap={useColumns ? undefined : 'wrap'}>
+      <Inline gap={useColumns ? 'xl' : 'md'} wrap={useColumns ? undefined : 'wrap'}>
         {items.map(item => (
           <PressScaleTouchable
             key={item.key}
@@ -87,7 +87,8 @@ export function SafeToSpendBreakdownMetrics({
                 </Inline>
                 <AppText
                   variant="subheading"
-                  weight="bold"
+                  weight="semibold"
+                  tabular
                   color={item.textColor}
                   numberOfLines={1}
                 >
@@ -100,7 +101,13 @@ export function SafeToSpendBreakdownMetrics({
                 <AppText variant="caption" color="secondary" numberOfLines={1}>
                   {item.label}
                 </AppText>
-                <AppText variant="caption" weight="bold" color={item.textColor} numberOfLines={1}>
+                <AppText
+                  variant="caption"
+                  weight="semibold"
+                  tabular
+                  color={item.textColor}
+                  numberOfLines={1}
+                >
                   {item.value}
                 </AppText>
               </Inline>

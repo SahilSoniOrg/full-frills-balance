@@ -1,6 +1,5 @@
-import { ChromeMotion } from '@/src/constants';
+import { ChromeMotion, Spacing } from '@/src/constants';
 import { ProportionalBar } from '@/src/components/shared/ProportionalBar';
-import { resolveThemeColor } from '@/src/design-system/utils';
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion';
 import { useTheme } from '@/src/hooks/use-theme';
 import { MotiView } from 'moti';
@@ -39,8 +38,9 @@ export const SafeToSpendBreakdownBar = ({
   const bar = (
     <ProportionalBar
       segments={segments}
+      layout="separated"
       testID="safe-to-spend-breakdown-bar"
-      style={{ height: 10, backgroundColor: resolveThemeColor(theme, 'pureInverse', 'active') }}
+      style={{ height: Spacing.sm }}
     />
   );
 
