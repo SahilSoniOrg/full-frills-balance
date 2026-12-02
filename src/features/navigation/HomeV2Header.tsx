@@ -5,7 +5,7 @@ import { coveredInteractionProps } from '@/src/components/shared/coveredInteract
 import { usePersistentTabChrome } from '@/src/components/layout/PersistentTabChrome';
 import { PrivacyScopeProvider } from '@/src/contexts/PrivacyScope';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
-import { Shape, Size, Spacing } from '@/src/constants';
+import { BorderWidth, Shape, Size, Spacing } from '@/src/constants';
 import { useTheme } from '@/src/hooks/use-theme';
 import { PrimaryNavigationHeader } from '@/src/navigation/PrimaryNavigationHeader';
 import {
@@ -65,8 +65,7 @@ export function HomeV2Header({
         covered && styles.coveredToolbar,
         {
           backgroundColor: theme.background,
-          borderBottomColor: theme.border,
-          minHeight: Math.ceil(64 * Math.max(1, fontScale)),
+          minHeight: Math.ceil((Size.buttonLg + Spacing.xs) * Math.max(1, fontScale)),
         },
       ]}
     >
@@ -77,7 +76,7 @@ export function HomeV2Header({
           disabled={isTransitioning || covered}
           onNavigate={onNavigate}
         >
-          <View style={{ height: Math.ceil(32 * Math.max(1, fontScale)) }}>
+          <View style={{ height: Math.ceil(Size.lg * Math.max(1, fontScale)) }}>
             {PRIMARY_PAGES.map((page, index) => (
               <HeaderTitle key={page.id} index={index} pageProgress={pageProgress} />
             ))}
@@ -213,11 +212,10 @@ const styles = StyleSheet.create({
   coveredToolbar: { opacity: 0 },
   toolbar: {
     paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.sm,
+    paddingVertical: Spacing.xs,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   titleLayer: {
     ...StyleSheet.absoluteFill,
@@ -236,15 +234,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: Spacing.xs,
   },
-  pagePosition: { width: Size.sm, height: 3, borderRadius: Shape.radius.full },
+  pagePosition: { width: Spacing.md, height: BorderWidth.focus, borderRadius: Shape.radius.full },
   title: { flexShrink: 1, minWidth: 0 },
   actions: { alignSelf: 'stretch', minHeight: Size.touchTarget, flexShrink: 0 },
   // Measure controls against the toolbar, not their animated spacer. Otherwise
   // a narrow initial spacer can constrain the very width we're trying to read.
   actionOverlay: {
     position: 'absolute',
-    top: Spacing.sm,
-    bottom: Spacing.sm,
+    top: Spacing.xs,
+    bottom: Spacing.xs,
     right: Spacing.lg,
     left: Spacing.lg + PRIMARY_NAVIGATION_TRIGGER_SIZE + Spacing.sm,
   },

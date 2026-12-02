@@ -174,10 +174,10 @@ export function ContextualAddMenu({
         surfaceStyle={[
           styles.trigger,
           { backgroundColor: theme.primary },
-          disabled ? undefined : getElevationStyle(theme, 'md'),
+          disabled ? undefined : getElevationStyle(theme, 'lg'),
         ]}
       >
-        <AppIcon name={Icon.Add} size={Size.iconMd} color={theme.onPrimary} />
+        <AppIcon name={Icon.Add} size={Size.iconLg} color={theme.onPrimary} strokeWidth={2.5} />
       </PressScaleTouchable>
       <ModalHost
         visible={open}
@@ -200,6 +200,7 @@ export function ContextualAddMenu({
                 bottom: menuBottom,
                 maxHeight: menuMaxHeight,
                 backgroundColor: theme.surface,
+                borderColor: theme.borderSubtle,
               },
             ]}
           >
@@ -252,7 +253,7 @@ export function ContextualAddMenu({
                     surfaceStyle={[
                       styles.action,
                       vertical && styles.verticalAction,
-                      { backgroundColor: theme.surfaceSecondary },
+                      { backgroundColor: theme.surfaceSecondary, borderColor: theme.borderSubtle },
                     ]}
                   >
                     <AppIcon name={icon} size={Size.iconMd} color={theme.primary} />
@@ -286,9 +287,10 @@ const styles = StyleSheet.create({
     opacity: Opacity.medium,
   },
   trigger: {
-    width: Size.buttonLg,
-    height: Size.buttonLg,
-    borderRadius: Shape.radius.lg,
+    width: Size.buttonLg + Spacing.xs,
+    height: Size.buttonLg + Spacing.xs,
+    borderRadius: Shape.radius.xl,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -300,6 +302,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     alignSelf: 'center',
     borderRadius: Shape.radius.lg,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
   },
   menuScroll: { flexGrow: 0, flexShrink: 1, borderRadius: Shape.radius.lg },
   menuContent: { padding: Spacing.lg },
@@ -326,6 +330,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.sm,
     paddingVertical: Spacing.md,
     borderRadius: Shape.radius.md,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.sm,

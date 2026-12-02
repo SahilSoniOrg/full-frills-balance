@@ -18,10 +18,9 @@ import Animated, {
 import { ContextualAddMenu, type ContextualAddAction } from './ContextualAddMenu';
 import { PrimaryDestination, primaryNavigationPresentation } from './primaryNavigationPresentation';
 
-const TAB_BAR_ROW_HEIGHT = Size.fab;
-/** How far Add sits above the flat bar (Instagram / Path overlap pattern). */
-const ADD_RAISE = Spacing.sm;
-const ADD_SLOT_SIZE = Size.buttonLg + Spacing.xs;
+const TAB_BAR_ROW_HEIGHT = Size.buttonXl;
+const ADD_LIFT = Spacing.lg;
+const ADD_SLOT_SIZE = Size.fab;
 
 export type PrimaryTabBarProps = {
   routes: readonly { key: string; name: string }[];
@@ -55,7 +54,7 @@ export function PrimaryTabBar({
   const { isKeyboardVisible } = useKeyboard();
   const { insets } = useWindowSafeAreaLayout();
   const activeTab = primaryTabFromRouteName(activeRouteName) ?? 'dashboard';
-  const barColor = theme.background;
+  const barColor = theme.surface;
 
   if (isKeyboardVisible) return null;
 
@@ -88,7 +87,7 @@ export function PrimaryTabBar({
         testID={`tab-${copy.tab}`}
         style={styles.tabItem}
       >
-        <TabVisual copy={copy} pageProgress={pageProgress} />
+        <TabVisual copy={copy} pageProgress={pageProgress} barColor={barColor} />
       </PrimaryDestination>
     );
   };
@@ -102,9 +101,8 @@ export function PrimaryTabBar({
         covered && styles.coveredTabBar,
         {
           backgroundColor: barColor,
-          borderTopColor: theme.borderSubtle,
-          // String boxShadow (design-token form) — object form doesn’t paint on Moti/native here.
-          boxShadow: `0px -2px 8px ${withOpacity(theme.shadow, Opacity.shadow)}`,
+          borderTopColor: theme.borderHairline,
+          boxShadow: `0px -1px 6px ${withOpacity(theme.shadow, Opacity.selection)}`,
           paddingBottom: insets.bottom,
           paddingLeft: insets.left + Spacing.xs,
           paddingRight: insets.right + Spacing.xs,
@@ -115,14 +113,23 @@ export function PrimaryTabBar({
       <View style={styles.tabRow}>
         {PRIMARY_TABS.slice(0, 2).map(renderTab)}
         <View style={styles.addItem}>
-          <View style={[styles.addHalo, { backgroundColor: barColor }]} />
-          <ContextualAddMenu
-            key={activeRouteName}
-            primaryTab={activeTab}
-            disabled={covered || isSwitching || isTransitioning}
-            bottomOffset={(TAB_BAR_ROW_HEIGHT - ADD_SLOT_SIZE) / 2 + ADD_RAISE}
-            onAction={onAddAction}
-          />
+          <View
+            style={[
+              styles.addCollar,
+              {
+                backgroundColor: barColor,
+                borderColor: theme.borderHairline,
+              },
+            ]}
+          >
+            <ContextualAddMenu
+              key={activeRouteName}
+              primaryTab={activeTab}
+              disabled={covered || isSwitching || isTransitioning}
+              bottomOffset={ADD_LIFT}
+              onAction={onAddAction}
+            />
+          </View>
         </View>
         {PRIMARY_TABS.slice(2).map(renderTab)}
       </View>
@@ -134,9 +141,11 @@ export function PrimaryTabBar({
 function TabVisual({
   copy,
   pageProgress,
+  barColor,
 }: {
   copy: (typeof PRIMARY_TABS)[number];
   pageProgress: SharedValue<number>;
+  barColor: string;
 }) {
   const { theme } = useTheme();
   const indices = PRIMARY_PAGES.flatMap((page, index) => (page.group === copy.tab ? [index] : []));
@@ -148,9 +157,8 @@ function TabVisual({
   );
   const emphasis = useAnimatedStyle(() => ({ opacity: selectionProgress.value }));
   const inactive = useAnimatedStyle(() => ({ opacity: 1 - selectionProgress.value }));
-  const inactiveColor = getReadableColor(theme.textSecondary, theme.background);
-  const selectedLabelColor = getReadableColor(theme.primary, theme.background);
-  const selectedIconColor = getReadableColor(theme.primary, theme.primaryLight, 3);
+  const inactiveColor = getReadableColor(theme.textSecondary, barColor);
+  const selectedColor = getReadableColor(theme.primary, barColor);
   return (
     <View
       style={styles.tabVisual}
@@ -160,33 +168,30 @@ function TabVisual({
     >
       <Animated.View style={[styles.tabVisual, inactive]}>
         <View collapsable={false} style={styles.tabIcon}>
-          <AppIcon name={copy.icon} size={Size.iconMd} color={inactiveColor} strokeWidth={2} />
+          <AppIcon name={copy.icon} size={Size.iconSm} color={inactiveColor} strokeWidth={2} />
         </View>
         <AppText
           variant="caption"
           weight="medium"
           style={[styles.tabLabel, { color: inactiveColor }]}
-          numberOfLines={2}
-          textBreakStrategy="balanced"
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.85}
         >
           {copy.label}
         </AppText>
       </Animated.View>
       <Animated.View style={[styles.selectedVisual, emphasis]}>
-        <View collapsable={false} style={[styles.tabIcon, { backgroundColor: theme.primaryLight }]}>
-          <AppIcon
-            name={copy.icon}
-            size={Size.iconMd}
-            color={selectedIconColor}
-            strokeWidth={2.5}
-          />
+        <View collapsable={false} style={styles.tabIcon}>
+          <AppIcon name={copy.icon} size={Size.iconSm} color={selectedColor} strokeWidth={2.5} />
         </View>
         <AppText
           variant="caption"
           weight="semibold"
-          style={[styles.tabLabel, { color: selectedLabelColor }]}
-          numberOfLines={2}
-          textBreakStrategy="balanced"
+          style={[styles.tabLabel, { color: selectedColor }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.85}
         >
           {copy.label}
         </AppText>
@@ -204,7 +209,7 @@ const styles = StyleSheet.create({
   tabRow: {
     minHeight: TAB_BAR_ROW_HEIGHT,
     flexDirection: 'row',
-    alignItems: 'stretch',
+    alignItems: 'center',
     position: 'relative',
     zIndex: 1,
   },
@@ -212,19 +217,15 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     minHeight: TAB_BAR_ROW_HEIGHT,
-    justifyContent: 'flex-start',
+    justifyContent: 'center',
     alignItems: 'center',
-    gap: Spacing.xs,
-    paddingTop: Spacing.sm,
-    paddingBottom: Spacing.xs,
+    paddingVertical: Spacing.sm,
   },
   tabVisual: { width: '100%', alignItems: 'center', gap: Spacing.xs },
   selectedVisual: { ...StyleSheet.absoluteFill, alignItems: 'center', gap: Spacing.xs },
   tabIcon: {
-    width: Size.xxl,
-    height: Size.lg,
-    borderRadius: Size.lg / 2,
-    overflow: 'hidden',
+    width: Size.lg,
+    height: Size.iconMd,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -237,12 +238,15 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     alignItems: 'center',
     justifyContent: 'center',
-    transform: [{ translateY: -ADD_RAISE }],
+    transform: [{ translateY: -ADD_LIFT }],
     zIndex: 2,
   },
-  addHalo: {
-    ...StyleSheet.absoluteFill,
-    borderRadius: Shape.radius.lg + Spacing.xs,
-    transform: [{ scale: 1.3 }],
+  addCollar: {
+    padding: Spacing.xs,
+    borderRadius: Shape.radius.xxl,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
