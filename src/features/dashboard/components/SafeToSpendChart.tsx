@@ -2,7 +2,7 @@ import { LineChart } from '@/src/components/charts/LineChart';
 import { buildLineChartAccessibilitySummary } from '@/src/components/charts/line/lineChartAccessibility';
 import { useStsMoneyFormat } from '@/src/components/shared/moneyFormat';
 import { Icon, AppIcon, AppText, type IconName } from '@/src/components/core';
-import { AppConfig, Opacity, Spacing } from '@/src/constants';
+import { AppConfig, Opacity, Shape, Size, Spacing } from '@/src/constants';
 import { withOpacity } from '@/src/design-system/colorMath';
 import { Inline, Separator, Stack } from '@/src/design-system';
 import { useTheme } from '@/src/hooks/use-theme';
@@ -118,51 +118,27 @@ export const SafeToSpendChart = ({
         {!isOverCommitted &&
           projection?.safeDaysCount !== null &&
           projection?.safeDaysCount !== undefined && (
-            <View
-              style={[
-                styles.safetyMetricContainer,
-                {
-                  marginTop: 0,
-                  paddingVertical: 2,
-                  paddingHorizontal: 6,
-                  backgroundColor: withOpacity(theme.success, Opacity.hover),
-                  borderColor: withOpacity(theme.success, Opacity.active),
-                  borderWidth: 1,
-                },
-              ]}
-            >
+            <View style={[styles.safetyMetricContainer, { backgroundColor: theme.successLight }]}>
               <AppIcon
                 name={Icon.CheckCircle}
                 fallbackIcon={Icon.CheckCircle}
-                size={12}
-                color={theme.success}
+                size={Size.xxs}
+                color={theme.onSuccessLight}
               />
-              <AppText variant="caption" weight="bold" color="success">
+              <AppText variant="caption" weight="semibold" style={{ color: theme.onSuccessLight }}>
                 {safeDaysLabel}
               </AppText>
             </View>
           )}
         {!isOverCommitted && projection?.safeDaysCount === null && (
-          <View
-            style={[
-              styles.safetyMetricContainer,
-              {
-                marginTop: 0,
-                paddingVertical: 2,
-                paddingHorizontal: 6,
-                backgroundColor: withOpacity(theme.success, Opacity.hover),
-                borderColor: withOpacity(theme.success, Opacity.active),
-                borderWidth: 1,
-              },
-            ]}
-          >
+          <View style={[styles.safetyMetricContainer, { backgroundColor: theme.successLight }]}>
             <AppIcon
               name={Icon.CheckCircle}
               fallbackIcon={Icon.CheckCircle}
-              size={12}
-              color={theme.success}
+              size={Size.xxs}
+              color={theme.onSuccessLight}
             />
-            <AppText variant="caption" weight="bold" color="success">
+            <AppText variant="caption" weight="semibold" style={{ color: theme.onSuccessLight }}>
               {labels.financiallySecure}
             </AppText>
           </View>
@@ -404,8 +380,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     alignSelf: 'flex-start',
     gap: Spacing.xs,
-    paddingHorizontal: Spacing.md,
+    paddingHorizontal: Spacing.sm,
     paddingVertical: Spacing.xs,
-    borderRadius: 100,
+    borderRadius: Shape.radius.full,
   },
 });
