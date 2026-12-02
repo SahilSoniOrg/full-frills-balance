@@ -84,7 +84,8 @@ function PlannedPaymentCardComponent({
     <AppCard
       padding="none"
       overflow="visible"
-      elevation="sm"
+      elevation="none"
+      radius="lg"
       background="surface"
       style={styles.card}
     >
@@ -197,7 +198,7 @@ function PlannedPaymentCardComponent({
 export const PlannedPaymentCard = PlannedPaymentCardComponent;
 
 const styles = StyleSheet.create({
-  card: { marginBottom: Spacing.md },
+  card: { marginBottom: Spacing.sm },
   dateBlock: {
     width: Size.buttonMd,
     minHeight: Size.buttonMd,
@@ -225,7 +226,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     position: 'absolute',
     right: Spacing.md,
-    bottom: Spacing.lg,
+    bottom: Spacing.md,
   },
   recordButtonLarge: {
     minHeight: Size.buttonMd,
@@ -234,12 +235,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignSelf: 'flex-end',
     marginRight: Spacing.md,
-    marginBottom: Spacing.lg,
+    marginBottom: Spacing.md,
   },
   recordPill: {
     minHeight: Size.touchTarget,
     minWidth: Size.touchTarget,
-    borderRadius: Shape.radius.full,
+    borderRadius: Shape.radius.md,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
   },

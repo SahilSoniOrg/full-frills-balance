@@ -80,7 +80,7 @@ export function PlannedPaymentDetailsView({
       : undefined;
 
   const actionCard = (
-    <AppCard overflow="visible" elevation="sm" padding="md" radius="xxl">
+    <AppCard overflow="visible" elevation="none" padding="md" radius="lg">
       <Stack gap="sm">
         <Inline align="center" justify="space-between" gap="sm" flexWrap="wrap">
           <AppText
@@ -311,7 +311,7 @@ export function PlannedPaymentDetailsView({
                     ) : undefined
                   }
                 />
-                <AppCard elevation="sm" padding="none" radius="xxl" overflow="hidden">
+                <AppCard elevation="none" padding="none" radius="lg" overflow="hidden">
                   <Stack>
                     <DetailRow label={copy.repeats} value={vm.intervalLabel ?? ''} />
                     <Separator />

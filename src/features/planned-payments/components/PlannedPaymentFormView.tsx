@@ -139,47 +139,49 @@ export function PlannedPaymentFormView({
             />
           </View>
 
-          <ListGroup variant="plain">
-            <FormRow
-              icon={Icon.Calendar}
-              title={copy.starts}
-              value={formatDate(form.startDate)}
-              onPress={() => setPickingDate('start')}
-              testID="planned-payment-start-date"
-            />
-            <FormRow
-              icon={Icon.Repeat}
-              title={copy.ends}
-              value={form.endDate ? formatDate(form.endDate) : undefined}
-              placeholder={copy.never}
-              onPress={() => setPickingDate('end')}
-              onClear={() => setField('endDate', undefined)}
-              testID="planned-payment-end-date"
-            />
-            <FormRow
-              icon={Icon.Refresh}
-              title={copy.recordAutomatically}
-              subtitle={
-                form.fxMode === 'manual' ? copy.fxManualRecording : copy.automaticDescription
-              }
-              trailing={
-                <AppToggle
-                  value={form.fxMode === 'manual' ? false : form.isAutoPost}
-                  disabled={form.fxMode === 'manual'}
-                  onValueChange={value => setField('isAutoPost', value)}
-                  accessibilityLabel={copy.recordAutomatically}
-                />
-              }
-            />
-            <FormRow
-              icon={Icon.Document}
-              title={copy.note}
-              value={form.description.trim() || undefined}
-              placeholder={copy.addNote}
-              onPress={() => setNoteVisible(true)}
-              testID="planned-payment-note"
-            />
-          </ListGroup>
+          <View style={styles.settingsGroup}>
+            <ListGroup>
+              <FormRow
+                icon={Icon.Calendar}
+                title={copy.starts}
+                value={formatDate(form.startDate)}
+                onPress={() => setPickingDate('start')}
+                testID="planned-payment-start-date"
+              />
+              <FormRow
+                icon={Icon.Repeat}
+                title={copy.ends}
+                value={form.endDate ? formatDate(form.endDate) : undefined}
+                placeholder={copy.never}
+                onPress={() => setPickingDate('end')}
+                onClear={() => setField('endDate', undefined)}
+                testID="planned-payment-end-date"
+              />
+              <FormRow
+                icon={Icon.Refresh}
+                title={copy.recordAutomatically}
+                subtitle={
+                  form.fxMode === 'manual' ? copy.fxManualRecording : copy.automaticDescription
+                }
+                trailing={
+                  <AppToggle
+                    value={form.fxMode === 'manual' ? false : form.isAutoPost}
+                    disabled={form.fxMode === 'manual'}
+                    onValueChange={value => setField('isAutoPost', value)}
+                    accessibilityLabel={copy.recordAutomatically}
+                  />
+                }
+              />
+              <FormRow
+                icon={Icon.Document}
+                title={copy.note}
+                value={form.description.trim() || undefined}
+                placeholder={copy.addNote}
+                onPress={() => setNoteVisible(true)}
+                testID="planned-payment-note"
+              />
+            </ListGroup>
+          </View>
         </View>
       </EntityFormScreen>
 
@@ -228,4 +230,5 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.xs,
   },
   scheduleField: { paddingHorizontal: Spacing.lg, paddingVertical: Spacing.md },
+  settingsGroup: { paddingHorizontal: Spacing.lg },
 });
