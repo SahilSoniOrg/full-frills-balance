@@ -6,7 +6,7 @@ import { ModalBackdrop } from './ModalBackdrop';
 import { ModalHost } from './ModalHost';
 import { ModalActionsSurfaceContext } from './ModalActions';
 import { MotiView } from 'moti';
-import React from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -16,8 +16,19 @@ import {
   type ViewStyle,
   type KeyboardAvoidingViewProps,
 } from 'react-native';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { KeyboardAwareScrollView } from '@/src/design-system/KeyboardAwareScrollView';
 import { SafeAreaScope, useWindowSafeAreaLayout } from '@/src/design-system/SafeArea';
+
+const SHEET_DISMISS_DISTANCE = 80;
+const SHEET_DISMISS_VELOCITY = 600;
+const SHEET_DRAG_ACTIVATION = 6;
 
 const modalLayout = Platform.select<{
   sheetMaxWidth: ViewStyle['maxWidth'];
@@ -79,6 +90,51 @@ export function ModalSurface({
   const { bottomSpacing } = useWindowSafeAreaLayout();
   const isBottomSheet = position === 'bottomSheet';
   const reduceMotion = useReducedMotion();
+  const dragY = useSharedValue(0);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (visible) dragY.set(0);
+  }, [visible, dragY]);
+
+  const dismissSheet = useCallback(() => {
+    onCloseRef.current();
+  }, []);
+
+  const panGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(isBottomSheet)
+        .activeOffsetY(SHEET_DRAG_ACTIVATION)
+        .failOffsetX([-20, 20])
+        .onUpdate(event => {
+          'worklet';
+          dragY.value = Math.max(0, event.translationY);
+        })
+        .onEnd(event => {
+          'worklet';
+          if (
+            event.translationY > SHEET_DISMISS_DISTANCE ||
+            event.velocityY > SHEET_DISMISS_VELOCITY
+          ) {
+            runOnJS(dismissSheet)();
+            return;
+          }
+          dragY.value = reduceMotion ? 0 : withSpring(0, { damping: 24, stiffness: 320 });
+        })
+        .onFinalize((_event, success) => {
+          'worklet';
+          if (!success) {
+            dragY.value = reduceMotion ? 0 : withSpring(0, { damping: 24, stiffness: 320 });
+          }
+        }),
+    [dismissSheet, dragY, isBottomSheet, reduceMotion],
+  );
+
+  const animatedDragStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: dragY.value }],
+  }));
 
   const sheetFrom = isBottomSheet
     ? { opacity: 0.92, translateY: ChromeMotion.sheetRisePx }
@@ -88,21 +144,17 @@ export function ModalSurface({
         scale: ChromeMotion.dialogFromScale,
       };
 
-  const sheetBody = (
-    <AppCard
-      elevation="lg"
-      padding="lg"
-      radius="xxl"
-      style={[
-        styles.modalCard,
-        isBottomSheet ? styles.modalCardBottomSheet : styles.modalCardCenter,
-        fixedHeight ? styles.modalCardFixed : styles.modalCardFit,
-        footer
-          ? styles.modalCardFooterFlush
-          : isBottomSheet && { paddingBottom: bottomSpacing.sheet },
-        { backgroundColor: theme.surface },
-      ]}
-    >
+  const headerContent = (
+    <View style={isBottomSheet ? styles.dragHeader : undefined}>
+      {isBottomSheet ? (
+        <View
+          style={styles.grabHandleContainer}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          <View style={[styles.grabHandle, { backgroundColor: theme.borderStrong }]} />
+        </View>
+      ) : null}
       <View style={styles.header}>
         <AppText
           variant="heading"
@@ -121,6 +173,29 @@ export function ModalSurface({
           testID={closeTestID}
         />
       </View>
+    </View>
+  );
+
+  const sheetBody = (
+    <AppCard
+      elevation="lg"
+      padding="lg"
+      radius="xxl"
+      style={[
+        styles.modalCard,
+        isBottomSheet ? styles.modalCardBottomSheet : styles.modalCardCenter,
+        fixedHeight ? styles.modalCardFixed : styles.modalCardFit,
+        footer
+          ? styles.modalCardFooterFlush
+          : isBottomSheet && { paddingBottom: bottomSpacing.sheet },
+        { backgroundColor: theme.surface },
+      ]}
+    >
+      {isBottomSheet ? (
+        <GestureDetector gesture={panGesture}>{headerContent}</GestureDetector>
+      ) : (
+        headerContent
+      )}
 
       {scrollable ? (
         <KeyboardAwareScrollView
@@ -147,7 +222,7 @@ export function ModalSurface({
           style={[
             styles.footerSlot,
             (fixedHeight || isBottomSheet) && styles.footerDivider,
-            { borderTopColor: theme.border },
+            { borderTopColor: theme.borderSubtle },
             isBottomSheet && { paddingBottom: bottomSpacing.sheet },
           ]}
         >
@@ -162,8 +237,18 @@ export function ModalSurface({
     fixedHeight ? { height: `${maxHeightPercent}%` } : { maxHeight: `${maxHeightPercent}%` },
   ];
 
+  const draggableBody = isBottomSheet ? (
+    <Animated.View
+      style={[styles.dragWrapper, fixedHeight && styles.modalCardFixed, animatedDragStyle]}
+    >
+      {sheetBody}
+    </Animated.View>
+  ) : (
+    sheetBody
+  );
+
   const sheet = reduceMotion ? (
-    <View style={sheetStyle}>{sheetBody}</View>
+    <View style={sheetStyle}>{draggableBody}</View>
   ) : (
     <MotiView
       from={sheetFrom}
@@ -171,32 +256,34 @@ export function ModalSurface({
       transition={ChromeMotion.sheetSpring}
       style={sheetStyle}
     >
-      {sheetBody}
+      {draggableBody}
     </MotiView>
   );
 
   const Overlay = keyboardAvoiding ? KeyboardAvoidingView : View;
   const content = (
-    <Overlay
-      {...(keyboardAvoiding ? { behavior: modalLayout.keyboardBehavior } : {})}
-      {...(!useNativeModal ? { accessibilityViewIsModal: visible, 'aria-modal': visible } : {})}
-      style={[
-        styles.overlay,
-        isBottomSheet ? styles.overlayBottomSheet : styles.overlayCenter,
-        { backgroundColor: theme.overlay },
-      ]}
-    >
-      <ModalBackdrop
-        onPress={onClose}
-        testID={backdropTestID}
-        accessibilityLabel={accessibilityCloseLabel}
-      />
-      <SafeAreaScope window consumedEdges={isBottomSheet ? ['bottom'] : []}>
-        <ModalActionsSurfaceContext.Provider value={position}>
-          {sheet}
-        </ModalActionsSurfaceContext.Provider>
-      </SafeAreaScope>
-    </Overlay>
+    <GestureHandlerRootView style={styles.gestureRoot}>
+      <Overlay
+        {...(keyboardAvoiding ? { behavior: modalLayout.keyboardBehavior } : {})}
+        {...(!useNativeModal ? { accessibilityViewIsModal: visible, 'aria-modal': visible } : {})}
+        style={[
+          styles.overlay,
+          isBottomSheet ? styles.overlayBottomSheet : styles.overlayCenter,
+          { backgroundColor: theme.overlay },
+        ]}
+      >
+        <ModalBackdrop
+          onPress={onClose}
+          testID={backdropTestID}
+          accessibilityLabel={accessibilityCloseLabel}
+        />
+        <SafeAreaScope window consumedEdges={isBottomSheet ? ['bottom'] : []}>
+          <ModalActionsSurfaceContext.Provider value={position}>
+            {sheet}
+          </ModalActionsSurfaceContext.Provider>
+        </SafeAreaScope>
+      </Overlay>
+    </GestureHandlerRootView>
   );
 
   return (
@@ -215,6 +302,9 @@ export function ModalSurface({
 }
 
 const styles = StyleSheet.create({
+  gestureRoot: {
+    flex: 1,
+  },
   overlay: {
     flex: 1,
   },
@@ -238,6 +328,11 @@ const styles = StyleSheet.create({
     maxWidth: modalLayout.sheetMaxWidth,
     flexShrink: 1,
   },
+  dragWrapper: {
+    width: '100%',
+    flexShrink: 1,
+    maxHeight: '100%',
+  },
   modalCard: {
     width: '100%',
   },
@@ -248,6 +343,7 @@ const styles = StyleSheet.create({
     borderRadius: Shape.radius.lg,
   },
   modalCardBottomSheet: {
+    paddingTop: 0,
     borderTopLeftRadius: Shape.radius.xxl,
     borderTopRightRadius: Shape.radius.xxl,
     borderBottomLeftRadius: 0,
@@ -261,6 +357,18 @@ const styles = StyleSheet.create({
     // Keep header/footer visible; let the scroll region absorb overflow.
     overflow: 'hidden',
     flexShrink: 1,
+  },
+  dragHeader: {
+    paddingTop: Spacing.sm,
+  },
+  grabHandleContainer: {
+    alignItems: 'center',
+    paddingBottom: Spacing.sm,
+  },
+  grabHandle: {
+    width: Spacing.xxxxl,
+    height: Spacing.xs,
+    borderRadius: Shape.radius.full,
   },
   header: {
     flexDirection: 'row',

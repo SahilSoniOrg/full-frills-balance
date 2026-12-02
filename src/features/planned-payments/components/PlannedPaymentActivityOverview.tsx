@@ -131,9 +131,9 @@ export function PlannedPaymentActivityOverview({
                   overflow="visible"
                   key={occurrence.date}
                   testID={`planned-upcoming-${occurrence.date}`}
-                  elevation="sm"
+                  elevation="none"
                   padding="sm"
-                  radius="xxl"
+                  radius="lg"
                   style={
                     largeText
                       ? { width: '100%' }
@@ -199,7 +199,7 @@ export function PlannedPaymentActivityOverview({
           }
         />
         {error ? (
-          <AppCard overflow="visible" elevation="sm" padding="md" radius="xxl">
+          <AppCard overflow="visible" elevation="none" padding="md" radius="lg">
             <Stack gap="sm">
               <AppText color="warning" accessibilityRole="alert">
                 {error}
@@ -217,7 +217,7 @@ export function PlannedPaymentActivityOverview({
         ) : isLoading || !summary ? (
           <AppText color="secondary">{copy.loadingActivity}</AppText>
         ) : (
-          <AppCard elevation="sm" padding="none" radius="xxl" overflow="hidden">
+          <AppCard elevation="none" padding="none" radius="lg" overflow="hidden">
             <Stack>
               <Inline
                 justify="space-between"

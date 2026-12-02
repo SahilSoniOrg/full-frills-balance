@@ -60,7 +60,7 @@ export const AuditLogItem = ({
   } = useAuditLogItemMeta({ item, entityStatusMap });
 
   return (
-    <AppCard padding="lg" elevation="sm" radius="xxl" style={styles.card}>
+    <AppCard padding="md" elevation="none" radius="lg" style={styles.card}>
       <DisclosureToggle
         label={`${entityLabel}${entityDisplayName ? `: ${entityDisplayName}` : ''}`}
         expanded={isExpanded}
@@ -172,7 +172,7 @@ export const AuditLogItem = ({
 
 const styles = StyleSheet.create({
   card: {
-    marginBottom: Spacing.md,
+    marginBottom: Spacing.sm,
   },
   toggleSurface: {
     flexDirection: 'row',

@@ -48,9 +48,9 @@ export function NoticeBanner({
       testID={testID}
       flexDirection="row"
       alignItems={action ? 'center' : 'flex-start'}
-      gap="xs"
-      padding="sm"
-      borderRadius="xxl"
+      gap="sm"
+      padding="md"
+      borderRadius="lg"
       unsafe_backgroundRaw={withOpacity(color, Opacity.soft)}
       style={style}
       accessibilityRole="alert"

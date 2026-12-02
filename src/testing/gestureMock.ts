@@ -6,6 +6,7 @@ export type GestureTestEvent = {
   translationY?: number;
   absoluteY?: number;
   velocityX?: number;
+  velocityY?: number;
 };
 
 type Callback = (event: GestureTestEvent, success: boolean) => void;
@@ -24,6 +25,10 @@ export function createTestGesture() {
     },
     activeOffsetX: (value: number | number[]) => {
       config.activeOffsetX = value;
+      return gesture;
+    },
+    activeOffsetY: (value: number | number[]) => {
+      config.activeOffsetY = value;
       return gesture;
     },
     failOffsetX: (value: number | number[]) => {
