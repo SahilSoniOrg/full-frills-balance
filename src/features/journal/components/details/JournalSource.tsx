@@ -6,22 +6,39 @@ import { useEffectivePrivacyMode } from '@/src/contexts/PrivacyScope';
 import type { JournalSourceModel } from '../../journalDetailsPresentation';
 import { JournalSmsSheet } from './JournalSmsSheet';
 
-export function JournalSource({ source }: { source: JournalSourceModel }) {
+export function hasJournalSourceContent(source: JournalSourceModel): boolean {
+  return Boolean(source.error || source.sms?.length || source.import);
+}
+
+export function JournalSource({
+  source,
+  embedded = false,
+}: {
+  source: JournalSourceModel;
+  /** When true, renders the row without its own ListGroup shell so callers can group it. */
+  embedded?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const privateMode = useEffectivePrivacyMode();
   const strings = AppConfig.strings.journalDetails;
-  if (source.error)
-    return (
+  if (source.error) {
+    const errorView = (
+      <ErrorStateView
+        variant="inline"
+        message={strings.sourceUnavailable}
+        retryLabel={strings.retry}
+        onRetry={source.onRetry}
+        style={{ padding: Spacing.lg }}
+      />
+    );
+    return embedded ? (
+      errorView
+    ) : (
       <ListGroup header={strings.source} dividerInset="none">
-        <ErrorStateView
-          variant="inline"
-          message={strings.sourceUnavailable}
-          retryLabel={strings.retry}
-          onRetry={source.onRetry}
-          style={{ padding: Spacing.lg }}
-        />
+        {errorView}
       </ListGroup>
     );
+  }
   const smsList = source.sms ?? [];
   const sms = smsList[0];
   const imported = source.import;
@@ -50,20 +67,27 @@ export function JournalSource({ source }: { source: JournalSourceModel }) {
         .filter(Boolean)
         .join(' · ')
     : imported?.date;
+  const row = (
+    <ListRow
+      minHeight={Size.touchTargetLg}
+      title={<AppText weight="semibold">{title}</AppText>}
+      subtitle={subtitle}
+      wrap
+      leading={<IconTile icon={sms ? Icon.MessageSquare : Icon.Document} tint="asset" />}
+      onPress={sms ? () => setOpen(true) : undefined}
+      accessibilityLabel={title}
+      testID="journal-source-row"
+    />
+  );
   return (
     <>
-      <ListGroup header={strings.source} testID="journal-source" dividerInset="none">
-        <ListRow
-          minHeight={Size.touchTargetLg}
-          title={<AppText weight="semibold">{title}</AppText>}
-          subtitle={subtitle}
-          wrap
-          leading={<IconTile icon={sms ? Icon.MessageSquare : Icon.Document} tint="asset" />}
-          onPress={sms ? () => setOpen(true) : undefined}
-          accessibilityLabel={title}
-          testID="journal-source-row"
-        />
-      </ListGroup>
+      {embedded ? (
+        row
+      ) : (
+        <ListGroup header={strings.source} testID="journal-source" dividerInset="none">
+          {row}
+        </ListGroup>
+      )}
       {source.sms ? (
         <JournalSmsSheet
           visible={open}

@@ -16,7 +16,7 @@ import { JournalEntries } from './details/JournalEntries';
 import { JournalAccountingIssues } from './details/JournalAccountingIssues';
 import { JournalBudgetImpact } from './details/JournalBudgetImpact';
 import { JournalSchedule } from './details/JournalSchedule';
-import { JournalSource } from './details/JournalSource';
+import { hasJournalSourceContent, JournalSource } from './details/JournalSource';
 import { JournalHistory } from './details/JournalHistory';
 import { JournalRecord } from './details/JournalRecord';
 
@@ -40,7 +40,10 @@ export function JournalDetailsView({
       credits: details.entries.credits.map(labelItem),
       debits: details.entries.debits.map(labelItem),
       balanceItems: details.entries.balanceItems.map(labelItem),
-      groups: details.entries.groups.map(group => ({ ...group, items: group.items.map(labelItem) })),
+      groups: details.entries.groups.map(group => ({
+        ...group,
+        items: group.items.map(labelItem),
+      })),
     };
   }, [details, personAccountLabels]);
   if (isLoading) {
@@ -64,6 +67,15 @@ export function JournalDetailsView({
     );
   }
 
+  const hasSplitAction = Boolean(
+    details.peopleActions?.splitLabel && details.peopleActions.onSplitWithPeople,
+  );
+  const hasSettleAction = Boolean(
+    details.peopleActions?.settlePersonName && details.peopleActions.onSettleWithPerson,
+  );
+  const hasSource = hasJournalSourceContent(details.source);
+  const hasGroupedDetails = hasSplitAction || hasSettleAction || hasSource;
+
   return (
     <ScreenWithChrome
       chrome={chrome}
@@ -71,7 +83,7 @@ export function JournalDetailsView({
       scrollViewProps={{ testID: 'journal-details-scroll' }}
     >
       <Box padding="lg" paddingBottom="xxxl">
-        <Stack gap="xl">
+        <Stack gap="lg">
           <JournalSummary
             journalId={details.journalId}
             summary={details.summary}
@@ -80,35 +92,34 @@ export function JournalDetailsView({
           <JournalNote note={details.note} />
           {details.planned && <JournalPlannedActions planned={details.planned} />}
           <JournalEntries entries={entries} />
-          {(details.peopleActions?.splitLabel || details.peopleActions?.settlePersonName) && (
-            <ListGroup header="PEOPLE">
-              {details.peopleActions?.splitLabel && details.peopleActions.onSplitWithPeople ? (
+          {hasGroupedDetails ? (
+            <ListGroup testID="journal-details-actions-group">
+              {hasSplitAction ? (
                 <ListRow
                   leading={<IconTile icon={Icon.Handshake} tint="primary" />}
-                  title={details.peopleActions.splitLabel}
+                  title={details.peopleActions!.splitLabel!}
                   subtitle="Divide shares or track who owes what"
                   chevron
-                  onPress={details.peopleActions.onSplitWithPeople}
+                  onPress={details.peopleActions!.onSplitWithPeople}
                   testID="journal-split-people-button"
                 />
               ) : null}
-              {details.peopleActions?.settlePersonName &&
-              details.peopleActions.onSettleWithPerson ? (
+              {hasSettleAction ? (
                 <ListRow
                   leading={<IconTile icon={Icon.CheckCircle} tint="income" />}
-                  title={`Settle up with ${details.peopleActions.settlePersonName}`}
+                  title={`Settle up with ${details.peopleActions!.settlePersonName}`}
                   subtitle="Record repayment or close open items"
                   chevron
-                  onPress={details.peopleActions.onSettleWithPerson}
+                  onPress={details.peopleActions!.onSettleWithPerson}
                   testID="journal-settle-person-button"
                 />
               ) : null}
+              {hasSource ? <JournalSource source={details.source} embedded /> : null}
             </ListGroup>
-          )}
+          ) : null}
           <JournalAccountingIssues evaluation={details.balanceEvaluation} />
           <JournalBudgetImpact budget={details.budget} />
           {details.schedule && <JournalSchedule schedule={details.schedule} />}
-          <JournalSource source={details.source} />
           <JournalHistory history={details.history} />
           <JournalRecord journalId={details.journalId} />
         </Stack>

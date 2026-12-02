@@ -100,8 +100,8 @@ export function JournalHistory({ history }: { history: JournalHistoryModel }) {
                     <Box
                       flex={1}
                       minHeight={Size.xs}
-                      width={BorderWidth.medium}
-                      background="border"
+                      width={BorderWidth.thin}
+                      background="borderSubtle"
                     />
                   ) : null}
                 </Stack>
@@ -109,10 +109,10 @@ export function JournalHistory({ history }: { history: JournalHistoryModel }) {
                   gap="xs"
                   flex={1}
                   minWidth={0}
-                  paddingBottom={index < events.length - 1 ? 'md' : 'none'}
+                  paddingBottom={index < events.length - 1 ? 'sm' : 'none'}
                 >
                   <Inline gap="sm" justifyContent="space-between" flexWrap="wrap">
-                    <AppText variant="body" weight="semibold">
+                    <AppText variant="bodySmall" weight="semibold">
                       {event.title}
                     </AppText>
                     <AppText variant="caption" color="secondary">

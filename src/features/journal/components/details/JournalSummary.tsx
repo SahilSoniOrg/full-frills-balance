@@ -5,7 +5,7 @@ import {
 } from '@/src/components/journal/JournalAccountFlow';
 import { MoneyText } from '@/src/components/shared/MoneyText';
 import { AppConfig, JOURNAL_DETAILS_LAYOUT } from '@/src/constants';
-import { Inline, Stack } from '@/src/design-system';
+import { Box, Inline, Stack } from '@/src/design-system';
 import { accountEntryLeg } from '@/src/services/journal/journalTimelinePresentation';
 import type { JournalId } from '@/src/types/ids';
 import type { JournalEntryLeg } from '@/src/types/journalEntryCard';
@@ -49,9 +49,10 @@ export function JournalSummary({
         }
       : undefined;
   };
+  const showStatusBadge = summary.statusVariant !== 'income';
   return (
-    <Stack gap="sm" testID={`journal-summary-${journalId}`}>
-      <Inline gap="sm" alignItems="flex-start" justifyContent="space-between" flexWrap="wrap">
+    <Stack gap="xs" paddingBottom="xs" testID={`journal-summary-${journalId}`}>
+      <Inline gap="sm" alignItems="center" justifyContent="space-between" flexWrap="wrap">
         <AppText
           variant="heading"
           fontRole="ui"
@@ -64,9 +65,11 @@ export function JournalSummary({
         >
           {summary.description}
         </AppText>
-        <Badge variant={summary.statusVariant} size="sm">
-          {summary.statusLabel}
-        </Badge>
+        {showStatusBadge ? (
+          <Badge variant={summary.statusVariant} size="sm">
+            {summary.statusLabel}
+          </Badge>
+        ) : null}
       </Inline>
       {summary.amount !== undefined ? (
         <MoneyText
@@ -74,7 +77,9 @@ export function JournalSummary({
           currencyCode={summary.currencyCode}
           prefix={summary.amountPrefix || undefined}
           variant="title"
-          fontRole="display"
+          fontRole="numeric"
+          weight="bold"
+          tabular
           color={summary.amountColor}
         />
       ) : (
@@ -85,15 +90,17 @@ export function JournalSummary({
       <AppText variant="caption" color="secondary">
         {summary.dateLine}
       </AppText>
-      <JournalAccountFlow
-        accountFlow={{
-          sources: toLegs(entries.credits, 'SOURCE'),
-          destinations: toLegs(entries.debits, 'DESTINATION'),
-          neutral: [],
-          showCurrencyCodes: false,
-        }}
-        legAction={openAccount}
-      />
+      <Box marginTop="sm">
+        <JournalAccountFlow
+          accountFlow={{
+            sources: toLegs(entries.credits, 'SOURCE'),
+            destinations: toLegs(entries.debits, 'DESTINATION'),
+            neutral: [],
+            showCurrencyCodes: false,
+          }}
+          legAction={openAccount}
+        />
+      </Box>
     </Stack>
   );
 }

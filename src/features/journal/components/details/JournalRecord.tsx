@@ -1,7 +1,7 @@
 import { setStringAsync } from 'expo-clipboard';
-import { ListGroup } from '@/src/components/core';
-import { DetailRow } from '@/src/components/shared/DetailRow';
+import { AppText, PressScaleTouchable } from '@/src/components/core';
 import { AppConfig, JOURNAL_DETAILS_LIMITS } from '@/src/constants';
+import { Box } from '@/src/design-system';
 import { toast } from '@/src/services/feedback/alerts';
 
 export function JournalRecord({ journalId }: { journalId: string }) {
@@ -12,23 +12,28 @@ export function JournalRecord({ journalId }: { journalId: string }) {
       ? `${short.slice(0, journalNumberGroupLength)}·${short.slice(journalNumberGroupLength)}`
       : short;
   const strings = AppConfig.strings.journalDetails;
+  const copyId = async () => {
+    try {
+      await setStringAsync(journalId);
+      toast.success(strings.copied);
+    } catch {
+      toast.error(strings.copyFailed);
+    }
+  };
   return (
-    <ListGroup header={strings.record} dividerInset="none">
-      <DetailRow
-        label={strings.journalNumber}
-        value={label}
-        selectable
+    <Box alignItems="center" paddingVertical="sm">
+      <PressScaleTouchable
+        pressScale="subtle"
         testID="journal-record-copy"
+        accessibilityRole="button"
         accessibilityLabel={`${strings.journalNumber} ${label}`}
-        onLongPress={async () => {
-          try {
-            await setStringAsync(journalId);
-            toast.success(strings.copied);
-          } catch {
-            toast.error(strings.copyFailed);
-          }
-        }}
-      />
-    </ListGroup>
+        onPress={copyId}
+        onLongPress={copyId}
+      >
+        <AppText variant="caption" color="tertiary" align="center" selectable>
+          {strings.journalNumber} {label}
+        </AppText>
+      </PressScaleTouchable>
+    </Box>
   );
 }

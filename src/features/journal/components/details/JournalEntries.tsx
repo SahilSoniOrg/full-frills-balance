@@ -102,7 +102,6 @@ export function JournalEntries({ entries }: { entries: JournalEntriesPresentatio
     return (
       <ListGroup
         header={strings.afterJournal}
-        headerAccessory={entries.balanced ? <Balanced /> : undefined}
         dividerInset={ENTRY_TEXT_INSET}
         testID="journal-after-balances"
       >
