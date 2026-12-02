@@ -1,6 +1,5 @@
 import type { Theme } from '@/src/constants/design-tokens';
-import { Opacity } from '@/src/constants';
-import { withOpacity } from '@/src/design-system/colorMath';
+import type { ComponentVariant } from '@/src/design-system/variants';
 import { resolveThemeColor } from '@/src/design-system/utils';
 
 export type InsightSeverity = 'high' | 'medium' | 'low';
@@ -30,11 +29,27 @@ export function resolveInsightSeverityPresentation(
   const resolved = normalizeInsightSeverity(severity);
   const baseColor =
     resolved === 'high' ? theme.error : resolved === 'medium' ? theme.warning : theme.primary;
+  const chipBg =
+    resolved === 'high'
+      ? theme.errorLight
+      : resolved === 'medium'
+        ? theme.warningLight
+        : theme.primaryLight;
+  const onChipBg =
+    resolved === 'high'
+      ? theme.onErrorLight
+      : resolved === 'medium'
+        ? theme.onWarningLight
+        : theme.onPrimaryLight;
+  const variant: ComponentVariant =
+    resolved === 'high' ? 'error' : resolved === 'medium' ? 'warning' : 'primary';
   const color = resolveThemeColor(theme, baseColor) as string;
 
   return {
     color,
-    chipBg: withOpacity(color, Opacity.hover),
+    chipBg,
+    onChipBg,
+    variant,
     label: labels[resolved],
   };
 }

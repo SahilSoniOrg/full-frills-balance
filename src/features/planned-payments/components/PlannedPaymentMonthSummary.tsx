@@ -1,7 +1,7 @@
 import { AppCard, AppText } from '@/src/components/core';
 import { titleAmountFitHug } from '@/src/components/shared/FitText';
 import { MoneyText } from '@/src/components/shared/MoneyText';
-import { AppConfig, Spacing, Typography } from '@/src/constants';
+import { AppConfig, Opacity, Shape, Spacing, Typography } from '@/src/constants';
 import { useTheme } from '@/src/hooks/use-theme';
 import type { PlannedPaymentListPresentation } from '@/src/features/planned-payments/hooks/plannedPaymentListPresentation';
 import dayjs from 'dayjs';
@@ -19,10 +19,11 @@ export function PlannedPaymentMonthSummary({ listData }: SummaryProps) {
   return (
     <AppCard
       overflow="visible"
-      elevation="sm"
+      elevation="none"
       padding="md"
-      radius="xl"
+      radius="lg"
       background="surface"
+      borderColor="borderSubtle"
       style={styles.card}
     >
       <View style={styles.summaryTop}>
@@ -127,14 +128,17 @@ export function PlannedPaymentMonthStrip({ listData, monthName }: MonthStripProp
         {listData.monthStrip.map(day => {
           const outgoingBucket = bucketFor(day.outgoingAmount, largestOutgoing);
           const incomingBucket = bucketFor(day.incomingAmount, largestIncoming);
-          const pastOpacity = day.isPast ? 0.38 : 1;
+          const pastOpacity = day.isPast ? Opacity.muted : Opacity.solid;
           return (
             <View
               key={day.day}
               style={[
                 styles.dayCell,
                 { opacity: pastOpacity },
-                day.isToday && { backgroundColor: theme.surfaceSecondary, borderRadius: 3 },
+                day.isToday && {
+                  backgroundColor: theme.surfaceSecondary,
+                  borderRadius: Shape.radius.xs,
+                },
               ]}
               importantForAccessibility="no"
             >
@@ -143,7 +147,7 @@ export function PlannedPaymentMonthStrip({ listData, monthName }: MonthStripProp
                   <View
                     style={{
                       height: bucketHeight(outgoingBucket),
-                      borderRadius: 2,
+                      borderRadius: Shape.radius.full,
                       backgroundColor: theme.error,
                     }}
                   />
@@ -152,7 +156,7 @@ export function PlannedPaymentMonthStrip({ listData, monthName }: MonthStripProp
                   <View
                     style={{
                       height: bucketHeight(incomingBucket),
-                      borderRadius: 2,
+                      borderRadius: Shape.radius.full,
                       backgroundColor: theme.income,
                     }}
                   />
@@ -218,7 +222,13 @@ const styles = StyleSheet.create({
     paddingBottom: 2,
   },
   dayBars: { width: '70%', justifyContent: 'flex-end', gap: 1 },
-  todayMarker: { position: 'absolute', bottom: 0, width: 2, height: 28, borderRadius: 2 },
+  todayMarker: {
+    position: 'absolute',
+    bottom: 0,
+    width: 2,
+    height: 28,
+    borderRadius: Shape.radius.full,
+  },
   axis: {
     flexDirection: 'row',
     flexWrap: 'wrap',

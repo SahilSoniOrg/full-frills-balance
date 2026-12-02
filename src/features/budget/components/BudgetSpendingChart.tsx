@@ -1,7 +1,7 @@
 import { AppCard, AppText, ErrorStateView } from '@/src/components/core';
 import { MoneyText } from '@/src/components/shared/MoneyText';
 import { useMoneyFormat } from '@/src/components/shared/moneyFormat';
-import { AppConfig, Shape, Spacing } from '@/src/constants';
+import { AppConfig, Spacing } from '@/src/constants';
 import type { BudgetPeriodPresentation } from '../helpers/budgetDetailPresentation';
 import { resolveBudgetStatus } from '../helpers/budgetCardPresentation';
 import { useEffectivePrivacyMode } from '@/src/contexts/PrivacyScope';
@@ -194,7 +194,13 @@ export function BudgetSpendingChart({
       : null;
 
   return (
-    <AppCard elevation="sm" style={styles.card}>
+    <AppCard
+      elevation="none"
+      radius="lg"
+      padding="md"
+      background="surface"
+      borderColor="borderSubtle"
+    >
       <View style={styles.heading}>
         <AppText variant="body" weight="semibold" style={styles.headingTitle}>
           {strings.spendingSoFar}
@@ -384,7 +390,6 @@ export function BudgetSpendingChart({
 }
 
 const styles = StyleSheet.create({
-  card: { padding: Spacing.lg, borderRadius: Shape.radius.xxl },
   heading: {
     flexDirection: 'row',
     alignItems: 'baseline',
