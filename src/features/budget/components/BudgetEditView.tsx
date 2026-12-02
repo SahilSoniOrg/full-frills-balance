@@ -25,7 +25,6 @@ import { useMoneyFormat } from '@/src/components/shared/moneyFormat';
 import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useTheme } from '@/src/hooks/use-theme';
 import { getCurrencyPrecision } from '@/src/domain/money/currencyPrecision';
-import { getReadableColor } from '@/src/design-system/colorMath';
 import { toast } from '@/src/services/feedback/alerts';
 import { useMemo, useState } from 'react';
 import { StyleSheet } from 'react-native';
@@ -76,7 +75,6 @@ export function BudgetEditView({
   const currency = currencies.find(item => item.code === currencyCode);
   const precision = currency?.precision ?? getCurrencyPrecision(currencyCode);
   const currencySymbol = resolveCurrencySymbol(currencyCode, currencies, CURRENCY_SYMBOLS);
-  const expenseInk = getReadableColor(theme.expense, theme.errorLight);
 
   const loadingChrome = useMemo<ScreenNavChrome>(
     () => ({
@@ -115,6 +113,17 @@ export function BudgetEditView({
     }
   };
 
+  const addCategoryChip = (
+    <FilterChipButton
+      testID="budget-category-add"
+      icon={Icon.Plus}
+      label={selectedCategories.length ? copy.addCategory : copy.allCategories}
+      accessibilityLabel={copy.addCategories}
+      onPress={() => setIsAccountPickerVisible(true)}
+      style={selectedCategories.length ? undefined : styles.addChip}
+    />
+  );
+
   return (
     <>
       <EntityFormScreen
@@ -142,7 +151,7 @@ export function BudgetEditView({
           <Stack gap="sm">
             <SectionLabel label={copy.whatCounts} marginTop="none" />
             {selectedCategories.length ? (
-              <Inline testID="budget-selected-categories" gap="sm" wrap>
+              <Inline testID="budget-selected-categories" gap="sm" alignItems="center" wrap>
                 {selectedCategories.map(account => (
                   <Inline
                     key={account.id}
@@ -150,31 +159,32 @@ export function BudgetEditView({
                     gap="xs"
                     alignItems="center"
                     paddingHorizontal="sm"
-                    style={{
-                      minHeight: Size.touchTarget - Spacing.xs,
-                      borderRadius: Shape.radius.full,
-                      backgroundColor: theme.errorLight,
-                    }}
+                    style={[styles.selectedChip, { backgroundColor: theme.primaryLight }]}
                   >
                     <AppIcon
                       name={account.icon ?? Icon.Tag}
                       size={Size.iconXs}
-                      color={expenseInk}
+                      color={theme.onPrimaryLight}
                     />
-                    <AppText variant="caption" weight="semibold" style={{ color: expenseInk }}>
+                    <AppText
+                      variant="caption"
+                      weight="semibold"
+                      style={{ color: theme.onPrimaryLight }}
+                    >
                       {account.name}
                     </AppText>
                     <PressScaleTouchable
                       testID={`budget-category-remove-${account.id}`}
                       accessibilityRole="button"
                       accessibilityLabel={copy.removeCategory(account.name)}
-                      hitSlop={8}
+                      hitSlop={Spacing.sm}
                       onPress={() => removeCategory(account.id)}
                     >
-                      <AppIcon name={Icon.Close} size={Size.iconXs} color={expenseInk} />
+                      <AppIcon name={Icon.Close} size={Size.iconXs} color={theme.onPrimaryLight} />
                     </PressScaleTouchable>
                   </Inline>
                 ))}
+                {addCategoryChip}
               </Inline>
             ) : (
               <Stack gap="sm">
@@ -195,17 +205,10 @@ export function BudgetEditView({
                       onPress={() => addCategory(account.id)}
                     />
                   ))}
+                  {addCategoryChip}
                 </Inline>
               </Stack>
             )}
-            <FilterChipButton
-              testID="budget-category-add"
-              icon={Icon.Plus}
-              label={selectedCategories.length ? copy.addCategory : copy.allCategories}
-              accessibilityLabel={copy.addCategories}
-              onPress={() => setIsAccountPickerVisible(true)}
-              style={styles.addChip}
-            />
           </Stack>
 
           {spendingHistory.length > 0 ? (
@@ -260,7 +263,7 @@ export function BudgetEditView({
             onClose={() => setIsCurrencyPickerVisible(false)}
           />
         </Stack>
-        <Stack gap="sm" paddingHorizontal="lg" marginTop="xl">
+        <Stack gap="md" paddingHorizontal="lg" marginTop="xl">
           <SectionLabel label={copy.settings} marginTop="none" />
           <ScheduleField
             value={schedule}
@@ -270,17 +273,17 @@ export function BudgetEditView({
             intervalTestIDPrefix="budget-interval-type-item-"
             testID="budget-schedule-field"
           />
+          <ListGroup>
+            <FormRow
+              icon={Icon.Shield}
+              title={copy.setAsideFrom}
+              subtitle={copy.setAsideSubtitle}
+              value={fundingLabel}
+              onPress={() => setIsAssetPickerVisible(true)}
+              testID="budget-set-aside-from"
+            />
+          </ListGroup>
         </Stack>
-        <ListGroup variant="plain">
-          <FormRow
-            icon={Icon.Shield}
-            title={copy.setAsideFrom}
-            subtitle={copy.setAsideSubtitle}
-            value={fundingLabel}
-            onPress={() => setIsAssetPickerVisible(true)}
-            testID="budget-set-aside-from"
-          />
-        </ListGroup>
       </EntityFormScreen>
 
       <MultiAccountPickerModal
@@ -315,6 +318,11 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 0,
     paddingVertical: 0,
+  },
+  selectedChip: {
+    minHeight: Size.touchTarget - Spacing.xs,
+    borderRadius: Shape.radius.md,
+    borderCurve: 'continuous',
   },
   addChip: {
     alignSelf: 'flex-start',

@@ -209,17 +209,28 @@ export function useBudgetEditViewModel(params: BudgetEditRouteParams) {
     [setDraft],
   );
   const setSelectedAccountIds = useCallback(
-    (selectedAccountIds: AccountId[]) => setDraft(d => ({ ...d, selectedAccountIds })),
-    [setDraft],
+    (selectedAccountIds: AccountId[]) =>
+      setDraft(d => {
+        const autoName =
+          !d.name.trim() && selectedAccountIds.length === 1
+            ? (expenseAccounts.find(account => account.id === selectedAccountIds[0])?.name ?? '')
+            : d.name;
+        return { ...d, name: autoName, selectedAccountIds };
+      }),
+    [expenseAccounts, setDraft],
   );
   const addCategory = useCallback(
     (id: AccountId) =>
-      setDraft(d =>
-        d.selectedAccountIds.includes(id)
-          ? d
-          : { ...d, selectedAccountIds: [...d.selectedAccountIds, id] },
-      ),
-    [setDraft],
+      setDraft(d => {
+        if (d.selectedAccountIds.includes(id)) return d;
+        const nextIds = [...d.selectedAccountIds, id];
+        const autoName =
+          !d.name.trim() && nextIds.length === 1
+            ? (expenseAccounts.find(account => account.id === id)?.name ?? '')
+            : d.name;
+        return { ...d, name: autoName, selectedAccountIds: nextIds };
+      }),
+    [expenseAccounts, setDraft],
   );
   const removeCategory = useCallback(
     (id: AccountId) =>
@@ -339,7 +350,7 @@ export function useBudgetEditViewModel(params: BudgetEditRouteParams) {
     requirementHint: formatRequirementHint(
       [
         !draft.name.trim() && 'a name',
-        !draft.amount && 'an amount',
+        !hasValidAmount && 'an amount',
         draft.selectedAccountIds.length === 0 && 'at least one category',
       ].filter((item): item is string => Boolean(item)),
     ),
