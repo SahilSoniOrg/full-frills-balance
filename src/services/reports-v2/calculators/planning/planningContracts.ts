@@ -20,6 +20,7 @@ export type PlanningFact = {
   historicalBaseAmount?: number;
   exchangeRate?: number;
   signedBalanceDelta?: number;
+  signedBalanceDeltaBeforeTargetRounding?: number;
 
   journalDisplayType?: string;
   semanticType?: string;

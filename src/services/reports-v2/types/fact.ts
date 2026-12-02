@@ -45,6 +45,7 @@ export interface ReportingFact {
 
   /** Signed balance effect: positive increases the account's natural balance. */
   readonly signedBalanceDelta: number;
+  readonly signedBalanceDeltaBeforeTargetRounding?: number;
   readonly journalDisplayType: JournalDisplayType;
   readonly semanticType?: SemanticType;
 

@@ -2,10 +2,12 @@ import { accountQueryRepository } from '@/src/data/repositories/account';
 import { journalQueryRepository } from '@/src/data/repositories/journal/journalQueryRepository';
 import { transactionQueryRepository } from '@/src/data/repositories/transaction';
 import { AppConfig } from '@/src/constants/app-config';
+import { getCurrencyPrecision } from '@/src/domain/money/currencyPrecision';
+import { roundToPrecision } from '@/src/domain/money/moneyRounding';
 import { convertJournalLineAmount } from '@/src/services/currencyConversion';
 import { journalPresenter } from '@/src/services/accounting/journalPresenter';
 import { balanceSign } from '@/src/domain/accounting/BalanceEffects';
-import { AccountType } from '@/src/types/enums';
+import { AccountType, JournalStatus } from '@/src/types/enums';
 import type AccountModel from '@/src/data/models/Account';
 import type Journal from '@/src/data/models/Journal';
 import type Transaction from '@/src/data/models/Transaction';
@@ -145,27 +147,22 @@ function classifyJournalForRows(
   };
 }
 
-async function convertLine(
+function convertLine(
   transaction: Transaction,
   account: AccountModel,
   journal: Journal,
   targetCurrency: string,
-): Promise<
-  | { ok: true; amount: number }
-  | { ok: false; missingRate: { fromCurrency: string; toCurrency: string } }
-> {
+) {
   const fromCurrency = transaction.currencyCode || account.currencyCode || journal.currencyCode;
-  const result = await convertJournalLineAmount({
+  return convertJournalLineAmount({
     amount: transaction.amount,
     lineCurrency: fromCurrency,
     journalCurrency: journal.currencyCode,
     targetCurrency,
     storedLineRate: transaction.exchangeRate,
     journalDate: journal.journalDate,
+    ...(journal.status === JournalStatus.PLANNED ? { targetPrecision: null } : {}),
   });
-  return result.ok
-    ? { ok: true, amount: result.amount }
-    : { ok: false, missingRate: result.missingRate };
 }
 
 function toReportingFact(
@@ -179,6 +176,10 @@ function toReportingFact(
   accountById: ReadonlyMap<string, AccountModel>,
 ): ReportingFact {
   const sign = balanceSign(account.accountType, transaction.transactionType);
+  const isPlanned = journal.status === JournalStatus.PLANNED;
+  const historicalBaseAmount = isPlanned
+    ? roundToPrecision(converted, getCurrencyPrecision(query.targetCurrency))
+    : converted;
   return {
     workplaceId: query.workplaceId,
     journalId: journal.id,
@@ -196,8 +197,9 @@ function toReportingFact(
     transactionType: transaction.transactionType,
     amount: transaction.amount,
     currencyCode: transaction.currencyCode,
-    historicalBaseAmount: converted,
-    signedBalanceDelta: converted * sign,
+    historicalBaseAmount,
+    signedBalanceDelta: historicalBaseAmount * sign,
+    ...(isPlanned ? { signedBalanceDeltaBeforeTargetRounding: converted * sign } : {}),
     journalDisplayType: classification.displayType,
     semanticType: classification.semanticType,
     description: journal.description,

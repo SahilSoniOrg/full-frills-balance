@@ -9,7 +9,8 @@ type ConvertAmountBaseInput = {
   amount: number;
   fromCurrency: string;
   toCurrency: string;
-  precision?: number;
+  /** Pass null to defer rounding until after aggregation. */
+  precision?: number | null;
 };
 
 export type ConvertAmountInput = ConvertAmountBaseInput &
@@ -84,8 +85,10 @@ export async function convertAmount(input: ConvertAmountInput): Promise<ConvertA
     return { ok: false, reason: 'missing_rate' };
   }
 
+  const round = (value: number) =>
+    precision === null ? value : roundToPrecision(value, precision);
   if (fromCurrency === toCurrency) {
-    return { ok: true, amount: roundToPrecision(amount, precision) };
+    return { ok: true, amount: round(amount) };
   }
 
   if (mode === 'historical') {
@@ -106,7 +109,7 @@ export async function convertAmount(input: ConvertAmountInput): Promise<ConvertA
     }
     return {
       ok: true,
-      amount: roundToPrecision(amount * historicalRate, precision),
+      amount: round(amount * historicalRate),
     };
   }
 
@@ -114,7 +117,7 @@ export async function convertAmount(input: ConvertAmountInput): Promise<ConvertA
   if (!rate.ok) {
     return { ok: false, reason: 'missing_rate' };
   }
-  return { ok: true, amount: roundToPrecision(amount * rate.rate, precision) };
+  return { ok: true, amount: round(amount * rate.rate) };
 }
 
 export type JournalLineConversionInput = {
@@ -124,8 +127,8 @@ export type JournalLineConversionInput = {
   targetCurrency: string;
   storedLineRate?: number;
   journalDate: number;
-  /** Optional override for the final amount's currency precision. */
-  targetPrecision?: number;
+  /** Pass null to defer target rounding. Journal-currency valuation still uses its own precision. */
+  targetPrecision?: number | null;
 };
 
 export type JournalLineConversionResult =
@@ -173,7 +176,7 @@ export async function convertJournalLineAmount(
     toCurrency: targetCurrency,
     mode: 'historical',
     rateDate: journalDate,
-    precision: targetPrecision ?? getCurrencyPrecision(targetCurrency),
+    precision: targetPrecision,
   });
   if (!journalToTarget.ok) {
     return {

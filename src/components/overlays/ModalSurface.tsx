@@ -6,7 +6,7 @@ import { ModalBackdrop } from './ModalBackdrop';
 import { ModalHost } from './ModalHost';
 import { ModalActionsSurfaceContext } from './ModalActions';
 import { MotiView } from 'moti';
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -91,16 +91,10 @@ export function ModalSurface({
   const isBottomSheet = position === 'bottomSheet';
   const reduceMotion = useReducedMotion();
   const dragY = useSharedValue(0);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (visible) dragY.set(0);
   }, [visible, dragY]);
-
-  const dismissSheet = useCallback(() => {
-    onCloseRef.current();
-  }, []);
 
   const panGesture = useMemo(
     () =>
@@ -110,30 +104,29 @@ export function ModalSurface({
         .failOffsetX([-20, 20])
         .onUpdate(event => {
           'worklet';
-          dragY.value = Math.max(0, event.translationY);
+          dragY.set(Math.max(0, event.translationY));
         })
         .onEnd(event => {
           'worklet';
+          dragY.set(reduceMotion ? 0 : withSpring(0, { damping: 24, stiffness: 320 }));
           if (
             event.translationY > SHEET_DISMISS_DISTANCE ||
             event.velocityY > SHEET_DISMISS_VELOCITY
           ) {
-            runOnJS(dismissSheet)();
-            return;
+            runOnJS(onClose)();
           }
-          dragY.value = reduceMotion ? 0 : withSpring(0, { damping: 24, stiffness: 320 });
         })
         .onFinalize((_event, success) => {
           'worklet';
           if (!success) {
-            dragY.value = reduceMotion ? 0 : withSpring(0, { damping: 24, stiffness: 320 });
+            dragY.set(reduceMotion ? 0 : withSpring(0, { damping: 24, stiffness: 320 }));
           }
         }),
-    [dismissSheet, dragY, isBottomSheet, reduceMotion],
+    [dragY, isBottomSheet, onClose, reduceMotion],
   );
 
   const animatedDragStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: dragY.value }],
+    transform: [{ translateY: dragY.get() }],
   }));
 
   const sheetFrom = isBottomSheet

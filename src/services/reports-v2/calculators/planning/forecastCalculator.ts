@@ -115,7 +115,7 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
   const actual = cashFactsInOrder(selectActualFacts(input));
   const plannedByJournal = new Map<string, { fact: PlanningFact; movement: number }>();
   for (const fact of cashFactsInOrder(selectPlannedFacts(input))) {
-    const movement = signedDelta(fact);
+    const movement = fact.signedBalanceDeltaBeforeTargetRounding ?? signedDelta(fact);
     const journal = plannedByJournal.get(fact.journalId);
     if (journal) journal.movement += movement;
     else plannedByJournal.set(fact.journalId, { fact, movement });
@@ -150,11 +150,12 @@ export function calculateForecast(input: ForecastInput): ForecastResult {
     ) {
       const { fact, movement } = planned[plannedIndex];
       plannedIndex += 1;
-      plannedInflow += Math.max(0, movement);
-      plannedOutflow += Math.max(0, -movement);
-      plannedNetMovement += movement;
-      const amount = roundAmount(movement, precision);
+      const magnitude = roundAmount(Math.abs(movement), precision);
+      const amount = movement < 0 ? -magnitude : magnitude;
       if (amount === 0) continue;
+      plannedInflow += Math.max(0, amount);
+      plannedOutflow += Math.max(0, -amount);
+      plannedNetMovement += amount;
       upcoming.push({
         journalId: fact.journalId,
         date: day.date,
