@@ -38,6 +38,7 @@ export function PeopleBalanceOverview({ currencyCode, owedToYou, youOwe, childre
               { key: 'owed-to-you', weight: owedToYouShare, color: theme.income },
               { key: 'you-owe', weight: 1 - owedToYouShare, color: theme.expense },
             ].filter(segment => segment.weight > 0)}
+            layout="separated"
             style={styles.balanceBar}
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"

@@ -20,7 +20,7 @@ export function PersonCard({ row, fallbackCurrencyCode, onPress }: PersonCardPro
   const { theme } = useTheme();
 
   return (
-    <AppCard elevation="sm" padding="none" radius="xxl" background="surface" marginBottom="md">
+    <AppCard elevation="none" padding="none" radius="lg" background="surface" marginBottom="sm">
       <ListRow
         padding="md"
         onPress={onPress}
