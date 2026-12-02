@@ -233,7 +233,7 @@ export const FontIds = {
 export type FontId = (typeof FontIds)[keyof typeof FontIds];
 
 // === TYPOGRAPHY SCALE ===
-// Default pairing: Instrument Sans + DM Serif Display (Deep Space font scheme)
+// Default pairing: Instrument Sans throughout (Deep Space font scheme)
 export const Typography = {
   // Font families
   fonts: {
@@ -241,7 +241,7 @@ export const Typography = {
     medium: 'InstrumentSans-Medium',
     semibold: 'InstrumentSans-SemiBold',
     bold: 'InstrumentSans-Bold',
-    heading: 'DMSerifDisplay-Regular',
+    heading: 'InstrumentSans-Bold',
     subheading: 'InstrumentSans-SemiBold',
   },
 
@@ -285,11 +285,11 @@ export const Typography = {
     bodySmall: { fontSize: 14, lineHeight: 20, letterSpacing: 0 },
     body: { fontSize: 16, lineHeight: 24, letterSpacing: 0 },
     bodyLarge: { fontSize: 18, lineHeight: 26, letterSpacing: 0 },
-    subheading: { fontSize: 18, lineHeight: 24, letterSpacing: -0.2 },
-    heading: { fontSize: 20, lineHeight: 26, letterSpacing: -0.3 },
-    xl: { fontSize: 24, lineHeight: 32, letterSpacing: -0.3 },
-    title: { fontSize: 32, lineHeight: 40, letterSpacing: -0.4 },
-    hero: { fontSize: 72, lineHeight: 86, letterSpacing: -0.8 },
+    subheading: { fontSize: 18, lineHeight: 24, letterSpacing: -0.25 },
+    heading: { fontSize: 20, lineHeight: 26, letterSpacing: -0.4 },
+    xl: { fontSize: 24, lineHeight: 32, letterSpacing: -0.4 },
+    title: { fontSize: 32, lineHeight: 40, letterSpacing: -0.6 },
+    hero: { fontSize: 72, lineHeight: 86, letterSpacing: -1.2 },
   },
 
   // Android-specific fixes for custom fonts
@@ -320,7 +320,7 @@ const DeepSpaceFonts: FontTheme = {
   medium: 'InstrumentSans-Medium',
   semibold: 'InstrumentSans-SemiBold',
   bold: 'InstrumentSans-Bold',
-  heading: 'DMSerifDisplay-Regular',
+  heading: 'InstrumentSans-Bold',
   subheading: 'InstrumentSans-SemiBold',
 };
 

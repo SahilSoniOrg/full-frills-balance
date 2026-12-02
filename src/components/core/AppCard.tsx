@@ -2,7 +2,7 @@ import { ColorKey, ElevationKey, OpacityKey, RadiusKey } from '@/src/constants/d
 import { Box, BoxBaseProps, type SurfaceColor } from '@/src/design-system/Box';
 import { extractBoxProps } from '@/src/design-system/utils';
 import { forwardRef } from 'react';
-import { View, type ViewProps } from 'react-native';
+import { StyleSheet, View, type ViewProps } from 'react-native';
 
 export type AppCardBaseProps = BoxBaseProps & {
   elevation?: ElevationKey;
@@ -16,11 +16,15 @@ export type AppCardBaseProps = BoxBaseProps & {
 const CARD_VARIANTS: Record<NonNullable<AppCardBaseProps['variant']>, Partial<BoxBaseProps>> = {
   default: {
     background: 'surface',
+    borderColor: 'borderSubtle',
+    borderWidth: StyleSheet.hairlineWidth,
     shadow: 'sm',
   },
   secondary: {
     background: 'surfaceSecondary',
-    shadow: 'sm',
+    borderColor: 'borderSubtle',
+    borderWidth: StyleSheet.hairlineWidth,
+    shadow: 'none',
   },
   outline: {
     background: 'transparent',
@@ -42,7 +46,7 @@ export type AppCardProps = AppCardBaseProps;
 export const AppCard = forwardRef<View, AppCardProps>((initialProps, ref) => {
   const {
     elevation: elevationProp,
-    radius = 'xxl',
+    radius = 'lg',
     variant = 'default',
     children,
     ...propsWithoutCardProps
@@ -65,12 +69,15 @@ export const AppCard = forwardRef<View, AppCardProps>((initialProps, ref) => {
 
   const paddingValue = paddingProp ?? 'lg';
   const variantConfig = CARD_VARIANTS[variant];
+  const isTransparentOverride = backgroundProp === 'transparent' && variant !== 'outline';
   const resolvedElevation: ElevationKey | undefined =
     elevationProp === 'none' ? 'none' : elevationProp || shadowProp || variantConfig.shadow;
   const resolvedBackground = backgroundProp || variantConfig.background;
   const resolvedBackgroundOpacity = backgroundOpacityProp || variantConfig.backgroundOpacity;
-  const resolvedBorderColor = borderColorProp || variantConfig.borderColor;
-  const resolvedBorderWidth = borderWidthProp ?? variantConfig.borderWidth;
+  const resolvedBorderColor =
+    borderColorProp || (isTransparentOverride ? undefined : variantConfig.borderColor);
+  const resolvedBorderWidth =
+    borderWidthProp ?? (isTransparentOverride ? undefined : variantConfig.borderWidth);
 
   return (
     <Box

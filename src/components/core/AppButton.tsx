@@ -197,7 +197,8 @@ export function AppButton({
 
 const styles = StyleSheet.create({
   buttonBase: {
-    borderRadius: Shape.radius.full,
+    borderRadius: Shape.radius.md,
+    borderCurve: 'continuous',
     borderWidth: 1,
     borderColor: 'transparent',
     alignItems: 'center',

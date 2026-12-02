@@ -182,6 +182,14 @@ const BoxInner = forwardRef<View, BoxProps>((initialProps, ref) => {
       marginLeft: resolveMarginSpacing(marginLeft, spacingScale) as ViewStyle['marginLeft'],
 
       borderRadius: resolveRadius(borderRadius, radiusScale),
+      borderCurve:
+        borderRadius !== undefined ||
+        borderTopLeftRadius !== undefined ||
+        borderTopRightRadius !== undefined ||
+        borderBottomLeftRadius !== undefined ||
+        borderBottomRightRadius !== undefined
+          ? 'continuous'
+          : undefined,
       borderTopLeftRadius: resolveRadius(borderTopLeftRadius, radiusScale),
       borderTopRightRadius: resolveRadius(borderTopRightRadius, radiusScale),
       borderBottomLeftRadius: resolveRadius(borderBottomLeftRadius, radiusScale),
