@@ -438,7 +438,7 @@ describe('JournalAccountFlow via JournalEntryCard', () => {
         const color = StyleSheet.flatten(getByText(name).props.style).color;
         if (name !== 'Unreadable') expect(color).toBe(sourceColor);
         expect(
-          getContrastRatio(getLuminance(color), getLuminance(theme.assetLight)),
+          getContrastRatio(getLuminance(color), getLuminance(theme.surfaceSecondary)),
         ).toBeGreaterThanOrEqual(4.5);
       }
     },

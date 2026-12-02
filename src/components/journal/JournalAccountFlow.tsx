@@ -1,14 +1,13 @@
 import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
 import { AppIcon, AppText, Icon } from '@/src/components/core';
 import { AccountAvatar } from '@/src/components/accounts/AccountAvatar';
-import { Shape, Size, Spacing } from '@/src/constants';
+import { BorderWidth, Shape, Size, Spacing } from '@/src/constants';
 import { Inline } from '@/src/design-system';
 import { useTheme } from '@/src/hooks/use-theme';
 import type { JournalEntryLeg, JournalEntryAccountFlow } from '@/src/types/journalEntryCard';
 import { resolveAccountAppearance } from '@/src/design-system/accountPresentation';
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import type { ReactNode } from 'react';
 
 type FlowLayout = {
@@ -29,55 +28,28 @@ const stackedCueSpace = Size.iconXs + Spacing.xs * 2;
 function AccountLeg({
   leg,
   comma = false,
-  precedingBackground,
-  rowStartBackground,
   legAction,
 }: {
   leg: JournalEntryLeg;
   comma?: boolean;
-  precedingBackground?: string;
-  rowStartBackground?: string;
   legAction?: JournalAccountFlowLegAction;
 }) {
   const { getVariantColors, theme } = useTheme();
-  const gradientId = useId();
-  const [startsRow, setStartsRow] = useState(true);
-  const colors = getVariantColors(leg.variant);
   const isSection = leg.role !== 'NEUTRAL';
-  const background = isSection ? colors.light : theme.surface;
-  const leadingBackground = startsRow ? rowStartBackground : precedingBackground;
+  const background = isSection ? theme.surfaceSecondary : theme.surface;
+  const typeColor = getVariantColors(leg.variant).main;
   const { accentColor } = resolveAccountAppearance(
     { accountType: leg.variant, color: leg.color },
     theme,
     background,
   );
   const action = legAction?.(leg);
-  const legStyle = [styles.leg, isSection && [styles.section, { backgroundColor: background }]];
-  const onLayout = isSection
-    ? (event: LayoutChangeEvent) => setStartsRow(event.nativeEvent.layout.x < 1)
-    : undefined;
+  const legStyle = [
+    styles.leg,
+    isSection && [styles.section, { backgroundColor: background, borderLeftColor: typeColor }],
+  ];
   const content = (
     <>
-      {isSection && leadingBackground && leadingBackground !== background && (
-        <View
-          style={styles.colorTransition}
-          pointerEvents="none"
-          accessible={false}
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-        >
-          {/* Don't pass accessible to Svg — rn-svg forwards it to DOM <svg>. */}
-          <Svg width="100%" height="100%">
-            <Defs>
-              <LinearGradient id={gradientId} x1="0" y1="0" x2="1" y2="0">
-                <Stop offset="0" stopColor={leadingBackground} />
-                <Stop offset="1" stopColor={background} />
-              </LinearGradient>
-            </Defs>
-            <Rect width="100%" height="100%" fill={`url(#${gradientId})`} />
-          </Svg>
-        </View>
-      )}
       {leg.role !== 'NEUTRAL' && (
         <AccountAvatar
           account={{
@@ -101,7 +73,6 @@ function AccountLeg({
       pressScale="subtle"
       testID="transaction-account-leg"
       style={legStyle}
-      onLayout={onLayout}
       onPress={action.onPress}
       accessibilityRole="button"
       accessibilityLabel={action.accessibilityLabel}
@@ -110,7 +81,7 @@ function AccountLeg({
       {content}
     </PressScaleTouchable>
   ) : (
-    <View testID="transaction-account-leg" style={legStyle} onLayout={onLayout}>
+    <View testID="transaction-account-leg" style={legStyle}>
       {content}
     </View>
   );
@@ -135,7 +106,7 @@ function AccountGroup({
   onMeasure: (width: number) => void;
   legAction?: JournalAccountFlowLegAction;
 }) {
-  const { theme, getVariantColors } = useTheme();
+  const { theme } = useTheme();
   const isSource = role === 'SOURCE';
   const cueSpace = stacked && connected && !isSource ? stackedCueSpace : 0;
   const showCue = cueSpace > 0 && width != null;
@@ -166,16 +137,8 @@ function AccountGroup({
           </View>
         )}
         <View style={styles.members}>
-          {legs.map((leg, index) => (
-            <AccountLeg
-              key={leg.id}
-              leg={leg}
-              precedingBackground={
-                index > 0 ? getVariantColors(legs[index - 1].variant).light : undefined
-              }
-              rowStartBackground={cueSpace > 0 ? theme.surfaceSecondary : undefined}
-              legAction={legAction}
-            />
+          {legs.map(leg => (
+            <AccountLeg key={leg.id} leg={leg} legAction={legAction} />
           ))}
         </View>
       </View>
@@ -345,7 +308,7 @@ const styles = StyleSheet.create({
     alignItems: 'stretch',
     alignSelf: 'flex-start',
     maxWidth: '100%',
-    borderRadius: Shape.radius.md,
+    borderRadius: Shape.radius.sm,
     borderCurve: 'continuous',
     overflow: 'hidden',
   },
@@ -366,6 +329,7 @@ const styles = StyleSheet.create({
   section: {
     paddingVertical: Spacing.xs,
     paddingHorizontal: Spacing.sm,
+    borderLeftWidth: BorderWidth.focus,
     flexGrow: 1,
   },
   leg: {
@@ -375,13 +339,6 @@ const styles = StyleSheet.create({
     maxWidth: '100%',
     minWidth: 0,
     flexShrink: 1,
-  },
-  colorTransition: {
-    position: 'absolute',
-    left: -Spacing.sm,
-    top: 0,
-    bottom: 0,
-    width: Spacing.lg,
   },
   // No minWidth: 0, so a single word like "Bills" never breaks mid-word.
   name: { flexShrink: 1 },
