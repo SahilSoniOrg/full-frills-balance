@@ -42,7 +42,14 @@ export function TransferOpenItemsCard(p: Props) {
     ? p.quickFillChips
     : p.quickFillChips.filter(chip => chip.id === 'full' || chip.id === 'half');
   return (
-    <AppCard variant="outline" padding="md" radius="xl" style={styles.card}>
+    <AppCard
+      elevation="none"
+      radius="lg"
+      padding="md"
+      background="surface"
+      borderColor="borderSubtle"
+      style={styles.card}
+    >
       <Stack gap="sm">
         <Inline justifyContent="space-between" alignItems="center" gap="sm">
           <AppText variant="caption" weight="bold" color="tertiary" style={styles.headerLabel}>
@@ -93,12 +100,15 @@ export function TransferOpenItemsCard(p: Props) {
                   surfaceStyle={[
                     styles.quickChip,
                     {
-                      backgroundColor: isChipSelected ? theme.selected : theme.accentFill,
-                      borderColor: isChipSelected ? theme.primary : theme.accentMedium,
+                      backgroundColor: isChipSelected ? theme.selected : theme.surfaceSecondary,
                     },
                   ]}
                 >
-                  <AppText variant="caption" weight="semibold" color="primary">
+                  <AppText
+                    variant="caption"
+                    weight="semibold"
+                    color={isChipSelected ? 'primary' : 'secondary'}
+                  >
                     {c.label}: {formatMoneyAmount(c.amount, p.currencyCode, isPrivacyMode)}
                   </AppText>
                 </PressScaleTouchable>
@@ -119,8 +129,8 @@ export function TransferOpenItemsCard(p: Props) {
                   surfaceStyle={[
                     styles.itemRowSurface,
                     {
-                      backgroundColor: isSelected ? theme.accentFill : theme.surfaceSecondary,
-                      borderColor: isSelected ? theme.primary : theme.borderSubtle,
+                      backgroundColor: isSelected ? theme.selectedWash : theme.surfaceSecondary,
+                      borderColor: isSelected ? theme.selectedBorder : theme.borderSubtle,
                     },
                   ]}
                 >
@@ -156,17 +166,17 @@ const styles = StyleSheet.create({
     letterSpacing: Typography.letterSpacing.wide,
   },
   quickChip: {
-    paddingHorizontal: Spacing.sm,
+    paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.xs,
     borderRadius: Shape.radius.full,
-    borderWidth: 1,
   },
   itemRowSurface: {
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
     minHeight: Size.touchTarget,
-    borderRadius: Shape.radius.lg,
-    borderWidth: 1,
+    borderRadius: Shape.radius.md,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
     justifyContent: 'center',
   },
 });

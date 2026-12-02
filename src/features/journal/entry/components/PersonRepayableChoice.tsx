@@ -26,9 +26,11 @@ export function PersonRepayableChoice({
   const prompt = getPersonRepayablePrompt({ flow, personName, repayable });
   return (
     <AppCard
-      variant="outline"
+      elevation="none"
+      radius="lg"
       padding="md"
-      radius="xl"
+      background="surface"
+      borderColor="borderSubtle"
       style={[styles.card, style]}
       accessibilityLabel="Repayment choice"
       testID={testID}

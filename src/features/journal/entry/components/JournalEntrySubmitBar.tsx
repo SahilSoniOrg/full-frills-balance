@@ -8,7 +8,7 @@ import {
 import { SubmitFooter } from '@/src/components/forms/SubmitFooter';
 import type { PlannedJournalMode } from '@/src/services/journal/journalDomainService';
 import { AppConfig } from '@/src/constants';
-import { Opacity, Shape, Size, Spacing, Typography } from '@/src/constants/design-tokens';
+import { Opacity, Shape, Size, Spacing } from '@/src/constants/design-tokens';
 import { useKeyboard } from '@/src/design-system/Keyboard';
 import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useTheme } from '@/src/hooks/use-theme';
@@ -91,7 +91,7 @@ export const JournalEntrySubmitBar = React.memo(function JournalEntrySubmitBar({
               styles.doneButton,
               {
                 backgroundColor: theme.surfaceSecondary,
-                borderColor: theme.borderStrong,
+                borderColor: theme.borderSubtle,
               },
             ]}
             accessibilityRole="button"
@@ -100,7 +100,7 @@ export const JournalEntrySubmitBar = React.memo(function JournalEntrySubmitBar({
             activeOpacity={Opacity.medium}
           >
             <AppIcon name={Icon.ChevronDown} size={Size.iconXs} color={theme.textSecondary} />
-            <AppText variant="body" weight="bold" color="primary" style={styles.doneText}>
+            <AppText variant="bodySmall" weight="semibold" color="primary">
               Done
             </AppText>
           </PressScaleTouchable>
@@ -118,13 +118,11 @@ const styles = StyleSheet.create({
     height: Size.buttonLg,
     paddingHorizontal: Spacing.md,
     borderRadius: Shape.radius.lg,
-    borderWidth: 1,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.xs,
-  },
-  doneText: {
-    fontSize: Typography.sizes.sm,
   },
 });

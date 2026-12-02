@@ -90,7 +90,7 @@ export const SubmitFooter = ({
         compact && styles.footerCompact,
         {
           backgroundColor: theme.background,
-          borderTopColor: theme.border,
+          borderTopColor: theme.borderHairline,
           paddingBottom: bottomPadding,
         },
       ]}
@@ -143,11 +143,10 @@ const styles = StyleSheet.create({
   footer: {
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.md,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   footerCompact: {
     paddingTop: Spacing.xs,
-    borderTopWidth: StyleSheet.hairlineWidth,
   },
   requirementHint: {
     marginBottom: Spacing.xs,

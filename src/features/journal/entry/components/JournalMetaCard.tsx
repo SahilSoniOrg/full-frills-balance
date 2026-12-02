@@ -192,7 +192,7 @@ export const JournalMetaCard = React.memo(function JournalMetaCard({
           style={[
             styles.inputRow,
             {
-              borderBottomColor: isFocused ? theme.focusRing : theme.borderStrong,
+              borderBottomColor: isFocused ? theme.focusRing : theme.borderHairline,
             },
           ]}
         >
@@ -310,6 +310,7 @@ export const JournalMetaCard = React.memo(function JournalMetaCard({
               setShowDatePicker(true);
             }
           }}
+          hitSlop={Spacing.xs}
           style={[styles.metaPill, { backgroundColor: theme.surfaceInset, flexShrink: 1 }]}
           accessibilityRole="button"
           accessibilityLabel="Change date and time"
@@ -331,6 +332,7 @@ export const JournalMetaCard = React.memo(function JournalMetaCard({
         {setNotes && (
           <PressScaleTouchable
             onPress={() => setShowNotes(!showNotes)}
+            hitSlop={Spacing.xs}
             style={[
               styles.metaPill,
               {
@@ -370,8 +372,8 @@ export const JournalMetaCard = React.memo(function JournalMetaCard({
           style={[
             styles.notesContainer,
             {
-              backgroundColor: theme.surfaceInset,
-              borderColor: theme.border,
+              backgroundColor: theme.surface,
+              borderColor: theme.borderSubtle,
             },
           ]}
         >
@@ -383,7 +385,7 @@ export const JournalMetaCard = React.memo(function JournalMetaCard({
             autoFocus={!notes && !notesAdded}
             multiline
             variant="minimal"
-            style={[styles.notesInput, { color: theme.textSecondary }]}
+            style={[styles.notesInput, { color: theme.text }]}
             testID="journal-notes-input"
           />
         </View>
@@ -416,6 +418,7 @@ const styles = StyleSheet.create({
   banner: {
     marginBottom: Spacing.xs,
     borderRadius: Shape.radius.md,
+    borderCurve: 'continuous',
   },
   inputContainer: {
     position: 'relative',
@@ -457,11 +460,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.xs,
-    paddingHorizontal: Spacing.sm,
+    paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.xs,
     borderRadius: Shape.radius.full,
     minWidth: 0,
-    minHeight: Size.touchTarget,
+    minHeight: Size.buttonSm,
     flexShrink: 1,
   },
   metaPillLabel: {
@@ -469,9 +472,11 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   notesContainer: {
-    marginTop: Spacing.xs,
-    padding: Spacing.sm,
-    borderRadius: Shape.radius.md,
+    marginTop: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    borderRadius: Shape.radius.lg,
+    borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
   },
   notesInput: {

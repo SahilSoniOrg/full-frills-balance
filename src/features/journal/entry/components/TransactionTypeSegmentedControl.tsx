@@ -1,9 +1,8 @@
 import { AppConfig } from '@/src/constants';
 import { AppSegmentedControl, Icon, type SegmentedOption } from '@/src/components/core';
-import { Opacity, Size, Spacing } from '@/src/constants/design-tokens';
+import { Size, Spacing } from '@/src/constants/design-tokens';
 import { useTheme } from '@/src/hooks/use-theme';
 import type { TabType } from '@/src/types/domainJournal';
-import { withOpacity } from '@/src/design-system/colorMath';
 import { resolveSimpleTypeAccentColor } from '../journalEntryPresentation';
 import { StyleSheet, View } from 'react-native';
 
@@ -43,15 +42,11 @@ export function TransactionTypeSegmentedControl({
         iconOnly={isCompact}
         flex
         size="md"
-        itemHeight={isCompact ? 38 : undefined}
-        trackColor={
-          isCompact ? withOpacity(accentColor, Opacity.selection) : theme.surfaceSecondary
-        }
-        pillColor={isCompact ? withOpacity(accentColor, Opacity.soft) : theme.surface}
+        itemHeight={isCompact ? Size.controlCompact : undefined}
+        trackColor={theme.surfaceSecondary}
+        pillColor={theme.surface}
         activeTextColor={accentColor}
-        inactiveTextColor={
-          isCompact ? withOpacity(accentColor, Opacity.heavy) : theme.textSecondary
-        }
+        inactiveTextColor={theme.textSecondary}
       />
     </View>
   );
