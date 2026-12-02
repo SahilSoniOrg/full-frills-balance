@@ -39,7 +39,7 @@ export function JournalDayHeader({
   return (
     <ListSectionHeader
       size="sm"
-      title={label.toUpperCase()}
+      title={label}
       subtitle={subtitle}
       expanded={!isCollapsed}
       onToggle={() => {

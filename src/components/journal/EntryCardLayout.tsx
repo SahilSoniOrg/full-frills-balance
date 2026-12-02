@@ -42,8 +42,8 @@ export function EntryCardLayout({
 }) {
   const { fontScale } = useWindowDimensions();
   return (
-    <Box paddingHorizontal="md" paddingVertical="lg">
-      <Stack gap="md">
+    <Box paddingHorizontal="md" paddingVertical="md">
+      <Stack gap="sm">
         <View style={[styles.header, overlay != null ? styles.overlayHeader : undefined]}>
           <View style={[styles.identity, fontScale > 1 ? styles.enlargedIdentity : undefined]}>
             {leading}
@@ -51,7 +51,7 @@ export function EntryCardLayout({
               <View style={styles.titleLine}>
                 <AppText
                   variant="body"
-                  weight="bold"
+                  weight="semibold"
                   numberOfLines={2}
                   testID="journal-entry-card-title"
                   style={styles.shrink}
@@ -78,17 +78,18 @@ export function EntryCardLayout({
               currencyCode={currencyCode}
               formatStyle={amountFormatStyle}
               prefix={amountPrefix}
-              variant="xl"
-              weight="bold"
+              variant="subheading"
+              weight="semibold"
               tabular
               align="right"
               fit={{
-                maxFontSize: Typography.roles.xl.fontSize,
-                minFontSize: Math.round(Typography.roles.xl.fontSize * 0.65),
-                lineHeightRatio: Typography.roles.xl.lineHeight / Typography.roles.xl.fontSize,
+                maxFontSize: Typography.roles.subheading.fontSize,
+                minFontSize: Math.round(Typography.roles.subheading.fontSize * 0.72),
+                lineHeightRatio:
+                  Typography.roles.subheading.lineHeight / Typography.roles.subheading.fontSize,
                 hug: true,
               }}
-              style={{ color: amountColor, minHeight: Math.ceil(Size.lg * fontScale) }}
+              style={{ color: amountColor, minHeight: Math.ceil(Size.md * fontScale) }}
             />
             {amountCaption}
           </Stack>
@@ -102,7 +103,7 @@ export function EntryCardLayout({
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: Spacing.md },
+  header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.md },
   overlayHeader: { paddingRight: Size.md + Spacing.sm },
   identity: {
     flexDirection: 'row',

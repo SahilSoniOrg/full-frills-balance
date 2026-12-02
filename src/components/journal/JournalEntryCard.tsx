@@ -98,9 +98,9 @@ const JournalEntryCardComponent = ({
   const body = (
     <AppCard
       testID="journal-entry-card"
-      elevation="sm"
+      elevation="none"
       padding="none"
-      radius="xxl"
+      radius="lg"
       accessible={!isPressable}
       accessibilityLabel={!isPressable ? accessibilityLabel : undefined}
       accessibilityState={!isPressable ? accessibilityState : undefined}
@@ -143,7 +143,9 @@ const JournalEntryCardComponent = ({
                 </Badge>
               ))}
             </Inline>
-          ) : typeBadge
+          ) : (
+            typeBadge
+          )
         }
         footer={
           <JournalAccountFlow
@@ -197,11 +199,11 @@ export const JournalEntryCard = memo(JournalEntryCardComponent);
 JournalEntryCard.displayName = 'JournalEntryCard';
 
 const styles = StyleSheet.create({
-  wrapper: { paddingBottom: Spacing.lg },
+  wrapper: { paddingBottom: Spacing.sm },
   container: { overflow: 'hidden' },
   typeIcon: {
-    width: Size.lg,
-    height: Size.lg,
+    width: Size.lg + Spacing.xs,
+    height: Size.lg + Spacing.xs,
     borderRadius: Shape.radius.md,
     borderCurve: 'continuous',
     alignItems: 'center',
@@ -216,7 +218,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     borderWidth: SELECTION_CARD_BORDER_WIDTH,
-    borderRadius: Shape.radius.xxl,
+    borderRadius: Shape.radius.lg,
     borderCurve: 'continuous',
     zIndex: 10,
   },
