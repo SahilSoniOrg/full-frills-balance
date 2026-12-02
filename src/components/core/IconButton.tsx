@@ -1,6 +1,6 @@
 import { AppIcon } from '@/src/components/core/AppIcon';
 import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
-import { getElevationStyle, Shape, Size, Spacing } from '@/src/constants/design-tokens';
+import { Shape, Size, Spacing } from '@/src/constants/design-tokens';
 import { useTheme } from '@/src/hooks/use-theme';
 import type { IconName } from '@/src/types/domainIcons';
 import {
@@ -26,7 +26,8 @@ export type IconButtonProps = Omit<PressableProps, 'children' | 'accessibilityLa
 type VariantConfig = {
   backgroundColor: ViewStyle['backgroundColor'];
   iconColor: string;
-  elevation?: ViewStyle;
+  borderColor?: string;
+  borderWidth?: number;
 };
 
 const VARIANTS: Record<
@@ -44,7 +45,8 @@ const VARIANTS: Record<
   surface: (theme, _getVariantColors, disabled) => ({
     backgroundColor: disabled ? theme.surfaceSecondary : theme.surface,
     iconColor: disabled ? theme.textTertiary : theme.text,
-    elevation: getElevationStyle(theme, 'sm'),
+    borderColor: theme.borderSubtle,
+    borderWidth: StyleSheet.hairlineWidth,
   }),
   clear: (theme, _getVariantColors, disabled) => ({
     backgroundColor: 'transparent',
@@ -83,7 +85,14 @@ export function IconButton({
         onPress?.(e);
       }}
       style={style}
-      surfaceStyle={[styles.button, { backgroundColor: config.backgroundColor }, config.elevation]}
+      surfaceStyle={[
+        styles.button,
+        {
+          backgroundColor: config.backgroundColor,
+          borderColor: config.borderColor,
+          borderWidth: config.borderWidth,
+        },
+      ]}
       hitSlop={{ top: Spacing.sm, bottom: Spacing.sm, left: Spacing.sm, right: Spacing.sm }}
       disabled={disabled}
       accessibilityRole={props.accessibilityRole ?? 'button'}

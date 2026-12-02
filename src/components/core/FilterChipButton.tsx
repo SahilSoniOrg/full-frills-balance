@@ -92,7 +92,7 @@ export const FilterChipButton = memo(
           isCompact && styles.containerCompact,
           {
             backgroundColor: resolveThemeColor(theme, isActive ? theme.primary : theme.surface),
-            borderColor: resolveThemeColor(theme, isActive ? theme.primary : theme.border),
+            borderColor: resolveThemeColor(theme, isActive ? theme.primary : theme.borderSubtle),
           },
         ]}
       >
@@ -129,8 +129,9 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
-    borderRadius: Shape.radius.full,
-    borderWidth: 1,
+    borderRadius: Shape.radius.md,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
   },
   containerCompact: {
     gap: Spacing.xs,

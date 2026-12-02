@@ -124,7 +124,7 @@ const SegmentedItem = <T extends string | number>({
         {!iconOnly && (
           <AppText
             variant="caption"
-            weight={isSelected ? 'bold' : 'medium'}
+            weight={isSelected ? 'semibold' : 'medium'}
             numberOfLines={1}
             ellipsizeMode="tail"
             style={{
@@ -183,8 +183,8 @@ export const AppSegmentedControl = <T extends string | number>({
         theme,
         trackColor || (isMinimal ? 'transparent' : theme.surfaceSecondary),
       ),
-      pill: resolveThemeColor(theme, pillColor || theme.primary),
-      activeText: resolveThemeColor(theme, activeTextColor || theme.onPrimary),
+      pill: resolveThemeColor(theme, pillColor || theme.surface),
+      activeText: resolveThemeColor(theme, activeTextColor || theme.text),
       inactiveText: resolveThemeColor(theme, inactiveTextColor || theme.textSecondary),
     }),
     [theme, trackColor, pillColor, activeTextColor, inactiveTextColor, isMinimal],
@@ -402,7 +402,7 @@ export const AppSegmentedControl = <T extends string | number>({
           left: isVertical ? 0 : layout.effectivePillInset,
           transform,
           ...(isVertical && { height: layout.itemHeight, borderRadius: Shape.radius.md }),
-          ...(isMinimal && getElevationStyle(theme, 'md', elevation)),
+          ...getElevationStyle(theme, isMinimal ? 'md' : 'sm', elevation),
         },
       ] as StyleProp<ViewStyle>,
     [
@@ -462,7 +462,7 @@ export const AppSegmentedControl = <T extends string | number>({
     <Box
       onLayout={handleLayout}
       style={containerStyle}
-      borderRadius={isVertical ? 'lg' : 'full'}
+      borderRadius={isVertical ? 'lg' : 'md'}
       accessibilityRole="tablist"
       testID={testID}
     >
@@ -506,7 +506,8 @@ const styles = StyleSheet.create({
   },
   pill: {
     position: 'absolute',
-    borderRadius: Shape.radius.full,
+    borderRadius: Shape.radius.sm,
+    borderCurve: 'continuous',
     zIndex: 0,
   },
   option: {
