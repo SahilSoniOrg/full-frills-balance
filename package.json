@@ -66,6 +66,7 @@
     "@react-native-google-signin/google-signin": "^17.0.0",
     "@sentry/react-native": "~8.28.1",
     "@shopify/flash-list": "2.3.3",
+    "@supabase/supabase-js": "^2.120.0",
     "babel-plugin-react-compiler": "^19.0.0-beta-ebf51a3-20250411",
     "base64-js": "^1.5.1",
     "d3-sankey": "^0.12.3",

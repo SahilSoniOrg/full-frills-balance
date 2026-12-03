@@ -15,6 +15,17 @@ const enableAnalyticsInDev = process.env.EXPO_PUBLIC_ENABLE_ANALYTICS_IN_DEV ===
 const analyticsEnabled = !isDevelopmentBuild || enableAnalyticsInDev;
 
 export const AppConfig = {
+  supabase: {
+    get url() {
+      return process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
+    },
+    get anonKey() {
+      return process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
+    },
+    get appEnv() {
+      return process.env.EXPO_PUBLIC_APP_ENV ?? 'development';
+    },
+  },
   // Default currency for new accounts
   defaultCurrency: DEFAULT_CURRENCY_CODE,
 
