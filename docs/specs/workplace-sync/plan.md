@@ -38,7 +38,7 @@ Every implementation PR needs a unit check, a live scenario against local Supaba
 
 **Verify:**
 - [ ] Unit: a contract validation check rejects an unknown entity, field, API version, or malformed action.
-- [ ] Live: round-trip representative records for every entity through a local contract fixture and verify excluded SMS, email, Device, and derived data stay out.
+- [ ] Live: round-trip representative records for every entity through a local contract fixture and verify excluded email, Device, and derived data stay out.
 - [ ] Performance: validate a maximum-size representative Workplace payload; fail if serialization adds over 10 percent to the existing local export time.
 
 ## PR 2. Add Supabase identity and access
@@ -77,7 +77,7 @@ Every implementation PR needs a unit check, a live scenario against local Supaba
 
 **Files:** sync snapshot services under `src/services/sync/`, Supabase migrations or RPCs, Workplace selection/settings UI, and local import/restore publication boundaries.
 
-**Change:** Add explicit publish-as-new and select-existing flows. Publish a consistent allowlisted snapshot with existing IDs and timestamps, Owner relationship, publisher attribution, and matching checkpoint. Download and validate a consistent snapshot before registering it locally. Rebuild derived balances locally. Reuse cloud identity on retries. Queue edits made outside the snapshot as pending actions.
+**Change:** Add explicit publish-as-new and select-existing flows. Publish a consistent allowlisted snapshot with existing IDs and timestamps, Owner relationship, publisher attribution, and matching checkpoint. Download and validate a consistent snapshot before registering it locally. Rebuild derived balances locally. Reuse cloud identity on retries. Queue edits made outside the snapshot as pending actions. Support removing a Workplace from this Device while retaining its cloud copy. Cloud deletion marks the Workplace and cascade-deletes its data after 30 days. Exclude all email data from Phase 1 sync payloads.
 
 **Result:** The User can move a Workplace to another Device without merging independently created books.
 
@@ -153,7 +153,7 @@ Every implementation PR needs a unit check, a live scenario against local Supaba
 
 **Files:** `PRIVACY.MD`, privacy notice copy, Workplace sync controls, sign-out confirmation, local reset integration at `src/services/integrity/integrityMaintenance.ts`, and targeted policy acceptance code.
 
-**Change:** Update the privacy policy to state that Phase 1 cloud books are readable by the service and are not encrypted client-side. Disclose the data and link the policy before first upload. Add per-Device **Automatic** and **Off**, last-sync status, and retry. Make explicit sign-out run the full local Factory Reset after warning about local-only Workplaces, pending edits, conflicts, and failed uploads. Offer export and sync-before-sign-out, then require confirmation. Keep accepted cloud books available after a later sign-in.
+**Change:** Update the privacy policy to state that Phase 1 cloud books are readable by the service and are not encrypted client-side. Disclose the data and link the policy before first upload. Add per-Device **Automatic** and **Off**, last-sync status, and retry. Make explicit sign-out run the full local Factory Reset after warning about local-only Workplaces, pending edits, conflicts, and failed uploads. Offer export and sync-before-sign-out, then require confirmation. Keep accepted cloud books available after a later sign-in. Add the confirmed **Remove from this Device** and **Delete from cloud and this Device** choices. Retain cloud-deleted Workplaces for 30 days before cascade deletion.
 
 **Result:** The User controls whether a Workplace syncs and understands that sign-out deletes all local app data on this Device.
 

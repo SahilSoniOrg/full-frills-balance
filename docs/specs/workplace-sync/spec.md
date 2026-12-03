@@ -13,7 +13,7 @@ Phase 1 supports one Owner per cloud Workplace and automatic sync. Invitations, 
 - The server checks the User's Owner relationship with the Workplace on every synced read and write. It also checks Device enrollment. The Device's active Workplace selection stays local. [User, Device, Workplace, and Setup](../user-device-workplace/spec.md)
 - Sign-in and Device enrollment leave each Workplace's sync state unchanged. The User explicitly enables sync for a local Workplace or selects an existing cloud Workplace to download on this Device.
 - Phase 1 uploads financial records without client-side encryption. The service can read the synced books. Before first upload, tell the User which data will leave the Device, state that the service can read it, and link the updated privacy policy. Update the policy before enabling sync for real users. [Current privacy policy](../../../PRIVACY.MD)
-- Use an explicit allowlist for cloud data. Sync the canonical books and eligible Workplace settings and audit references. Keep raw SMS, raw email content, the Device inbox, Device preferences, Setup drafts, and User appearance preferences local. Rebuild derived balances and reports on each Device.
+- Use an explicit allowlist for cloud data. Sync the canonical books and eligible Workplace settings and audit references. Keep all email data, raw SMS, the Device inbox, Device preferences, Setup drafts, and User appearance preferences local. Email is not supported in Phase 1 sync. Reconsider it only after sync is in place. Rebuild derived balances and reports on each Device.
 
 ## Enroll a Workplace
 
@@ -63,6 +63,15 @@ Explicit sign-out performs the app's local Factory Reset. It clears the current 
 
 Before resetting, show the number of pending edits and conflicts, and identify any local-only Workplaces or publications the server has yet to accept. Explain that local-only books will be lost and can be exported before continuing. Offer **Sync before signing out** for pending cloud changes. If that attempt fails or leaves conflicts, show the remaining count. Require explicit confirmation before resetting.
 
+## Remove a synced Workplace
+
+Ask the User to confirm before removing a synced Workplace. Then offer two choices:
+
+- **Remove from this Device** deletes the local copy and local sync state. The cloud Workplace remains available, so the User can select it and resume sync later.
+- **Delete from cloud and this Device** deletes the local copy and marks the cloud Workplace for deletion. The backend retains the marked Workplace for 30 days, then permanently deletes it and all data owned by that Workplace through cascading deletion.
+
+Cloud deletion applies to the whole Workplace. Signing out does not request cloud deletion.
+
 ## Release compatibility
 
 Keep the Supabase config and SQL migrations in the Expo repository under `supabase/`. Review app and contract changes together. Deploy the backend independently through local development, hosted staging, and hosted production.
@@ -83,3 +92,4 @@ When a build cannot safely read or write the current cloud contract, pause that 
 8. Edit the same synced Account, Budget, or Planned Payment on two Devices. Verify that the shared conflict flow keeps independent actions moving and holds actions that depend on the disputed change. Verify that retrying audit events creates no duplicates or review items.
 9. Sign out with a Workplace first published here, one downloaded here, local-only books, and pending edits. Verify disclosure and cancellation before reset. Confirm that an approved reset clears all local app data and that accepted cloud books can be downloaded after signing in again.
 10. Confirm that sign-up can complete and Device enrollment can retry without uploading any books. Publish a Workplace with old audit records and verify that original timestamps and attribution are preserved. Make an offline edit and verify its Device and User attribution after sync.
+11. Remove a synced Workplace from one Device and verify that its cloud copy remains selectable. Request cloud deletion and verify that the backend marks it for deletion, then cascade-deletes its data after 30 days. Verify that email data never enters a Phase 1 sync payload.
