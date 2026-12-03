@@ -4,3 +4,4 @@ export * from './supabaseClient';
 export * from './deviceEnrollmentStore';
 export * from './CloudAuthService';
 export * from './outboxContracts';
+export * from './journalSyncPayload';

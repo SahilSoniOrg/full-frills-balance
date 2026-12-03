@@ -26,6 +26,7 @@ import {
 } from '@/src/domain/transaction-intelligence/captureAccountEligibility';
 import type { AccountDisplay } from '@/src/types/plainDtos';
 import { toCaptureAccountDisplay } from '@/src/data/repositories/journal/captureAccountDisplay';
+import { prepareHistoricalMetadataOutboxOperations } from '@/src/data/repositories/journal/journalOutbox';
 
 export interface HistoricalCategoryPattern {
   key: string;
@@ -344,9 +345,13 @@ export class JournalHistoricalCaptureQueries {
             }),
       ),
     ];
-    for (let index = 0; index < prepareOperations.length; index += 100) {
-      const operations = prepareOperations.slice(index, index + 100).map(prepare => prepare());
-      await database.batch(...operations);
+    for (let index = 0; index < prepareOperations.length; index += 50) {
+      const operations = prepareOperations.slice(index, index + 50).map(prepare => prepare());
+      const prepareOutbox = await prepareHistoricalMetadataOutboxOperations(
+        workplaceId,
+        operations,
+      );
+      await database.batch(...operations, ...prepareOutbox());
     }
     return updates.length + creates.length;
   }
@@ -383,9 +388,13 @@ export class JournalHistoricalCaptureQueries {
         );
       }
 
-      for (let index = 0; index < prepareUpdates.length; index += 100) {
-        const operations = prepareUpdates.slice(index, index + 100).map(prepare => prepare());
-        await database.batch(...operations);
+      for (let index = 0; index < prepareUpdates.length; index += 50) {
+        const operations = prepareUpdates.slice(index, index + 50).map(prepare => prepare());
+        const prepareOutbox = await prepareHistoricalMetadataOutboxOperations(
+          workplaceId,
+          operations,
+        );
+        await database.batch(...operations, ...prepareOutbox());
       }
       return repairedSources.size;
     });

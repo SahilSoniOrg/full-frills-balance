@@ -88,6 +88,7 @@ export async function stageLinkedCaptureSource(
         record.updatedAt = new Date();
       }),
     ],
+    { syncEligible: source.channel !== 'email' },
   );
 }
 
@@ -132,5 +133,6 @@ export async function stageUnlinkedCaptureSource(
         record.updatedAt = new Date();
       }),
     ],
+    { syncEligible: source.channel !== 'email' },
   );
 }

@@ -15,6 +15,10 @@ import {
   mergeCaptureSources,
   withCaptureSources,
 } from '@/src/domain/transaction-intelligence/captureMetadata';
+import {
+  prepareJournalOutboxOperations,
+  type JournalSyncIntent,
+} from '@/src/data/repositories/journal/journalOutbox';
 
 declare const accountingWriteSessionBrand: unique symbol;
 
@@ -36,12 +40,14 @@ interface SessionState {
   deletedOpenItemIds: Set<string>;
   captureMetadata: Map<JournalId, CaptureMetadataMutation>;
   rebuildIntents: Map<string, BalanceRebuildRequest>;
+  journalSyncIntents: JournalSyncIntent[];
   closed: boolean;
 }
 
 interface CaptureMetadataMutation {
   workplaceId: WorkplaceId;
   sources: CaptureSourceObservation[];
+  hasNonEmailWrite: boolean;
   writers: Map<
     string,
     {
@@ -83,6 +89,7 @@ export async function runAccountingWriteSession<T>(
       deletedOpenItemIds: new Set(),
       captureMetadata: new Map(),
       rebuildIntents: new Map(),
+      journalSyncIntents: [],
       closed: false,
     };
     sessionStates.set(session, state);
@@ -95,13 +102,23 @@ export async function runAccountingWriteSession<T>(
       const operations = state.operations.flatMap(operation =>
         typeof operation === 'function' ? operation() : [operation],
       );
-      for (const mutation of state.captureMetadata.values()) {
+      const emailOnlyCaptureJournalIds = new Set<JournalId>();
+      for (const [journalId, mutation] of state.captureMetadata) {
+        if (!mutation.hasNonEmailWrite && mutation.writers.size > 0) {
+          emailOnlyCaptureJournalIds.add(journalId);
+        }
         for (const writer of mutation.writers.values())
           operations.push(
             ...writer.write(withCaptureSources(writer.metadataJson, mutation.sources)),
           );
       }
+      const prepareOutbox = await prepareJournalOutboxOperations({
+        intents: state.journalSyncIntents,
+        operations,
+        emailOnlyCaptureJournalIds,
+      });
       if (prepareIntents) operations.push(...prepareIntents());
+      operations.push(...prepareOutbox());
       if (operations.length) await database.batch(...operations);
       return result;
     } finally {
@@ -253,7 +270,7 @@ function captureMutationFor(
   const state = getOpenState(session);
   let mutation = state.captureMetadata.get(journalId);
   if (!mutation) {
-    mutation = { workplaceId, sources: [], writers: new Map() };
+    mutation = { workplaceId, sources: [], hasNonEmailWrite: false, writers: new Map() };
     state.captureMetadata.set(journalId, mutation);
   }
   if (mutation.workplaceId !== workplaceId)
@@ -269,6 +286,9 @@ export function addJournalCaptureSources(
   sources: readonly CaptureSourceObservation[],
 ): void {
   const mutation = captureMutationFor(session, workplaceId, journalId);
+  if (sources.some(source => source.channel !== 'email')) {
+    mutation.hasNonEmailWrite = true;
+  }
   mutation.sources = mergeCaptureSources(mutation.sources, sources);
 }
 
@@ -291,11 +311,24 @@ export function stageJournalCaptureMetadataWrite(
   writerKey: string,
   metadataJson: string | undefined,
   writer: (metadataJson: string | undefined) => readonly Model[],
+  options?: { syncEligible?: boolean },
 ): void {
-  captureMutationFor(session, workplaceId, journalId).writers.set(writerKey, {
+  const mutation = captureMutationFor(session, workplaceId, journalId);
+  if (options?.syncEligible !== false) {
+    mutation.hasNonEmailWrite = true;
+  }
+  mutation.writers.set(writerKey, {
     metadataJson,
     write: writer,
   });
+}
+
+/** @internal Stages a durable journal sync outbox intent for flush with this session's batch. */
+export function stageJournalSyncIntent(
+  session: AccountingWriteSession,
+  intent: JournalSyncIntent,
+): void {
+  getOpenState(session).journalSyncIntents.push(intent);
 }
 
 /** @internal Called by account persistence after preparing account rows. */

@@ -10,6 +10,7 @@ import {
 } from '@/src/data/repositories/inboxAuditState';
 import {
   runAccountingWriteSession,
+  stageJournalSyncIntent,
   stageModelWrite,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
@@ -299,7 +300,10 @@ export async function persistInboxLink(
   });
 }
 
-export async function persistInboxUnlink(workplaceId: WorkplaceId, recordId: string): Promise<void> {
+export async function persistInboxUnlink(
+  workplaceId: WorkplaceId,
+  recordId: string,
+): Promise<void> {
   await runAccountingWriteSession(async session => {
     const record = await findInboxRecord(workplaceId, recordId);
     if (!record) throw new Error('Inbox record not found');
@@ -322,6 +326,14 @@ export async function persistInboxUnlink(workplaceId: WorkplaceId, recordId: str
     }
     if (!model) throw new Error('Inbox record not found');
     stageModelWrite(session, () => [prepareInboxUnlink(model)]);
+    if (record.channel !== 'email') {
+      stageJournalSyncIntent(session, {
+        kind: 'journal.upsert',
+        workplaceId,
+        journalId,
+        inboxRecordIds: [model.id],
+      });
+    }
   });
 }
 

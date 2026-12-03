@@ -1,6 +1,7 @@
 import {
-  stageModelWrite,
   stageJournalCaptureMetadataWrite,
+  stageJournalSyncIntent,
+  stageModelWrite,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
 import Journal from '@/src/data/models/Journal';
@@ -246,6 +247,14 @@ export async function stageMerge(
       }),
     ),
   ]);
+  stageJournalSyncIntent(session, {
+    kind: 'journal.merge',
+    workplaceId,
+    mergedJournalId,
+    sourceJournalIds,
+    retargetedMetadataIds: sourceMetadata.map(metadata => metadata.id),
+    inboxRecordIds: sourceInboxRecords.map(inboxRecord => inboxRecord.id),
+  });
 
   return {
     ...prepared.result,
@@ -370,6 +379,13 @@ export async function stageReassignAccounts(
       }),
     ),
   ]);
+  for (const journal of journals) {
+    stageJournalSyncIntent(session, {
+      kind: 'journal.upsert',
+      workplaceId,
+      journalId: journal.id,
+    });
+  }
 
   const impact = rebuildImpactFor(journals, transactions);
   return {
@@ -500,4 +516,15 @@ export async function stageRetargetAccountsForMerge(
       );
     }),
   ]);
+  const affectedJournalIds = new Set<JournalId>([
+    ...journals.map(journal => journal.id),
+    ...captureUpdates.map(update => update.metadata.journalId),
+  ]);
+  for (const journalId of affectedJournalIds) {
+    stageJournalSyncIntent(session, {
+      kind: 'journal.upsert',
+      workplaceId,
+      journalId,
+    });
+  }
 }

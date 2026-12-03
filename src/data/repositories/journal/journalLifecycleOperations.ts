@@ -1,4 +1,5 @@
 import {
+  stageJournalSyncIntent,
   stageModelWrite,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
@@ -124,6 +125,11 @@ export async function stageDelete(
     action: 'delete',
     deletedAt,
   });
+  stageJournalSyncIntent(session, {
+    kind: 'journal.delete',
+    workplaceId,
+    journalIds: [journalId],
+  });
   return rebuildImpactFor([journal], transactions);
 }
 
@@ -144,6 +150,11 @@ export async function stageBulkDelete(
     journalIds: journals.map(journal => journal.id),
     action: 'delete',
     deletedAt,
+  });
+  stageJournalSyncIntent(session, {
+    kind: 'journal.delete',
+    workplaceId,
+    journalIds: journals.map(journal => journal.id),
   });
   return {
     ...rebuildImpactFor(journals, transactions),
@@ -187,6 +198,11 @@ export async function stageDeleteUnpostedByPlannedPayment(
     journals,
     scheduledFrom === undefined ? undefined : { source: 'app', undoable: false },
   );
+  stageJournalSyncIntent(session, {
+    kind: 'journal.delete',
+    workplaceId,
+    journalIds: journals.map(journal => journal.id),
+  });
 }
 
 /** Restores a deleted journal only when its posted entries still satisfy current rules. */
@@ -244,6 +260,11 @@ export async function stageRecover(
     ...restoreTransactions.map(transaction => prepareDeletedAt(transaction, undefined, now)),
     prepareRestoreAudit(journalId, previousDeletedAt, now, workplaceId, auditMetadata),
   ]);
+  stageJournalSyncIntent(session, {
+    kind: 'journal.recover',
+    workplaceId,
+    journalIds: [journalId],
+  });
 
   return {
     journal,
@@ -332,6 +353,11 @@ export async function stageBulkRestore(
       prepareRestoreAudit(journal.id, previousDeletedAtById.get(journal.id), now, workplaceId),
     ),
   ]);
+  stageJournalSyncIntent(session, {
+    kind: 'journal.recover',
+    workplaceId,
+    journalIds,
+  });
 
   return rebuildImpactFor(journals, [...resultingTransactionsByJournal.values()].flat());
 }
@@ -426,6 +452,11 @@ export async function stageRevertToPlanned(
       workplaceId,
     ),
   ]);
+  stageJournalSyncIntent(session, {
+    kind: 'journal.upsert',
+    workplaceId,
+    journalId,
+  });
 
   return {
     journal,
@@ -505,4 +536,11 @@ export async function stageNonPostedStatuses(
       ),
     ]),
   );
+  if (validatedUpdates.length > 0) {
+    stageJournalSyncIntent(session, {
+      kind: 'journal.status_update',
+      workplaceId,
+      journalIds: validatedUpdates.map(update => update.journal.id),
+    });
+  }
 }
