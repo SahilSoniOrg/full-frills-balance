@@ -19,3 +19,5 @@ export { default as SettingsScreen } from './components/SettingsView';
 
 export { default as TransactionInboxScreen } from './screens/TransactionInboxScreen';
 export { default as WorkplaceSettingsScreen } from './components/WorkplaceSettingsView';
+
+export { default as CloudAccountScreen } from './components/CloudAccountView';

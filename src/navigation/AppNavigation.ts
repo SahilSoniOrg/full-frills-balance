@@ -258,6 +258,10 @@ export const AppNavigation = {
     });
   },
 
+  toCloudAccount: () => {
+    router.push('/cloud-account');
+  },
+
   /** Push the returnable Settings destination above the originating tab. */
   toSettings: () => {
     router.push('/settings');

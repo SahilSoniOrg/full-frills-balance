@@ -106,6 +106,7 @@ const detailRoutes = [
   ['sms-inbox', 'automation', 'sms_transaction_review', false],
   ['workplace-management', 'workplace_management', 'workplace_management', false],
   ['device-settings', 'settings', 'device_settings', false],
+  ['cloud-account', 'settings', 'cloud_account', false],
   ['personalization-settings', 'settings', 'personalization', false],
   ['data-management-settings', 'settings', 'data_management', false],
   ['audit-log', 'audit', 'audit_review', false],
