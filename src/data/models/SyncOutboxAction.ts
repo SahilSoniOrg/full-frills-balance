@@ -1,0 +1,28 @@
+import BaseScopedModel from '@/src/data/models/BaseScopedModel';
+import { field, date, readonly } from '@nozbe/watermelondb/decorators';
+
+export default class SyncOutboxAction extends BaseScopedModel {
+  static table = 'sync_outbox_actions';
+
+  @field('action_id') actionId!: string;
+  @field('sequence_num') sequenceNum!: number;
+  @field('kind') kind!: string;
+  @field('status') status!: string;
+  @field('primary_aggregate_key') primaryAggregateKey!: string;
+  @field('aggregate_keys_json') aggregateKeysJson!: string;
+  @field('base_revisions_json') baseRevisionsJson!: string;
+  @field('dependencies_json') dependenciesJson!: string;
+  @field('prerequisite_action_ids_json') prerequisiteActionIdsJson!: string;
+  @field('payload_json') payloadJson!: string;
+  @field('audit_events_json') auditEventsJson!: string;
+  @field('client_edited_at') clientEditedAt!: number;
+  @field('attempt_count') attemptCount!: number;
+  @field('last_attempt_at') lastAttemptAt?: number;
+  @field('next_retry_at') nextRetryAt?: number;
+  @field('last_error_code') lastErrorCode?: string;
+  @field('last_error_message') lastErrorMessage?: string;
+  @field('server_seq') serverSeq?: number;
+  @field('server_accepted_at') serverAcceptedAt?: number;
+  @readonly @date('created_at') createdAt!: Date;
+  @readonly @date('updated_at') updatedAt!: Date;
+}
