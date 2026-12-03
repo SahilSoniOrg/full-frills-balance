@@ -1,6 +1,7 @@
 import type PlannedPayment from '@/src/data/models/PlannedPayment';
 import Journal from '@/src/data/models/Journal';
 import type { JournalPersistenceResult } from '@/src/data/repositories/journal/journalPersistenceTypes';
+import type { PlanAttachResult } from '@/src/data/repositories/journal/JournalPersistenceRepository';
 import type { AuditEventMetadata } from '@/src/types/auditEvents';
 import { PlannedPaymentStatus } from '@/src/types/enums';
 import { JournalId, PlannedPaymentId } from '@/src/types/ids';
@@ -8,9 +9,7 @@ import {
   endOfLocalDay,
   normalizeToStartOfDay,
 } from '@/src/services/planned-payment/plannedPaymentRecurrence';
-import type {
-  PlannedPaymentFxReview,
-} from './plannedPaymentFx';
+import type { PlannedPaymentFxReview } from './plannedPaymentFx';
 
 export type PlannedOccurrenceAction =
   | { kind: 'generate'; asOf: number }
@@ -57,6 +56,8 @@ export function occurrenceDay(occurrenceDate: number): OccurrenceDay {
 
 export type AppliedOccurrenceAction = {
   journal: JournalPersistenceResult | null;
+  retiredPlannedJournalId?: JournalId;
+  skippedJournalIds?: JournalId[];
   attachCandidate?: PlanCaptureAttachCandidate;
 };
 
@@ -89,7 +90,7 @@ export type OccurrenceTransition =
     };
 
 export type PlanAttachTransition =
-  { kind: 'none' } | { kind: 'hold' } | { kind: 'attached'; journal: JournalPersistenceResult };
+  { kind: 'none' } | { kind: 'hold' } | { kind: 'attached'; journal: PlanAttachResult };
 
 export function assertActive(payment: PlannedPayment): void {
   if (payment.status !== PlannedPaymentStatus.ACTIVE) {

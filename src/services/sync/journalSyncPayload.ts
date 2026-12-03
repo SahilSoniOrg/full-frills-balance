@@ -5,6 +5,7 @@ import type {
   InboxProcessingStatus,
   JournalDisplayType,
   JournalStatus,
+  PlannedPaymentStatus,
   TransactionDirection,
   TransactionType,
 } from '@/src/types/enums';
@@ -77,7 +78,7 @@ export interface SyncJournalMetadataPayload {
   id: string;
   workplaceId: WorkplaceId;
   journalId: JournalId;
-  importSource: string;
+  importSource: string | null;
   originalSmsId: string | null;
   metadataJson: string | null;
   referenceNumber: string | null;
@@ -209,6 +210,28 @@ export interface SyncJournalStatusUpdatePayload {
   journals: SyncJournalPayload[];
 }
 
+export interface SyncPlannedPaymentCursorPayload {
+  id: PlannedPaymentId;
+  workplaceId: WorkplaceId;
+  nextOccurrence: number;
+  status: PlannedPaymentStatus;
+  updatedAt: number;
+}
+
+export interface SyncPlannedPaymentOccurrenceSettlePayload {
+  plannedPaymentId: PlannedPaymentId;
+  occurrenceDay: number;
+  journal: SyncJournalPayload | null;
+  retiredPlannedJournal: SyncJournalPayload | null;
+  additionalSkippedJournals?: SyncJournalPayload[];
+  transactions: SyncTransactionPayload[];
+  journalMetadata: SyncJournalMetadataPayload | null;
+  openItems: SyncOpenItemPayload[];
+  settlementAllocations: SyncSettlementAllocationPayload[];
+  inboxRecords: SyncInboxRecordPayload[];
+  plannedPayment: SyncPlannedPaymentCursorPayload | null;
+}
+
 export interface JournalRecordSource {
   id: JournalId;
   workplaceId: WorkplaceId;
@@ -329,6 +352,14 @@ export interface AuditLogRecordSource {
   correlationId?: string | null;
 }
 
+export interface PlannedPaymentCursorRecordSource {
+  id: PlannedPaymentId;
+  workplaceId: WorkplaceId;
+  nextOccurrence: number;
+  status: PlannedPaymentStatus;
+  updatedAt: Date | number;
+}
+
 function normalizedKey(key: string): string {
   return key.replace(/[_-]/g, '').toLowerCase();
 }
@@ -368,7 +399,9 @@ function scrubSyncValue(value: unknown): unknown {
   for (const [key, entry] of Object.entries(value)) {
     const norm = normalizedKey(key);
     if (EXCLUDED_RAW_KEY_NORMALIZED.has(norm)) continue;
-    if (norm === 'smsfingerprint' && typeof entry === 'string') {
+    if (norm === 'importsource' && entry === 'email') {
+      cleaned[key] = null;
+    } else if (norm === 'smsfingerprint' && typeof entry === 'string') {
       cleaned[key] = hashLegacySmsFingerprint(entry);
     } else if (
       (norm === 'metadatajson' || norm === 'capturemetadatajson') &&
@@ -469,16 +502,12 @@ export function serializeSyncTransaction(
 export function serializeSyncJournalMetadata(
   metadata: JournalMetadataRecordSource,
   fallbackNow = Date.now(),
-): SyncJournalMetadataPayload | null {
-  if (metadata.importSource === 'email') {
-    return null;
-  }
-
+): SyncJournalMetadataPayload {
   return {
     id: metadata.id,
     workplaceId: metadata.workplaceId,
     journalId: metadata.journalId,
-    importSource: metadata.importSource,
+    importSource: metadata.importSource === 'email' ? null : metadata.importSource,
     originalSmsId: metadata.originalSmsId ?? null,
     metadataJson: sanitizeSyncMetadataJson(metadata.metadataJson),
     referenceNumber: metadata.referenceNumber ?? null,
@@ -486,6 +515,19 @@ export function serializeSyncJournalMetadata(
     hasHistoricalSmsEvidence: metadata.hasHistoricalSmsEvidence ?? null,
     createdAt: requiredEpochMs(metadata.createdAt, fallbackNow),
     updatedAt: requiredEpochMs(metadata.updatedAt, fallbackNow),
+  };
+}
+
+export function serializeSyncPlannedPaymentCursor(
+  payment: PlannedPaymentCursorRecordSource,
+  fallbackNow = Date.now(),
+): SyncPlannedPaymentCursorPayload {
+  return {
+    id: payment.id,
+    workplaceId: payment.workplaceId,
+    nextOccurrence: payment.nextOccurrence,
+    status: payment.status,
+    updatedAt: requiredEpochMs(payment.updatedAt, fallbackNow),
   };
 }
 

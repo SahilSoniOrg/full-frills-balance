@@ -3,6 +3,7 @@ import AuditLog from '@/src/data/models/AuditLog';
 import Journal from '@/src/data/models/Journal';
 import JournalMetadata from '@/src/data/models/JournalMetadata';
 import OpenItem from '@/src/data/models/OpenItem';
+import PlannedPayment from '@/src/data/models/PlannedPayment';
 import SettlementAllocation from '@/src/data/models/SettlementAllocation';
 import Transaction from '@/src/data/models/Transaction';
 import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
@@ -17,6 +18,7 @@ import {
   serializeSyncJournal,
   serializeSyncJournalMetadata,
   serializeSyncOpenItem,
+  serializeSyncPlannedPaymentCursor,
   serializeSyncSettlementAllocation,
   serializeSyncTransaction,
   type SyncInboxRecordPayload,
@@ -28,6 +30,7 @@ import {
   type SyncJournalStatusUpdatePayload,
   type SyncJournalUndoPlanAttachPayload,
   type SyncJournalUpsertPayload,
+  type SyncPlannedPaymentOccurrenceSettlePayload,
 } from '@/src/services/sync/journalSyncPayload';
 import {
   formatSyncAggregateKey,
@@ -91,6 +94,17 @@ export type JournalSyncIntent =
       kind: 'journal.status_update';
       workplaceId: WorkplaceId;
       journalIds: readonly JournalId[];
+    }
+  | {
+      kind: 'planned_payment.occurrence_settle';
+      workplaceId: WorkplaceId;
+      plannedPaymentId: PlannedPaymentId;
+      occurrenceDay: number;
+      journalId?: JournalId;
+      retiredPlannedJournalId?: JournalId;
+      skippedJournalIds?: readonly JournalId[];
+      inboxRecordIds?: readonly string[];
+      correlationId?: string;
     };
 
 const UNAPPLIED_STATUSES: readonly SyncOutboxActionStatus[] = [
@@ -103,6 +117,7 @@ const UNAPPLIED_STATUSES: readonly SyncOutboxActionStatus[] = [
 
 interface WorkplaceStagedModels {
   journalsById: Map<JournalId, Journal>;
+  plannedPaymentsById: Map<PlannedPaymentId, PlannedPayment>;
   transactionsByJournal: Map<JournalId, Transaction[]>;
   metadataByJournal: Map<JournalId, JournalMetadata[]>;
   openItemsByOriginJournal: Map<JournalId, OpenItem[]>;
@@ -112,11 +127,13 @@ interface WorkplaceStagedModels {
   excludedEmailInboxIds: Set<string>;
   auditLogsByJournalId: Map<JournalId, AuditLog[]>;
   auditLogsByInboxId: Map<string, AuditLog[]>;
+  auditLogsByPlannedPaymentId: Map<PlannedPaymentId, AuditLog[]>;
 }
 
 function emptyWorkplaceModels(): WorkplaceStagedModels {
   return {
     journalsById: new Map(),
+    plannedPaymentsById: new Map(),
     transactionsByJournal: new Map(),
     metadataByJournal: new Map(),
     openItemsByOriginJournal: new Map(),
@@ -126,6 +143,7 @@ function emptyWorkplaceModels(): WorkplaceStagedModels {
     excludedEmailInboxIds: new Set(),
     auditLogsByJournalId: new Map(),
     auditLogsByInboxId: new Map(),
+    auditLogsByPlannedPaymentId: new Map(),
   };
 }
 
@@ -155,6 +173,8 @@ function collectModelsByWorkplace(
   for (const model of operations) {
     if (model instanceof Journal) {
       ensure(model.workplaceId).journalsById.set(model.id, model);
+    } else if (model instanceof PlannedPayment) {
+      ensure(model.workplaceId).plannedPaymentsById.set(model.id, model);
     } else if (model instanceof Transaction) {
       appendToMapArray(ensure(model.workplaceId).transactionsByJournal, model.journalId, model);
     } else if (model instanceof JournalMetadata) {
@@ -187,6 +207,12 @@ function collectModelsByWorkplace(
         appendToMapArray(bucket.auditLogsByJournalId, model.entityId as JournalId, model);
       } else if (model.entityType === 'transaction_inbox_record') {
         appendToMapArray(bucket.auditLogsByInboxId, model.entityId, model);
+      } else if (model.entityType === 'planned_payment') {
+        appendToMapArray(
+          bucket.auditLogsByPlannedPaymentId,
+          model.entityId as PlannedPaymentId,
+          model,
+        );
       }
     }
   }
@@ -241,6 +267,11 @@ function collectClaimedJournalIds(intents: readonly JournalSyncIntent[]): Set<Jo
       case 'journal.status_update':
         for (const id of intent.journalIds) claimed.add(id);
         break;
+      case 'planned_payment.occurrence_settle':
+        if (intent.journalId) claimed.add(intent.journalId);
+        if (intent.retiredPlannedJournalId) claimed.add(intent.retiredPlannedJournalId);
+        for (const id of intent.skippedJournalIds ?? []) claimed.add(id);
+        break;
     }
   }
   return claimed;
@@ -252,9 +283,33 @@ function normalizeIntents(
   emailOnlyCaptureJournalIds: ReadonlySet<JournalId>,
 ): JournalSyncIntent[] {
   const absorbedTwinIds = new Set<JournalId>();
+  const occurrenceSettleByJournal = new Map<
+    JournalId,
+    Extract<JournalSyncIntent, { kind: 'planned_payment.occurrence_settle' }>
+  >();
+  const settledPlanAttaches = new Set<string>();
+  const settledSkippedIds = new Set<JournalId>();
+
   for (const intent of intents) {
     if (intent.kind === 'journal.plan_attach' && intent.mintedPlannedTwinInSession) {
       absorbedTwinIds.add(intent.retiredPlannedJournalId);
+    } else if (intent.kind === 'planned_payment.occurrence_settle') {
+      const cloned: Extract<JournalSyncIntent, { kind: 'planned_payment.occurrence_settle' }> = {
+        ...intent,
+        ...(intent.inboxRecordIds ? { inboxRecordIds: [...intent.inboxRecordIds] } : {}),
+      };
+      if (cloned.retiredPlannedJournalId) {
+        absorbedTwinIds.add(cloned.retiredPlannedJournalId);
+      }
+      if (cloned.journalId) {
+        occurrenceSettleByJournal.set(cloned.journalId, cloned);
+        if (cloned.retiredPlannedJournalId) {
+          settledPlanAttaches.add(`${cloned.journalId}:${cloned.retiredPlannedJournalId}`);
+        }
+      }
+      for (const skippedId of cloned.skippedJournalIds ?? []) {
+        settledSkippedIds.add(skippedId);
+      }
     }
   }
 
@@ -267,6 +322,14 @@ function normalizeIntents(
   for (const intent of intents) {
     if (intent.kind === 'journal.upsert') {
       if (absorbedTwinIds.has(intent.journalId)) continue;
+      const settled = occurrenceSettleByJournal.get(intent.journalId);
+      if (settled) {
+        const mergedInboxIds = [
+          ...new Set([...(settled.inboxRecordIds ?? []), ...(intent.inboxRecordIds ?? [])]),
+        ];
+        if (mergedInboxIds.length) settled.inboxRecordIds = mergedInboxIds;
+        continue;
+      }
       const existing = upsertsByJournal.get(intent.journalId);
       if (existing) {
         const mergedInboxIds = [
@@ -279,6 +342,24 @@ function normalizeIntents(
       } else {
         upsertsByJournal.set(intent.journalId, intent);
       }
+      continue;
+    }
+    if (
+      intent.kind === 'journal.plan_attach' &&
+      settledPlanAttaches.has(`${intent.captureJournalId}:${intent.retiredPlannedJournalId}`)
+    ) {
+      continue;
+    }
+    if (intent.kind === 'journal.status_update' && settledSkippedIds.size > 0) {
+      const remainingIds = intent.journalIds.filter(id => !settledSkippedIds.has(id));
+      if (remainingIds.length === 0) continue;
+      normalized.push({ ...intent, journalIds: remainingIds });
+      continue;
+    }
+    if (intent.kind === 'planned_payment.occurrence_settle') {
+      normalized.push(
+        (intent.journalId ? occurrenceSettleByJournal.get(intent.journalId) : undefined) ?? intent,
+      );
       continue;
     }
     normalized.push(intent);
@@ -345,6 +426,11 @@ function collectReferencedJournalIds(intents: readonly JournalSyncIntent[]): Jou
       case 'journal.status_update':
         for (const id of intent.journalIds) ids.add(id);
         break;
+      case 'planned_payment.occurrence_settle':
+        if (intent.journalId) ids.add(intent.journalId);
+        if (intent.retiredPlannedJournalId) ids.add(intent.retiredPlannedJournalId);
+        for (const id of intent.skippedJournalIds ?? []) ids.add(id);
+        break;
     }
   }
   return [...ids];
@@ -378,6 +464,7 @@ function collectAuditEvents(
   ownedJournalIds: readonly JournalId[],
   ownedInboxIds: readonly string[],
   now: number,
+  plannedPaymentAudit?: { plannedPaymentId: PlannedPaymentId; correlationId?: string },
 ): SyncAuditEventPayload[] {
   const rawLogs: AuditLog[] = [];
   for (const journalId of ownedJournalIds) {
@@ -387,6 +474,18 @@ function collectAuditEvents(
     if (bucket.excludedEmailInboxIds.has(inboxId)) continue;
     for (const log of bucket.auditLogsByInboxId.get(inboxId) ?? []) {
       if (!isEmailAuditChanges(log.changes)) rawLogs.push(log);
+    }
+  }
+  if (plannedPaymentAudit) {
+    for (const log of bucket.auditLogsByPlannedPaymentId.get(
+      plannedPaymentAudit.plannedPaymentId,
+    ) ?? []) {
+      if (
+        !plannedPaymentAudit.correlationId ||
+        log.correlationId === plannedPaymentAudit.correlationId
+      ) {
+        rawLogs.push(log);
+      }
     }
   }
   return dedupeById(rawLogs)
@@ -481,6 +580,7 @@ function buildActionForIntent(params: {
       const primaryKey = formatSyncAggregateKey('journal', intent.journalId);
       const aggregateKeys: SyncAggregateKey[] = [
         primaryKey,
+        ...openItems.map(item => formatSyncAggregateKey('open_item', item.id)),
         ...inbox.payloads.map(record => formatSyncAggregateKey('inbox_record', record.id)),
       ];
       const dependencies = excludeSelfKeys(
@@ -544,6 +644,7 @@ function buildActionForIntent(params: {
       const aggregateKeys: SyncAggregateKey[] = [
         primaryKey,
         formatSyncAggregateKey('journal', intent.reversingJournalId),
+        ...openItems.map(item => formatSyncAggregateKey('open_item', item.id)),
       ];
       const dependencies = excludeSelfKeys(
         [
@@ -604,10 +705,7 @@ function buildActionForIntent(params: {
           ? serializeSyncJournalMetadata(newMergedMetadata[newMergedMetadata.length - 1], now)
           : null,
         sourceJournals: sourceJournals.map(journal => serializeSyncJournal(journal, now)),
-        retargetedMetadata: retargetedMetadata.flatMap(row => {
-          const serialized = serializeSyncJournalMetadata(row, now);
-          return serialized ? [serialized] : [];
-        }),
+        retargetedMetadata: retargetedMetadata.map(row => serializeSyncJournalMetadata(row, now)),
         inboxRecords: inbox.payloads,
         openItems: openItems.map(item => serializeSyncOpenItem(item, now)),
         settlementAllocations: allocations.map(alloc =>
@@ -618,6 +716,7 @@ function buildActionForIntent(params: {
       const aggregateKeys: SyncAggregateKey[] = [
         primaryKey,
         ...intent.sourceJournalIds.map(id => formatSyncAggregateKey('journal', id)),
+        ...openItems.map(item => formatSyncAggregateKey('open_item', item.id)),
         ...inbox.payloads.map(record => formatSyncAggregateKey('inbox_record', record.id)),
       ];
       const dependencies = excludeSelfKeys(
@@ -677,6 +776,7 @@ function buildActionForIntent(params: {
       const aggregateKeys: SyncAggregateKey[] = [
         primaryKey,
         formatSyncAggregateKey('journal', intent.retiredPlannedJournalId),
+        ...openItems.map(item => formatSyncAggregateKey('open_item', item.id)),
       ];
       const dependencies = excludeSelfKeys(
         [
@@ -728,6 +828,7 @@ function buildActionForIntent(params: {
       const aggregateKeys: SyncAggregateKey[] = [
         primaryKey,
         formatSyncAggregateKey('journal', intent.restoredPlannedJournalId),
+        ...openItems.map(item => formatSyncAggregateKey('open_item', item.id)),
       ];
       const plannedPaymentId = intent.plannedPaymentId ?? restoredPlannedJournal.plannedPaymentId;
       const dependencies = excludeSelfKeys(
@@ -771,7 +872,10 @@ function buildActionForIntent(params: {
           serializeSyncSettlementAllocation(alloc, now),
         ),
       };
-      const aggregateKeys = targetIds.map(id => formatSyncAggregateKey('journal', id));
+      const aggregateKeys = [
+        ...targetIds.map(id => formatSyncAggregateKey('journal', id)),
+        ...openItems.map(item => formatSyncAggregateKey('open_item', item.id)),
+      ];
       return {
         workplaceId: intent.workplaceId,
         kind: 'journal.delete',
@@ -803,7 +907,10 @@ function buildActionForIntent(params: {
           serializeSyncSettlementAllocation(alloc, now),
         ),
       };
-      const aggregateKeys = targetIds.map(id => formatSyncAggregateKey('journal', id));
+      const aggregateKeys = [
+        ...targetIds.map(id => formatSyncAggregateKey('journal', id)),
+        ...openItems.map(item => formatSyncAggregateKey('open_item', item.id)),
+      ];
       const dependencies = excludeSelfKeys(
         [
           ...txs.map(tx => formatSyncAggregateKey('account', tx.accountId)),
@@ -855,7 +962,177 @@ function buildActionForIntent(params: {
         clientEditedAt: now,
       };
     }
+
+    case 'planned_payment.occurrence_settle': {
+      const plannedPayment = bucket.plannedPaymentsById.get(intent.plannedPaymentId) ?? null;
+      const requestedSkippedIds = (intent.skippedJournalIds ?? []).filter(
+        id => id !== intent.journalId && id !== intent.retiredPlannedJournalId,
+      );
+      const primaryJournal = intent.journalId
+        ? requireJournal(journals, intent.journalId)
+        : requestedSkippedIds.length > 0
+          ? requireJournal(journals, requestedSkippedIds[0])
+          : null;
+      const retiredPlannedJournal = intent.retiredPlannedJournalId
+        ? requireJournal(journals, intent.retiredPlannedJournalId)
+        : null;
+      const extraSkippedJournals = intent.journalId
+        ? requestedSkippedIds.map(id => requireJournal(journals, id))
+        : requestedSkippedIds.slice(1).map(id => requireJournal(journals, id));
+      if (
+        !primaryJournal &&
+        !retiredPlannedJournal &&
+        extraSkippedJournals.length === 0 &&
+        !plannedPayment
+      ) {
+        return null;
+      }
+
+      const allJournalIds = [
+        ...(primaryJournal ? [primaryJournal.id] : []),
+        ...(retiredPlannedJournal ? [retiredPlannedJournal.id] : []),
+        ...extraSkippedJournals.map(journal => journal.id),
+      ];
+      const txs = dedupeById(
+        allJournalIds.flatMap(id => bucket.transactionsByJournal.get(id) ?? []),
+      );
+      const metadataRows = primaryJournal
+        ? dedupeById(bucket.metadataByJournal.get(primaryJournal.id) ?? [])
+        : [];
+      const openItems = dedupeById(
+        allJournalIds.flatMap(id => bucket.openItemsByOriginJournal.get(id) ?? []),
+      );
+      const allocations = dedupeById(
+        allJournalIds.flatMap(id => bucket.allocationsBySettlementJournal.get(id) ?? []),
+      );
+      const inbox = collectInboxRecords(bucket, allJournalIds, intent.inboxRecordIds ?? [], now);
+      const payload: SyncPlannedPaymentOccurrenceSettlePayload = {
+        plannedPaymentId: intent.plannedPaymentId,
+        occurrenceDay: intent.occurrenceDay,
+        journal: primaryJournal ? serializeSyncJournal(primaryJournal, now) : null,
+        retiredPlannedJournal: retiredPlannedJournal
+          ? serializeSyncJournal(retiredPlannedJournal, now)
+          : null,
+        ...(extraSkippedJournals.length > 0
+          ? {
+              additionalSkippedJournals: extraSkippedJournals.map(journal =>
+                serializeSyncJournal(journal, now),
+              ),
+            }
+          : {}),
+        transactions: txs.map(tx => serializeSyncTransaction(tx, now)),
+        journalMetadata: metadataRows.length
+          ? serializeSyncJournalMetadata(metadataRows[metadataRows.length - 1], now)
+          : null,
+        openItems: openItems.map(item => serializeSyncOpenItem(item, now)),
+        settlementAllocations: allocations.map(alloc =>
+          serializeSyncSettlementAllocation(alloc, now),
+        ),
+        inboxRecords: inbox.payloads,
+        plannedPayment: plannedPayment
+          ? serializeSyncPlannedPaymentCursor(plannedPayment, now)
+          : null,
+      };
+      const primaryKey = primaryJournal
+        ? formatSyncAggregateKey('journal', primaryJournal.id)
+        : formatSyncAggregateKey('planned_payment', intent.plannedPaymentId);
+      const aggregateKeys: SyncAggregateKey[] = [
+        primaryKey,
+        ...(retiredPlannedJournal
+          ? [formatSyncAggregateKey('journal', retiredPlannedJournal.id)]
+          : []),
+        ...extraSkippedJournals.map(journal => formatSyncAggregateKey('journal', journal.id)),
+        ...(plannedPayment
+          ? [formatSyncAggregateKey('planned_payment', intent.plannedPaymentId)]
+          : []),
+        ...openItems.map(item => formatSyncAggregateKey('open_item', item.id)),
+        ...inbox.payloads.map(record => formatSyncAggregateKey('inbox_record', record.id)),
+      ];
+      const dependencies = excludeSelfKeys(
+        [
+          formatSyncAggregateKey('planned_payment', intent.plannedPaymentId),
+          ...txs.map(tx => formatSyncAggregateKey('account', tx.accountId)),
+          ...collectPeopleDependencies(openItems, allocations),
+        ],
+        aggregateKeys,
+      );
+      return {
+        workplaceId: intent.workplaceId,
+        kind: 'planned_payment.occurrence_settle',
+        primaryAggregateKey: primaryKey,
+        aggregateKeys,
+        dependencies,
+        payload,
+        auditEvents: collectAuditEvents(
+          bucket,
+          allJournalIds,
+          inbox.models.map(record => record.id),
+          now,
+          plannedPayment
+            ? {
+                plannedPaymentId: intent.plannedPaymentId,
+                correlationId: intent.correlationId,
+              }
+            : undefined,
+        ),
+        clientEditedAt: now,
+      };
+    }
   }
+}
+
+function orderBatchInputsTopologically(
+  inputs: readonly EnqueueSyncOutboxActionInput[],
+): EnqueueSyncOutboxActionInput[] {
+  if (inputs.length <= 1) return [...inputs];
+  const ownKeys = inputs.map(
+    input => new Set([input.primaryAggregateKey, ...(input.aggregateKeys ?? [])]),
+  );
+  const edges = inputs.map(() => new Set<number>());
+  const inDegree = inputs.map(() => 0);
+  const addEdge = (from: number, to: number) => {
+    if (from === to || edges[from].has(to)) return;
+    edges[from].add(to);
+    inDegree[to]++;
+  };
+
+  for (let i = 0; i < inputs.length; i++) {
+    for (let j = i + 1; j < inputs.length; j++) {
+      for (const key of ownKeys[i]) {
+        if (ownKeys[j].has(key)) {
+          addEdge(i, j);
+          break;
+        }
+      }
+    }
+    for (const dep of inputs[i].dependencies ?? []) {
+      for (let j = 0; j < inputs.length; j++) {
+        if (i !== j && ownKeys[j].has(dep)) {
+          addEdge(j, i);
+        }
+      }
+    }
+  }
+
+  const ready = inDegree.map((deg, idx) => (deg === 0 ? idx : -1)).filter(idx => idx >= 0);
+  const orderedIndices: number[] = [];
+  const emitted = new Set<number>();
+
+  while (ready.length > 0) {
+    ready.sort((a, b) => a - b);
+    const current = ready.shift()!;
+    orderedIndices.push(current);
+    emitted.add(current);
+    for (const next of edges[current]) {
+      inDegree[next]--;
+      if (inDegree[next] === 0) ready.push(next);
+    }
+  }
+
+  for (let i = 0; i < inputs.length; i++) {
+    if (!emitted.has(i)) orderedIndices.push(i);
+  }
+  return orderedIndices.map(idx => inputs[idx]);
 }
 
 async function assignPrerequisitesAndPrepareBatch(
@@ -863,6 +1140,7 @@ async function assignPrerequisitesAndPrepareBatch(
   inputs: readonly EnqueueSyncOutboxActionInput[],
 ): Promise<() => Model[]> {
   if (inputs.length === 0) return () => [];
+  const orderedInputs = orderBatchInputsTopologically(inputs);
 
   const existing = await syncOutboxRepository.listActions(workplaceId, {
     statuses: [...UNAPPLIED_STATUSES],
@@ -874,7 +1152,7 @@ async function assignPrerequisitesAndPrepareBatch(
     }
   }
 
-  const withPrerequisites = inputs.map(input => {
+  const withPrerequisites = orderedInputs.map(input => {
     const actionId = input.actionId ?? parseSyncActionId(generator());
     const keys = [input.primaryAggregateKey, ...(input.aggregateKeys ?? [])];
     const prerequisiteSet = new Set<SyncActionId>(input.prerequisiteActionIds ?? []);
@@ -981,12 +1259,10 @@ export async function prepareHistoricalMetadataOutboxOperations(
   for (const [journalId, metadata] of metadataByJournal) {
     const journal = journalById.get(journalId);
     if (!journal) continue;
-    const serializedMetadata = serializeSyncJournalMetadata(metadata, now);
-    if (!serializedMetadata) continue;
     const payload: SyncJournalUpsertPayload = {
       journal: serializeSyncJournal(journal, now),
       transactions: [],
-      journalMetadata: serializedMetadata,
+      journalMetadata: serializeSyncJournalMetadata(metadata, now),
       openItems: [],
       settlementAllocations: [],
       inboxRecords: [],
