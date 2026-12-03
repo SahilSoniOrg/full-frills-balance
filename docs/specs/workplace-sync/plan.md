@@ -1,0 +1,188 @@
+# Phase 1 Workplace sync work plan
+
+This plan turns the [Phase 1 spec](spec.md) into reviewable implementation units. It assumes plaintext cloud sync with explicit disclosure, one User owning each cloud Workplace, offline edits, automatic sync, per-Device pause, all synced entities using one conflict mechanism, and a full local Factory Reset on sign-out.
+
+## Dependency graph
+
+```mermaid
+graph TD
+  P1[PR 1. Freeze sync contract] --> P2[PR 2. Supabase identity and access]
+  P1 --> P3[PR 3. Local outbox and checkpoints]
+  P2 --> P4[PR 4. Publish and download]
+  P3 --> P4
+  P4 --> P5[PR 5. Incremental sync and conflict detection]
+  P5 --> P6[PR 6. Conflict storage and resolution engine]
+  P6 --> P7[PR 7. Conflict review and entity adapters]
+  P7 --> P8[PR 8. Planned Payment convergence]
+  P4 --> P9[PR 9. Pause, sign-out, disclosure, and privacy]
+  P5 --> P10[PR 10. Compatibility and staged rollout]
+  P6 --> P10
+  P7 --> P10
+  P8 --> P10
+  P9 --> P10
+```
+
+PRs 2 and 3 can proceed in parallel after PR 1. PR 9 can start after PR 4 and proceed alongside PRs 5 to 8, but release remains gated on all of them. Land PRs in dependency order. Each PR owns its listed files; adjust exact file names after PR 1 inventories the current boundaries.
+
+Every implementation PR needs a unit check, a live scenario against local Supabase or staging, and a performance check against a trunk baseline. The numerical performance limits below are proposed budgets. Confirm or replace them with measured device and staging baselines in PR 1. Capture each baseline before its code change. UI changes also need product review.
+
+## PR 1. Freeze the sync contract
+
+**Depends on:** None.
+
+**Files:** `docs/specs/workplace-sync/spec.md`, `docs/specs/workplace-sync/contract.md` (`src/services/sync/` deferred to PRs 2–3 where the sync runtime boundary is introduced).
+
+**Change:** Inventory every eligible WatermelonDB entity and field. Mark local-only fields, relationships, atomic write groups, deletion behavior, provenance, revision behavior, and conflict behavior. Define the versioned request and response shapes, idempotency key, checkpoint, and per-entity operation model. Specify dependency handling for foreign keys. Keep audit events append-only and out of user conflict choices. Preserve unknown historical provenance as unknown.
+
+**Result:** Every synced row and operation has one explicit rule. No table enters the cloud by accident through the local export or purge registry.
+
+**Verify:**
+- [ ] Unit: a contract validation check rejects an unknown entity, field, API version, or malformed action.
+- [ ] Live: round-trip representative records for every entity through a local contract fixture and verify excluded SMS, email, Device, and derived data stay out.
+- [ ] Performance: validate a maximum-size representative Workplace payload; fail if serialization adds over 10 percent to the existing local export time.
+
+## PR 2. Add Supabase identity and access
+
+**Depends on:** PR 1.
+
+**Files:** `supabase/config.toml`, `supabase/migrations/`, `supabase/seed.sql`, Supabase client/auth modules under `src/services/sync/` or the existing auth boundary, app build configuration, and targeted auth UI files.
+
+**Change:** Add local Supabase configuration and migrations. Add User identity mapping, stable Device enrollment, cloud Workplace ownership, and server-side checks that bind every request to the authenticated User, enrolled Device, and owner relationship. Keep signup and Device enrollment separate from Workplace upload. Add staging configuration without production secrets in the app.
+
+**Result:** A signed-in User can list only their cloud Workplaces. Another User cannot read or change them. Sign-in never uploads books.
+
+**Verify:**
+- [ ] Unit: retrying User mapping and Device enrollment returns the same identities.
+- [ ] Live: sign in on two Devices, retry enrollment, and attempt access as a second User.
+- [ ] Performance: measure authenticated empty Workplace-list latency; fail above 500 ms p95 in staging.
+
+## PR 3. Record local sync work safely
+
+**Depends on:** PR 1. Can proceed in parallel with PR 2.
+
+**Files:** `src/data/database/schema.ts`, `src/data/database/migrations.ts`, new sync models under `src/data/models/`, and the existing repository write boundaries for eligible entities.
+
+**Change:** Add local cloud identity, last accepted checkpoint, sync mode, pending action, conflict, and API version state. Record each eligible edit and its outbox action in the same local database write. Give actions and audit events stable IDs. Preserve local editing while signed out, paused, or offline. Keep local-only edits distinguishable from cloud actions.
+
+**Result:** A crash cannot save an eligible edit without its pending sync action or advance a checkpoint past unapplied data.
+
+**Verify:**
+- [ ] Unit: commit, rollback, retry, and database migration cases preserve the edit/outbox atomicity.
+- [ ] Live: edit while offline, kill and reopen the app, and confirm the edit and one pending action remain.
+- [ ] Performance: compare journal save latency with trunk; fail above a 10 percent regression on a representative ledger.
+
+## PR 4. Publish or download one Workplace
+
+**Depends on:** PRs 2 and 3.
+
+**Files:** sync snapshot services under `src/services/sync/`, Supabase migrations or RPCs, Workplace selection/settings UI, and local import/restore publication boundaries.
+
+**Change:** Add explicit publish-as-new and select-existing flows. Publish a consistent allowlisted snapshot with existing IDs and timestamps, Owner relationship, publisher attribution, and matching checkpoint. Download and validate a consistent snapshot before registering it locally. Rebuild derived balances locally. Reuse cloud identity on retries. Queue edits made outside the snapshot as pending actions.
+
+**Result:** The User can move a Workplace to another Device without merging independently created books.
+
+**Verify:**
+- [ ] Unit: snapshot validation rejects incomplete relations, excluded fields, and mismatched checkpoints.
+- [ ] Live: interrupt first publication and retry; then download on a clean Device and compare records and balances.
+- [ ] Performance: measure publish and download duration for a representative large Workplace; fail if either is over 10 percent slower than the approved snapshot baseline.
+
+## PR 5. Sync incremental edits and detect conflicts
+
+**Depends on:** PR 4.
+
+**Files:** sync worker, repository adapters, connectivity/app lifecycle hooks, Supabase RPC or Edge Function code, and sync status UI under the existing feature boundaries.
+
+**Change:** Upload atomic actions with idempotency keys and base revisions. Reject stale writes from replacing newer state. Persist a conflict envelope for every affected entity type, without requiring the resolution UI yet. Apply accepted changes in server order. Advance the local checkpoint only after local application is durable. Add reconnect and foreground catch-up, Realtime pull hints, retries, and **Sync now**. Keep realtime optional for correctness. Do not let a conflict stop independent actions.
+
+**Result:** Two offline Devices exchange distinct edits once, and competing edits become durable conflicts instead of overwrites.
+
+**Verify:**
+- [ ] Unit: retry, duplicate delivery, out-of-order hint, and checkpoint recovery cases converge.
+- [ ] Live: create distinct journals offline on two staging Devices, reconnect, drop an upload response, and suppress a Realtime event.
+- [ ] Performance: measure local edit-to-visible-on-peer time and sync CPU on a representative Workplace; fail if p95 propagation exceeds 5 seconds while both Devices are online or CPU exceeds 10 percent while idle.
+
+## PR 6. Build conflict storage and resolution engine
+
+**Depends on:** PR 5.
+
+**Files:** conflict domain service and persistence under `src/services/sync/`, local conflict models, and server conflict migrations or RPCs.
+
+**Change:** Model conflict lifecycle and resolution against an explicit accepted revision. Keep append-only audit events out of user conflicts. Keep multi-record accounting actions together. Hold only actions that depend on unresolved changes. Preserve a stale proposal for every synced entity type.
+
+**Result:** Conflict state is durable and independent of screens or entity-specific branching.
+
+**Verify:**
+- [ ] Unit: exercise update/update, delete/update, stale resolution, dependent actions, and replayed audit events.
+- [ ] Live: force concurrent revisions for a record in each synced entity family and confirm one accepted state plus one stored proposal.
+- [ ] Performance: measure conflict detection for a Workplace with 10,000 records; fail above 500 ms.
+
+## PR 7. Add conflict review and entity operations
+
+**Depends on:** PR 6.
+
+**Files:** conflict inbox UI, entity conflict adapters, and affected accounting projections under `src/features/` and `src/services/`.
+
+**Change:** Add **Keep cloud**, **Keep mine** against the reviewed revision, and **Discard my conflicts**. Handle accepted deletion versus a local edit. Let **Keep mine** reinstate an edited journal and preserve links to prior audit history. Rebuild affected balances. Preserve existing reversal pairs and links. Creating or undoing reversals is outside Phase 1.
+
+**Result:** The User can resolve every synced entity while unrelated changes continue syncing.
+
+**Verify:**
+- [ ] Unit: verify each entity adapter applies all three choices and rejects a stale **Keep mine** revision.
+- [ ] Live: edit the same Account, Budget, Planned Payment, and Journal on two Devices; resolve each way while an unrelated journal continues syncing. Confirm balances and audit links.
+- [ ] Performance: measure resolution and projection rebuild for a Workplace with 10,000 records; fail if rebuild adds over 10 percent to trunk.
+- [ ] Product review: inspect conflict labels and confirm the User can identify the local and accepted versions before resolving.
+
+## PR 8. Reconcile Planned Payment occurrences
+
+**Depends on:** PR 7.
+
+**Files:** sync adapters for `PlannedPayment` and `Journal`, occurrence settlement services under `src/services/planned-payment/`, and focused occurrence tests.
+
+**Change:** Deduplicate automatic generation and posting by Workplace, Planned Payment ID, and stable scheduled occurrence ID. Keep cursor advancement tied to accepted generation. An incoming generated copy cannot demote posted or skipped state. Converge agreeing postings once and route differing financial entries to the conflict flow. Keep distinct plans and installments separate.
+
+**Result:** Two Devices cannot double-count one scheduled occurrence, and differing posts remain reviewable.
+
+**Verify:**
+- [ ] Unit: duplicate generation, stale cursor, late planned copy, equal post, unequal post, and distinct occurrence cases.
+- [ ] Live: run matching and differing offline postings on two staging Devices and verify one financial effect or one conflict, respectively.
+- [ ] Performance: measure occurrence reconciliation over 1,000 planned occurrences; fail above 500 ms or a 10 percent regression from the local settlement baseline.
+
+## PR 9. Add pause, sign-out, disclosure, and privacy policy
+
+**Depends on:** PR 4. Can proceed alongside PRs 5 to 8.
+
+**Files:** `PRIVACY.MD`, privacy notice copy, Workplace sync controls, sign-out confirmation, local reset integration at `src/services/integrity/integrityMaintenance.ts`, and targeted policy acceptance code.
+
+**Change:** Update the privacy policy to state that Phase 1 cloud books are readable by the service and are not encrypted client-side. Disclose the data and link the policy before first upload. Add per-Device **Automatic** and **Off**, last-sync status, and retry. Make explicit sign-out run the full local Factory Reset after warning about local-only Workplaces, pending edits, conflicts, and failed uploads. Offer export and sync-before-sign-out, then require confirmation. Keep accepted cloud books available after a later sign-in.
+
+**Result:** The User controls whether a Workplace syncs and understands that sign-out deletes all local app data on this Device.
+
+**Verify:**
+- [ ] Unit: pause state, disclosure gate, and reset confirmation conditions.
+- [ ] Live: pause both Devices, edit offline, resume; then cancel and confirm sign-out with local-only, cloud, and pending data.
+- [ ] Performance: compare reset duration and settings-screen load with trunk; fail above a 10 percent regression.
+- [ ] Product review: review plaintext disclosure, export path, warning counts, and reset wording.
+
+## PR 10. Keep old builds safe and stage release
+
+**Depends on:** PRs 5 to 9.
+
+**Files:** `supabase/migrations/`, sync protocol compatibility code, CI migration workflow, EAS environment configuration, rollout controls, and release documentation.
+
+**Change:** Version Postgres migrations, WatermelonDB schema, and sync API separately. Deploy additive server changes before client use. Keep supported old sync contracts available. Reject unsupported writes without deleting local pending work. Add rollout controls and diagnostics that contain counts and error categories, not book contents. Promote staging evidence before production rollout.
+
+**Result:** Backend changes do not strand supported old builds. Incompatible builds pause cloud sync while local editing and pending work remain intact.
+
+**Verify:**
+- [ ] Unit: compatibility matrix tests supported and rejected protocol versions.
+- [ ] Live: reconnect the oldest supported build after a staging migration; reconnect an unsupported build with pending edits, update it, and verify sync resumes.
+- [ ] Performance: measure sync API p95 and staging database load at twice the expected pilot concurrency; fail if p95 exceeds 500 ms or error rate exceeds 1 percent.
+- [ ] Release gate: run every [Phase 1 acceptance case](spec.md#acceptance-cases) on the supported platforms with synthetic data. Use staging first, then a limited cohort.
+
+## Not in Phase 1
+
+- Shared editing by multiple Users or invitations.
+- Client-side encryption or encrypted recovery.
+- Historical cloud snapshots and restore points.
+- Automatic similarity matching of manually created journals. Distinct IDs remain distinct.
+- User-facing creation or undo of reversal journals through conflict resolution.

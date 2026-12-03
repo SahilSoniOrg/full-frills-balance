@@ -96,7 +96,7 @@ Zero strict candidates and zero soft candidates → ordinary capture. Many stric
 
 Matching and the resulting write run inside **one accounting write session**. `runAccountingWriteSession` serializes writers on the device, so reading candidates inside the session (or re-validating them there before writing) means capture and Planned payment auto-post cannot both mint a POSTED journal for one movement on the same device.
 
-Dual-POSTED journals can still arrive through paths that bypass that serialization (restore, import, or a future multi-device sync). Those are User-resolved via inbox **Merge into Journal**; prefer the plan-linked journal as survivor when exactly one candidate has a Planned Payment link. No silent post-hoc collapse engine and no historical cleanup tool.
+Dual-POSTED journals can arrive through restore or import. The User resolves those pairs in the inbox with **Merge into Journal**. Prefer the plan-linked journal as survivor when exactly one candidate has a Planned Payment link. Cross-Device generation and posting for the same occurrence follow the [Workplace sync rules](../workplace-sync/spec.md#reconcile-planned-payment-occurrences).
 
 ## Behavior by writer
 
