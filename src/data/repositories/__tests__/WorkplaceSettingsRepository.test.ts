@@ -57,6 +57,14 @@ describe('WorkplaceSettingsRepository', () => {
     expect(actions[0].kind).toBe('workplace_settings.update');
     expect(actions[0].primaryAggregateKey).toBe(formatSyncAggregateKey('workplace_settings', WP));
     expect(actions[0].dependencies).toEqual([]);
+    expect(actions[0].auditEvents).toHaveLength(1);
+    expect(actions[0].auditEvents[0].entityType).toBe('workplace_settings');
+    expect(actions[0].auditEvents[0].entityId).toBe(WP);
+    expect(actions[0].auditEvents[0].action).toBe('CREATE');
+
+    const auditLogs = await database.collections.get('audit_logs').query().fetch();
+    expect(auditLogs).toHaveLength(1);
+    expect(auditLogs[0].entityType).toBe('workplace_settings');
   });
 
   it('skips redundant outbox actions on no-op patches', async () => {

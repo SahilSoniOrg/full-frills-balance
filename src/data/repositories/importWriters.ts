@@ -283,7 +283,10 @@ export function prepareAuxiliaryImportRecords(
       record._raw.id = log.id;
       record.workplaceId = workplaceId;
       record.entityType = entityType;
-      record.entityId = entityType === 'workplace' ? workplaceId : log.entityId;
+      record.entityId =
+        entityType === 'workplace' || entityType === 'workplace_settings'
+          ? workplaceId
+          : log.entityId;
       record.action = toAuditAction(log.action);
       record.changes = sanitizeSmsAuditChanges(log.changes) ?? log.changes;
       record.timestamp = log.timestamp;

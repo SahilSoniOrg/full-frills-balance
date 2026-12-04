@@ -4,9 +4,9 @@ import { useStsPreferences } from '@/src/hooks/useStsPreferences';
 import { analytics } from '@/src/services/analytics';
 import { workplaceService } from '@/src/services/WorkplaceService';
 import { AppConfig } from '@/src/constants/app-config';
+import { patchWorkplaceSettings } from '@/src/services/workplace/workplaceSettingsCommands';
 import type { IconName } from '@/src/types/domainIcons';
 import type { PlainCurrency, PlainWorkplace } from '@/src/types/plainDtos';
-import { workplaceSettingsRepository } from '@/src/data/repositories/WorkplaceSettingsRepository';
 import { confirm, toast } from '@/src/services/feedback/alerts';
 import { preferences } from '@/src/services/preferences';
 import { useCallback, useState, useSyncExternalStore } from 'react';
@@ -62,8 +62,12 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
   );
   const setAutoSettlePeopleBalances = useCallback(
     (enabled: boolean) => {
-      void workplaceSettingsRepository.patch(activeWorkplaceId, {
+      void patchWorkplaceSettings(activeWorkplaceId, {
         autoSettlePeopleBalances: enabled,
+      }).catch(() => {
+        toast.error(
+          `Failed to update ${AppConfig.strings.audit.entityLabels.workplace_settings.toLowerCase()}.`,
+        );
       });
     },
     [activeWorkplaceId],

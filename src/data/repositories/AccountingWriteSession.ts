@@ -61,6 +61,7 @@ import {
   type WorkplaceSettingsUpdater,
 } from '@/src/data/repositories/WorkplaceSettingsRepository';
 import { preferences } from '@/src/services/preferences';
+import { serializeSyncAuditEvent } from '@/src/services/sync/journalSyncPayload';
 import {
   buildWorkplaceSettingsOutboxInput,
   normalizeSyncedWorkplaceSettings,
@@ -416,6 +417,7 @@ export async function runAccountingWriteSession<T>(
           existingRow,
           preferences.workplace.getSnapshot(workplaceId),
         );
+        const previous = current;
         let mutated = false;
         for (const updater of updaters) {
           const patch = typeof updater === 'function' ? updater(current) : updater;
@@ -428,12 +430,21 @@ export async function runAccountingWriteSession<T>(
         }
         const serialized = JSON.stringify(current);
         if (!mutated || (existingRow && existingRow.settingsJson === serialized)) continue;
+        const auditLog = workplaceSettingsRepository.prepareSettingsAuditLog(
+          workplaceId,
+          previous,
+          current,
+          !existingRow,
+        );
         operations.push(
           workplaceSettingsRepository.prepareUpsertSync(workplaceId, existingRow, current),
+          auditLog,
         );
         combinedInputs.set(workplaceId, [
           ...(combinedInputs.get(workplaceId) ?? []),
-          buildWorkplaceSettingsOutboxInput(workplaceId, current),
+          buildWorkplaceSettingsOutboxInput(workplaceId, current, {
+            auditEvents: [serializeSyncAuditEvent(auditLog)],
+          }),
         ]);
         projectedSettings.push({ workplaceId, settings: current });
       }

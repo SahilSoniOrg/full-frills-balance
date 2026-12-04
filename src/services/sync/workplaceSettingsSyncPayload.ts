@@ -13,6 +13,7 @@ import {
 import {
   formatSyncAggregateKey,
   type SyncAggregateKey,
+  type SyncAuditEventPayload,
 } from '@/src/services/sync/outboxContracts';
 import type { WorkplaceId } from '@/src/types/ids';
 
@@ -75,9 +76,7 @@ export function pickSyncedWorkplaceSettings(
   return picked;
 }
 
-export function hasSyncedWorkplacePreferenceValues(
-  input: Partial<WorkplacePreferences>,
-): boolean {
+export function hasSyncedWorkplacePreferenceValues(input: Partial<WorkplacePreferences>): boolean {
   return SYNCED_WORKPLACE_PREFERENCE_KEYS.some(key => key in input);
 }
 
@@ -255,7 +254,10 @@ export function extractWorkplaceSettingsAccountDependencies(
 export function buildWorkplaceSettingsOutboxInput(
   workplaceId: WorkplaceId,
   settings: SyncedWorkplaceSettings,
-  clientEditedAt = Date.now(),
+  options?: {
+    clientEditedAt?: number;
+    auditEvents?: readonly SyncAuditEventPayload[];
+  },
 ): EnqueueSyncOutboxActionInput {
   const normalized = normalizeSyncedWorkplaceSettings(settings);
   return {
@@ -266,6 +268,7 @@ export function buildWorkplaceSettingsOutboxInput(
     payload: {
       workplaceSettings: serializeSyncWorkplaceSettings(workplaceId, normalized),
     } satisfies SyncWorkplaceSettingsUpdatePayload,
-    clientEditedAt,
+    auditEvents: [...(options?.auditEvents ?? [])],
+    clientEditedAt: options?.clientEditedAt ?? Date.now(),
   };
 }

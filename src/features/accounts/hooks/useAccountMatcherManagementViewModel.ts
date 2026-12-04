@@ -1,5 +1,7 @@
+import { AppConfig } from '@/src/constants/app-config';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
-import { workplaceSettingsRepository } from '@/src/data/repositories/WorkplaceSettingsRepository';
+import { toast } from '@/src/services/feedback/alerts';
+import { patchWorkplaceSettings } from '@/src/services/workplace/workplaceSettingsCommands';
 import {
   loadAccountMatcherPageData,
   observeAccountMatcherEvidenceChanges,
@@ -78,28 +80,36 @@ export function useAccountMatcherManagementViewModel(
   }, []);
   const dismiss = useCallback(
     (conditionsKey: string) => {
-      void workplaceSettingsRepository
-        .patch(workplaceId, current => ({
-          accountMatcherSuppressions: unionSuppressions([
-            ...(current.accountMatcherSuppressions ?? []),
-            { accountId, conditionsKey, reason: 'dismissed' },
-          ]),
-        }))
-        .then(() => setSuppressionVersion(value => value + 1));
+      void patchWorkplaceSettings(workplaceId, current => ({
+        accountMatcherSuppressions: unionSuppressions([
+          ...(current.accountMatcherSuppressions ?? []),
+          { accountId, conditionsKey, reason: 'dismissed' },
+        ]),
+      }))
+        .then(() => setSuppressionVersion(value => value + 1))
+        .catch(() => {
+          toast.error(
+            `Failed to update ${AppConfig.strings.audit.entityLabels.workplace_settings.toLowerCase()}.`,
+          );
+        });
     },
     [accountId, workplaceId],
   );
   const restore = useCallback(
     (conditionsKey: string) => {
-      void workplaceSettingsRepository
-        .patch(workplaceId, current => {
-          const suppressions = current.accountMatcherSuppressions ?? [];
-          const next = suppressions.filter(
-            item => item.accountId !== accountId || item.conditionsKey !== conditionsKey,
+      void patchWorkplaceSettings(workplaceId, current => {
+        const suppressions = current.accountMatcherSuppressions ?? [];
+        const next = suppressions.filter(
+          item => item.accountId !== accountId || item.conditionsKey !== conditionsKey,
+        );
+        return next.length !== suppressions.length ? { accountMatcherSuppressions: next } : null;
+      })
+        .then(() => setSuppressionVersion(value => value + 1))
+        .catch(() => {
+          toast.error(
+            `Failed to update ${AppConfig.strings.audit.entityLabels.workplace_settings.toLowerCase()}.`,
           );
-          return next.length !== suppressions.length ? { accountMatcherSuppressions: next } : null;
-        })
-        .then(() => setSuppressionVersion(value => value + 1));
+        });
     },
     [accountId, workplaceId],
   );

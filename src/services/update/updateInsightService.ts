@@ -34,24 +34,22 @@ class UpdateInsightService {
     return previous;
   }
 
-  dismiss(workplaceId: WorkplaceId, id: string): void {
-    void workplaceSettingsRepository
-      .patch(workplaceId, current => {
-        if (current.dismissedPatternIds.includes(id)) return null;
-        return { dismissedPatternIds: [...current.dismissedPatternIds, id] };
-      })
-      .then(() => this.notify());
+  async dismiss(workplaceId: WorkplaceId, id: string): Promise<void> {
+    await workplaceSettingsRepository.patch(workplaceId, current => {
+      if (current.dismissedPatternIds.includes(id)) return null;
+      return { dismissedPatternIds: [...current.dismissedPatternIds, id] };
+    });
+    this.notify();
   }
 
-  restore(workplaceId: WorkplaceId, id: string): void {
-    void workplaceSettingsRepository
-      .patch(workplaceId, current => {
-        if (!current.dismissedPatternIds.includes(id)) return null;
-        return {
-          dismissedPatternIds: current.dismissedPatternIds.filter(patternId => patternId !== id),
-        };
-      })
-      .then(() => this.notify());
+  async restore(workplaceId: WorkplaceId, id: string): Promise<void> {
+    await workplaceSettingsRepository.patch(workplaceId, current => {
+      if (!current.dismissedPatternIds.includes(id)) return null;
+      return {
+        dismissedPatternIds: current.dismissedPatternIds.filter(patternId => patternId !== id),
+      };
+    });
+    this.notify();
   }
 
   subscribe(listener: Listener): () => void {

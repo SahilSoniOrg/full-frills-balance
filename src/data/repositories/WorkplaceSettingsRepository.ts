@@ -1,5 +1,7 @@
 import { database } from '@/src/data/database/Database';
+import type AuditLog from '@/src/data/models/AuditLog';
 import WorkplaceSettings from '@/src/data/models/WorkplaceSettings';
+import { auditRepository } from '@/src/data/repositories/AuditRepository';
 import { prepareWorkplaceOutboxBatchSync } from '@/src/data/repositories/syncOutboxBatch';
 import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import { validateWorkplaceId } from '@/src/data/repositories/WorkplaceSyncStateRepository';
@@ -10,13 +12,16 @@ import {
   WORKPLACE_PREFERENCES_KEY_PREFIX,
   type WorkplacePreferences,
 } from '@/src/services/preferences/workplaceTypes';
+import { serializeSyncAuditEvent } from '@/src/services/sync/journalSyncPayload';
 import {
   buildWorkplaceSettingsOutboxInput,
   hasSyncedWorkplacePreferenceValues,
   normalizeSyncedWorkplaceSettings,
   sanitizeSyncedWorkplaceSettings,
+  SYNCED_WORKPLACE_PREFERENCE_KEYS,
   type SyncedWorkplaceSettings,
 } from '@/src/services/sync/workplaceSettingsSyncPayload';
+import { AuditAction } from '@/src/types/enums';
 import { asWorkplaceId, type WorkplaceId } from '@/src/types/ids';
 import { Q, type Model } from '@nozbe/watermelondb';
 
@@ -49,9 +54,7 @@ export function parseWorkplaceSettingsRow(
 export class WorkplaceSettingsRepository {
   async findRow(workplaceId: WorkplaceId): Promise<WorkplaceSettings | null> {
     validateWorkplaceId(workplaceId);
-    const rows = await settingsCollection()
-      .query(Q.where('workplace_id', workplaceId))
-      .fetch();
+    const rows = await settingsCollection().query(Q.where('workplace_id', workplaceId)).fetch();
     return rows[0] ?? null;
   }
 
@@ -91,21 +94,28 @@ export class WorkplaceSettingsRepository {
     });
   }
 
-  prepareCreateForRestore(
+  prepareCreateForRestore(workplaceId: WorkplaceId, value: Partial<WorkplacePreferences>): Model {
+    return this.prepareUpsertSync(workplaceId, null, normalizeSyncedWorkplaceSettings(value));
+  }
+
+  prepareSettingsAuditLog(
     workplaceId: WorkplaceId,
-    value: Partial<WorkplacePreferences>,
-  ): Model {
-    return this.prepareUpsertSync(
+    previous: SyncedWorkplaceSettings,
+    next: SyncedWorkplaceSettings,
+    isCreate: boolean,
+  ): AuditLog {
+    validateWorkplaceId(workplaceId);
+    return auditRepository.prepareLog(
+      {
+        entityType: 'workplace_settings',
+        entityId: workplaceId,
+        action: isCreate ? AuditAction.CREATE : AuditAction.UPDATE,
+        changes: isCreate ? { after: { ...next } } : settingsAuditBeforeAfter(previous, next),
+      },
       workplaceId,
-      null,
-      normalizeSyncedWorkplaceSettings(value),
     );
   }
 
-  /**
-   * Atomically updates canonical workplace_settings in SQLite and enqueues a
-   * workplace_settings.update sync outbox action in the same database.batch.
-   */
   async patch(
     workplaceId: WorkplaceId,
     updater: WorkplaceSettingsUpdater,
@@ -138,12 +148,17 @@ export class WorkplaceSettingsRepository {
         return;
       }
       const upsertOp = this.prepareUpsertSync(workplaceId, existingRow, next);
+      const auditLog = this.prepareSettingsAuditLog(workplaceId, current, next, !existingRow);
       const outboxOps = prepareWorkplaceOutboxBatchSync(
         workplaceId,
-        [buildWorkplaceSettingsOutboxInput(workplaceId, next)],
+        [
+          buildWorkplaceSettingsOutboxInput(workplaceId, next, {
+            auditEvents: [serializeSyncAuditEvent(auditLog)],
+          }),
+        ],
         outboxContext,
       )();
-      await database.batch(upsertOp, ...outboxOps);
+      await database.batch(upsertOp, auditLog, ...outboxOps);
       committed = next;
     });
 
@@ -182,16 +197,13 @@ export class WorkplaceSettingsRepository {
     const knownWorkplaces = new Set<string>();
     for (const row of rows) {
       knownWorkplaces.add(row.workplaceId);
-      preferences.workplace.projectSyncedSettings(
-        row.workplaceId,
-        parseWorkplaceSettingsRow(row),
-      );
+      preferences.workplace.projectSyncedSettings(row.workplaceId, parseWorkplaceSettingsRow(row));
     }
 
-    const backfillEntries: Array<{
+    const backfillEntries: {
       workplaceId: WorkplaceId;
       settings: SyncedWorkplaceSettings;
-    }> = [];
+    }[] = [];
     try {
       for (const key of storage.getAllKeys()) {
         if (!key.startsWith(WORKPLACE_PREFERENCES_KEY_PREFIX)) continue;
@@ -241,3 +253,19 @@ export class WorkplaceSettingsRepository {
 }
 
 export const workplaceSettingsRepository = new WorkplaceSettingsRepository();
+
+function settingsAuditBeforeAfter(
+  previous: SyncedWorkplaceSettings,
+  next: SyncedWorkplaceSettings,
+): { before: Record<string, unknown>; after: Record<string, unknown> } {
+  const before: Record<string, unknown> = {};
+  const after: Record<string, unknown> = {};
+  for (const key of SYNCED_WORKPLACE_PREFERENCE_KEYS) {
+    const previousValue = previous[key];
+    const nextValue = next[key];
+    if (JSON.stringify(previousValue) === JSON.stringify(nextValue)) continue;
+    before[key] = previousValue ?? null;
+    after[key] = nextValue ?? null;
+  }
+  return { before, after };
+}
