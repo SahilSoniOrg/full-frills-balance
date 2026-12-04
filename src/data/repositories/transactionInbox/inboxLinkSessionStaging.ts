@@ -247,6 +247,13 @@ export async function stageInboxUpsertInSession(
         () => prepareInboxUpsert(write.data, write.existing, write.audit).ops,
       );
     }
+    if (safeData.channel !== 'email' && safeData.linkedJournalId) {
+      stageJournalSyncIntent(session, {
+        kind: 'journal.upsert',
+        workplaceId: safeData.workplaceId,
+        journalId: safeData.linkedJournalId,
+      });
+    }
   }
 }
 
@@ -272,6 +279,14 @@ export async function stageInboxLinkByIdInSession(
   if (record.channel !== 'sms') {
     const model = await inboxCollection().find(record.id);
     stageModelWrite(session, () => [prepareInboxLink(model, journalId, disposition)]);
+    if (record.channel !== 'email') {
+      stageJournalSyncIntent(session, {
+        kind: 'journal.upsert',
+        workplaceId,
+        journalId,
+        inboxRecordIds: [model.id],
+      });
+    }
     return;
   }
   await stageInboxUpsertInSession(

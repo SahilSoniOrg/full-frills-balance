@@ -9,6 +9,8 @@ import { generator } from '@/src/utils/idGenerator';
 import { auditRepository } from '@/src/data/repositories/AuditRepository';
 import type { AuditEventSource, AuditEventType } from '@/src/types/auditEvents';
 import { accountWriteRepository } from './account/AccountWriteRepository';
+import { prepareAccountOutboxOperationsSync } from './account/accountOutbox';
+import { syncOutboxRepository } from './SyncOutboxRepository';
 import type { AccountPersistenceInput } from './account/types';
 import type { AccountingWriteSession } from './AccountingWriteSession';
 import { stageModelWrite } from './AccountingWriteSession';
@@ -92,11 +94,18 @@ export class WorkplaceRepository {
       );
     }
     await database.write(async () => {
-      await database.batch(
+      const outboxContextByWorkplace = await syncOutboxRepository.preloadEnqueueContext([data.id]);
+      const operations = [
         workplace,
         ...accountOps,
         this.prepareCreatedAuditLog(workplace, setupCorrelationId),
-      );
+      ];
+      const outboxOps = prepareAccountOutboxOperationsSync({
+        intents: [],
+        operations,
+        outboxContextByWorkplace,
+      });
+      await database.batch(...operations, ...outboxOps);
     });
     return workplace;
   }

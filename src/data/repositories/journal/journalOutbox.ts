@@ -8,9 +8,15 @@ import SettlementAllocation from '@/src/data/models/SettlementAllocation';
 import Transaction from '@/src/data/models/Transaction';
 import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
 import {
-  syncOutboxRepository,
   type EnqueueSyncOutboxActionInput,
+  type SyncOutboxWorkplaceContext,
 } from '@/src/data/repositories/SyncOutboxRepository';
+import {
+  prepareOutboxBatchesByWorkplace,
+  prepareWorkplaceOutboxBatch,
+  prepareWorkplaceOutboxBatchSync,
+} from '@/src/data/repositories/syncOutboxBatch';
+import { readCaptureMetadata } from '@/src/domain/transaction-intelligence/captureMetadata';
 import {
   isEmailAuditChanges,
   serializeSyncAuditEvent,
@@ -34,14 +40,10 @@ import {
 } from '@/src/services/sync/journalSyncPayload';
 import {
   formatSyncAggregateKey,
-  parseSyncActionId,
-  type SyncActionId,
   type SyncAggregateKey,
   type SyncAuditEventPayload,
-  type SyncOutboxActionStatus,
 } from '@/src/services/sync/outboxContracts';
 import type { JournalId, PlannedPaymentId, WorkplaceId } from '@/src/types/ids';
-import { generator } from '@/src/utils/idGenerator';
 import { Model, Q } from '@nozbe/watermelondb';
 
 export type JournalSyncIntent =
@@ -106,14 +108,6 @@ export type JournalSyncIntent =
       inboxRecordIds?: readonly string[];
       correlationId?: string;
     };
-
-const UNAPPLIED_STATUSES: readonly SyncOutboxActionStatus[] = [
-  'pending',
-  'in_flight',
-  'held',
-  'conflicted',
-  'failed_validation',
-];
 
 interface WorkplaceStagedModels {
   journalsById: Map<JournalId, Journal>;
@@ -281,8 +275,9 @@ function normalizeIntents(
   intents: readonly JournalSyncIntent[],
   bucket: WorkplaceStagedModels,
   emailOnlyCaptureJournalIds: ReadonlySet<JournalId>,
+  claimedJournalIds: ReadonlySet<JournalId> = new Set(),
 ): JournalSyncIntent[] {
-  const absorbedTwinIds = new Set<JournalId>();
+  const absorbedTwinIds = new Set<JournalId>(claimedJournalIds);
   const occurrenceSettleByJournal = new Map<
     JournalId,
     Extract<JournalSyncIntent, { kind: 'planned_payment.occurrence_settle' }>
@@ -367,6 +362,7 @@ function normalizeIntents(
 
   const ordered: JournalSyncIntent[] = [...upsertsByJournal.values(), ...normalized];
   const claimed = collectClaimedJournalIds(ordered);
+  for (const id of claimedJournalIds) claimed.add(id);
 
   const implicitJournalIds = new Set<JournalId>([
     ...bucket.journalsById.keys(),
@@ -436,23 +432,6 @@ function collectReferencedJournalIds(intents: readonly JournalSyncIntent[]): Jou
   return [...ids];
 }
 
-async function resolveMissingJournals(
-  workplaceId: WorkplaceId,
-  bucket: WorkplaceStagedModels,
-  requiredIds: readonly JournalId[],
-): Promise<Map<JournalId, Journal>> {
-  const resolved = new Map(bucket.journalsById);
-  const missing = requiredIds.filter(id => !resolved.has(id));
-  if (missing.length === 0) return resolved;
-
-  const fetched = await database.collections
-    .get<Journal>('journals')
-    .query(Q.where('workplace_id', workplaceId), Q.where('id', Q.oneOf(missing)))
-    .fetch();
-  for (const journal of fetched) resolved.set(journal.id, journal);
-  return resolved;
-}
-
 function requireJournal(journals: ReadonlyMap<JournalId, Journal>, journalId: JournalId): Journal {
   const journal = journals.get(journalId);
   if (!journal) throw new Error(`Missing journal ${journalId} for sync outbox serialization`);
@@ -512,6 +491,23 @@ function collectInboxRecords(
     .map(record => serializeSyncInboxRecord(record, now))
     .filter((record): record is SyncInboxRecordPayload => record !== null);
   return { models, payloads };
+}
+
+function collectMetadataAccountDependencies(
+  metadataRows: readonly JournalMetadata[],
+): SyncAggregateKey[] {
+  const deps: SyncAggregateKey[] = [];
+  for (const row of metadataRows) {
+    const capture = readCaptureMetadata(row.metadataJson);
+    if (!capture) continue;
+    for (const allocation of capture.allocations) {
+      deps.push(formatSyncAggregateKey('account', allocation.accountId));
+    }
+    for (const accountId of capture.uncategorizedAccountIds ?? []) {
+      deps.push(formatSyncAggregateKey('account', accountId));
+    }
+  }
+  return deps;
 }
 
 function collectPeopleDependencies(
@@ -586,6 +582,7 @@ function buildActionForIntent(params: {
       const dependencies = excludeSelfKeys(
         [
           ...txs.map(tx => formatSyncAggregateKey('account', tx.accountId)),
+          ...collectMetadataAccountDependencies(metadataRows),
           ...(journal.plannedPaymentId
             ? [formatSyncAggregateKey('planned_payment', journal.plannedPaymentId)]
             : []),
@@ -649,6 +646,7 @@ function buildActionForIntent(params: {
       const dependencies = excludeSelfKeys(
         [
           ...txs.map(tx => formatSyncAggregateKey('account', tx.accountId)),
+          ...collectMetadataAccountDependencies(metadataRows),
           ...(originalJournal.plannedPaymentId
             ? [formatSyncAggregateKey('planned_payment', originalJournal.plannedPaymentId)]
             : []),
@@ -722,6 +720,7 @@ function buildActionForIntent(params: {
       const dependencies = excludeSelfKeys(
         [
           ...txs.map(tx => formatSyncAggregateKey('account', tx.accountId)),
+          ...collectMetadataAccountDependencies([...retargetedMetadata, ...newMergedMetadata]),
           ...(mergedJournal.plannedPaymentId
             ? [formatSyncAggregateKey('planned_payment', mergedJournal.plannedPaymentId)]
             : []),
@@ -782,6 +781,7 @@ function buildActionForIntent(params: {
         [
           formatSyncAggregateKey('planned_payment', intent.plannedPaymentId),
           ...txs.map(tx => formatSyncAggregateKey('account', tx.accountId)),
+          ...collectMetadataAccountDependencies(metadataRows),
           ...collectPeopleDependencies(openItems, allocations),
         ],
         aggregateKeys,
@@ -837,6 +837,7 @@ function buildActionForIntent(params: {
             ? [formatSyncAggregateKey('planned_payment', plannedPaymentId)]
             : []),
           ...txs.map(tx => formatSyncAggregateKey('account', tx.accountId)),
+          ...collectMetadataAccountDependencies(metadataRows),
           ...collectPeopleDependencies(openItems, allocations),
         ],
         aggregateKeys,
@@ -1052,6 +1053,7 @@ function buildActionForIntent(params: {
         [
           formatSyncAggregateKey('planned_payment', intent.plannedPaymentId),
           ...txs.map(tx => formatSyncAggregateKey('account', tx.accountId)),
+          ...collectMetadataAccountDependencies(metadataRows),
           ...collectPeopleDependencies(openItems, allocations),
         ],
         aggregateKeys,
@@ -1081,111 +1083,45 @@ function buildActionForIntent(params: {
   }
 }
 
-function orderBatchInputsTopologically(
-  inputs: readonly EnqueueSyncOutboxActionInput[],
-): EnqueueSyncOutboxActionInput[] {
-  if (inputs.length <= 1) return [...inputs];
-  const ownKeys = inputs.map(
-    input => new Set([input.primaryAggregateKey, ...(input.aggregateKeys ?? [])]),
+/** Preloads Journal rows needed for outbox serialization before model preparation runs. */
+export async function preloadJournalOutboxJournals(
+  journalIdsByWorkplace: ReadonlyMap<WorkplaceId, ReadonlySet<JournalId>>,
+): Promise<Map<WorkplaceId, Map<JournalId, Journal>>> {
+  const preloaded = new Map<WorkplaceId, Map<JournalId, Journal>>();
+  await Promise.all(
+    [...journalIdsByWorkplace].map(async ([workplaceId, idSet]) => {
+      const ids = [...idSet];
+      if (ids.length === 0) return;
+      const fetched = await database.collections
+        .get<Journal>('journals')
+        .query(Q.where('workplace_id', workplaceId), Q.where('id', Q.oneOf(ids)))
+        .fetch();
+      preloaded.set(workplaceId, new Map(fetched.map(journal => [journal.id, journal])));
+    }),
   );
-  const edges = inputs.map(() => new Set<number>());
-  const inDegree = inputs.map(() => 0);
-  const addEdge = (from: number, to: number) => {
-    if (from === to || edges[from].has(to)) return;
-    edges[from].add(to);
-    inDegree[to]++;
-  };
-
-  for (let i = 0; i < inputs.length; i++) {
-    for (let j = i + 1; j < inputs.length; j++) {
-      for (const key of ownKeys[i]) {
-        if (ownKeys[j].has(key)) {
-          addEdge(i, j);
-          break;
-        }
-      }
-    }
-    for (const dep of inputs[i].dependencies ?? []) {
-      for (let j = 0; j < inputs.length; j++) {
-        if (i !== j && ownKeys[j].has(dep)) {
-          addEdge(j, i);
-        }
-      }
-    }
-  }
-
-  const ready = inDegree.map((deg, idx) => (deg === 0 ? idx : -1)).filter(idx => idx >= 0);
-  const orderedIndices: number[] = [];
-  const emitted = new Set<number>();
-
-  while (ready.length > 0) {
-    ready.sort((a, b) => a - b);
-    const current = ready.shift()!;
-    orderedIndices.push(current);
-    emitted.add(current);
-    for (const next of edges[current]) {
-      inDegree[next]--;
-      if (inDegree[next] === 0) ready.push(next);
-    }
-  }
-
-  for (let i = 0; i < inputs.length; i++) {
-    if (!emitted.has(i)) orderedIndices.push(i);
-  }
-  return orderedIndices.map(idx => inputs[idx]);
-}
-
-async function assignPrerequisitesAndPrepareBatch(
-  workplaceId: WorkplaceId,
-  inputs: readonly EnqueueSyncOutboxActionInput[],
-): Promise<() => Model[]> {
-  if (inputs.length === 0) return () => [];
-  const orderedInputs = orderBatchInputsTopologically(inputs);
-
-  const existing = await syncOutboxRepository.listActions(workplaceId, {
-    statuses: [...UNAPPLIED_STATUSES],
-  });
-  const actionsByKey = new Map<SyncAggregateKey, SyncActionId[]>();
-  for (const row of existing) {
-    for (const key of row.aggregateKeys) {
-      appendToMapArray(actionsByKey, key, row.actionId);
-    }
-  }
-
-  const withPrerequisites = orderedInputs.map(input => {
-    const actionId = input.actionId ?? parseSyncActionId(generator());
-    const keys = [input.primaryAggregateKey, ...(input.aggregateKeys ?? [])];
-    const prerequisiteSet = new Set<SyncActionId>(input.prerequisiteActionIds ?? []);
-    for (const key of [...keys, ...(input.dependencies ?? [])]) {
-      for (const priorId of actionsByKey.get(key) ?? []) {
-        prerequisiteSet.add(priorId);
-      }
-    }
-    for (const key of new Set(keys)) {
-      appendToMapArray(actionsByKey, key, actionId);
-    }
-    return {
-      ...input,
-      actionId,
-      prerequisiteActionIds: [...prerequisiteSet],
-    };
-  });
-
-  const { operations } = await syncOutboxRepository.prepareEnqueueBatch(withPrerequisites);
-  return operations;
+  return preloaded;
 }
 
 /**
- * Converts session journal intents and staged WatermelonDB operations into durable
- * outbox create operations to commit inside the same `database.batch`.
+ * Synchronously builds per-workplace journal outbox enqueue inputs from preloaded journals
+ * and staged session operations so zero awaits run after model preparation.
  */
-export async function prepareJournalOutboxOperations(params: {
+export function buildJournalOutboxInputsByWorkplaceSync(params: {
   intents: readonly JournalSyncIntent[];
   operations: readonly Model[];
   emailOnlyCaptureJournalIds?: ReadonlySet<JournalId>;
+  claimedJournalIds?: ReadonlySet<JournalId>;
+  preloadedJournalsByWorkplace?: ReadonlyMap<WorkplaceId, ReadonlyMap<JournalId, Journal>>;
   clientEditedAt?: number;
-}): Promise<() => Model[]> {
-  const { intents, operations, emailOnlyCaptureJournalIds = new Set(), clientEditedAt } = params;
+}): Map<WorkplaceId, EnqueueSyncOutboxActionInput[]> {
+  const {
+    intents,
+    operations,
+    emailOnlyCaptureJournalIds = new Set(),
+    claimedJournalIds = new Set(),
+    preloadedJournalsByWorkplace,
+    clientEditedAt,
+  } = params;
   const modelsByWorkplace = collectModelsByWorkplace(operations);
 
   const intentsByWorkplace = new Map<WorkplaceId, JournalSyncIntent[]>();
@@ -1200,18 +1136,27 @@ export async function prepareJournalOutboxOperations(params: {
       intentsByWorkplace.set(workplaceId, []);
     }
   }
-  if (intentsByWorkplace.size === 0) return () => [];
+  if (intentsByWorkplace.size === 0) return new Map();
 
   const now = clientEditedAt ?? Date.now();
-  const prepareCallbacks: (() => Model[])[] = [];
+  const inputsByWorkplace = new Map<WorkplaceId, EnqueueSyncOutboxActionInput[]>();
 
   for (const [workplaceId, rawIntents] of intentsByWorkplace) {
     const bucket = modelsByWorkplace.get(workplaceId) ?? emptyWorkplaceModels();
-    const resolvedIntents = normalizeIntents(rawIntents, bucket, emailOnlyCaptureJournalIds);
+    const resolvedIntents = normalizeIntents(
+      rawIntents,
+      bucket,
+      emailOnlyCaptureJournalIds,
+      claimedJournalIds,
+    );
     if (resolvedIntents.length === 0) continue;
 
-    const requiredJournalIds = collectReferencedJournalIds(resolvedIntents);
-    const journals = await resolveMissingJournals(workplaceId, bucket, requiredJournalIds);
+    const journals = new Map<JournalId, Journal>(
+      preloadedJournalsByWorkplace?.get(workplaceId) ?? [],
+    );
+    for (const [id, journal] of bucket.journalsById) {
+      journals.set(id, journal);
+    }
     const inputs: EnqueueSyncOutboxActionInput[] = [];
 
     for (const intent of resolvedIntents) {
@@ -1219,25 +1164,86 @@ export async function prepareJournalOutboxOperations(params: {
       if (built) inputs.push(built);
     }
     if (inputs.length > 0) {
-      prepareCallbacks.push(await assignPrerequisitesAndPrepareBatch(workplaceId, inputs));
+      inputsByWorkplace.set(workplaceId, inputs);
     }
   }
 
-  return () => prepareCallbacks.flatMap(prepare => prepare());
+  return inputsByWorkplace;
 }
 
 /**
- * Enqueues `journal.upsert` outbox actions for chunked `JournalMetadata` historical updates
- * inside the caller's active `database.write`.
+ * Builds per-workplace journal outbox enqueue inputs from session intents and staged operations.
  */
-export async function prepareHistoricalMetadataOutboxOperations(
+export async function buildJournalOutboxInputsByWorkplace(params: {
+  intents: readonly JournalSyncIntent[];
+  operations: readonly Model[];
+  emailOnlyCaptureJournalIds?: ReadonlySet<JournalId>;
+  claimedJournalIds?: ReadonlySet<JournalId>;
+  clientEditedAt?: number;
+}): Promise<Map<WorkplaceId, EnqueueSyncOutboxActionInput[]>> {
+  const {
+    intents,
+    operations,
+    emailOnlyCaptureJournalIds = new Set(),
+    claimedJournalIds = new Set(),
+  } = params;
+  const modelsByWorkplace = collectModelsByWorkplace(operations);
+  const intentsByWorkplace = new Map<WorkplaceId, JournalSyncIntent[]>();
+  for (const intent of intents) {
+    appendToMapArray(intentsByWorkplace, intent.workplaceId, intent);
+  }
+  for (const [workplaceId, bucket] of modelsByWorkplace) {
+    if (
+      !intentsByWorkplace.has(workplaceId) &&
+      hasJournalRelevantModels(bucket, emailOnlyCaptureJournalIds)
+    ) {
+      intentsByWorkplace.set(workplaceId, []);
+    }
+  }
+  if (intentsByWorkplace.size === 0) return new Map();
+
+  const missingByWorkplace = new Map<WorkplaceId, ReadonlySet<JournalId>>();
+  for (const [workplaceId, rawIntents] of intentsByWorkplace) {
+    const bucket = modelsByWorkplace.get(workplaceId) ?? emptyWorkplaceModels();
+    const resolvedIntents = normalizeIntents(
+      rawIntents,
+      bucket,
+      emailOnlyCaptureJournalIds,
+      claimedJournalIds,
+    );
+    const required = collectReferencedJournalIds(resolvedIntents).filter(
+      id => !bucket.journalsById.has(id),
+    );
+    if (required.length > 0) missingByWorkplace.set(workplaceId, new Set(required));
+  }
+  const preloadedJournalsByWorkplace = await preloadJournalOutboxJournals(missingByWorkplace);
+  return buildJournalOutboxInputsByWorkplaceSync({
+    ...params,
+    preloadedJournalsByWorkplace,
+  });
+}
+
+/**
+ * Converts session journal intents and staged WatermelonDB operations into durable
+ * outbox create operations to commit inside the same `database.batch`.
+ */
+export async function prepareJournalOutboxOperations(params: {
+  intents: readonly JournalSyncIntent[];
+  operations: readonly Model[];
+  emailOnlyCaptureJournalIds?: ReadonlySet<JournalId>;
+  claimedJournalIds?: ReadonlySet<JournalId>;
+  clientEditedAt?: number;
+}): Promise<() => Model[]> {
+  const inputsByWorkplace = await buildJournalOutboxInputsByWorkplace(params);
+  return prepareOutboxBatchesByWorkplace(inputsByWorkplace);
+}
+
+function buildHistoricalMetadataInputs(
   workplaceId: WorkplaceId,
   metadataModels: readonly JournalMetadata[],
-  clientEditedAt?: number,
-): Promise<() => Model[]> {
-  if (metadataModels.length === 0) return () => [];
-
-  const now = clientEditedAt ?? Date.now();
+  journalById: ReadonlyMap<JournalId, Journal>,
+  now: number,
+): EnqueueSyncOutboxActionInput[] {
   const metadataByJournal = new Map<JournalId, JournalMetadata>();
   for (const model of metadataModels) {
     if (model.workplaceId !== workplaceId) continue;
@@ -1246,15 +1252,6 @@ export async function prepareHistoricalMetadataOutboxOperations(
       metadataByJournal.set(model.journalId, model);
     }
   }
-  const journalIds = [...metadataByJournal.keys()];
-  if (journalIds.length === 0) return () => [];
-
-  const journals = await database.collections
-    .get<Journal>('journals')
-    .query(Q.where('workplace_id', workplaceId), Q.where('id', Q.oneOf(journalIds)))
-    .fetch();
-  const journalById = new Map(journals.map(journal => [journal.id, journal]));
-
   const inputs: EnqueueSyncOutboxActionInput[] = [];
   for (const [journalId, metadata] of metadataByJournal) {
     const journal = journalById.get(journalId);
@@ -1272,15 +1269,73 @@ export async function prepareHistoricalMetadataOutboxOperations(
       kind: 'journal.upsert',
       primaryAggregateKey: formatSyncAggregateKey('journal', journalId),
       aggregateKeys: [formatSyncAggregateKey('journal', journalId)],
-      dependencies: journal.plannedPaymentId
-        ? [formatSyncAggregateKey('planned_payment', journal.plannedPaymentId)]
-        : [],
+      dependencies: excludeSelfKeys(
+        [
+          ...collectMetadataAccountDependencies([metadata]),
+          ...(journal.plannedPaymentId
+            ? [formatSyncAggregateKey('planned_payment', journal.plannedPaymentId)]
+            : []),
+        ],
+        [formatSyncAggregateKey('journal', journalId)],
+      ),
       payload,
       auditEvents: [],
       clientEditedAt: now,
     });
   }
+  return inputs;
+}
+
+/**
+ * Synchronously prepares `journal.upsert` outbox operations for chunked `JournalMetadata`
+ * historical updates using preloaded journals and outbox context.
+ */
+export function prepareHistoricalMetadataOutboxOperationsSync(
+  workplaceId: WorkplaceId,
+  metadataModels: readonly JournalMetadata[],
+  journalById: ReadonlyMap<JournalId, Journal>,
+  outboxContext: ReadonlyMap<WorkplaceId, SyncOutboxWorkplaceContext>,
+  clientEditedAt?: number,
+): Model[] {
+  if (metadataModels.length === 0) return [];
+  const inputs = buildHistoricalMetadataInputs(
+    workplaceId,
+    metadataModels,
+    journalById,
+    clientEditedAt ?? Date.now(),
+  );
+  if (inputs.length === 0) return [];
+  return prepareWorkplaceOutboxBatchSync(workplaceId, inputs, outboxContext)();
+}
+
+/**
+ * Enqueues `journal.upsert` outbox actions for chunked `JournalMetadata` historical updates
+ * inside the caller's active `database.write`.
+ */
+export async function prepareHistoricalMetadataOutboxOperations(
+  workplaceId: WorkplaceId,
+  metadataModels: readonly JournalMetadata[],
+  clientEditedAt?: number,
+): Promise<() => Model[]> {
+  if (metadataModels.length === 0) return () => [];
+
+  const now = clientEditedAt ?? Date.now();
+  const journalIds = [
+    ...new Set(
+      metadataModels
+        .filter(model => model.workplaceId === workplaceId)
+        .map(model => model.journalId),
+    ),
+  ];
+  if (journalIds.length === 0) return () => [];
+
+  const journals = await database.collections
+    .get<Journal>('journals')
+    .query(Q.where('workplace_id', workplaceId), Q.where('id', Q.oneOf(journalIds)))
+    .fetch();
+  const journalById = new Map(journals.map(journal => [journal.id, journal]));
+  const inputs = buildHistoricalMetadataInputs(workplaceId, metadataModels, journalById, now);
 
   if (inputs.length === 0) return () => [];
-  return assignPrerequisitesAndPrepareBatch(workplaceId, inputs);
+  return prepareWorkplaceOutboxBatch(workplaceId, inputs);
 }

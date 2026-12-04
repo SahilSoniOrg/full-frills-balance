@@ -94,6 +94,10 @@ function normalized(input: EnqueueSyncOutboxActionInput) {
   return { input, actionId, kind, primary, keys, dependencies, prerequisites, base, payload };
 }
 type Prepared = ReturnType<typeof normalized>;
+export interface SyncOutboxWorkplaceContext {
+  existingActions: readonly SyncOutboxActionRecord[];
+  knownRevisions: Readonly<Record<SyncAggregateKey, number>>;
+}
 export class SyncOutboxRepository {
   private async findRow(id: WorkplaceId, actionId: SyncActionId) {
     validateWorkplaceId(id);
@@ -102,9 +106,30 @@ export class SyncOutboxRepository {
       await actions().query(Q.where('workplace_id', id), Q.where('action_id', actionId)).fetch()
     )[0];
   }
-  async prepareEnqueueBatch(
+  async preloadEnqueueContext(
+    workplaceIds: readonly WorkplaceId[],
+  ): Promise<Map<WorkplaceId, SyncOutboxWorkplaceContext>> {
+    const uniqueIds = [...new Set(workplaceIds)];
+    const context = new Map<WorkplaceId, SyncOutboxWorkplaceContext>();
+    await Promise.all(
+      uniqueIds.map(async id => {
+        validateWorkplaceId(id);
+        const [rows, knownRevisions] = await Promise.all([
+          actions().query(Q.where('workplace_id', id), Q.sortBy('sequence_num', Q.asc)).fetch(),
+          workplaceSyncStateRepository.getEntityRevisions(id),
+        ]);
+        context.set(id, {
+          existingActions: rows.map(record),
+          knownRevisions,
+        });
+      }),
+    );
+    return context;
+  }
+  prepareEnqueueBatchSync(
     inputs: readonly EnqueueSyncOutboxActionInput[],
-  ): Promise<{ operations: () => Model[]; plannedActionIds: SyncActionId[] }> {
+    context: ReadonlyMap<WorkplaceId, SyncOutboxWorkplaceContext>,
+  ): { operations: () => Model[]; plannedActionIds: SyncActionId[] } {
     const plans = inputs.map(normalized);
     const plannedActionIds = plans.map(plan => plan.actionId);
     const groups = new Map<WorkplaceId, Prepared[]>();
@@ -112,12 +137,14 @@ export class SyncOutboxRepository {
       groups.set(plan.input.workplaceId, [...(groups.get(plan.input.workplaceId) ?? []), plan]);
     const creates: { plan: Prepared; sequence: number; base: SyncBaseRevisions }[] = [];
     for (const [id, items] of groups) {
-      const rows = await actions().query(Q.where('workplace_id', id)).fetch();
+      const workplaceContext = context.get(id);
+      if (!workplaceContext) throw new Error(`Missing preloaded outbox context for ${id}`);
+      const rows = workplaceContext.existingActions;
       let sequence = rows.reduce((max, row) => Math.max(max, row.sequenceNum), 0);
       const existing = new Map<string, { kind: string; primary: string }>(
         rows.map(row => [row.actionId, { kind: row.kind, primary: row.primaryAggregateKey }]),
       );
-      const known = await workplaceSyncStateRepository.getEntityRevisions(id);
+      const known = workplaceContext.knownRevisions;
       for (const plan of items) {
         const old = existing.get(plan.actionId);
         if (old) {
@@ -157,6 +184,16 @@ export class SyncOutboxRepository {
           }),
         ),
     };
+  }
+  async prepareEnqueueBatch(
+    inputs: readonly EnqueueSyncOutboxActionInput[],
+  ): Promise<{ operations: () => Model[]; plannedActionIds: SyncActionId[] }> {
+    const plans = inputs.map(normalized);
+    const context = await this.preloadEnqueueContext(plans.map(plan => plan.input.workplaceId));
+    return this.prepareEnqueueBatchSync(
+      plans.map(plan => ({ ...plan.input, actionId: plan.actionId })),
+      context,
+    );
   }
   async enqueue(input: EnqueueSyncOutboxActionInput): Promise<SyncOutboxActionRecord> {
     const [result] = await this.enqueueBatch([input]);

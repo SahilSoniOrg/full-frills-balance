@@ -1,8 +1,11 @@
 import { database } from '@/src/data/database/Database';
 import Account from '@/src/data/models/Account';
+import AccountMetadata from '@/src/data/models/AccountMetadata';
+import Journal from '@/src/data/models/Journal';
 import type PersonAccount from '@/src/data/models/PersonAccount';
-import type OpenItem from '@/src/data/models/OpenItem';
-import type SettlementAllocation from '@/src/data/models/SettlementAllocation';
+import OpenItem from '@/src/data/models/OpenItem';
+import SettlementAllocation from '@/src/data/models/SettlementAllocation';
+import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
 import { AccountId, JournalId, WorkplaceId } from '@/src/types/ids';
 import type { Model } from '@nozbe/watermelondb';
 import {
@@ -16,9 +19,20 @@ import {
   withCaptureSources,
 } from '@/src/domain/transaction-intelligence/captureMetadata';
 import {
-  prepareJournalOutboxOperations,
+  buildJournalOutboxInputsByWorkplaceSync,
+  preloadJournalOutboxJournals,
   type JournalSyncIntent,
 } from '@/src/data/repositories/journal/journalOutbox';
+import {
+  buildAccountOutboxInputsByWorkplaceSync,
+  preloadAccountOutboxData,
+  type AccountSyncIntent,
+} from '@/src/data/repositories/account/accountOutbox';
+import { prepareOutboxBatchesByWorkplaceSync } from '@/src/data/repositories/syncOutboxBatch';
+import {
+  syncOutboxRepository,
+  type EnqueueSyncOutboxActionInput,
+} from '@/src/data/repositories/SyncOutboxRepository';
 
 declare const accountingWriteSessionBrand: unique symbol;
 
@@ -40,6 +54,7 @@ interface SessionState {
   deletedOpenItemIds: Set<string>;
   captureMetadata: Map<JournalId, CaptureMetadataMutation>;
   rebuildIntents: Map<string, BalanceRebuildRequest>;
+  accountSyncIntents: AccountSyncIntent[];
   journalSyncIntents: JournalSyncIntent[];
   closed: boolean;
 }
@@ -67,6 +82,108 @@ function getOpenState(session: AccountingWriteSession): SessionState {
   return state;
 }
 
+function collectPreloadTargets(
+  state: SessionState,
+  eagerOperations: readonly Model[],
+): {
+  workplaceIds: WorkplaceId[];
+  journalIdsByWorkplace: Map<WorkplaceId, Set<JournalId>>;
+  emailOnlyCaptureJournalIds: Set<JournalId>;
+} {
+  const workplaceIds = new Set<WorkplaceId>();
+  const journalIdsByWorkplace = new Map<WorkplaceId, Set<JournalId>>();
+  const emailOnlyCaptureJournalIds = new Set<JournalId>();
+
+  const addJournalId = (workplaceId: WorkplaceId, journalId: JournalId) => {
+    workplaceIds.add(workplaceId);
+    let ids = journalIdsByWorkplace.get(workplaceId);
+    if (!ids) {
+      ids = new Set();
+      journalIdsByWorkplace.set(workplaceId, ids);
+    }
+    ids.add(journalId);
+  };
+
+  for (const intent of state.accountSyncIntents) {
+    workplaceIds.add(intent.workplaceId);
+  }
+  for (const intent of state.journalSyncIntents) {
+    workplaceIds.add(intent.workplaceId);
+    switch (intent.kind) {
+      case 'journal.upsert':
+        addJournalId(intent.workplaceId, intent.journalId);
+        break;
+      case 'journal.reverse':
+        addJournalId(intent.workplaceId, intent.originalJournalId);
+        addJournalId(intent.workplaceId, intent.reversingJournalId);
+        break;
+      case 'journal.merge':
+        addJournalId(intent.workplaceId, intent.mergedJournalId);
+        for (const id of intent.sourceJournalIds) addJournalId(intent.workplaceId, id);
+        break;
+      case 'journal.plan_attach':
+        addJournalId(intent.workplaceId, intent.captureJournalId);
+        addJournalId(intent.workplaceId, intent.retiredPlannedJournalId);
+        break;
+      case 'journal.undo_plan_attach':
+        addJournalId(intent.workplaceId, intent.captureJournalId);
+        addJournalId(intent.workplaceId, intent.restoredPlannedJournalId);
+        break;
+      case 'journal.delete':
+      case 'journal.recover':
+      case 'journal.status_update':
+        for (const id of intent.journalIds) addJournalId(intent.workplaceId, id);
+        break;
+      case 'planned_payment.occurrence_settle':
+        if (intent.journalId) addJournalId(intent.workplaceId, intent.journalId);
+        if (intent.retiredPlannedJournalId) {
+          addJournalId(intent.workplaceId, intent.retiredPlannedJournalId);
+        }
+        for (const id of intent.skippedJournalIds ?? []) addJournalId(intent.workplaceId, id);
+        break;
+    }
+  }
+  for (const [journalId, mutation] of state.captureMetadata) {
+    if (!mutation.hasNonEmailWrite && mutation.writers.size > 0) {
+      emailOnlyCaptureJournalIds.add(journalId);
+    } else if (mutation.hasNonEmailWrite) {
+      addJournalId(mutation.workplaceId, journalId);
+    }
+  }
+  for (const model of eagerOperations) {
+    if (model instanceof Account || model instanceof AccountMetadata) {
+      workplaceIds.add(model.workplaceId);
+    } else if (model instanceof Journal) {
+      addJournalId(model.workplaceId, model.id);
+    } else if (model instanceof OpenItem) {
+      addJournalId(model.workplaceId, model.originatingJournalId);
+    } else if (model instanceof SettlementAllocation) {
+      addJournalId(model.workplaceId, model.settlementJournalId);
+    } else if (
+      model instanceof TransactionInboxRecord &&
+      model.channel !== 'email' &&
+      model.linkedJournalId
+    ) {
+      addJournalId(model.workplaceId, model.linkedJournalId);
+    }
+  }
+  for (const { item } of state.openItemPatches.values()) {
+    addJournalId(item.workplaceId, item.originatingJournalId);
+  }
+  for (const item of state.stagedOpenItems.values()) {
+    addJournalId(item.workplaceId, item.originatingJournalId);
+  }
+  for (const allocation of state.stagedAllocations.values()) {
+    addJournalId(allocation.workplaceId, allocation.settlementJournalId);
+  }
+
+  return {
+    workplaceIds: [...workplaceIds],
+    journalIdsByWorkplace,
+    emailOnlyCaptureJournalIds,
+  };
+}
+
 /**
  * Runs typed repository operations in one WatermelonDB writer. Repositories stage
  * deferred model-operation factories so preparation happens synchronously just
@@ -89,6 +206,7 @@ export async function runAccountingWriteSession<T>(
       deletedOpenItemIds: new Set(),
       captureMetadata: new Map(),
       rebuildIntents: new Map(),
+      accountSyncIntents: [],
       journalSyncIntents: [],
       closed: false,
     };
@@ -96,29 +214,70 @@ export async function runAccountingWriteSession<T>(
 
     try {
       const result = await work(session);
-      const prepareIntents = state.rebuildIntents.size
-        ? await balanceRebuildIntentRepository.prepareUpserts([...state.rebuildIntents.values()])
-        : undefined;
+      const eagerOperations = state.operations.filter(
+        (operation): operation is Model => typeof operation !== 'function',
+      );
+      const { workplaceIds, journalIdsByWorkplace, emailOnlyCaptureJournalIds } =
+        collectPreloadTargets(state, eagerOperations);
+
+      const [
+        prepareIntents,
+        preloadedAccountsByWorkplace,
+        preloadedJournalsByWorkplace,
+        outboxContext,
+      ] = await Promise.all([
+        state.rebuildIntents.size
+          ? balanceRebuildIntentRepository.prepareUpserts([...state.rebuildIntents.values()])
+          : Promise.resolve(undefined),
+        workplaceIds.length > 0
+          ? preloadAccountOutboxData({
+              intents: state.accountSyncIntents,
+              eagerOperations,
+            })
+          : Promise.resolve(new Map()),
+        journalIdsByWorkplace.size > 0
+          ? preloadJournalOutboxJournals(journalIdsByWorkplace)
+          : Promise.resolve(new Map()),
+        workplaceIds.length > 0
+          ? syncOutboxRepository.preloadEnqueueContext(workplaceIds)
+          : Promise.resolve(new Map()),
+      ]);
+
+      // All async reads have settled. From here through database.batch(), model
+      // preparation and outbox serialization run synchronously without awaiting.
       const operations = state.operations.flatMap(operation =>
         typeof operation === 'function' ? operation() : [operation],
       );
-      const emailOnlyCaptureJournalIds = new Set<JournalId>();
-      for (const [journalId, mutation] of state.captureMetadata) {
-        if (!mutation.hasNonEmailWrite && mutation.writers.size > 0) {
-          emailOnlyCaptureJournalIds.add(journalId);
-        }
-        for (const writer of mutation.writers.values())
+      for (const mutation of state.captureMetadata.values()) {
+        for (const writer of mutation.writers.values()) {
           operations.push(
             ...writer.write(withCaptureSources(writer.metadataJson, mutation.sources)),
           );
+        }
       }
-      const prepareOutbox = await prepareJournalOutboxOperations({
+      const { inputsByWorkplace: accountInputs, claimedJournalIds } =
+        buildAccountOutboxInputsByWorkplaceSync({
+          intents: state.accountSyncIntents,
+          operations,
+          preloadedByWorkplace: preloadedAccountsByWorkplace,
+          outboxContextByWorkplace: outboxContext,
+        });
+      const journalInputs = buildJournalOutboxInputsByWorkplaceSync({
         intents: state.journalSyncIntents,
         operations,
         emailOnlyCaptureJournalIds,
+        claimedJournalIds,
+        preloadedJournalsByWorkplace,
       });
+      const combinedInputs = new Map<WorkplaceId, EnqueueSyncOutboxActionInput[]>();
+      for (const [workplaceId, inputs] of accountInputs) {
+        combinedInputs.set(workplaceId, [...inputs]);
+      }
+      for (const [workplaceId, inputs] of journalInputs) {
+        combinedInputs.set(workplaceId, [...(combinedInputs.get(workplaceId) ?? []), ...inputs]);
+      }
       if (prepareIntents) operations.push(...prepareIntents());
-      operations.push(...prepareOutbox());
+      operations.push(...prepareOutboxBatchesByWorkplaceSync(combinedInputs, outboxContext));
       if (operations.length) await database.batch(...operations);
       return result;
     } finally {
@@ -321,6 +480,14 @@ export function stageJournalCaptureMetadataWrite(
     metadataJson,
     write: writer,
   });
+}
+
+/** @internal Stages a durable account sync outbox intent for flush with this session's batch. */
+export function stageAccountSyncIntent(
+  session: AccountingWriteSession,
+  intent: AccountSyncIntent,
+): void {
+  getOpenState(session).accountSyncIntents.push(intent);
 }
 
 /** @internal Stages a durable journal sync outbox intent for flush with this session's batch. */
