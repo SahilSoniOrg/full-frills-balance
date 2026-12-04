@@ -3,7 +3,7 @@ import type { Brand, WorkplaceId } from '@/src/types/ids';
 export type CloudUserId = Brand<string, 'CloudUserId'>;
 export type DeviceEnrollmentId = Brand<string, 'DeviceEnrollmentId'>;
 export const SYNC_CONTRACT_VERSION = 'workplace-sync.v1';
-export const SYNC_CLIENT_SCHEMA_VERSION = 41;
+export const SYNC_CLIENT_SCHEMA_VERSION = 42;
 export type DevicePlatform = 'ios' | 'android' | 'web' | 'unknown';
 export interface CloudIdentity {
   userId: CloudUserId;

@@ -16,6 +16,9 @@ import type { BatchImportData } from '@/src/types/importContracts';
 import { WorkplaceId } from '@/src/types/ids';
 import Workplace from '@/src/data/models/Workplace';
 import { workplaceRepository } from '@/src/data/repositories/WorkplaceRepository';
+import { workplaceSettingsRepository } from '@/src/data/repositories/WorkplaceSettingsRepository';
+import type { WorkplacePreferences } from '@/src/services/preferences/workplaceTypes';
+import { hasSyncedWorkplacePreferenceValues } from '@/src/services/sync/workplaceSettingsSyncPayload';
 import { Model } from '@nozbe/watermelondb';
 import { currencyRepository } from '@/src/data/repositories/CurrencyRepository';
 import {
@@ -181,6 +184,7 @@ export class ImportRepository {
     },
     data: BatchImportData,
     onProgress?: (message: string, progress?: number) => void,
+    workplacePreferences?: Partial<WorkplacePreferences>,
   ): Promise<Workplace> {
     await this.prepareImportData(data, onProgress);
     await this.validatePostedJournalBalances(workplace.id, data);
@@ -189,9 +193,14 @@ export class ImportRepository {
     let created!: Workplace;
     await database.write(async () => {
       created = workplaceRepository.prepareCreate(workplace);
+      const settingsOps =
+        workplacePreferences && hasSyncedWorkplacePreferenceValues(workplacePreferences)
+          ? [workplaceSettingsRepository.prepareCreateForRestore(workplace.id, workplacePreferences)]
+          : [];
       await this.batchPreparedOperations(
         [
           created,
+          ...settingsOps,
           ...this.prepareOperations(workplace.id, data),
           ...prepareImportedEntityAuditRecords(workplace.id, data, {
             correlationId: importCorrelationId,

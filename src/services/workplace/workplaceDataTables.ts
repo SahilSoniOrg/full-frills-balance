@@ -28,6 +28,7 @@ export const WORKPLACE_DATA_TABLES: readonly WorkplaceDataTableTask[] = [
   { name: 'Workplace Sync States', table: 'workplace_sync_states', purgeOnly: true },
   { name: 'Sync Outbox Actions', table: 'sync_outbox_actions', purgeOnly: true },
   { name: 'Sync Entity Revisions', table: 'sync_entity_revisions', purgeOnly: true },
+  { name: 'Workplace Settings', table: 'workplace_settings', purgeOnly: true },
   { name: 'Pending Balance Rebuilds', table: 'balance_rebuild_intents', purgeOnly: true },
 ] as const;
 

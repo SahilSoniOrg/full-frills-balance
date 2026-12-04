@@ -1,6 +1,7 @@
 import { AppConfig } from '@/src/constants';
 import Account from '@/src/data/models/Account';
 import { plannedPaymentRepository } from '@/src/data/repositories/PlannedPaymentRepository';
+import { workplaceSettingsRepository } from '@/src/data/repositories/WorkplaceSettingsRepository';
 import { transactionInsightQueries } from '@/src/data/repositories/transaction/TransactionInsightQueries';
 import { transactionRawPatternQueries } from '@/src/data/repositories/raw/TransactionRawPatternQueries';
 import { startTrace } from '@/src/services/observability/TraceService';
@@ -125,12 +126,18 @@ export class InsightService {
   }
 
   async dismissPattern(workplaceId: WorkplaceId, id: string): Promise<void> {
-    preferences.insights.dismissPattern(workplaceId, id);
+    await workplaceSettingsRepository.patch(workplaceId, current => {
+      if (current.dismissedPatternIds.includes(id)) return null;
+      return { dismissedPatternIds: [...current.dismissedPatternIds, id] };
+    });
     this.refreshTrigger.next(undefined);
   }
 
   async undismissPattern(workplaceId: WorkplaceId, id: string): Promise<void> {
-    preferences.insights.undismissPattern(workplaceId, id);
+    await workplaceSettingsRepository.patch(workplaceId, current => {
+      if (!current.dismissedPatternIds.includes(id)) return null;
+      return { dismissedPatternIds: current.dismissedPatternIds.filter(patternId => patternId !== id) };
+    });
     this.refreshTrigger.next(undefined);
   }
 }

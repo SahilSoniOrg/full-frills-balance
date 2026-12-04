@@ -20,6 +20,7 @@ describe('workplaceDataTables', () => {
       'workplace_sync_states',
       'sync_outbox_actions',
       'sync_entity_revisions',
+      'workplace_settings',
     ];
     for (const table of purgeOnlyTables) {
       expect(WORKPLACE_SCOPED_TABLE_NAMES).toContain(table);

@@ -45,6 +45,18 @@ import {
   syncOutboxRepository,
   type EnqueueSyncOutboxActionInput,
 } from '@/src/data/repositories/SyncOutboxRepository';
+import {
+  parseWorkplaceSettingsRow,
+  workplaceSettingsRepository,
+  type WorkplaceSettingsUpdater,
+} from '@/src/data/repositories/WorkplaceSettingsRepository';
+import { preferences } from '@/src/services/preferences';
+import {
+  buildWorkplaceSettingsOutboxInput,
+  normalizeSyncedWorkplaceSettings,
+  sanitizeSyncedWorkplaceSettings,
+  type SyncedWorkplaceSettings,
+} from '@/src/services/sync/workplaceSettingsSyncPayload';
 
 declare const accountingWriteSessionBrand: unique symbol;
 
@@ -70,6 +82,7 @@ interface SessionState {
   budgetSyncIntents: BudgetSyncIntent[];
   plannedPaymentSyncIntents: PlannedPaymentSyncIntent[];
   journalSyncIntents: JournalSyncIntent[];
+  workplaceSettingsPatches: Map<WorkplaceId, WorkplaceSettingsUpdater[]>;
   closed: boolean;
 }
 
@@ -126,6 +139,9 @@ function collectPreloadTargets(
   }
   for (const intent of state.plannedPaymentSyncIntents) {
     workplaceIds.add(intent.workplaceId);
+  }
+  for (const workplaceId of state.workplaceSettingsPatches.keys()) {
+    workplaceIds.add(workplaceId);
   }
   for (const intent of state.journalSyncIntents) {
     workplaceIds.add(intent.workplaceId);
@@ -236,6 +252,7 @@ export async function runAccountingWriteSession<T>(
       budgetSyncIntents: [],
       plannedPaymentSyncIntents: [],
       journalSyncIntents: [],
+      workplaceSettingsPatches: new Map(),
       closed: false,
     };
     sessionStates.set(session, state);
@@ -248,11 +265,13 @@ export async function runAccountingWriteSession<T>(
       const { workplaceIds, journalIdsByWorkplace, emailOnlyCaptureJournalIds } =
         collectPreloadTargets(state, eagerOperations);
 
+      const settingsWorkplaceIds = [...state.workplaceSettingsPatches.keys()];
       const [
         prepareIntents,
         preloadedAccountsByWorkplace,
         preloadedBudgetsByWorkplace,
         preloadedJournalsByWorkplace,
+        preloadedSettingsByWorkplace,
         outboxContext,
       ] = await Promise.all([
         state.rebuildIntents.size
@@ -272,6 +291,9 @@ export async function runAccountingWriteSession<T>(
           : Promise.resolve(new Map()),
         journalIdsByWorkplace.size > 0
           ? preloadJournalOutboxJournals(journalIdsByWorkplace)
+          : Promise.resolve(new Map()),
+        settingsWorkplaceIds.length > 0
+          ? workplaceSettingsRepository.findRowsByWorkplaceIds(settingsWorkplaceIds)
           : Promise.resolve(new Map()),
         workplaceIds.length > 0
           ? syncOutboxRepository.preloadEnqueueContext(workplaceIds)
@@ -345,9 +367,43 @@ export async function runAccountingWriteSession<T>(
       for (const [workplaceId, inputs] of journalInputs) {
         combinedInputs.set(workplaceId, [...(combinedInputs.get(workplaceId) ?? []), ...inputs]);
       }
+      const projectedSettings: Array<{
+        workplaceId: WorkplaceId;
+        settings: SyncedWorkplaceSettings;
+      }> = [];
+      for (const [workplaceId, updaters] of state.workplaceSettingsPatches) {
+        const existingRow = preloadedSettingsByWorkplace.get(workplaceId);
+        let current = parseWorkplaceSettingsRow(
+          existingRow,
+          preferences.workplace.getSnapshot(workplaceId),
+        );
+        let mutated = false;
+        for (const updater of updaters) {
+          const patch = typeof updater === 'function' ? updater(current) : updater;
+          if (!patch) continue;
+          current = normalizeSyncedWorkplaceSettings({
+            ...current,
+            ...sanitizeSyncedWorkplaceSettings(patch),
+          });
+          mutated = true;
+        }
+        const serialized = JSON.stringify(current);
+        if (!mutated || (existingRow && existingRow.settingsJson === serialized)) continue;
+        operations.push(
+          workplaceSettingsRepository.prepareUpsertSync(workplaceId, existingRow, current),
+        );
+        combinedInputs.set(workplaceId, [
+          ...(combinedInputs.get(workplaceId) ?? []),
+          buildWorkplaceSettingsOutboxInput(workplaceId, current),
+        ]);
+        projectedSettings.push({ workplaceId, settings: current });
+      }
       if (prepareIntents) operations.push(...prepareIntents());
       operations.push(...prepareOutboxBatchesByWorkplaceSync(combinedInputs, outboxContext));
       if (operations.length) await database.batch(...operations);
+      for (const { workplaceId, settings } of projectedSettings) {
+        preferences.workplace.projectSyncedSettings(workplaceId, settings);
+      }
       return result;
     } finally {
       state.closed = true;
@@ -579,6 +635,18 @@ export function stageJournalSyncIntent(
   intent: JournalSyncIntent,
 ): void {
   getOpenState(session).journalSyncIntents.push(intent);
+}
+
+/** Stages an allowlisted workplace_settings update + outbox action in the same batch. */
+export function stageWorkplaceSettingsPatch(
+  session: AccountingWriteSession,
+  workplaceId: WorkplaceId,
+  updater: WorkplaceSettingsUpdater,
+): void {
+  const patches = getOpenState(session).workplaceSettingsPatches;
+  const existing = patches.get(workplaceId);
+  if (existing) existing.push(updater);
+  else patches.set(workplaceId, [updater]);
 }
 
 /** @internal Called by account persistence after preparing account rows. */

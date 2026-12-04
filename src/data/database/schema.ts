@@ -3,12 +3,13 @@ import {
   workplaceSyncStatesTable,
   syncOutboxActionsTable,
   syncEntityRevisionsTable,
+  workplaceSettingsTable,
 } from './workplaceSyncSchema';
 import { deviceSmsInboxTable } from './deviceSmsInboxSchema';
 import { CREATE_LEDGER_READ_INDEXES_SQL, DROP_LEDGER_READ_INDEXES_SQL } from './ledgerReadIndexes';
 
 export const schema = appSchema({
-  version: 41,
+  version: 42,
   unsafeSql: (sql, kind) =>
     `${sql}\n${kind === 'drop_indices' ? DROP_LEDGER_READ_INDEXES_SQL : CREATE_LEDGER_READ_INDEXES_SQL}`,
   tables: [
@@ -16,6 +17,7 @@ export const schema = appSchema({
     workplaceSyncStatesTable,
     syncOutboxActionsTable,
     syncEntityRevisionsTable,
+    workplaceSettingsTable,
 
     tableSchema({
       name: 'accounts',

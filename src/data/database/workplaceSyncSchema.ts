@@ -84,3 +84,21 @@ export const syncEntityRevisionsTable = tableSchema({
   unsafeSql: sql => `${sql};
 ${syncEntityRevisionsSql}`,
 });
+
+export const workplaceSettingsColumns = [
+  { name: 'workplace_id', type: 'string', isIndexed: true },
+  { name: 'settings_json', type: 'string' },
+  { name: 'created_at', type: 'number', isIndexed: true },
+  { name: 'updated_at', type: 'number' },
+] satisfies Parameters<typeof tableSchema>[0]['columns'];
+
+export const workplaceSettingsSql = `
+CREATE UNIQUE INDEX IF NOT EXISTS idx_workplace_settings_workplace ON workplace_settings (workplace_id);
+CREATE TRIGGER IF NOT EXISTS trg_workplace_settings_workplace_id_check BEFORE INSERT ON workplace_settings FOR EACH ROW WHEN NEW.workplace_id IS NULL OR NEW.workplace_id = '' BEGIN SELECT RAISE(ABORT, 'Workplace ID cannot be empty on workplace_settings'); END;
+`;
+export const workplaceSettingsTable = tableSchema({
+  name: 'workplace_settings',
+  columns: workplaceSettingsColumns,
+  unsafeSql: sql => `${sql};
+${workplaceSettingsSql}`,
+});

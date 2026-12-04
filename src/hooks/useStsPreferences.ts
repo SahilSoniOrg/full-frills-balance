@@ -1,4 +1,5 @@
 import { AppConfig } from '@/src/constants/app-config';
+import { workplaceSettingsRepository } from '@/src/data/repositories/WorkplaceSettingsRepository';
 import { preferences } from '@/src/services/preferences';
 import { useCallback, useSyncExternalStore } from 'react';
 
@@ -23,7 +24,9 @@ export function useStsPreferences(): StsPreferencesState {
   );
 
   const setSafeToSpendDays = useCallback((days: number) => {
-    preferences.sts.setSafeToSpendDays(days);
+    const workplaceId = preferences.device.activeWorkplaceId;
+    if (!workplaceId) return;
+    void workplaceSettingsRepository.patch(workplaceId, { safeToSpendDays: days });
   }, []);
 
   return {
