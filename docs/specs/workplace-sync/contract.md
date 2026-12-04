@@ -6,7 +6,7 @@
 
 **Local database baseline:** WatermelonDB schema `v42` ([`schema.ts`](../../../src/data/database/schema.ts)).
 
-This document freezes the Phase 1 field-level allowlist, exclusions, atomic write groups, dependency rules, identity/provenance/revision semantics, versioned request/response shapes, conflict proposal representation, and repository boundary mapping so backend (`supabase/`) and app implementation PRs build against one explicit contract.
+This document freezes the Phase 1 field-level allowlist, exclusions, atomic write groups, dependency rules, identity/provenance/revision semantics, versioned request/response shapes, conflict proposal representation, and repository boundary mapping so backend (`supabase/`) and app implementation PRs build against one explicit contract. `Person.email` is an allowed contact field. Gmail messages, email inbox records, and raw email content remain excluded.
 
 It implements the settled product decisions in [the Workplace sync spec](spec.md) without reopening them. It does not assume [`WORKPLACE_DATA_TABLES`](../../../src/services/workplace/workplaceDataTables.ts) is the cloud allowlist.
 
@@ -14,7 +14,7 @@ It implements the settled product decisions in [the Workplace sync spec](spec.md
 
 ## 1. Contract invariants and compatibility
 
-1. **Explicit allowlist.** Only entities and fields explicitly listed as **Synced** in §2 may leave the Device or be accepted by the server. Unknown entities, unknown fields, excluded local fields, all email data, or raw SMS content MUST be rejected by schema validation on both publish and incremental push.
+1. **Explicit allowlist.** Only entities and fields explicitly listed as **Synced** in §2 may leave the Device or be accepted by the server. Unknown entities, unknown fields, excluded local fields, Gmail/email message data, or raw SMS content MUST be rejected by schema validation on both publish and incremental push. The explicitly allowlisted `Person.email` contact field is not email message data.
 2. **Protocol versioning.** Every request and response carries `contractVersion: "workplace-sync.v1"`. Clients also send `clientLocalSchemaVersion` (integer, currently `42`) and `clientAppVersion` for diagnostics and minimum-version enforcement.
    - When the server no longer accepts a client's `contractVersion`, it rejects requests with HTTP `426` / error code `CONTRACT_VERSION_UNSUPPORTED` (including `minSupportedContractVersion` and `currentContractVersion`), without modifying cloud books.
    - On `CONTRACT_VERSION_UNSUPPORTED`, the client pauses sync for that Workplace, shows **Update required to sync**, preserves `lastAcceptedCheckpoint` and all local outbox/conflict rows, and allows continued offline editing.
@@ -67,7 +67,7 @@ Across **all** WatermelonDB tables, WatermelonDB internal sync columns (`_status
 
 ### 2.2 Synced entities — field-by-field rules
 
-For every entity below, `revision` is a server-tracked integer maintained alongside the cloud record (and cached locally in PR 3 sync metadata); it is not an existing WatermelonDB schema v42 column.
+For every entity below, `revision` is a server-tracked integer maintained alongside the cloud record and cached in local sync metadata. It is not an existing WatermelonDB schema v42 column.
 
 #### 1. `workplaces` (`Workplace`)
 - **Eligible fields:** `id` (UUID), `name` (string), `icon` (string / `IconName`, optional in schema, default `'briefcase'`), `default_currency_code` (string, ISO 4217), `created_at` (epoch ms), `updated_at` (epoch ms).
@@ -212,9 +212,9 @@ For every entity below, `revision` is a server-tracked integer maintained alongs
   - `_status`, `_changed`.
 - **Relationships / FKs:** `workplace_id` → `workplaces.id`, `linked_journal_id` → `journals.id` (nullable), `duplicate_journal_id` → `journals.id` (nullable).
 - **Atomic write group:**
-  - When linked/auto-posted alongside a journal (`putAndLinkInboxRecord`, `ingestGmailObservation`, `processScanBatchItem`): bundled inside the `Journal` atomic action.
+  - When linked/auto-posted alongside a journal (`putAndLinkInboxRecord`, `processScanBatchItem`): bundled inside the `Journal` atomic action. Email-channel ingestion (`ingestGmailObservation`) stays local and never enters a Phase 1 sync payload.
   - When dismissed or status-updated or unlinked standalone (`persistInboxStatus`, `persistInboxUnlink`): `transaction_inbox_record` (+ `journal_metadata` source removal if unlinked) + `audit_logs`.
-- **Create / Update / Delete:** Upserted on consumption/dismissal (SMS) or Workplace ingestion (email/voice). Never hard-deleted individually outside Workplace purge.
+- **Create / Update / Delete:** Upserted on consumption/dismissal (SMS) or Workplace ingestion (voice). Email-channel inbox rows are excluded from Phase 1 sync. Never hard-deleted individually outside Workplace purge.
 - **Identity, revision, provenance:** `id` is canonical UUID; `revision` tracked per row.
 - **Conflict behavior:** Standard conflict mechanism on `id` (with `linked_journal_id` dependency hold).
 
@@ -877,7 +877,7 @@ The contract maps directly onto existing persistence boundaries without inventin
 
 1. **Atomic accounting write boundary ([`AccountingWriteSession.ts`](../../../src/data/repositories/AccountingWriteSession.ts)):**
    - `runAccountingWriteSession` already opens a single `database.write` transaction, stages model operations across repositories (`JournalPersistenceRepository`, `AccountWriteRepository`, `PersonWriteRepository`, `PlannedPaymentRepository`, `TransactionInboxRepository`, `AccountMatcherRepository`, `AuditRepository`), and commits them in one `database.batch(...)`.
-   - In PR 3, pending sync outbox records will be staged inside `runAccountingWriteSession` (and the remaining standalone `database.write` batches in [`WorkplaceRepository.ts`](../../../src/data/repositories/WorkplaceRepository.ts), [`BudgetRepository.ts`](../../../src/data/repositories/BudgetRepository.ts), [`AccountTreeTransactionCoordinator.ts`](../../../src/data/repositories/account/AccountTreeTransactionCoordinator.ts), [`TransactionInboxRepository.ts`](../../../src/data/repositories/TransactionInboxRepository.ts), and [`DeviceSmsInboxRepository.ts`](../../../src/data/repositories/DeviceSmsInboxRepository.ts) will exclude device-only writes while recording Workplace inbox copy writes).
+   - The local sync schema and outbox repository exist. Production writers for every current incremental `SyncActionKind` stage outbox actions in the same database batch as the entity changes. PR 4 will create `workplace.publish`; it is not a local outbox action. `WorkplaceRepository` stages `workplace.update`; standalone SMS and voice inbox changes stage `inbox_record.upsert`. Device-only writes stay local. File restore does not replay incremental actions; PR 4 treats a restored Workplace as a new publish. Run the focused repository checks before marking PR 3 verified.
 2. **Projection rebuild decoupling ([`BalanceRebuildIntentRepository.ts`](../../../src/data/repositories/BalanceRebuildIntentRepository.ts)):**
    - `stageBalanceRebuildIntents` already records durable rebuild work per `(workplaceId, accountId)` inside the same `database.batch(...)` as ledger writes, consumed asynchronously by `AccountingRebuildService`.
    - Sync downloads and incremental pulls will stage `balanceRebuildIntentRepository.prepareUpserts(...)` identically, keeping `transactions.running_balance` and `balance_snapshots` strictly local.
@@ -885,10 +885,10 @@ The contract maps directly onto existing persistence boundaries without inventin
    - [`journalAuditGuard.ts`](../../../src/data/repositories/journal/journalAuditGuard.ts) (`assertExpectedJournalSnapshot`), [`PlannedPaymentRepository.ts`](../../../src/data/repositories/PlannedPaymentRepository.ts) (`expected`), and [`WorkplaceRepository.ts`](../../../src/data/repositories/WorkplaceRepository.ts) (`expectedCurrent`) already validate expected current state inside the write session. Sync `baseRevisions` follows this same pattern.
 4. **Sanitization and privacy boundaries already present:**
    - [`smsPrivateMetadata.ts`](../../../src/domain/transaction-intelligence/smsPrivateMetadata.ts) (`sanitizeSmsMetadataJson`, `sanitizeSmsAuditChanges`, `hashSmsMetadataFingerprints`) and [`inboxAuditState.ts`](../../../src/data/repositories/inboxAuditState.ts) provide the baseline scrubbing patterns, which sync payloads tighten by also excluding `raw_body`, `sender_address`, `original_sms_sender`, `original_sms_body`, and `emailSubject`.
-5. **MMKV preference split & gap ([`WorkplacePreferencesStore.ts`](../../../src/services/preferences/WorkplacePreferencesStore.ts)):**
-   - [`splitPreferenceBags.ts`](../../../src/services/preferences/splitPreferenceBags.ts) already separates User, Device, and Workplace preferences. However, `WorkplacePreferencesStore` currently writes synchronously to MMKV outside SQLite `database.write` (for example, [`accountMergeCommands.ts`](../../../src/services/accounts/accountMergeCommands.ts) updates MMKV capture defaults in a `try/catch` after `runAccountingWriteSession`). PR 3 must make allowlisted `workplace_settings` writes durable in the local outbox (or SQLite-backed) so edits and pending sync actions cannot diverge on crash.
+5. **Workplace settings persistence ([`WorkplaceSettingsRepository.ts`](../../../src/data/repositories/WorkplaceSettingsRepository.ts)):**
+   - The local sync schema has a SQLite `workplace_settings` table. `WorkplaceSettingsRepository` stages allowlisted setting changes and outbox actions through `AccountingWriteSession`. MMKV remains a preference cache. Run the focused repository checks to verify allowlisted setting writes use this durable path.
 6. **Sign-out Factory Reset ([`integrityMaintenance.ts`](../../../src/services/integrity/integrityMaintenance.ts)):**
-   - `resetDatabase()` already wipes WatermelonDB, MMKV (`storage.clearAll()`), preferences, `clearLocalAuditActorId()`, reactive caches, `SnapshotService`, and `WidgetProjectionService`, matching the Phase 1 sign-out reset contract.
+   - `resetDatabase()` wipes WatermelonDB, MMKV (`storage.clearAll()`), preferences, `clearLocalAuditActorId()`, reactive caches, `SnapshotService`, and `WidgetProjectionService`. The Cloud Account sign-out handler currently signs out of Supabase without invoking this reset or the required pending-work confirmation. PR 9 must connect the flow before cloud sync is enabled.
 
 ---
 
@@ -900,7 +900,7 @@ These are genuine implementation choices not dictated by settled product behavio
 2. **Resolved — `workplace_settings` storage:** The 8 allowlisted Workplace settings are stored canonically in the SQLite `workplace_settings` table. MMKV remains a preference cache; `WorkplaceSettingsRepository` and `AccountingWriteSession` persist settings changes, audit events, and sync outbox actions atomically.
 3. **Server retention of soft-deleted `transactions` from line replacements (PR 4 / PR 5):** `stagePut` soft-deletes prior `Transaction` rows and creates new line UUIDs on every line edit. PR 5 must decide whether Postgres retains all historical soft-deleted `transactions` rows indefinitely or compacts tombstones older than active device checkpoints.
 4. **Snapshot chunking / pagination threshold (PR 4):** Large Workplaces (10,000+ records and long `audit_logs` history) may exceed single-response Edge Function / RPC payload budgets. PR 4 must fix the page size and chunking mechanism for `publish` and `snapshot` download while preserving single-`checkpoint` consistency.
-5. **Resolved — email exclusion:** Phase 1 sync excludes all email data, including email-channel `transaction_inbox_records`, email capture sources (`channel === 'email'`), raw email keys, and email provenance (`import_source === 'email'` is serialized as `importSource: null` when the row carries sync-safe non-email fields such as `originalPlannedDate`, FX metadata, `historicalSmsEvidence`, or categorization allocations). Financial journal/line fields still sync unchanged. Revisit email support only after the sync system is in place.
+5. **Resolved — email scope:** `Person.email` is an allowed contact field and remains in the `people` allowlist and serializer. Gmail messages, email-channel `transaction_inbox_records`, email capture sources, raw email content, raw email keys, and email provenance remain excluded. The first-upload disclosure and privacy policy must identify synced Person contact email addresses.
 6. **Manual `ExchangeRate` (`source: 'manual'`) sync scope (PR 4 / PR 5):** `ExchangeRateRepository.cacheManualRates` currently writes a global (non-`workplace_id`) row in `exchange_rates` alongside a `workplace_id`-scoped `AuditLog`. While `exchange_rates` is excluded in Phase 1 (and committed journal/plan FX rates already sync on `transactions` / `planned_payments`), future work should confirm whether user-entered FX presets remain device-local or move into `workplace_settings`.
 7. **Calendar-day vs exact timestamp in agreeing Planned Payment posts (PR 8):** When two Devices post the same occurrence offline (for example, auto-post vs evidence-driven settle vs manual post), `journal_date` (`postedAt`) will differ by milliseconds or by actual debit day. PR 8 must confirm whether agreeing financial entries compare lines + currency only (keeping the accepted `journal_date`) or also require matching local calendar day before settling once.
 8. **Resolved — Workplace removal and cloud deletion (PR 4 / PR 9):** Require confirmation, then offer `remove_from_device` or `delete_from_cloud_and_device`. Device-only removal deletes the local copy and sync state but keeps the cloud Workplace available for later download. Cloud deletion marks the Workplace for deletion and permanently deletes it with all Workplace-owned data after 30 days. Sign-out does not request cloud deletion. Define access and cancellation behavior during the retention window in the server implementation contract before shipping cloud deletion.

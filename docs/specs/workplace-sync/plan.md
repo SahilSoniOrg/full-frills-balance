@@ -2,6 +2,25 @@
 
 This plan turns the [Phase 1 spec](spec.md) into reviewable implementation units. It assumes plaintext cloud sync with explicit disclosure, one User owning each cloud Workplace, offline edits, automatic sync, per-Device pause, all synced entities using one conflict mechanism, and a full local Factory Reset on sign-out.
 
+## Current implementation status
+
+This status reflects repository evidence reviewed on 2026-12-04. Code present in the working tree counts as implemented locally, not as shipped or verified. The verification boxes below remain open unless someone records passing evidence. Supabase hosting and deployed migrations were not verified.
+
+| PR | Status | Implemented evidence | Still needed |
+| --- | --- | --- | --- |
+| 1. Freeze the sync contract | **Mostly done** | `contract.md`, contract types, allowlisted serializers, and a runtime validator exist. | Run the validator tests. Live round-trip and performance checks remain unverified. |
+| 2. Supabase identity and access | **Partial** | Local Supabase config and identity/access migration exist. The app can authenticate, enroll a Device, list Workplaces, and authorize Workplace access. A local verification script and security tests exist. | Run local verification and deploy the migration to staging. Record hosted cross-User denial and latency evidence. No cloud book API exists yet. |
+| 3. Local outbox and checkpoints | **Partial** | Sync state/outbox/revision tables and atomic staging cover current incremental action writers. | Run the outbox checks, verify restart, retry, and migration behavior, and persist conflict proposals. File restore does not replay outbox actions; PR 4 handles restored Workplaces as new publishes. |
+| 4. Publish and download | **Not started** | The contract defines the protocol. | Implement snapshot publication, download, local registration, and retry-safe ownership/checkpoint creation. |
+| 5. Incremental sync and conflict detection | **Partial** | The local outbox has retry, acknowledgment, and conflict status helpers. | Implement server action/pull APIs, the client sync worker, durable checkpoints, reconnect/realtime catch-up, and conflict creation. |
+| 6. Conflict storage and resolution engine | **Partial** | Actions can be marked conflicted. | Store the stale proposal and accepted version, then implement revision-checked resolution and dependency handling. |
+| 7. Conflict review and entity operations | **Not started** | The contract describes the choices. Existing duplicate-import UI is unrelated. | Implement conflict review and operations for every synced entity. |
+| 8. Planned Payment convergence | **Partial** | Local occurrence identity, settlement, and outbox action generation exist. | Implement server-side deduplication, cursor reconciliation, and matching versus divergent posting behavior. |
+| 9. Pause, sign-out, disclosure, and privacy | **Partial** | Factory Reset exists; Supabase sign-out exists. | Connect sign-out to the required warning and full reset, add pause/disclosure UI, and update the privacy policy. |
+| 10. Compatibility and staged rollout | **Partial** | Local schema and contract versions and an EAS staging profile exist. | Add compatibility coverage for sync requests, migration deployment automation, rollout controls, and old-client staging evidence. |
+
+The app can sign in and list cloud Workplaces, but it cannot publish or download books. No end-to-end multi-Device sync path is implemented.
+
 ## Dependency graph
 
 ```mermaid
@@ -30,6 +49,8 @@ Every implementation PR needs a unit check, a live scenario against local Supaba
 
 **Depends on:** None.
 
+**Status:** The contract document, client payload serializers, runtime validator, and validator tests exist. `Person.email` is allowed; Gmail messages and raw email content are excluded. The tests have not been run. Live round-trip and performance checks remain unverified.
+
 **Files:** `docs/specs/workplace-sync/spec.md`, `docs/specs/workplace-sync/contract.md` (`src/services/sync/` deferred to PRs 2–3 where the sync runtime boundary is introduced).
 
 **Change:** Inventory every eligible WatermelonDB entity and field. Mark local-only fields, relationships, atomic write groups, deletion behavior, provenance, revision behavior, and conflict behavior. Define the versioned request and response shapes, idempotency key, checkpoint, and per-entity operation model. Specify dependency handling for foreign keys. Keep audit events append-only and out of user conflict choices. Preserve unknown historical provenance as unknown.
@@ -38,12 +59,14 @@ Every implementation PR needs a unit check, a live scenario against local Supaba
 
 **Verify:**
 - [ ] Unit: a contract validation check rejects an unknown entity, field, API version, or malformed action.
-- [ ] Live: round-trip representative records for every entity through a local contract fixture and verify excluded email, Device, and derived data stay out.
+- [ ] Live: round-trip representative records for every entity through a local contract fixture. Verify `Person.email` stays intact while Gmail messages, raw email, Device, and derived data stay out.
 - [ ] Performance: validate a maximum-size representative Workplace payload; fail if serialization adds over 10 percent to the existing local export time.
 
 ## PR 2. Add Supabase identity and access
 
 **Depends on:** PR 1.
+
+**Status:** Local configuration, identity/access SQL, and client sign-in, Device enrollment, Workplace listing, and Workplace access authorization exist. A local verification script and security tests cover enrollment and access boundaries. Cloud book APIs and recorded local/hosted security checks remain.
 
 **Files:** `supabase/config.toml`, `supabase/migrations/`, `supabase/seed.sql`, Supabase client/auth modules under `src/services/sync/` or the existing auth boundary, app build configuration, and targeted auth UI files.
 
@@ -60,9 +83,11 @@ Every implementation PR needs a unit check, a live scenario against local Supaba
 
 **Depends on:** PR 1. Can proceed in parallel with PR 2.
 
+**Status:** Local sync tables, outbox helpers, and atomic staging cover the current contract action writers. Durable conflict proposals and verification remain. File restore does not replay incremental outbox actions; PR 4 handles a restored Workplace as a new publish.
+
 **Files:** `src/data/database/schema.ts`, `src/data/database/migrations.ts`, new sync models under `src/data/models/`, and the existing repository write boundaries for eligible entities.
 
-**Change:** Add local cloud identity, last accepted checkpoint, sync mode, pending action, conflict, and API version state. Record each eligible edit and its outbox action in the same local database write. Give actions and audit events stable IDs. Preserve local editing while signed out, paused, or offline. Keep local-only edits distinguishable from cloud actions.
+**Change:** Complete local cloud identity, checkpoint, sync mode, pending action, and API version handling. Keep every eligible edit and its outbox action in one local database write. Keep action and audit IDs stable. Store conflict proposals when the conflict design lands in PR 6. Preserve local editing while signed out, paused, or offline. Keep local-only edits distinguishable from cloud actions.
 
 **Result:** A crash cannot save an eligible edit without its pending sync action or advance a checkpoint past unapplied data.
 
@@ -75,9 +100,11 @@ Every implementation PR needs a unit check, a live scenario against local Supaba
 
 **Depends on:** PRs 2 and 3.
 
+**Status:** Protocol only. No snapshot publish/download flow or cloud book endpoint was found.
+
 **Files:** sync snapshot services under `src/services/sync/`, Supabase migrations or RPCs, Workplace selection/settings UI, and local import/restore publication boundaries.
 
-**Change:** Add explicit publish-as-new and select-existing flows. Publish a consistent allowlisted snapshot with existing IDs and timestamps, Owner relationship, publisher attribution, and matching checkpoint. Download and validate a consistent snapshot before registering it locally. Rebuild derived balances locally. Reuse cloud identity on retries. Queue edits made outside the snapshot as pending actions. Support removing a Workplace from this Device while retaining its cloud copy. Cloud deletion marks the Workplace and cascade-deletes its data after 30 days. Exclude all email data from Phase 1 sync payloads.
+**Change:** Add explicit publish-as-new and select-existing flows. Publish a consistent allowlisted snapshot with existing IDs and timestamps, Owner relationship, publisher attribution, and matching checkpoint. Download and validate a consistent snapshot before registering it locally. Rebuild derived balances locally. Reuse cloud identity on retries. Queue edits made outside the snapshot as pending actions. Support removing a Workplace from this Device while retaining its cloud copy. Cloud deletion marks the Workplace and cascade-deletes its data after 30 days. Include `Person.email`; exclude Gmail messages, email inbox records, and raw email content.
 
 **Result:** The User can move a Workplace to another Device without merging independently created books.
 
@@ -89,6 +116,8 @@ Every implementation PR needs a unit check, a live scenario against local Supaba
 ## PR 5. Sync incremental edits and detect conflicts
 
 **Depends on:** PR 4.
+
+**Status:** Local retry and acknowledgment helpers exist. No server action/pull API, sync worker, or Realtime listener was found.
 
 **Files:** sync worker, repository adapters, connectivity/app lifecycle hooks, Supabase RPC or Edge Function code, and sync status UI under the existing feature boundaries.
 
@@ -105,6 +134,8 @@ Every implementation PR needs a unit check, a live scenario against local Supaba
 
 **Depends on:** PR 5.
 
+**Status:** The local outbox can mark an action conflicted, but it does not store a complete conflict proposal or implement resolution.
+
 **Files:** conflict domain service and persistence under `src/services/sync/`, local conflict models, and server conflict migrations or RPCs.
 
 **Change:** Model conflict lifecycle and resolution against an explicit accepted revision. Keep append-only audit events out of user conflicts. Keep multi-record accounting actions together. Hold only actions that depend on unresolved changes. Preserve a stale proposal for every synced entity type.
@@ -119,6 +150,8 @@ Every implementation PR needs a unit check, a live scenario against local Supaba
 ## PR 7. Add conflict review and entity operations
 
 **Depends on:** PR 6.
+
+**Status:** Contract only. The existing duplicate transaction import modal does not resolve cloud sync conflicts.
 
 **Files:** conflict inbox UI, entity conflict adapters, and affected accounting projections under `src/features/` and `src/services/`.
 
@@ -136,6 +169,8 @@ Every implementation PR needs a unit check, a live scenario against local Supaba
 
 **Depends on:** PR 7.
 
+**Status:** Local occurrence identity and settlement actions exist. Cross-Device acceptance and deduplication remain.
+
 **Files:** sync adapters for `PlannedPayment` and `Journal`, occurrence settlement services under `src/services/planned-payment/`, and focused occurrence tests.
 
 **Change:** Deduplicate automatic generation and posting by Workplace, Planned Payment ID, and stable scheduled occurrence ID. Keep cursor advancement tied to accepted generation. An incoming generated copy cannot demote posted or skipped state. Converge agreeing postings once and route differing financial entries to the conflict flow. Keep distinct plans and installments separate.
@@ -151,9 +186,11 @@ Every implementation PR needs a unit check, a live scenario against local Supaba
 
 **Depends on:** PR 4. Can proceed alongside PRs 5 to 8.
 
+**Status:** The reset service and Supabase sign-out exist separately. The cloud sign-out flow does not invoke the full reset or show the required pending-work confirmation. The privacy policy still contradicts Phase 1 plaintext sync.
+
 **Files:** `PRIVACY.MD`, privacy notice copy, Workplace sync controls, sign-out confirmation, local reset integration at `src/services/integrity/integrityMaintenance.ts`, and targeted policy acceptance code.
 
-**Change:** Update the privacy policy to state that Phase 1 cloud books are readable by the service and are not encrypted client-side. Disclose the data and link the policy before first upload. Add per-Device **Automatic** and **Off**, last-sync status, and retry. Make explicit sign-out run the full local Factory Reset after warning about local-only Workplaces, pending edits, conflicts, and failed uploads. Offer export and sync-before-sign-out, then require confirmation. Keep accepted cloud books available after a later sign-in. Add the confirmed **Remove from this Device** and **Delete from cloud and this Device** choices. Retain cloud-deleted Workplaces for 30 days before cascade deletion.
+**Change:** Update the privacy policy to state that Phase 1 cloud books are readable by the service and are not encrypted client-side. Name synced Person contact email addresses in the first-upload disclosure and policy. Keep Gmail messages and raw email content excluded. Add per-Device **Automatic** and **Off**, last-sync status, and retry. Make explicit sign-out run the full local Factory Reset after warning about local-only Workplaces, pending edits, conflicts, and failed uploads. Offer export and sync-before-sign-out, then require confirmation. Keep accepted cloud books available after a later sign-in. Add the confirmed **Remove from this Device** and **Delete from cloud and this Device** choices. Retain cloud-deleted Workplaces for 30 days before cascade deletion.
 
 **Result:** The User controls whether a Workplace syncs and understands that sign-out deletes all local app data on this Device.
 
@@ -166,6 +203,8 @@ Every implementation PR needs a unit check, a live scenario against local Supaba
 ## PR 10. Keep old builds safe and stage release
 
 **Depends on:** PRs 5 to 9.
+
+**Status:** Version markers and an EAS staging profile exist. Compatibility behavior, deployment automation, and rollout evidence remain.
 
 **Files:** `supabase/migrations/`, sync protocol compatibility code, CI migration workflow, EAS environment configuration, rollout controls, and release documentation.
 
