@@ -336,6 +336,11 @@ export async function runAccountingWriteSession<T>(
           );
         }
       }
+      const { inputsByWorkplace: personInputs, claimedAccountIds: personClaimedAccountIds } =
+        buildPersonOutboxInputsByWorkplaceSync({
+          intents: state.personSyncIntents,
+          operations,
+        });
       const {
         inputsByWorkplace: accountInputs,
         claimedJournalIds: accountClaimedJournalIds,
@@ -347,6 +352,7 @@ export async function runAccountingWriteSession<T>(
         operations,
         preloadedByWorkplace: preloadedAccountsByWorkplace,
         outboxContextByWorkplace: outboxContext,
+        claimedAccountIds: personClaimedAccountIds,
       });
       const accountMatcherInputs = buildAccountMatcherOutboxInputsByWorkplaceSync({
         intents: state.accountMatcherSyncIntents,
@@ -358,10 +364,6 @@ export async function runAccountingWriteSession<T>(
         operations,
         preloadedByWorkplace: preloadedBudgetsByWorkplace,
         claimedBudgetIds: accountClaimedBudgetIds,
-      });
-      const personInputs = buildPersonOutboxInputsByWorkplaceSync({
-        intents: state.personSyncIntents,
-        operations,
       });
       const claimedPlannedPaymentIds = new Set<PlannedPaymentId>(accountClaimedPlannedPaymentIds);
       for (const intent of state.journalSyncIntents) {

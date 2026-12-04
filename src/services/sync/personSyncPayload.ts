@@ -1,3 +1,4 @@
+import type { SyncAccountPayload } from '@/src/services/sync/accountSyncPayload';
 import type { IconName } from '@/src/types/domainIcons';
 import type { AccountId, PersonAccountId, PersonId, WorkplaceId } from '@/src/types/ids';
 
@@ -31,6 +32,12 @@ export interface SyncPersonAccountPayload {
 
 export interface SyncPersonUpsertPayload {
   person: SyncPersonPayload;
+}
+
+export interface SyncPersonCreateLinkedPayload {
+  person: SyncPersonPayload;
+  personAccount: SyncPersonAccountPayload;
+  account?: SyncAccountPayload;
 }
 
 export interface SyncPersonAccountLinkPayload {

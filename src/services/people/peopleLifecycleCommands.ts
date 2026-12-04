@@ -208,7 +208,7 @@ export async function ensurePersonAccountInSession(
       orderNum: 0,
       icon: Icon.User,
     },
-    { appendWithinSiblingList: true },
+    { appendWithinSiblingList: true, audit: {} },
   );
   await personWriteRepository.linkAccountInSession(session, workplaceId, personId, account.id, {
     skipPersonLookup: Boolean(options?.personName),

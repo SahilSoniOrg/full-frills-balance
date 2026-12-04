@@ -233,7 +233,18 @@ export class PersonWriteRepository {
       r.createdAt = new Date();
       r.updatedAt = new Date();
     });
-    stagePersonAccountCreation(s, x, [x]);
+    stagePersonAccountCreation(s, x, [
+      x,
+      auditRepository.prepareLog(
+        {
+          entityType: 'person',
+          entityId: p,
+          action: AuditAction.UPDATE,
+          changes: { linkedAccountId: a },
+        },
+        w,
+      ),
+    ]);
     stagePersonSyncIntent(s, {
       kind: 'person_account.link',
       workplaceId: w,

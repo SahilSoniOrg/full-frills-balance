@@ -45,6 +45,7 @@ export const SYNC_ACTION_KINDS = [
   'journal.recover',
   'journal.status_update',
   'person.upsert',
+  'person.create_linked',
   'person_account.link',
   'person_account.unlink',
   'inbox_record.upsert',

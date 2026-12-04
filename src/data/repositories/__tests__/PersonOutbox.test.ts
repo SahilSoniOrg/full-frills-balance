@@ -13,8 +13,8 @@ import {
 } from '@/src/services/people';
 import { formatSyncAggregateKey } from '@/src/services/sync/outboxContracts';
 import type {
-  SyncPersonAccountLinkPayload,
   SyncPersonAccountUnlinkPayload,
+  SyncPersonCreateLinkedPayload,
   SyncPersonUpsertPayload,
 } from '@/src/services/sync/personSyncPayload';
 import { resetDatabase } from '@/src/testing/resetDatabase';
@@ -95,7 +95,7 @@ describe('Person and PersonAccount sync outbox', () => {
     expect(actions[3].prerequisiteActionIds).toContain(actions[2].actionId);
   });
 
-  it('orders person.upsert before person_account.link with prerequisites when creating with initialAccountId', async () => {
+  it('enqueues person.create_linked with the existing account as a dependency when creating with initialAccountId', async () => {
     const account = await accountWriteRepository.create({
       workplaceId: wp,
       name: 'Ada Receivable',
@@ -106,50 +106,62 @@ describe('Person and PersonAccount sync outbox', () => {
     const person = await createPerson(wp, { name: 'Ada', initialAccountId: account.id });
 
     const actions = await syncOutboxRepository.listActions(wp);
-    expect(actions.map(a => a.kind)).toEqual([
-      'account.upsert',
-      'person.upsert',
-      'person_account.link',
-    ]);
+    expect(actions.map(a => a.kind)).toEqual(['account.upsert', 'person.create_linked']);
 
-    const [accountAction, personAction, linkAction] = actions;
-    expect(linkAction.dependencies).toEqual([
+    const [accountAction, createLinked] = actions;
+    expect(createLinked.primaryAggregateKey).toBe(formatSyncAggregateKey('person', person.id));
+    expect(createLinked.aggregateKeys).toEqual([
       formatSyncAggregateKey('person', person.id),
-      formatSyncAggregateKey('account', account.id),
+      expect.stringMatching(/^person_account:/),
     ]);
-    expect(linkAction.prerequisiteActionIds).toEqual(
-      expect.arrayContaining([accountAction.actionId, personAction.actionId]),
+    expect(createLinked.dependencies).toEqual([formatSyncAggregateKey('account', account.id)]);
+    expect(createLinked.prerequisiteActionIds).toEqual(
+      expect.arrayContaining([accountAction.actionId]),
     );
-    const linkPayload = linkAction.payload as SyncPersonAccountLinkPayload;
-    expect(linkPayload.personAccount).toMatchObject({
+    const payload = createLinked.payload as SyncPersonCreateLinkedPayload;
+    expect(payload.person.id).toBe(person.id);
+    expect(payload.personAccount).toMatchObject({
       workplaceId: wp,
       personId: person.id,
       accountId: account.id,
       deletedAt: null,
     });
-    expect(linkAction.auditEvents).toEqual([]);
+    expect(payload.account).toBeUndefined();
+    expect(createLinked.auditEvents).toHaveLength(2);
+    expect(createLinked.auditEvents.every(event => event.entityType === 'person')).toBe(true);
+    expect(createLinked.auditEvents.some(event => event.changes.includes('linkedAccountId'))).toBe(
+      true,
+    );
   });
 
-  it('orders person.upsert and account.upsert before person_account.link in createPersonWithReceivable', async () => {
+  it('enqueues a single person.create_linked with the new account in createPersonWithReceivable', async () => {
     const { person, account } = await createPersonWithReceivable(wp, {
       name: 'Grace',
       currencyCode: 'USD',
     });
 
     const actions = await syncOutboxRepository.listActions(wp);
-    expect(actions).toHaveLength(3);
-    const linkIndex = actions.findIndex(a => a.kind === 'person_account.link');
-    const personAction = actions.find(a => a.kind === 'person.upsert')!;
-    const accountAction = actions.find(a => a.kind === 'account.upsert')!;
-    const linkAction = actions[linkIndex];
-
-    expect(linkIndex).toBe(2);
-    expect(linkAction.dependencies).toEqual([
+    expect(actions.map(a => a.kind)).toEqual(['person.create_linked']);
+    const createLinked = actions[0];
+    expect(createLinked.aggregateKeys).toEqual([
       formatSyncAggregateKey('person', person.id),
+      expect.stringMatching(/^person_account:/),
       formatSyncAggregateKey('account', account.id),
     ]);
-    expect(linkAction.prerequisiteActionIds).toEqual(
-      expect.arrayContaining([personAction.actionId, accountAction.actionId]),
+    expect(createLinked.dependencies).toEqual([]);
+    const payload = createLinked.payload as SyncPersonCreateLinkedPayload;
+    expect(payload.person.id).toBe(person.id);
+    expect(payload.personAccount.accountId).toBe(account.id);
+    expect(payload.account).toMatchObject({
+      id: account.id,
+      workplaceId: wp,
+      name: account.name,
+      deletedAt: null,
+    });
+    expect(createLinked.auditEvents.some(event => event.entityType === 'person')).toBe(true);
+    expect(createLinked.auditEvents.some(event => event.entityType === 'account')).toBe(true);
+    expect(createLinked.auditEvents.some(event => event.changes.includes('linkedAccountId'))).toBe(
+      true,
     );
   });
 
@@ -168,6 +180,8 @@ describe('Person and PersonAccount sync outbox', () => {
     expect(actions[2].prerequisiteActionIds).toEqual(
       expect.arrayContaining([actions[0].actionId, actions[1].actionId]),
     );
+    expect(actions[2].auditEvents).toHaveLength(1);
+    expect(actions[2].auditEvents[0].changes).toContain('linkedAccountId');
   });
 
   it('routes unlink audit logs to person_account.unlink and chains subsequent account.delete', async () => {
@@ -192,8 +206,12 @@ describe('Person and PersonAccount sync outbox', () => {
       'account.delete',
     ]);
 
-    const unlinkAction = actions[3];
-    const deleteAction = actions[4];
+    const linkAction = actions.find(action => action.kind === 'person_account.link')!;
+    expect(linkAction.auditEvents).toHaveLength(1);
+    expect(linkAction.auditEvents[0].changes).toContain('linkedAccountId');
+
+    const unlinkAction = actions.find(action => action.kind === 'person_account.unlink')!;
+    const deleteAction = actions.find(action => action.kind === 'account.delete')!;
     expect(unlinkAction.primaryAggregateKey).toBe(
       formatSyncAggregateKey('person_account', link.id),
     );
@@ -229,8 +247,12 @@ describe('Person and PersonAccount sync outbox', () => {
     });
 
     const actions = await syncOutboxRepository.listActions(wp);
-    const updateAction = actions[3];
-    const unlinkAction = actions[4];
+    const updateAction = actions.find(
+      action =>
+        action.kind === 'person.upsert' &&
+        (action.payload as SyncPersonUpsertPayload).person.name === 'Katherine Johnson',
+    )!;
+    const unlinkAction = actions.find(action => action.kind === 'person_account.unlink')!;
 
     expect(updateAction.kind).toBe('person.upsert');
     expect(unlinkAction.kind).toBe('person_account.unlink');

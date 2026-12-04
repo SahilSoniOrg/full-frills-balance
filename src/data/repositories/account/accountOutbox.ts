@@ -292,6 +292,7 @@ function collectClaimedAccountIds(intents: readonly AccountSyncIntent[]): Set<Ac
 function normalizeIntents(
   rawIntents: readonly AccountSyncIntent[],
   bucket: WorkplaceStagedAccountModels,
+  claimedAccountIds: ReadonlySet<AccountId> = new Set(),
 ): AccountSyncIntent[] {
   const absorbedOpeningAccounts = new Set<AccountId>();
   const upsertsByAccount = new Map<
@@ -308,6 +309,7 @@ function normalizeIntents(
   const resolved: AccountSyncIntent[] = [];
   for (const intent of rawIntents) {
     if (intent.kind === 'account.upsert') {
+      if (claimedAccountIds.has(intent.accountId)) continue;
       if (absorbedOpeningAccounts.has(intent.accountId)) continue;
       if (!hasStagedChangeForAccount(bucket, intent.accountId)) continue;
       const existing = upsertsByAccount.get(intent.accountId);
@@ -338,6 +340,7 @@ function normalizeIntents(
   }
 
   const claimed = collectClaimedAccountIds(resolved);
+  for (const accountId of claimedAccountIds) claimed.add(accountId);
   const implicitAccountIds = new Set<AccountId>([
     ...bucket.accountsById.keys(),
     ...bucket.activeMetadataByAccountId.keys(),
@@ -1200,6 +1203,7 @@ export function buildAccountOutboxInputsByWorkplaceSync(params: {
   operations: readonly Model[];
   preloadedByWorkplace?: ReadonlyMap<WorkplaceId, AccountOutboxPreloadWorkplace>;
   outboxContextByWorkplace?: ReadonlyMap<WorkplaceId, SyncOutboxWorkplaceContext>;
+  claimedAccountIds?: ReadonlySet<AccountId>;
   clientEditedAt?: number;
 }): {
   inputsByWorkplace: Map<WorkplaceId, EnqueueSyncOutboxActionInput[]>;
@@ -1208,8 +1212,14 @@ export function buildAccountOutboxInputsByWorkplaceSync(params: {
   claimedBudgetIds: Set<BudgetId>;
   claimedAccountMatcherIds: Set<string>;
 } {
-  const { intents, operations, preloadedByWorkplace, outboxContextByWorkplace, clientEditedAt } =
-    params;
+  const {
+    intents,
+    operations,
+    preloadedByWorkplace,
+    outboxContextByWorkplace,
+    claimedAccountIds = new Set(),
+    clientEditedAt,
+  } = params;
   const modelsByWorkplace = collectModelsByWorkplace(operations);
 
   const intentsByWorkplace = new Map<WorkplaceId, AccountSyncIntent[]>();
@@ -1240,7 +1250,7 @@ export function buildAccountOutboxInputsByWorkplaceSync(params: {
 
   for (const [workplaceId, rawIntents] of intentsByWorkplace) {
     const bucket = modelsByWorkplace.get(workplaceId) ?? emptyWorkplaceModels();
-    const resolvedIntents = normalizeIntents(rawIntents, bucket);
+    const resolvedIntents = normalizeIntents(rawIntents, bucket, claimedAccountIds);
     if (resolvedIntents.length === 0) continue;
 
     const preloaded = preloadedByWorkplace?.get(workplaceId);
