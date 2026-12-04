@@ -3,10 +3,11 @@ import Account from '@/src/data/models/Account';
 import AccountMetadata from '@/src/data/models/AccountMetadata';
 import Journal from '@/src/data/models/Journal';
 import type PersonAccount from '@/src/data/models/PersonAccount';
+import PlannedPayment from '@/src/data/models/PlannedPayment';
 import OpenItem from '@/src/data/models/OpenItem';
 import SettlementAllocation from '@/src/data/models/SettlementAllocation';
 import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
-import { AccountId, JournalId, WorkplaceId } from '@/src/types/ids';
+import { AccountId, JournalId, PlannedPaymentId, WorkplaceId } from '@/src/types/ids';
 import type { Model } from '@nozbe/watermelondb';
 import {
   balanceRebuildIntentRepository,
@@ -28,6 +29,10 @@ import {
   preloadAccountOutboxData,
   type AccountSyncIntent,
 } from '@/src/data/repositories/account/accountOutbox';
+import {
+  buildPlannedPaymentOutboxInputsByWorkplaceSync,
+  type PlannedPaymentSyncIntent,
+} from '@/src/data/repositories/plannedPaymentOutbox';
 import { prepareOutboxBatchesByWorkplaceSync } from '@/src/data/repositories/syncOutboxBatch';
 import {
   syncOutboxRepository,
@@ -55,6 +60,7 @@ interface SessionState {
   captureMetadata: Map<JournalId, CaptureMetadataMutation>;
   rebuildIntents: Map<string, BalanceRebuildRequest>;
   accountSyncIntents: AccountSyncIntent[];
+  plannedPaymentSyncIntents: PlannedPaymentSyncIntent[];
   journalSyncIntents: JournalSyncIntent[];
   closed: boolean;
 }
@@ -107,6 +113,9 @@ function collectPreloadTargets(
   for (const intent of state.accountSyncIntents) {
     workplaceIds.add(intent.workplaceId);
   }
+  for (const intent of state.plannedPaymentSyncIntents) {
+    workplaceIds.add(intent.workplaceId);
+  }
   for (const intent of state.journalSyncIntents) {
     workplaceIds.add(intent.workplaceId);
     switch (intent.kind) {
@@ -151,7 +160,11 @@ function collectPreloadTargets(
     }
   }
   for (const model of eagerOperations) {
-    if (model instanceof Account || model instanceof AccountMetadata) {
+    if (
+      model instanceof Account ||
+      model instanceof AccountMetadata ||
+      model instanceof PlannedPayment
+    ) {
       workplaceIds.add(model.workplaceId);
     } else if (model instanceof Journal) {
       addJournalId(model.workplaceId, model.id);
@@ -207,6 +220,7 @@ export async function runAccountingWriteSession<T>(
       captureMetadata: new Map(),
       rebuildIntents: new Map(),
       accountSyncIntents: [],
+      plannedPaymentSyncIntents: [],
       journalSyncIntents: [],
       closed: false,
     };
@@ -255,13 +269,34 @@ export async function runAccountingWriteSession<T>(
           );
         }
       }
-      const { inputsByWorkplace: accountInputs, claimedJournalIds } =
-        buildAccountOutboxInputsByWorkplaceSync({
-          intents: state.accountSyncIntents,
-          operations,
-          preloadedByWorkplace: preloadedAccountsByWorkplace,
-          outboxContextByWorkplace: outboxContext,
-        });
+      const {
+        inputsByWorkplace: accountInputs,
+        claimedJournalIds: accountClaimedJournalIds,
+        claimedPlannedPaymentIds: accountClaimedPlannedPaymentIds,
+      } = buildAccountOutboxInputsByWorkplaceSync({
+        intents: state.accountSyncIntents,
+        operations,
+        preloadedByWorkplace: preloadedAccountsByWorkplace,
+        outboxContextByWorkplace: outboxContext,
+      });
+      const claimedPlannedPaymentIds = new Set<PlannedPaymentId>(accountClaimedPlannedPaymentIds);
+      for (const intent of state.journalSyncIntents) {
+        if (intent.kind === 'planned_payment.occurrence_settle') {
+          claimedPlannedPaymentIds.add(intent.plannedPaymentId);
+        }
+      }
+      const {
+        inputsByWorkplace: plannedPaymentInputs,
+        claimedJournalIds: plannedPaymentClaimedJournalIds,
+      } = buildPlannedPaymentOutboxInputsByWorkplaceSync({
+        intents: state.plannedPaymentSyncIntents,
+        operations,
+        claimedPlannedPaymentIds,
+      });
+      const claimedJournalIds = new Set<JournalId>([
+        ...accountClaimedJournalIds,
+        ...plannedPaymentClaimedJournalIds,
+      ]);
       const journalInputs = buildJournalOutboxInputsByWorkplaceSync({
         intents: state.journalSyncIntents,
         operations,
@@ -272,6 +307,9 @@ export async function runAccountingWriteSession<T>(
       const combinedInputs = new Map<WorkplaceId, EnqueueSyncOutboxActionInput[]>();
       for (const [workplaceId, inputs] of accountInputs) {
         combinedInputs.set(workplaceId, [...inputs]);
+      }
+      for (const [workplaceId, inputs] of plannedPaymentInputs) {
+        combinedInputs.set(workplaceId, [...(combinedInputs.get(workplaceId) ?? []), ...inputs]);
       }
       for (const [workplaceId, inputs] of journalInputs) {
         combinedInputs.set(workplaceId, [...(combinedInputs.get(workplaceId) ?? []), ...inputs]);
@@ -488,6 +526,14 @@ export function stageAccountSyncIntent(
   intent: AccountSyncIntent,
 ): void {
   getOpenState(session).accountSyncIntents.push(intent);
+}
+
+/** @internal Stages a durable planned payment sync outbox intent for flush with this session's batch. */
+export function stagePlannedPaymentSyncIntent(
+  session: AccountingWriteSession,
+  intent: PlannedPaymentSyncIntent,
+): void {
+  getOpenState(session).plannedPaymentSyncIntents.push(intent);
 }
 
 /** @internal Stages a durable journal sync outbox intent for flush with this session's batch. */

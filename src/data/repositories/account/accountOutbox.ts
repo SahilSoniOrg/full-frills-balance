@@ -458,7 +458,8 @@ function payloadReferencesAnyAccount(
   if (
     transactionsReferenceAnyAccount(payload.transactions, targetAccountIds) ||
     transactionsReferenceAnyAccount(payload.retargetedTransactions, targetAccountIds) ||
-    transactionsReferenceAnyAccount(payload.openingTransactions, targetAccountIds)
+    transactionsReferenceAnyAccount(payload.openingTransactions, targetAccountIds) ||
+    transactionsReferenceAnyAccount(payload.deletedTransactions, targetAccountIds)
   ) {
     return true;
   }
@@ -1203,6 +1204,7 @@ export function buildAccountOutboxInputsByWorkplaceSync(params: {
 }): {
   inputsByWorkplace: Map<WorkplaceId, EnqueueSyncOutboxActionInput[]>;
   claimedJournalIds: Set<JournalId>;
+  claimedPlannedPaymentIds: Set<PlannedPaymentId>;
 } {
   const { intents, operations, preloadedByWorkplace, outboxContextByWorkplace, clientEditedAt } =
     params;
@@ -1218,12 +1220,17 @@ export function buildAccountOutboxInputsByWorkplaceSync(params: {
     }
   }
   if (intentsByWorkplace.size === 0) {
-    return { inputsByWorkplace: new Map(), claimedJournalIds: new Set() };
+    return {
+      inputsByWorkplace: new Map(),
+      claimedJournalIds: new Set(),
+      claimedPlannedPaymentIds: new Set(),
+    };
   }
 
   const now = clientEditedAt ?? Date.now();
   const inputsByWorkplace = new Map<WorkplaceId, EnqueueSyncOutboxActionInput[]>();
   const claimedJournalIds = new Set<JournalId>();
+  const claimedPlannedPaymentIds = new Set<PlannedPaymentId>();
 
   for (const [workplaceId, rawIntents] of intentsByWorkplace) {
     const bucket = modelsByWorkplace.get(workplaceId) ?? emptyWorkplaceModels();
@@ -1250,6 +1257,9 @@ export function buildAccountOutboxInputsByWorkplaceSync(params: {
         for (const journalId of bucket.affectedJournalIds) {
           claimedJournalIds.add(journalId);
         }
+        for (const payment of bucket.plannedPayments) {
+          claimedPlannedPaymentIds.add(payment.id);
+        }
       }
       const built = buildActionForIntent({
         intent,
@@ -1269,7 +1279,7 @@ export function buildAccountOutboxInputsByWorkplaceSync(params: {
     }
   }
 
-  return { inputsByWorkplace, claimedJournalIds };
+  return { inputsByWorkplace, claimedJournalIds, claimedPlannedPaymentIds };
 }
 
 export function prepareAccountOutboxOperationsSync(params: {

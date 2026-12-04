@@ -4,8 +4,11 @@ import PlannedPayment from '@/src/data/models/PlannedPayment';
 import { auditRepository } from '@/src/data/repositories/AuditRepository';
 import {
   stageModelWrite,
+  stagePlannedPaymentSyncIntent,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
+import { preparePlannedPaymentOutboxOperationsSync } from '@/src/data/repositories/plannedPaymentOutbox';
+import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import { observeQueryWithModelChanges } from '@/src/data/repositories/observeQueryWithModelChanges';
 import { AuditAction, PlannedPaymentInterval, PlannedPaymentStatus } from '@/src/types/enums';
 import type { AuditEventType } from '@/src/types/auditEvents';
@@ -167,13 +170,17 @@ export class PlannedPaymentRepository {
   ): Promise<PlannedPayment> {
     const result = await this.db.write(async () => {
       await validateReferences?.();
+      const outboxContextByWorkplace = await syncOutboxRepository.preloadEnqueueContext([
+        workplaceId,
+      ]);
+      const now = new Date();
       const created = this.plannedPayments.prepareCreate(pp => {
         Object.assign(pp, data);
-        pp.createdAt = new Date();
-        pp.updatedAt = new Date();
+        pp.createdAt = now;
+        pp.updatedAt = now;
         pp.workplaceId = workplaceId;
       });
-      await this.db.batch(
+      const operations: Model[] = [
         created,
         auditRepository.prepareLog(
           {
@@ -186,7 +193,20 @@ export class PlannedPaymentRepository {
           },
           workplaceId,
         ),
-      );
+      ];
+      const outboxOps = preparePlannedPaymentOutboxOperationsSync({
+        intents: [
+          {
+            kind: 'planned_payment.upsert',
+            workplaceId,
+            plannedPaymentId: created.id,
+          },
+        ],
+        operations,
+        outboxContextByWorkplace,
+        clientEditedAt: now.getTime(),
+      });
+      await this.db.batch(...operations, ...outboxOps);
       return created;
     });
     return result;
@@ -223,6 +243,11 @@ export class PlannedPaymentRepository {
         workplaceId,
       ),
     ]);
+    stagePlannedPaymentSyncIntent(session, {
+      kind: 'planned_payment.upsert',
+      workplaceId,
+      plannedPaymentId: id,
+    });
     return created;
   }
 
@@ -236,13 +261,17 @@ export class PlannedPaymentRepository {
       await validateReferences?.();
       const record = await this.find(workplaceId, pp.id);
       if (!record) throw new Error('Planned payment not found');
+      const outboxContextByWorkplace = await syncOutboxRepository.preloadEnqueueContext([
+        workplaceId,
+      ]);
+      const now = new Date();
       const before = plannedPaymentAuditSnapshot(record);
       const after = plannedPaymentAuditSnapshot(record, updates);
       const update = record.prepareUpdate(current => {
         Object.assign(current, updates);
-        current.updatedAt = new Date();
+        current.updatedAt = now;
       });
-      await this.db.batch(
+      const operations: Model[] = [
         update,
         auditRepository.prepareLog(
           {
@@ -255,7 +284,20 @@ export class PlannedPaymentRepository {
           },
           workplaceId,
         ),
-      );
+      ];
+      const outboxOps = preparePlannedPaymentOutboxOperationsSync({
+        intents: [
+          {
+            kind: 'planned_payment.upsert',
+            workplaceId,
+            plannedPaymentId: pp.id,
+          },
+        ],
+        operations,
+        outboxContextByWorkplace,
+        clientEditedAt: now.getTime(),
+      });
+      await this.db.batch(...operations, ...outboxOps);
       return record;
     });
   }
@@ -340,8 +382,11 @@ export class PlannedPaymentRepository {
       }
 
       const restoredState = plannedPaymentAuditSnapshot(record, updates);
+      const outboxContextByWorkplace = await syncOutboxRepository.preloadEnqueueContext([
+        workplaceId,
+      ]);
       const now = new Date();
-      await this.db.batch(
+      const operations: Model[] = [
         record.prepareUpdate(currentRecord => {
           Object.assign(currentRecord, updates);
           currentRecord.updatedAt = now;
@@ -359,7 +404,20 @@ export class PlannedPaymentRepository {
           },
           workplaceId,
         ),
-      );
+      ];
+      const outboxOps = preparePlannedPaymentOutboxOperationsSync({
+        intents: [
+          {
+            kind: 'planned_payment.upsert',
+            workplaceId,
+            plannedPaymentId: id,
+          },
+        ],
+        operations,
+        outboxContextByWorkplace,
+        clientEditedAt: now.getTime(),
+      });
+      await this.db.batch(...operations, ...outboxOps);
     });
   }
 
@@ -407,6 +465,11 @@ export class PlannedPaymentRepository {
         ),
       ];
     });
+    stagePlannedPaymentSyncIntent(session, {
+      kind: 'planned_payment.upsert',
+      workplaceId,
+      plannedPaymentId: record.id,
+    });
     return record;
   }
 
@@ -435,6 +498,11 @@ export class PlannedPaymentRepository {
         workplaceId,
       ),
     ]);
+    stagePlannedPaymentSyncIntent(session, {
+      kind: 'planned_payment.delete',
+      workplaceId,
+      plannedPaymentId: record.id,
+    });
     return record;
   }
 

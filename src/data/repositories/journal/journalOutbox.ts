@@ -345,6 +345,12 @@ function normalizeIntents(
     ) {
       continue;
     }
+    if (intent.kind === 'journal.delete' && claimedJournalIds.size > 0) {
+      const remainingIds = intent.journalIds.filter(id => !claimedJournalIds.has(id));
+      if (remainingIds.length === 0) continue;
+      normalized.push({ ...intent, journalIds: remainingIds });
+      continue;
+    }
     if (intent.kind === 'journal.status_update' && settledSkippedIds.size > 0) {
       const remainingIds = intent.journalIds.filter(id => !settledSkippedIds.has(id));
       if (remainingIds.length === 0) continue;

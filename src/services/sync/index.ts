@@ -6,3 +6,4 @@ export * from './CloudAuthService';
 export * from './outboxContracts';
 export * from './accountSyncPayload';
 export * from './journalSyncPayload';
+export * from './plannedPaymentSyncPayload';
