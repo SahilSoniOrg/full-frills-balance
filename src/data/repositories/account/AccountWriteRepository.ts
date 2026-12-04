@@ -1,7 +1,10 @@
-import type { AccountingWriteSession } from '@/src/data/repositories/AccountingWriteSession';
+import {
+  stageAccountSyncIntent,
+  type AccountingWriteSession,
+} from '@/src/data/repositories/AccountingWriteSession';
 import Account from '@/src/data/models/Account';
 import AccountMetadata from '@/src/data/models/AccountMetadata';
-import { AccountId, WorkplaceId } from '@/src/types/ids';
+import { AccountId, JournalId, WorkplaceId } from '@/src/types/ids';
 import { AccountSubtype, AccountType } from '@/src/types/enums';
 import { Model } from '@nozbe/watermelondb';
 import { stageAccountMergeInSession } from './AccountMergeOperations';
@@ -170,6 +173,23 @@ export class AccountWriteRepository {
       targetAccountId,
       correlationId,
     );
+  }
+
+  /** Bundles an initial opening-balance journal into the owning account's atomic `account.upsert`. */
+  attachOpeningBalanceInSession(
+    session: AccountingWriteSession,
+    workplaceId: WorkplaceId,
+    accountId: AccountId,
+    openingJournalId: JournalId,
+    openingBalancesAccountId?: AccountId,
+  ): void {
+    stageAccountSyncIntent(session, {
+      kind: 'account.upsert',
+      workplaceId,
+      accountId,
+      openingJournalId,
+      ...(openingBalancesAccountId ? { openingBalancesAccountId } : {}),
+    });
   }
 }
 

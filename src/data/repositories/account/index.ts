@@ -11,3 +11,4 @@ export {
   AccountTreeTransactionCoordinator,
 } from './AccountTreeTransactionCoordinator';
 export type { AccountPersistenceInput } from './types';
+export type { AccountSyncIntent } from './accountOutbox';

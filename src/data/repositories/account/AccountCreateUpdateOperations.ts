@@ -3,6 +3,7 @@ import {
   getStagedPersonAccounts,
   runAccountingWriteSession,
   stageAccountCreation,
+  stageAccountSyncIntent,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
 import Account from '@/src/data/models/Account';
@@ -223,6 +224,11 @@ export async function createAccountInSession(
   const prepared = prepareAccountCreateOps(payload, options.audit ? { audit: options.audit } : {});
   const operations = [...prepared.ops];
   stageAccountCreation(session, prepared.account, operations);
+  stageAccountSyncIntent(session, {
+    kind: 'account.upsert',
+    workplaceId: data.workplaceId,
+    accountId: prepared.account.id,
+  });
   return prepared.account;
 }
 
@@ -440,6 +446,13 @@ export async function updateAccount(
         ...(options.extraOps?.(currentAccount, currentMetadata) ?? []),
       ],
       result: { account: currentAccount, commitFacts: plan.commitFacts },
+      syncIntents: [
+        {
+          kind: 'account.upsert',
+          workplaceId: plan.workplaceId,
+          accountId: currentAccount.id,
+        },
+      ],
     };
   });
 }
