@@ -9,9 +9,9 @@ This status reflects repository evidence reviewed on 2026-12-04. Code present in
 | PR | Status | Implemented evidence | Still needed |
 | --- | --- | --- | --- |
 | 1. Freeze the sync contract | **Mostly done** | `contract.md`, contract types, allowlisted serializers, and a runtime validator exist. Fixed `account_matchers.definitionJson` structured validation; 16 validator tests pass. | Live local/staging round-trip and performance checks remain unverified. |
-| 2. Supabase identity and access | **Partial** | Local Supabase config and identity/access migration exist. The app can authenticate, enroll a Device, list Workplaces, and authorize Workplace access. A local verification script and security tests exist. | Run `scripts/sync/verify-local.mjs` against a running local Supabase Docker instance and deploy the migration to staging. Record hosted cross-User denial and latency evidence. |
+| 2. Supabase identity and access | **Partial** | Local Supabase config and identity/access migration exist. The app can authenticate, enroll a Device, list Workplaces, and authorize Workplace access. The local RPC verification passed after applying the migration with Supabase CLI 3.5.0. | Deploy the migration to staging. Record hosted cross-User denial and latency evidence. |
 | 3. Local outbox and checkpoints | **Partial** | Sync state/outbox/revision tables and atomic staging cover current incremental action writers. Focused outbox and `WorkplaceSettingsRepository` unit tests pass. | Verify restart, retry, and migration behavior live, and persist conflict proposals in PR 6. File restore does not replay outbox actions; PR 4 handles restored Workplaces as new publishes. |
-| 4. Publish and download | **Implemented locally (staging & live Supabase unverified)** | Additive migration `20261204000000_workplace_snapshots.sql` (cloud book tables, RLS, staged publish RPCs, consistent download RPC), `WorkplaceSnapshotRepository`, `WorkplaceSnapshotSyncService`, `workplaceSnapshotIntegrity`, `pendingPublishStore`, and gated Cloud Account publish/download UI with plaintext disclosure & privacy policy link. 55 focused PR 1–4 unit tests, `tsc --noEmit`, and ESLint pass. | Run `scripts/sync/verify-local.mjs` against local Supabase (Docker daemon unavailable in sandbox), deploy migrations to hosted staging, run live publish/download & performance baseline checks, and lift the real-user upload gate after PR 9 updates `PRIVACY.MD`. |
+| 4. Publish and download | **Local live checks passed; staging and performance pending** | Additive migration `20261204000000_workplace_snapshots.sql` (cloud book tables, RLS, staged publish RPCs, consistent download RPC), `WorkplaceSnapshotRepository`, `WorkplaceSnapshotSyncService`, `workplaceSnapshotIntegrity`, `pendingPublishStore`, and gated Cloud Account publish/download UI with plaintext disclosure and privacy policy link. Local config validation and `scripts/sync/verify-local.mjs` pass with Supabase CLI 3.5.0. Focused tests, `tsc --noEmit`, and ESLint pass. | Deploy migrations to hosted staging, run hosted publish/download checks and performance baselines, and lift the real-user upload gate after PR 9 updates `PRIVACY.MD`. |
 | 5. Incremental sync and conflict detection | **Partial** | The local outbox has retry, acknowledgment, and conflict status helpers. | Implement server action/pull APIs, the client sync worker, durable checkpoints, reconnect/realtime catch-up, and conflict creation. |
 | 6. Conflict storage and resolution engine | **Partial** | Actions can be marked conflicted. | Store the stale proposal and accepted version, then implement revision-checked resolution and dependency handling. |
 | 7. Conflict review and entity operations | **Not started** | The contract describes the choices. Existing duplicate-import UI is unrelated. | Implement conflict review and operations for every synced entity. |
@@ -19,7 +19,7 @@ This status reflects repository evidence reviewed on 2026-12-04. Code present in
 | 9. Pause, sign-out, disclosure, and privacy | **Partial** | Factory Reset exists; Supabase sign-out exists. | Connect sign-out to the required warning and full reset, add pause/disclosure UI, and update the privacy policy. |
 | 10. Compatibility and staged rollout | **Partial** | Local schema and contract versions and an EAS staging profile exist. | Add compatibility coverage for sync requests, migration deployment automation, rollout controls, and old-client staging evidence. |
 
-The app can sign in, list owned cloud Workplaces, download an owned cloud Workplace with local balance rebuild, and stage-publish a local Workplace (gated for real users until PR 9 updates `PRIVACY.MD`). Incremental multi-Device sync (PR 5+) is not yet implemented.
+The app can sign in, list owned cloud Workplaces, download an owned cloud Workplace with local balance rebuild, and stage-publish a local Workplace. Local RPC verification for identity, access, publish, and download passes with Supabase CLI 3.5.0. Real-user upload remains gated until PR 9 updates `PRIVACY.MD`. Incremental multi-Device sync (PR 5+) is not yet implemented.
 
 ## Dependency graph
 
@@ -66,7 +66,7 @@ Every implementation PR needs a unit check, a live scenario against local Supaba
 
 **Depends on:** PR 1.
 
-**Status:** Local configuration, identity/access SQL, and client sign-in, Device enrollment, Workplace listing, and Workplace access authorization exist. A local verification script and security tests cover enrollment and access boundaries. Cloud book APIs and recorded local/hosted security checks remain.
+**Status:** Local configuration, identity/access SQL, and client sign-in, Device enrollment, Workplace listing, and Workplace access authorization exist. `scripts/sync/verify-local.mjs` passed locally with Supabase CLI 3.5.0, including cross-User and revoked-Device checks. Hosted migration deployment and staging evidence remain.
 
 **Files:** `supabase/config.toml`, `supabase/migrations/`, `supabase/seed.sql`, Supabase client/auth modules under `src/services/sync/` or the existing auth boundary, app build configuration, and targeted auth UI files.
 
@@ -100,7 +100,7 @@ Every implementation PR needs a unit check, a live scenario against local Supaba
 
 **Depends on:** PRs 2 and 3.
 
-**Status:** Implemented locally on `feat/sync-publish-download-workplace`. Real-user upload remains gated behind `AppConfig.features.cloudWorkplaceUploadEnabled` (default `false`) until PR 9 updates `PRIVACY.MD`. Live local Supabase (`scripts/sync/verify-local.mjs`) and hosted staging deployment/verification remain unverified.
+**Status:** Implemented on `feat/sync-publish-download-workplace`. Local config validation, migration reset, and `scripts/sync/verify-local.mjs` passed with Supabase CLI 3.5.0. Hosted staging and performance checks remain unverified. Real-user upload remains gated behind `AppConfig.features.cloudWorkplaceUploadEnabled` (default `false`) until PR 9 updates `PRIVACY.MD`.
 
 **Files:** `supabase/migrations/20261204000000_workplace_snapshots.sql`, `scripts/sync/verify-local.mjs`, `src/services/sync/WorkplaceSnapshotSyncService.ts`, `src/services/sync/workplaceSnapshotIntegrity.ts`, `src/services/sync/pendingPublishStore.ts`, `src/services/sync/contracts.ts`, `src/services/sync/contractValidator.ts`, `src/data/repositories/WorkplaceSnapshotRepository.ts`, `src/features/settings/components/CloudAccountView.tsx`, `src/features/settings/hooks/useCloudAccountViewModel.ts`, `src/constants/copy/domains/cloudAccountStrings.ts`, `src/constants/app-config.ts`, `src/services/sync/__tests__/WorkplaceSnapshotSyncService.test.ts`, and `src/features/settings/components/__tests__/CloudAccountView.test.tsx`.
 
@@ -110,7 +110,8 @@ Every implementation PR needs a unit check, a live scenario against local Supaba
 
 **Verify:**
 - [x] Unit: `WorkplaceSnapshotSyncService.test.ts`, `contractValidator.test.ts`, and `CloudAccountView.test.tsx` verify publish/download round-trip, lost-response retry, incomplete upload invisibility, duplicate publish rejection, malformed/excluded payload rejection, wrong-User/wrong-Device/contract-version denial, disclosure/policy gate, and post-snapshot outbox preservation (55/55 focused tests passing, `tsc --noEmit` passing, ESLint passing).
-- [ ] Live: run `node scripts/sync/verify-local.mjs` against local Supabase (blocked in sandbox because Docker daemon is unreachable) and exercise staged publish/download against hosted staging.
+- [x] Local live: `supabase db reset` applied the identity and workplace snapshot migrations. `node scripts/sync/verify-local.mjs` passed identity, authorization, staged-publish visibility, idempotency, duplicate rejection, and snapshot download checks with Supabase CLI 3.5.0.
+- [ ] Hosted live: deploy the migrations to staging and exercise cross-Device publish/download.
 - [ ] Performance: measure publish and download duration for a representative large Workplace against the approved snapshot baseline in local/staging.
 
 ## PR 5. Sync incremental edits and detect conflicts
