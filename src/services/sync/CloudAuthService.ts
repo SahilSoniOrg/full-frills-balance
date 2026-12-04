@@ -11,6 +11,7 @@ import {
 } from './deviceEnrollmentStore';
 import { getSupabaseClient } from './supabaseClient';
 import {
+  isUnsupportedSyncContractErrorMessage,
   parseCloudIdentityResponse,
   parseDeletionErrorTimestamp,
   parseDeviceEnrollmentResponse,
@@ -28,7 +29,7 @@ import {
 } from './contracts';
 
 function throwSyncError(error: { message: string }): never {
-  if (error.message.includes('CONTRACT_VERSION_UNSUPPORTED'))
+  if (isUnsupportedSyncContractErrorMessage(error.message))
     throw new SyncContractVersionUnsupportedError(error.message);
   if (error.message.includes('WORKPLACE_DELETION_EXPIRED'))
     throw new SyncWorkplaceDeletionExpiredError(

@@ -13,6 +13,7 @@ import { reactiveDataService } from '@/src/services/ReactiveDataService';
 import type { WorkplaceId } from '@/src/types/ids';
 import { CloudAuthService, cloudAuthService } from './CloudAuthService';
 import {
+  isUnsupportedSyncContractErrorMessage,
   parseBeginPublishResponse,
   parseDeletionErrorTimestamp,
   parseDownloadAuditPageResponse,
@@ -57,7 +58,7 @@ import { normalizeSyncedWorkplaceSettings } from './workplaceSettingsSyncPayload
 
 function throwSnapshotRpcError(error: { message: string }): never {
   const msg = error.message;
-  if (msg.includes('CONTRACT_VERSION_UNSUPPORTED')) {
+  if (isUnsupportedSyncContractErrorMessage(msg)) {
     throw new SyncContractVersionUnsupportedError(msg);
   }
   if (msg.includes('WORKPLACE_DELETION_EXPIRED')) {

@@ -9,6 +9,7 @@ import { Q } from '@nozbe/watermelondb';
 import { CloudAuthService, cloudAuthService } from './CloudAuthService';
 import {
   CLOUD_WORKPLACE_DELETION_RETENTION_MS,
+  isUnsupportedSyncContractErrorMessage,
   parseDeletionErrorTimestamp,
   parsePendingDeletionWorkplacesResponse,
   parseRequestWorkplaceDeletionResponse,
@@ -60,7 +61,7 @@ export interface CloudDeletionServiceOptions {
 
 function classifyLifecycleRpcError(error: { message: string }): Error {
   const msg = error.message;
-  if (msg.includes('CONTRACT_VERSION_UNSUPPORTED')) {
+  if (isUnsupportedSyncContractErrorMessage(msg)) {
     return new SyncContractVersionUnsupportedError(msg);
   }
   if (msg.includes('WORKPLACE_DELETION_EXPIRED')) {

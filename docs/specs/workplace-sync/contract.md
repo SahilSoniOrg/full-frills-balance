@@ -15,9 +15,19 @@ It implements the settled product decisions in [the Workplace sync spec](spec.md
 ## 1. Contract invariants and compatibility
 
 1. **Explicit allowlist.** Only entities and fields explicitly listed as **Synced** in §2 may leave the Device or be accepted by the server. Unknown entities, unknown fields, excluded local fields, Gmail/email message data, or raw SMS content MUST be rejected by schema validation on both publish and incremental push. The explicitly allowlisted `Person.email` contact field is not email message data.
-2. **Protocol versioning.** Every request and response carries `contractVersion: "workplace-sync.v1"`. Clients also send `clientLocalSchemaVersion` (integer, currently `42`) and `clientAppVersion` for diagnostics and minimum-version enforcement.
-   - When the server no longer accepts a client's `contractVersion`, it rejects requests with HTTP `426` / error code `CONTRACT_VERSION_UNSUPPORTED` (including `minSupportedContractVersion` and `currentContractVersion`), without modifying cloud books.
-   - On `CONTRACT_VERSION_UNSUPPORTED`, the client pauses sync for that Workplace, shows **Update required to sync**, preserves `lastAcceptedCheckpoint` and all local outbox/conflict rows, and allows continued offline editing.
+2. **Protocol versioning & compatibility matrix.** Every request and response carries `contractVersion: "workplace-sync.v1"`. Clients also send `clientSchemaVersion` (integer, currently `44`, minimum supported `42`) and `clientAppVersion` for diagnostics and minimum-version enforcement. Authoritative server metadata is exposed via `public.get_sync_compatibility_matrix()` and mirrored in `src/services/sync/compatibilityMatrix.ts`.
+   - When the server does not accept a client's `contractVersion` or `clientSchemaVersion`, it rejects requests with `CONTRACT_VERSION_UNSUPPORTED` or `CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=42`, without modifying cloud books.
+   - On either error, the client pauses sync for that Workplace (`syncPausedReason = 'update_required'`), shows **Update required to sync**, preserves `lastAcceptedCheckpoint`, all local outbox/conflict rows, and local books, and allows continued offline editing until upgraded.
+
+### 1.1 Compatibility matrix (`workplace-sync.v1`)
+
+| Server Contract | Client Contract | Client Schema Version | Status | Behavior |
+| --- | --- | --- | --- | --- |
+| `workplace-sync.v1` | `workplace-sync.v1` | `44` (current) | **Supported** | Full Phase 1 sync including 30-day cloud deletion metadata. |
+| `workplace-sync.v1` | `workplace-sync.v1` | `43` (PR 5–9a) | **Supported (additive)** | Full incremental sync, conflicts, and Planned Payment convergence across additive migrations. |
+| `workplace-sync.v1` | `workplace-sync.v1` | `42` (PR 1–4 baseline) | **Supported (oldest)** | Publish/download and baseline v1 RPCs remain compatible across additive migrations. |
+| `workplace-sync.v1` | `workplace-sync.v1` | `<= 41` | **Unsupported** | Server rejects with `CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=42`; client pauses sync (`update_required`) and retains checkpoint, outbox, and local data. |
+| `workplace-sync.v1` | Other (`v0`, `v2+`) | Any | **Unsupported** | Server rejects with `CONTRACT_VERSION_UNSUPPORTED`; client pauses sync (`update_required`) and retains checkpoint, outbox, and local data. |
 3. **Auth, ownership, and device binding.**
    - `actingUserId` is always derived server-side from the authenticated Supabase Auth session (`auth.uid()`), never trusted from a client payload.
    - `originDeviceId` is the client's stable cloud `deviceEnrollmentId` (separate from local `deviceRegistered`, telemetry `anonymizedId`, and `localAuditActorId`). Every sync read/write verifies that `(actingUserId, originDeviceId)` is an active enrolled Device and `actingUserId` is the `owner` of `workplaceId`.
@@ -863,9 +873,10 @@ Cloud Workplaces carry an explicit server-managed lifecycle state: `active` or `
    - Owner-only on an active enrolled Device. Allowed strictly while `now() < deletion_expires_at`.
    - At or after `deletion_expires_at`, the server rejects restore with `WORKPLACE_DELETION_EXPIRED:<expiresAtMs>` even if the purge job has not yet run.
    - Successful restore transitions `deletion_pending` → `active`, clears deletion timestamps, returns the Workplace to normal selection, and resumes catch-up on Devices that still hold a local copy.
-4. **Permanent purge (`sync_internal.purge_expired_workplaces`, scheduled hourly via `pg_cron`):**
-   - Idempotent, transactionally locked per `workplaceId` against concurrent restore.
-   - Permanently deletes `sync_internal.publish_sessions` (and chunks) and cascades `public.workplaces` deletion across all Workplace-owned cloud tables once `deletion_expires_at <= now()`.
+4. **Permanent purge (`sync_internal.purge_expired_workplaces`, scheduled hourly via `pg_cron` with bounded 60-minute delay):**
+   - Access, sync, download, and restore are blocked **immediately at exact server expiry** (`deletion_expires_at <= now()`), returning `WORKPLACE_DELETION_EXPIRED:<expiresAtMs>` even before physical deletion runs.
+   - Physical deletion is executed by the hourly `pg_cron` job `purge-expired-cloud-workplaces` (`15 * * * *`, batch limit 100), bounding physical removal delay to **at most 60 minutes** after `deletion_expires_at` (exposed as `maxPurgeDelayMinutes: 60` via `get_workplace_purge_schedule_status()` and `get_sync_compatibility_matrix()`).
+   - Idempotent and transactionally locked per `workplaceId` against concurrent restore; permanently deletes `sync_internal.publish_sessions` (and chunks) and cascades `public.workplaces` deletion across all Workplace-owned cloud tables.
    - When an offline Device reconnects after expiry/purge (`WORKPLACE_DELETION_EXPIRED` or `not_found`), it preserves its local Workplace as local-only (`cloudWorkplaceId = null`, `syncMode = 'off'`, `syncPausedReason = 'cloud_expired'`), never auto-publishing, merging, or erasing local books.
 5. **Distinction from local-only removal and sign-out:**
    - **Remove from this Device** deletes only the local Workplace and local sync state; cloud state and other Devices are unaffected.

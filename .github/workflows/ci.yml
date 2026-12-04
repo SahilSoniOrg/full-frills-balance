@@ -44,3 +44,38 @@ jobs:
           name: coverage
           path: coverage/
           retention-days: 14
+
+  supabase-sync-verify:
+    name: Supabase Migrations & Local Sync Verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Check migration ordering and rollout guards
+        run: node scripts/sync/check-migrations.mjs
+
+      - name: Start local Supabase and run clean reset + sync verification
+        run: |
+          supabase start
+          supabase db reset
+          node scripts/sync/verify-local.mjs
+
+      - name: Stop local Supabase
+        if: always()
+        run: supabase stop --no-backup || true

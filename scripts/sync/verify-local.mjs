@@ -2488,12 +2488,152 @@ const statusAfterPurge = await rpc(
 assert.equal(statusAfterPurge.status, 200);
 assert.equal(statusAfterPurge.value.lifecycleStatus, 'not_found');
 
-// Verify automatic pg_cron purge job is scheduled and active
+// Verify automatic pg_cron purge job is scheduled, active, and documents bounded 60-minute delay
 const scheduleStatus = await admin.rpc('get_workplace_purge_schedule_status');
 assert.ifError(scheduleStatus.error);
 assert.equal(scheduleStatus.data.scheduled, true);
 assert.equal(scheduleStatus.data.active, true);
 assert.equal(scheduleStatus.data.jobName, 'purge-expired-cloud-workplaces');
+assert.equal(scheduleStatus.data.schedule, '15 * * * *');
+assert.equal(scheduleStatus.data.retentionDays, 30);
+assert.equal(scheduleStatus.data.maxPurgeDelayMinutes, 60);
 
-console.log('PR 9b live cloud Workplace deletion, idempotent lock, Owner restore, deadline enforcement, scheduled pg_cron job, and permanent purge checks passed.');
+console.log('PR 9b live cloud Workplace deletion, idempotent lock, Owner restore, deadline enforcement, scheduled pg_cron job (<=60m bounded purge delay), and permanent purge checks passed.');
+
+// 16. PR 10: Compatibility matrix, supported older clients (v42/v43) syncing after additive migrations,
+//     and unsupported client schema/protocol rejection without mutating server data.
+const compatMatrix = await rpc(a.session, 'get_sync_compatibility_matrix', {}, d1.deviceId);
+assert.equal(compatMatrix.status, 200);
+assert.equal(compatMatrix.value.currentContractVersion, 'workplace-sync.v1');
+assert.deepEqual(compatMatrix.value.supportedContractVersions, ['workplace-sync.v1']);
+assert.equal(compatMatrix.value.minSupportedClientSchemaVersion, 42);
+assert.equal(compatMatrix.value.currentClientSchemaVersion, 44);
+assert.equal(compatMatrix.value.retentionDays, 30);
+assert.equal(compatMatrix.value.maxPurgeDelayMinutes, 60);
+
+// 16a. Supported older client (schema v42 on workplace-sync.v1) can list, push, and pull after all additive migrations
+const v42List = await rpc(
+  a.session,
+  'list_owned_workplaces',
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_origin_device_id: d1.deviceId,
+    p_client_schema_version: 42,
+    p_client_app_version: '1.0.0',
+  },
+  d1.deviceId,
+);
+assert.equal(v42List.status, 200);
+assert.equal(v42List.value.workplaces.some(w => w.workplaceId === workplaceId), true);
+
+const v42AuditId = `aud-compat-v42-${randomUUID()}`;
+const v42Push = await rpc(
+  a.session,
+  'push_workplace_actions',
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_workplace_id: workplaceId,
+    p_origin_device_id: d1.deviceId,
+    p_client_schema_version: 42,
+    p_actions: [
+      {
+        actionId: randomUUID(),
+        kind: 'audit.append',
+        clientEditedAt: now + 900,
+        baseRevisions: {},
+        dependencies: [],
+        payload: { auditEvents: [] },
+        auditEvents: [
+          {
+            id: v42AuditId,
+            workplaceId,
+            entityType: 'workplace',
+            entityId: workplaceId,
+            action: 'UPDATE',
+            changes: JSON.stringify({ schemaVersion: 2, action: 'UPDATE' }),
+            timestamp: now + 900,
+            createdAt: now + 900,
+            source: 'app',
+            eventType: 'workplace.updated',
+            correlationId: null,
+          },
+        ],
+      },
+    ],
+  },
+  d1.deviceId,
+);
+assert.equal(v42Push.status, 200);
+assert.equal(v42Push.value.results[0].status, 'applied');
+
+const v42Pull = await rpc(
+  a.session,
+  'pull_workplace_changes',
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_workplace_id: workplaceId,
+    p_origin_device_id: d1.deviceId,
+    p_after_seq: 0,
+    p_limit: 10,
+  },
+  d1.deviceId,
+);
+assert.equal(v42Pull.status, 200);
+assert.ok(v42Pull.value.entries.length >= 1);
+
+// 16b. Unsupported client schema (v41 < min 42) and unsupported protocol (v0 / v2) are rejected safely
+const v41List = await rpc(
+  a.session,
+  'list_owned_workplaces',
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_origin_device_id: d1.deviceId,
+    p_client_schema_version: 41,
+  },
+  d1.deviceId,
+);
+assert.equal(v41List.status, 400);
+assert.ok(v41List.value.message.startsWith('CLIENT_SCHEMA_VERSION_UNSUPPORTED'));
+
+const v41Push = await rpc(
+  a.session,
+  'push_workplace_actions',
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_workplace_id: workplaceId,
+    p_origin_device_id: d1.deviceId,
+    p_client_schema_version: 41,
+    p_actions: [
+      {
+        actionId: randomUUID(),
+        kind: 'audit.append',
+        clientEditedAt: now + 910,
+        baseRevisions: {},
+        dependencies: [],
+        payload: { auditEvents: [] },
+        auditEvents: [],
+      },
+    ],
+  },
+  d1.deviceId,
+);
+assert.equal(v41Push.status, 400);
+assert.ok(v41Push.value.message.startsWith('CLIENT_SCHEMA_VERSION_UNSUPPORTED'));
+
+const v2Pull = await rpc(
+  a.session,
+  'pull_workplace_changes',
+  {
+    p_contract_version: 'workplace-sync.v2',
+    p_workplace_id: workplaceId,
+    p_origin_device_id: d1.deviceId,
+    p_after_seq: 0,
+    p_limit: 10,
+  },
+  d1.deviceId,
+);
+assert.equal(v2Pull.status, 400);
+assert.equal(v2Pull.value.message, 'CONTRACT_VERSION_UNSUPPORTED');
+
+console.log('PR 10 live compatibility matrix, older-client v42 additive sync, and unsupported schema/protocol rejection checks passed.');
 

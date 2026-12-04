@@ -11,6 +11,7 @@ import { rebuildQueueService } from '@/src/services/RebuildQueueService';
 import type { WorkplaceId } from '@/src/types/ids';
 import { CloudAuthService, cloudAuthService } from './CloudAuthService';
 import {
+  isUnsupportedSyncContractErrorMessage,
   parseDeletionErrorTimestamp,
   parsePullChangesResponse,
   parsePushActionsResponse,
@@ -45,6 +46,8 @@ export interface IncrementalSyncOptions {
   allowGatedUpload?: boolean;
   /** Bypass backoff timers on ready actions (used by explicit "Sync now"). */
   forceRetry?: boolean;
+  /** Test-only override to simulate an older or unsupported client schema version. */
+  clientSchemaVersionOverride?: number;
   pushBatchSize?: number;
   pullPageSize?: number;
   nowMs?: number;
@@ -76,7 +79,7 @@ export interface IncrementalSyncRunResult {
 
 function classifyRpcError(error: { message: string }): Error {
   const msg = error.message;
-  if (msg.includes('CONTRACT_VERSION_UNSUPPORTED')) {
+  if (isUnsupportedSyncContractErrorMessage(msg)) {
     return new SyncContractVersionUnsupportedError(msg);
   }
   if (msg.includes('WORKPLACE_DELETION_EXPIRED')) {
@@ -565,7 +568,7 @@ export class WorkplaceIncrementalSyncService {
 
       const pushPayload = validateSyncPushRequest({
         contractVersion: SYNC_CONTRACT_VERSION,
-        clientSchemaVersion: SYNC_CLIENT_SCHEMA_VERSION,
+        clientSchemaVersion: options.clientSchemaVersionOverride ?? SYNC_CLIENT_SCHEMA_VERSION,
         originDeviceId: enrollment.deviceId,
         actions: claimed.map(action => ({
           actionId: action.actionId,

@@ -1,4 +1,5 @@
 export * from './contracts';
+export * from './compatibilityMatrix';
 export * from './supabaseConfig';
 export * from './supabaseClient';
 export * from './deviceEnrollmentStore';
