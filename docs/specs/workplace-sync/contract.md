@@ -846,6 +846,31 @@ Possible `conflictReason` values:
   - If the server's current revision changed again while the User was reviewing, the server returns a new `conflict` with the latest `acceptedRevision` and `acceptedState`.
 - **Discard my conflicts:** Local-only bulk operation discarding all open `ConflictProposal` rows and their conflicted local outbox actions (and revalidating/marking invalid any actions held exclusively on those discarded proposals), leaving unrelated conflict-free pending edits in the outbox to continue syncing.
 
+### 4.6 Cloud Workplace deletion, 30-day retention, and restore
+
+Cloud Workplaces carry an explicit server-managed lifecycle state: `active` or `deletion_pending`, with server-clock timestamps `deletion_requested_at` and `deletion_expires_at` (`deletion_requested_at + 30 days`).
+
+1. **Request deletion (`request_workplace_deletion`):**
+   - Owner-only on an active enrolled Device. Serialized transactionally per `workplaceId` with push, publish, restore, and purge.
+   - Immediately transitions `active` → `deletion_pending`, locking all sync/publish/snapshot/access RPCs (`WORKPLACE_DELETION_PENDING:<expiresAtMs>`) and RLS reads (`sync_policy_owned_workplace`), and hides the Workplace from normal new-device listing (`list_owned_workplaces`).
+   - Strictly idempotent: retrying returns the original `deletionRequestedAt` and `deletionExpiresAt` (`alreadyPending: true`) without extending the 30-day retention window.
+   - Requesting Device must confirm server `deletion_pending` state (querying `get_workplace_lifecycle_status` or retrying idempotently if the response is lost) before deleting its local Workplace and local sync state.
+2. **Inspect pending status (`list_pending_deletion_workplaces`, `get_workplace_lifecycle_status`):**
+   - Owner-only, enrolled-device RPCs returning `lifecycleStatus` (`active | deletion_pending | deletion_expired | not_found`), `deletionRequestedAt`, `deletionExpiresAt`, and `canRestore` (`deletion_expires_at > now()`).
+   - `get_workplace_lifecycle_status` returns identical `not_found` for non-existent, permanently purged, or non-owned IDs.
+   - Other Devices with a local copy refresh status on reconnect/sync, stop both push and pull without advancing checkpoints or discarding queued outbox actions, and display pending-deletion status with the deadline.
+3. **Restore before deadline (`restore_workplace`):**
+   - Owner-only on an active enrolled Device. Allowed strictly while `now() < deletion_expires_at`.
+   - At or after `deletion_expires_at`, the server rejects restore with `WORKPLACE_DELETION_EXPIRED:<expiresAtMs>` even if the purge job has not yet run.
+   - Successful restore transitions `deletion_pending` → `active`, clears deletion timestamps, returns the Workplace to normal selection, and resumes catch-up on Devices that still hold a local copy.
+4. **Permanent purge (`sync_internal.purge_expired_workplaces`, scheduled hourly via `pg_cron`):**
+   - Idempotent, transactionally locked per `workplaceId` against concurrent restore.
+   - Permanently deletes `sync_internal.publish_sessions` (and chunks) and cascades `public.workplaces` deletion across all Workplace-owned cloud tables once `deletion_expires_at <= now()`.
+   - When an offline Device reconnects after expiry/purge (`WORKPLACE_DELETION_EXPIRED` or `not_found`), it preserves its local Workplace as local-only (`cloudWorkplaceId = null`, `syncMode = 'off'`, `syncPausedReason = 'cloud_expired'`), never auto-publishing, merging, or erasing local books.
+5. **Distinction from local-only removal and sign-out:**
+   - **Remove from this Device** deletes only the local Workplace and local sync state; cloud state and other Devices are unaffected.
+   - Explicit sign-out runs local Factory Reset and never requests cloud deletion.
+
 ---
 
 ## 5. Planned Payment occurrence and cursor reconciliation
@@ -903,4 +928,4 @@ These are genuine implementation choices not dictated by settled product behavio
 5. **Resolved — email scope:** `Person.email` is an allowed contact field and remains in the `people` allowlist and serializer. Gmail messages, email-channel `transaction_inbox_records`, email capture sources, raw email content, raw email keys, and email provenance remain excluded. The first-upload disclosure and privacy policy must identify synced Person contact email addresses.
 6. **Manual `ExchangeRate` (`source: 'manual'`) sync scope (PR 4 / PR 5):** `ExchangeRateRepository.cacheManualRates` currently writes a global (non-`workplace_id`) row in `exchange_rates` alongside a `workplace_id`-scoped `AuditLog`. While `exchange_rates` is excluded in Phase 1 (and committed journal/plan FX rates already sync on `transactions` / `planned_payments`), future work should confirm whether user-entered FX presets remain device-local or move into `workplace_settings`.
 7. **Calendar-day vs exact timestamp in agreeing Planned Payment posts (PR 8):** When two Devices post the same occurrence offline (for example, auto-post vs evidence-driven settle vs manual post), `journal_date` (`postedAt`) will differ by milliseconds or by actual debit day. PR 8 must confirm whether agreeing financial entries compare lines + currency only (keeping the accepted `journal_date`) or also require matching local calendar day before settling once.
-8. **Resolved — Workplace removal and cloud deletion (PR 4 / PR 9):** Require confirmation, then offer `remove_from_device` or `delete_from_cloud_and_device`. Device-only removal deletes the local copy and sync state but keeps the cloud Workplace available for later download. Cloud deletion marks the Workplace for deletion and permanently deletes it with all Workplace-owned data after 30 days. Sign-out does not request cloud deletion. Define access and cancellation behavior during the retention window in the server implementation contract before shipping cloud deletion.
+8. **Resolved — Workplace removal and cloud deletion (PR 4 / PR 9b):** Specified in §4.6. Require confirmation, then offer **Remove from this Device** (local-only removal leaving cloud and other Devices intact) or **Delete from cloud and this Device** (shows 30-day deadline and pending edit/conflict counts, immediately locks cloud uploads/downloads and hides from normal selection, allows Owner restore before the server-side deadline, preserves other Devices' local copies in paused pending-deletion state, and permanently purges all cloud Workplace data via scheduled `pg_cron` job at expiry; offline Devices reconnecting after expiry preserve their copy as local-only). Sign-out remains Factory Reset and never requests cloud deletion.

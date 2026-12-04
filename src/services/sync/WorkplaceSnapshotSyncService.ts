@@ -14,6 +14,7 @@ import type { WorkplaceId } from '@/src/types/ids';
 import { CloudAuthService, cloudAuthService } from './CloudAuthService';
 import {
   parseBeginPublishResponse,
+  parseDeletionErrorTimestamp,
   parseDownloadAuditPageResponse,
   parseDownloadSnapshotResponse,
   parsePublishWorkplaceResponse,
@@ -30,6 +31,8 @@ import {
   SyncUploadGatedError,
   SyncWorkplaceAlreadyLocalError,
   SyncWorkplaceAlreadyPublishedError,
+  SyncWorkplaceDeletionExpiredError,
+  SyncWorkplaceDeletionPendingError,
   type DeviceEnrollment,
   type SyncPublishWorkplaceResponse,
 } from './contracts';
@@ -56,6 +59,12 @@ function throwSnapshotRpcError(error: { message: string }): never {
   const msg = error.message;
   if (msg.includes('CONTRACT_VERSION_UNSUPPORTED')) {
     throw new SyncContractVersionUnsupportedError(msg);
+  }
+  if (msg.includes('WORKPLACE_DELETION_EXPIRED')) {
+    throw new SyncWorkplaceDeletionExpiredError(msg, parseDeletionErrorTimestamp(msg));
+  }
+  if (msg.includes('WORKPLACE_DELETION_PENDING')) {
+    throw new SyncWorkplaceDeletionPendingError(msg, parseDeletionErrorTimestamp(msg));
   }
   if (msg.includes('WORKPLACE_ACCESS_DENIED') || msg.includes('PUBLISH_SESSION_NOT_FOUND')) {
     throw new SyncAccessDeniedError(msg);
@@ -110,7 +119,8 @@ export class WorkplaceSnapshotSyncService {
     private readonly providedClient?: SupabaseClient,
     providedAuth?: CloudAuthService,
   ) {
-    this.auth = providedAuth ?? (providedClient ? new CloudAuthService(providedClient) : cloudAuthService);
+    this.auth =
+      providedAuth ?? (providedClient ? new CloudAuthService(providedClient) : cloudAuthService);
   }
 
   private get client(): SupabaseClient {
@@ -272,7 +282,11 @@ export class WorkplaceSnapshotSyncService {
       throw new SyncContractValidationError('Server returned mismatched workplaceId on download');
     }
 
-    if (typeof parsed.snapshot !== 'object' || parsed.snapshot === null || Array.isArray(parsed.snapshot)) {
+    if (
+      typeof parsed.snapshot !== 'object' ||
+      parsed.snapshot === null ||
+      Array.isArray(parsed.snapshot)
+    ) {
       throw new SyncContractValidationError('Invalid snapshot payload in download response');
     }
     const rawSnapshot = parsed.snapshot as Record<string, unknown>;
@@ -284,7 +298,9 @@ export class WorkplaceSnapshotSyncService {
     let cursor = parsed.nextAuditCursor;
     while (hasMore) {
       if (!cursor) {
-        throw new SyncContractValidationError('Missing nextAuditCursor while hasMoreAuditLogs is true');
+        throw new SyncContractValidationError(
+          'Missing nextAuditCursor while hasMoreAuditLogs is true',
+        );
       }
       const pageRes = await this.client.rpc('get_workplace_snapshot', {
         p_contract_version: SYNC_CONTRACT_VERSION,

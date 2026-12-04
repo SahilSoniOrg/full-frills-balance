@@ -18,6 +18,7 @@ export * from './pendingPublishStore';
 export * from './WorkplaceSnapshotSyncService';
 export * from './WorkplaceIncrementalSyncService';
 export * from './WorkplaceSyncWorker';
+export * from './WorkplaceCloudDeletionService';
 export * from './CloudSignOutService';
 export * from './conflictEntityOperations';
 export * from './WorkplaceConflictResolutionService';

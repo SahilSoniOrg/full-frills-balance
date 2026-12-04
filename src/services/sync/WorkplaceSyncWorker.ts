@@ -196,13 +196,23 @@ export class WorkplaceSyncWorker {
       };
     }
 
-    if (updated.syncPausedReason !== 'update_required') {
+    if (
+      updated.syncPausedReason !== 'update_required' &&
+      updated.syncPausedReason !== 'deletion_pending' &&
+      updated.syncPausedReason !== 'cloud_expired'
+    ) {
       this.ensureRealtimeSubscription(workplaceId);
+    } else {
+      this.pauseWorkplace(workplaceId);
     }
-    return this.syncService.syncWorkplace(workplaceId, {
+    const runRes = await this.syncService.syncWorkplace(workplaceId, {
       ...options,
       forceRetry: true,
     });
+    if (runRes.skippedReason === 'deletion_pending' || runRes.skippedReason === 'cloud_expired') {
+      this.pauseWorkplace(workplaceId);
+    }
+    return runRes;
   }
 
   /** Explicit user "Sync now" trigger (bypasses retry backoff timers; respects 'off' mode). */
@@ -214,14 +224,27 @@ export class WorkplaceSyncWorker {
     if (
       state?.cloudWorkplaceId &&
       state.syncMode === 'automatic' &&
-      state.syncPausedReason !== 'update_required'
+      state.syncPausedReason !== 'update_required' &&
+      state.syncPausedReason !== 'deletion_pending' &&
+      state.syncPausedReason !== 'cloud_expired'
     ) {
       this.ensureRealtimeSubscription(workplaceId);
     }
-    return this.syncService.syncWorkplace(workplaceId, {
+    const runRes = await this.syncService.syncWorkplace(workplaceId, {
       ...options,
       forceRetry: true,
     });
+    if (runRes.skippedReason === 'deletion_pending' || runRes.skippedReason === 'cloud_expired') {
+      this.pauseWorkplace(workplaceId);
+    } else if (
+      state?.cloudWorkplaceId &&
+      state.syncMode === 'automatic' &&
+      !runRes.pausedForUnsupportedContract &&
+      runRes.skippedReason === null
+    ) {
+      this.ensureRealtimeSubscription(workplaceId);
+    }
+    return runRes;
   }
 
   /** Runs catch-up across all enrolled local Workplaces in automatic mode. */
@@ -233,13 +256,26 @@ export class WorkplaceSyncWorker {
     const states = await workplaceSyncStateRepository.listSyncedStates();
     const results: IncrementalSyncRunResult[] = [];
     for (const state of states) {
-      if (state.syncMode !== 'automatic' || state.syncPausedReason === 'update_required') {
+      if (
+        state.syncMode !== 'automatic' ||
+        state.syncPausedReason === 'update_required' ||
+        state.syncPausedReason === 'cloud_expired'
+      ) {
         this.pauseWorkplace(state.workplaceId);
         continue;
       }
-      this.ensureRealtimeSubscription(state.workplaceId);
+      if (state.syncPausedReason === 'deletion_pending') {
+        this.pauseWorkplace(state.workplaceId);
+      } else {
+        this.ensureRealtimeSubscription(state.workplaceId);
+      }
       try {
         const res = await this.syncService.syncWorkplace(state.workplaceId, options);
+        if (res.skippedReason === 'deletion_pending' || res.skippedReason === 'cloud_expired') {
+          this.pauseWorkplace(state.workplaceId);
+        } else if (res.skippedReason === null && !res.pausedForUnsupportedContract) {
+          this.ensureRealtimeSubscription(state.workplaceId);
+        }
         results.push(res);
       } catch (error) {
         logger.warn('[WorkplaceSyncWorker] Catch-up failed', {

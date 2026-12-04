@@ -28,14 +28,54 @@ export const CLOUD_ACCOUNT_STRINGS = {
   syncErrorPrefix: (message: string) => `Sync error: ${message}`,
   updateRequiredToSync: 'Update required to sync',
   authRequiredToSync: 'Sign in required to sync',
+  deletionPendingStatusLabel: 'Cloud deletion pending · Sync paused',
+  deletionPendingBanner: (formattedDeadline: string) =>
+    `Cloud deletion is pending. Sync is paused and your local copy and queued edits are preserved on this device. Permanent cloud deletion is scheduled for ${formattedDeadline}.`,
+  deletionPendingBannerNoDate:
+    'Cloud deletion is pending. Sync is paused and your local copy and queued edits are preserved on this device until permanent deletion.',
+  cloudExpiredStatusLabel: 'Cloud copy expired · Local-only',
+  cloudExpiredBanner:
+    'The cloud copy expired after the 30-day retention period and was permanently deleted. Your local Workplace is preserved on this device as local-only and will not auto-publish, merge, or erase.',
+  pendingDeletionsHeader: 'Pending cloud deletions',
+  pendingDeletionDeadlineLabel: (formattedDeadline: string) =>
+    `Deletes permanently on ${formattedDeadline}`,
+  pendingDeletionExpiredLabel: 'Deletion window expired · Permanent deletion pending',
+  restoreCloudWorkplace: 'Restore cloud Workplace',
+  restoreCloudSuccess:
+    'Cloud Workplace restored. It is back in normal selection and sync will catch up.',
+  refreshDeletionStatus: 'Refresh status',
+  removeFromDeviceTitle: 'Remove from this Device',
+  removeFromDeviceDesc:
+    'Deletes only the local copy and local sync state on this device. Your cloud Workplace and other devices stay untouched.',
+  removeFromDeviceConfirmTitle: 'Remove from this Device?',
+  removeFromDeviceConfirmMessage: (name: string, isLast: boolean) =>
+    isLast
+      ? `Removing "${name}" deletes its local copy and local sync state from this device, and opens Setup because it is your only local space. Your cloud Workplace and other devices remain intact.`
+      : `Removing "${name}" deletes its local copy and local sync state from this device. Your cloud Workplace and other devices remain intact.`,
+  removeFromDeviceConfirmButton: 'Remove from this Device',
+  removeFromDeviceSuccess: 'Workplace removed from this device. Cloud copy remains available.',
+  deleteFromCloudAndDeviceTitle: 'Delete from cloud and this Device',
+  deleteFromCloudAndDeviceDesc:
+    'Locks cloud sync immediately, removes this device’s local copy, and schedules permanent cloud deletion after 30 days.',
+  cloudDeleteReviewTitle: 'Delete from cloud and this Device?',
+  cloudDeleteReviewBody: (name: string, formattedDeadline: string) =>
+    `Requesting cloud deletion for "${name}" immediately locks uploads and downloads and hides it from new-device selection. Your local copy on this device will be removed and its pending edits will not upload after the request. Other devices keep their local copies with sync paused. You can restore it before ${formattedDeadline}, after which the cloud Workplace and all its cloud data are permanently deleted.`,
+  cloudDeleteDeadlineLabel: (formattedDeadline: string) =>
+    `Permanent cloud deletion deadline: ${formattedDeadline}`,
+  cloudDeletePendingEditsCount: (count: number) => `Pending edits on this device: ${count}`,
+  cloudDeleteConflictsCount: (count: number) => `Open conflicts on this device: ${count}`,
+  cloudDeleteConfirmButton: 'Delete from cloud and this Device',
+  cloudDeleteSuccess: (formattedDeadline: string) =>
+    `Cloud deletion requested and local copy removed. You can restore it from Cloud Account before ${formattedDeadline}.`,
+  deletionPendingError: 'This cloud Workplace is pending deletion and sync is locked.',
+  deletionExpiredError: 'The 30-day restore window has expired for this cloud Workplace.',
   onThisDevice: 'On this device',
   synced: 'Synced',
   disclosureTitle: 'Before your first cloud upload',
   disclosureBody:
     'Phase 1 cloud sync uploads this Workplace without client-side encryption — synced records are not encrypted client-side and are readable by the service. Synced data includes accounts, journals, budgets, planned payments, eligible Workplace settings, audit history, and contact email addresses on Person records. Gmail messages, email inbox records, raw email content, raw SMS, Device preferences, and derived balances stay on this device.',
   privacyPolicyLink: 'Read privacy policy',
-  uploadGatedNotice:
-    'Cloud upload is currently disabled in this build while rollout is staged.',
+  uploadGatedNotice: 'Cloud upload is currently disabled in this build while rollout is staged.',
   confirmPublish: 'Confirm & Publish',
   cancel: 'Cancel',
   publishSuccess: 'Workplace published to cloud sync.',

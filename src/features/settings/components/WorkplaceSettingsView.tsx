@@ -1,5 +1,6 @@
 import {
   AppButton,
+  AppCard,
   AppSegmentedControl,
   AppText,
   Badge,
@@ -11,6 +12,7 @@ import { NoticeBanner } from '@/src/components/shared/NoticeBanner';
 import { WorkplaceEditorModal } from '@/src/components/workplace/WorkplaceEditorModal';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { SYNC_CONFLICTS_STRINGS } from '@/src/constants/copy/domains/syncConflictsStrings';
+import { Stack } from '@/src/design-system';
 import { CurrencySelector } from '@/src/features/accounts';
 import { SettingsLayout } from '@/src/features/settings/components/SettingsLayout';
 import {
@@ -38,7 +40,11 @@ const SYNC_MODE_OPTIONS = [
 
 function formatSyncStatusSubtitle(vm: WorkplaceSettingsViewModel): string {
   const parts: string[] = [];
-  if (vm.syncMode === 'off') {
+  if (vm.syncPausedReason === 'deletion_pending') {
+    parts.push(CLOUD_ACCOUNT_STRINGS.deletionPendingStatusLabel);
+  } else if (vm.syncPausedReason === 'cloud_expired') {
+    parts.push(CLOUD_ACCOUNT_STRINGS.cloudExpiredStatusLabel);
+  } else if (vm.syncMode === 'off') {
     parts.push(CLOUD_ACCOUNT_STRINGS.syncOffStatusLabel);
   } else if (vm.syncPausedReason === 'update_required') {
     parts.push(CLOUD_ACCOUNT_STRINGS.updateRequiredToSync);
@@ -60,12 +66,19 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
   const [isEditorVisible, setIsEditorVisible] = useState(false);
   const { activeWorkplace } = vm;
   const openConflictCount = vm.openConflictCount ?? 0;
-  const showSyncSection = Boolean(vm.isWorkplaceSynced) || openConflictCount > 0;
+  const isDeletionPending = vm.syncPausedReason === 'deletion_pending';
+  const isCloudExpired = vm.syncPausedReason === 'cloud_expired';
+  const showSyncSection = Boolean(vm.isWorkplaceSynced) || isCloudExpired || openConflictCount > 0;
   const canRetrySync =
     Boolean(vm.isWorkplaceSynced) &&
     vm.syncMode === 'automatic' &&
     vm.syncPausedReason !== 'update_required' &&
     !vm.isSyncing;
+  const busyDeleting = vm.deletingWorkplaceId !== null;
+  const formattedDeadline =
+    vm.cloudDeletionExpiresAt != null
+      ? new Date(vm.cloudDeletionExpiresAt).toLocaleDateString()
+      : null;
 
   return (
     <>
@@ -87,8 +100,37 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
         </ListGroup>
         {showSyncSection && (
           <ListGroup variant="plain" header={SYNC_CONFLICTS_STRINGS.settingsSectionHeader}>
+            {isCloudExpired && (
+              <NoticeBanner
+                tone="warning"
+                message={CLOUD_ACCOUNT_STRINGS.cloudExpiredBanner}
+                testID="workplace-cloud-expired-banner"
+              />
+            )}
             {vm.isWorkplaceSynced && (
               <>
+                {isDeletionPending && (
+                  <AppCard testID="workplace-deletion-pending-card">
+                    <Stack gap="sm">
+                      <NoticeBanner
+                        tone="warning"
+                        message={
+                          formattedDeadline
+                            ? CLOUD_ACCOUNT_STRINGS.deletionPendingBanner(formattedDeadline)
+                            : CLOUD_ACCOUNT_STRINGS.deletionPendingBannerNoDate
+                        }
+                      />
+                      <AppButton
+                        variant="secondary"
+                        disabled={vm.isRestoringCloud || vm.isSyncing}
+                        onPress={() => void vm.onRestoreCloudWorkplace()}
+                        testID="workplace-restore-cloud-button"
+                      >
+                        {CLOUD_ACCOUNT_STRINGS.restoreCloudWorkplace}
+                      </AppButton>
+                    </Stack>
+                  </AppCard>
+                )}
                 <ListRow
                   focusId="workplace-sync-mode"
                   icon={Icon.Refresh}
@@ -110,7 +152,7 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
                 </ListRow>
                 <ListRow
                   focusId="workplace-sync-status"
-                  icon={vm.lastSyncError ? Icon.Alert : Icon.Check}
+                  icon={vm.lastSyncError || isDeletionPending ? Icon.Alert : Icon.Check}
                   title={CLOUD_ACCOUNT_STRINGS.syncStatusTitle}
                   subtitle={formatSyncStatusSubtitle(vm)}
                   trailing={
@@ -120,9 +162,11 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
                       onPress={() => void vm.onRetrySync()}
                       testID="workplace-sync-retry-button"
                     >
-                      {vm.lastSyncError
-                        ? CLOUD_ACCOUNT_STRINGS.retrySync
-                        : CLOUD_ACCOUNT_STRINGS.syncNow}
+                      {isDeletionPending
+                        ? CLOUD_ACCOUNT_STRINGS.refreshDeletionStatus
+                        : vm.lastSyncError
+                          ? CLOUD_ACCOUNT_STRINGS.retrySync
+                          : CLOUD_ACCOUNT_STRINGS.syncNow}
                     </AppButton>
                   }
                   disabled
@@ -206,16 +250,91 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
           </ListRow>
         </ListGroup>
         <ListGroup variant="plain" header={strings.settings.sections.dangerZone}>
-          <ListRow
-            focusId="delete-workplace"
-            icon={Icon.Delete}
-            title={strings.settings.hubSections.deleteWorkplaceTitle}
-            subtitle={strings.settings.hubSections.deleteWorkplaceDesc}
-            onPress={vm.deleteWorkplace}
-            destructive
-            disabled={vm.deletingWorkplaceId !== null}
-            testID={`workplace-delete-${activeWorkplace.id}`}
-          />
+          {vm.isWorkplaceSynced ? (
+            <>
+              <ListRow
+                focusId="remove-workplace-from-device"
+                icon={Icon.Delete}
+                title={CLOUD_ACCOUNT_STRINGS.removeFromDeviceTitle}
+                subtitle={CLOUD_ACCOUNT_STRINGS.removeFromDeviceDesc}
+                onPress={vm.removeFromThisDevice}
+                destructive
+                disabled={busyDeleting}
+                testID={`workplace-remove-device-${activeWorkplace.id}`}
+              />
+              <ListRow
+                focusId="delete-workplace-cloud"
+                icon={Icon.Delete}
+                title={CLOUD_ACCOUNT_STRINGS.deleteFromCloudAndDeviceTitle}
+                subtitle={CLOUD_ACCOUNT_STRINGS.deleteFromCloudAndDeviceDesc}
+                onPress={() => void vm.requestCloudDeletionReview()}
+                destructive
+                disabled={busyDeleting}
+                testID={`workplace-delete-cloud-${activeWorkplace.id}`}
+              />
+              {vm.cloudDeleteReview && (
+                <AppCard testID="workplace-cloud-delete-review">
+                  <Stack gap="sm">
+                    <AppText variant="subheading">
+                      {CLOUD_ACCOUNT_STRINGS.cloudDeleteReviewTitle}
+                    </AppText>
+                    <AppText variant="bodySmall">
+                      {CLOUD_ACCOUNT_STRINGS.cloudDeleteReviewBody(
+                        activeWorkplace.name,
+                        new Date(
+                          vm.cloudDeleteReview.estimatedDeletionExpiresAt,
+                        ).toLocaleDateString(),
+                      )}
+                    </AppText>
+                    <AppText variant="bodySmall" testID="cloud-delete-deadline">
+                      {CLOUD_ACCOUNT_STRINGS.cloudDeleteDeadlineLabel(
+                        new Date(
+                          vm.cloudDeleteReview.estimatedDeletionExpiresAt,
+                        ).toLocaleDateString(),
+                      )}
+                    </AppText>
+                    <AppText variant="bodySmall" testID="cloud-delete-pending-edits">
+                      {CLOUD_ACCOUNT_STRINGS.cloudDeletePendingEditsCount(
+                        vm.cloudDeleteReview.pendingEditCount,
+                      )}
+                    </AppText>
+                    <AppText variant="bodySmall" testID="cloud-delete-conflicts">
+                      {CLOUD_ACCOUNT_STRINGS.cloudDeleteConflictsCount(
+                        vm.cloudDeleteReview.conflictCount,
+                      )}
+                    </AppText>
+                    <AppButton
+                      variant="destructive"
+                      disabled={busyDeleting}
+                      onPress={() => void vm.confirmCloudDeletion()}
+                      testID="cloud-delete-confirm"
+                    >
+                      {CLOUD_ACCOUNT_STRINGS.cloudDeleteConfirmButton}
+                    </AppButton>
+                    <AppButton
+                      variant="ghost"
+                      disabled={busyDeleting}
+                      onPress={vm.cancelCloudDeletion}
+                      testID="cloud-delete-cancel"
+                    >
+                      {CLOUD_ACCOUNT_STRINGS.cancel}
+                    </AppButton>
+                  </Stack>
+                </AppCard>
+              )}
+            </>
+          ) : (
+            <ListRow
+              focusId="delete-workplace"
+              icon={Icon.Delete}
+              title={strings.settings.hubSections.deleteWorkplaceTitle}
+              subtitle={strings.settings.hubSections.deleteWorkplaceDesc}
+              onPress={vm.deleteWorkplace}
+              destructive
+              disabled={busyDeleting}
+              testID={`workplace-delete-${activeWorkplace.id}`}
+            />
+          )}
         </ListGroup>
       </SettingsLayout>
       <WorkplaceEditorModal

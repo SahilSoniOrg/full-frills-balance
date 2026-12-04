@@ -27,7 +27,11 @@ const SYNC_MODE_OPTIONS = [
 
 function formatWorkplaceSyncSubtitle(workplace: LocalWorkplaceSummary): string {
   const parts: string[] = [workplace.defaultCurrencyCode];
-  if (workplace.syncMode === 'off') {
+  if (workplace.syncPausedReason === 'deletion_pending') {
+    parts.push(strings.deletionPendingStatusLabel);
+  } else if (workplace.syncPausedReason === 'cloud_expired') {
+    parts.push(strings.cloudExpiredStatusLabel);
+  } else if (workplace.syncMode === 'off') {
     parts.push(strings.syncOffStatusLabel);
   } else if (workplace.syncPausedReason === 'update_required') {
     parts.push(strings.updateRequiredToSync);
@@ -52,6 +56,7 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
     ? vm.localWorkplaces.find(item => item.workplaceId === vm.pendingPublishWorkplaceId)
     : undefined;
   const busy = vm.loading || vm.signOutBusy;
+  const pendingDeletions = vm.pendingDeletionWorkplaces ?? [];
 
   return (
     <SettingsLayout title={strings.title}>
@@ -133,9 +138,7 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
                   <AppText variant="bodySmall" testID="sign-out-failed-uploads-count">
                     {strings.signOutFailedUploadsCount(vm.signOutReview.failedUploadCount)}
                   </AppText>
-                  {vm.signOutWarning && (
-                    <NoticeBanner tone="warning" message={vm.signOutWarning} />
-                  )}
+                  {vm.signOutWarning && <NoticeBanner tone="warning" message={vm.signOutWarning} />}
                   <AppButton
                     variant="secondary"
                     disabled={busy}
@@ -204,6 +207,8 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
             <ListGroup variant="plain" header={strings.localWorkplaces}>
               {vm.localWorkplaces.map(workplace => {
                 const isPublished = workplace.cloudWorkplaceId !== null;
+                const isDeletionPending = workplace.syncPausedReason === 'deletion_pending';
+                const isCloudExpired = workplace.syncPausedReason === 'cloud_expired';
                 const canSyncNow =
                   isPublished &&
                   workplace.syncMode === 'automatic' &&
@@ -215,7 +220,9 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
                     subtitle={
                       isPublished
                         ? formatWorkplaceSyncSubtitle(workplace)
-                        : workplace.defaultCurrencyCode
+                        : isCloudExpired
+                          ? `${workplace.defaultCurrencyCode} · ${strings.cloudExpiredStatusLabel}`
+                          : workplace.defaultCurrencyCode
                     }
                     trailing={
                       !isPublished ? (
@@ -232,14 +239,38 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
                           disabled={busy || !canSyncNow}
                           onPress={() => vm.syncWorkplaceNow(workplace.workplaceId)}
                         >
-                          {workplace.lastSyncError ? strings.retrySync : strings.syncNow}
+                          {isDeletionPending
+                            ? strings.refreshDeletionStatus
+                            : workplace.lastSyncError
+                              ? strings.retrySync
+                              : strings.syncNow}
                         </AppButton>
                       )
                     }
                     disabled
                   >
+                    {isCloudExpired && (
+                      <NoticeBanner
+                        tone="warning"
+                        message={strings.cloudExpiredBanner}
+                        testID={`cloud-workplace-expired-${workplace.workplaceId}`}
+                      />
+                    )}
                     {isPublished && (
                       <Stack gap="xs">
+                        {isDeletionPending && (
+                          <NoticeBanner
+                            tone="warning"
+                            message={
+                              workplace.cloudDeletionExpiresAt != null
+                                ? strings.deletionPendingBanner(
+                                    new Date(workplace.cloudDeletionExpiresAt).toLocaleDateString(),
+                                  )
+                                : strings.deletionPendingBannerNoDate
+                            }
+                            testID={`cloud-workplace-deletion-pending-${workplace.workplaceId}`}
+                          />
+                        )}
                         <AppSegmentedControl
                           options={SYNC_MODE_OPTIONS}
                           value={workplace.syncMode}
@@ -296,6 +327,36 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
             </ListGroup>
             {!vm.loading && !vm.error && vm.workplaces.length === 0 && (
               <EmptyStateView title={strings.noWorkplaces} />
+            )}
+
+            {pendingDeletions.length > 0 && (
+              <ListGroup variant="plain" header={strings.pendingDeletionsHeader}>
+                {pendingDeletions.map(workplace => (
+                  <ListRow
+                    key={workplace.workplaceId}
+                    title={workplace.name}
+                    subtitle={
+                      workplace.canRestore
+                        ? `${workplace.defaultCurrencyCode} · ${strings.pendingDeletionDeadlineLabel(
+                            new Date(workplace.deletionExpiresAt).toLocaleDateString(),
+                          )}`
+                        : `${workplace.defaultCurrencyCode} · ${strings.pendingDeletionExpiredLabel}`
+                    }
+                    trailing={
+                      <AppButton
+                        variant="secondary"
+                        disabled={busy || !workplace.canRestore}
+                        onPress={() => vm.restoreCloudWorkplace(workplace.workplaceId)}
+                        testID={`cloud-workplace-restore-${workplace.workplaceId}`}
+                      >
+                        {strings.restoreCloudWorkplace}
+                      </AppButton>
+                    }
+                    disabled
+                    testID={`cloud-workplace-pending-deletion-${workplace.workplaceId}`}
+                  />
+                ))}
+              </ListGroup>
             )}
           </>
         )}

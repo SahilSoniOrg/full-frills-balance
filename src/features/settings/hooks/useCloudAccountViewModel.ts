@@ -22,11 +22,15 @@ import {
   SyncUploadGatedError,
   SyncWorkplaceAlreadyLocalError,
   SyncWorkplaceAlreadyPublishedError,
+  SyncWorkplaceDeletionExpiredError,
+  SyncWorkplaceDeletionPendingError,
+  workplaceCloudDeletionService,
   workplaceSnapshotSyncService,
   workplaceSyncWorker,
   type DeviceEnrollment,
   type LocalWorkplaceSummary,
   type OwnedWorkplace,
+  type PendingDeletionWorkplace,
   type SignOutWorkSummary,
   type SyncMode,
 } from '@/src/services/sync';
@@ -46,6 +50,10 @@ function formatCloudAccountError(cause: unknown): string {
     return CLOUD_ACCOUNT_STRINGS.alreadyPublishedError;
   if (cause instanceof SyncWorkplaceAlreadyLocalError)
     return CLOUD_ACCOUNT_STRINGS.alreadyLocalError;
+  if (cause instanceof SyncWorkplaceDeletionPendingError)
+    return CLOUD_ACCOUNT_STRINGS.deletionPendingError;
+  if (cause instanceof SyncWorkplaceDeletionExpiredError)
+    return CLOUD_ACCOUNT_STRINGS.deletionExpiredError;
   return cause instanceof Error ? cause.message : CLOUD_ACCOUNT_STRINGS.error;
 }
 
@@ -53,21 +61,43 @@ async function loadCloudSnapshot(configured: boolean): Promise<{
   session: Session | null;
   enrollment: DeviceEnrollment | null;
   workplaces: OwnedWorkplace[];
+  pendingDeletionWorkplaces: PendingDeletionWorkplace[];
   localWorkplaces: LocalWorkplaceSummary[];
 }> {
   if (!configured) {
-    return { session: null, enrollment: null, workplaces: [], localWorkplaces: [] };
+    return {
+      session: null,
+      enrollment: null,
+      workplaces: [],
+      pendingDeletionWorkplaces: [],
+      localWorkplaces: [],
+    };
   }
   const session = await cloudAuthService.getSession();
   if (!session) {
-    return { session: null, enrollment: null, workplaces: [], localWorkplaces: [] };
+    return {
+      session: null,
+      enrollment: null,
+      workplaces: [],
+      pendingDeletionWorkplaces: [],
+      localWorkplaces: [],
+    };
   }
   const enrollment = await cloudAuthService.enrollCurrentDevice();
-  const [{ workplaces }, localWorkplaces] = await Promise.all([
+  const [{ workplaces }, localWorkplaces, pendingDeletionRes] = await Promise.all([
     cloudAuthService.listOwnedCloudWorkplaces(enrollment),
     workplaceSnapshotSyncService.listLocalWorkplaces(),
+    workplaceCloudDeletionService
+      .listPendingDeletionWorkplaces({ enrollment })
+      .catch(() => ({ workplaces: [] as PendingDeletionWorkplace[] })),
   ]);
-  return { session, enrollment, workplaces, localWorkplaces };
+  return {
+    session,
+    enrollment,
+    workplaces,
+    pendingDeletionWorkplaces: pendingDeletionRes.workplaces,
+    localWorkplaces,
+  };
 }
 
 export function useCloudAccountViewModel() {
@@ -79,6 +109,9 @@ export function useCloudAccountViewModel() {
   const [session, setSession] = useState<Session | null>(null);
   const [enrollment, setEnrollment] = useState<DeviceEnrollment | null>(null);
   const [workplaces, setWorkplaces] = useState<OwnedWorkplace[]>([]);
+  const [pendingDeletionWorkplaces, setPendingDeletionWorkplaces] = useState<
+    PendingDeletionWorkplace[]
+  >([]);
   const [localWorkplaces, setLocalWorkplaces] = useState<LocalWorkplaceSummary[]>([]);
   const [pendingPublishWorkplaceId, setPendingPublishWorkplaceId] = useState<WorkplaceId | null>(
     null,
@@ -95,11 +128,13 @@ export function useCloudAccountViewModel() {
       session: Session | null;
       enrollment: DeviceEnrollment | null;
       workplaces: OwnedWorkplace[];
+      pendingDeletionWorkplaces: PendingDeletionWorkplace[];
       localWorkplaces: LocalWorkplaceSummary[];
     }) => {
       setSession(snapshot.session);
       setEnrollment(snapshot.enrollment);
       setWorkplaces(snapshot.workplaces);
+      setPendingDeletionWorkplaces(snapshot.pendingDeletionWorkplaces);
       setLocalWorkplaces(snapshot.localWorkplaces);
     },
     [],
@@ -232,6 +267,7 @@ export function useCloudAccountViewModel() {
       setSession(null);
       setEnrollment(null);
       setWorkplaces([]);
+      setPendingDeletionWorkplaces([]);
       setLocalWorkplaces([]);
       if (result.resetWarnings.length > 0) {
         toast.warning(
@@ -280,6 +316,15 @@ export function useCloudAccountViewModel() {
     });
   };
 
+  const restoreCloudWorkplace = (workplaceId: WorkplaceId) => {
+    void run(async () => {
+      await workplaceCloudDeletionService.restoreCloudWorkplace(workplaceId, {
+        enrollment: enrollment ?? undefined,
+      });
+      return CLOUD_ACCOUNT_STRINGS.restoreCloudSuccess;
+    });
+  };
+
   const syncWorkplaceNow = (workplaceId: WorkplaceId) => {
     void run(async () => {
       const result = await workplaceSyncWorker.syncNow(workplaceId, {
@@ -287,6 +332,12 @@ export function useCloudAccountViewModel() {
       });
       if (result.pausedForUnsupportedContract || result.skippedReason === 'update_required') {
         return CLOUD_ACCOUNT_STRINGS.updateRequiredToSync;
+      }
+      if (result.skippedReason === 'deletion_pending') {
+        return CLOUD_ACCOUNT_STRINGS.deletionPendingStatusLabel;
+      }
+      if (result.skippedReason === 'cloud_expired') {
+        return CLOUD_ACCOUNT_STRINGS.cloudExpiredStatusLabel;
       }
       if (result.skippedReason === 'sync_off') {
         return CLOUD_ACCOUNT_STRINGS.syncOffStatusLabel;
@@ -305,6 +356,12 @@ export function useCloudAccountViewModel() {
       }
       if (result.pausedForUnsupportedContract || result.skippedReason === 'update_required') {
         return CLOUD_ACCOUNT_STRINGS.updateRequiredToSync;
+      }
+      if (result.skippedReason === 'deletion_pending') {
+        return CLOUD_ACCOUNT_STRINGS.deletionPendingStatusLabel;
+      }
+      if (result.skippedReason === 'cloud_expired') {
+        return CLOUD_ACCOUNT_STRINGS.cloudExpiredStatusLabel;
       }
       return CLOUD_ACCOUNT_STRINGS.syncResumedNotice;
     });
@@ -325,6 +382,7 @@ export function useCloudAccountViewModel() {
     session,
     enrollment,
     workplaces,
+    pendingDeletionWorkplaces,
     localWorkplaces,
     pendingPublishWorkplaceId,
     signOutReview,
@@ -345,6 +403,7 @@ export function useCloudAccountViewModel() {
     cancelPublishWorkplace,
     confirmPublishWorkplace,
     downloadCloudWorkplace,
+    restoreCloudWorkplace,
     syncWorkplaceNow,
     setWorkplaceSyncMode,
     openPrivacyPolicy,

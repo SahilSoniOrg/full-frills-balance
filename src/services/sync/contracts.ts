@@ -3,7 +3,10 @@ import type { Brand, WorkplaceId } from '@/src/types/ids';
 export type CloudUserId = Brand<string, 'CloudUserId'>;
 export type DeviceEnrollmentId = Brand<string, 'DeviceEnrollmentId'>;
 export const SYNC_CONTRACT_VERSION = 'workplace-sync.v1';
-export const SYNC_CLIENT_SCHEMA_VERSION = 43;
+export const SYNC_CLIENT_SCHEMA_VERSION = 44;
+export const CLOUD_WORKPLACE_DELETION_RETENTION_DAYS = 30;
+export const CLOUD_WORKPLACE_DELETION_RETENTION_MS =
+  CLOUD_WORKPLACE_DELETION_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 export type DevicePlatform = 'ios' | 'android' | 'web' | 'unknown';
 export interface CloudIdentity {
   userId: CloudUserId;
@@ -51,6 +54,70 @@ export class SyncDisclosureRequiredError extends Error {}
 export class SyncWorkplaceAlreadyPublishedError extends Error {}
 export class SyncWorkplaceAlreadyLocalError extends Error {}
 export class SyncIncompleteSnapshotError extends Error {}
+export class SyncWorkplaceDeletionPendingError extends Error {
+  readonly deletionExpiresAt: number | null;
+  constructor(message: string, deletionExpiresAt: number | null = null) {
+    super(message);
+    this.name = 'SyncWorkplaceDeletionPendingError';
+    this.deletionExpiresAt = deletionExpiresAt;
+  }
+}
+export class SyncWorkplaceDeletionExpiredError extends Error {
+  readonly deletionExpiresAt: number | null;
+  constructor(message: string, deletionExpiresAt: number | null = null) {
+    super(message);
+    this.name = 'SyncWorkplaceDeletionExpiredError';
+    this.deletionExpiresAt = deletionExpiresAt;
+  }
+}
+
+export function parseDeletionErrorTimestamp(message: string): number | null {
+  const match = message.match(/WORKPLACE_DELETION_(?:PENDING|EXPIRED):(\d+)/);
+  if (!match) return null;
+  const parsed = Number(match[1]);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+
+export type CloudWorkplaceLifecycleStatus =
+  'active' | 'deletion_pending' | 'deletion_expired' | 'not_found';
+
+export interface PendingDeletionWorkplace extends OwnedWorkplace {
+  lifecycleStatus: 'deletion_pending' | 'deletion_expired';
+  deletionRequestedAt: number;
+  deletionExpiresAt: number;
+  canRestore: boolean;
+}
+
+export interface PendingDeletionWorkplacesResponse {
+  contractVersion: typeof SYNC_CONTRACT_VERSION;
+  workplaces: PendingDeletionWorkplace[];
+}
+
+export interface RequestWorkplaceDeletionResponse {
+  contractVersion: typeof SYNC_CONTRACT_VERSION;
+  workplaceId: WorkplaceId;
+  lifecycleStatus: 'deletion_pending';
+  deletionRequestedAt: number;
+  deletionExpiresAt: number;
+  alreadyPending: boolean;
+}
+
+export interface RestoreWorkplaceResponse {
+  contractVersion: typeof SYNC_CONTRACT_VERSION;
+  workplaceId: WorkplaceId;
+  lifecycleStatus: 'active';
+  restored: boolean;
+  alreadyActive: boolean;
+}
+
+export interface WorkplaceLifecycleStatusResponse {
+  contractVersion: typeof SYNC_CONTRACT_VERSION;
+  workplaceId: WorkplaceId;
+  lifecycleStatus: CloudWorkplaceLifecycleStatus;
+  deletionRequestedAt: number | null;
+  deletionExpiresAt: number | null;
+  canRestore: boolean;
+}
 
 export interface SyncPublishWorkplaceResponse {
   contractVersion: typeof SYNC_CONTRACT_VERSION;
@@ -205,8 +272,7 @@ export function parseWorkplaceAccessAuthorizationResponse(
     'originDeviceId',
     'role',
   ]);
-  if (data.role !== 'owner')
-    throw new SyncContractValidationError('Invalid workplace access role');
+  if (data.role !== 'owner') throw new SyncContractValidationError('Invalid workplace access role');
   const workplaceId = uuid(data.workplaceId) as WorkplaceId;
   const actingUserId = uuid(data.actingUserId) as CloudUserId;
   const originDeviceId = uuid(data.originDeviceId) as DeviceEnrollmentId;
@@ -623,8 +689,7 @@ export function parsePullChangesResponse(value: unknown): SyncPullChangesRespons
       ]);
       if (!Array.isArray(row.tombstones))
         throw new SyncContractValidationError('Invalid tombstones');
-      if (!Array.isArray(row.auditLogs))
-        throw new SyncContractValidationError('Invalid auditLogs');
+      if (!Array.isArray(row.auditLogs)) throw new SyncContractValidationError('Invalid auditLogs');
       return {
         serverSeq: positiveInteger(row.serverSeq),
         actionId: uuid(row.actionId),
@@ -639,5 +704,151 @@ export function parsePullChangesResponse(value: unknown): SyncPullChangesRespons
         auditLogs: row.auditLogs,
       };
     }),
+  };
+}
+
+export function parseRequestWorkplaceDeletionResponse(
+  value: unknown,
+): RequestWorkplaceDeletionResponse {
+  const raw = object(value);
+  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
+    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
+  const data = object(raw, [
+    'contractVersion',
+    'workplaceId',
+    'lifecycleStatus',
+    'deletionRequestedAt',
+    'deletionExpiresAt',
+    'alreadyPending',
+  ]);
+  if (data.lifecycleStatus !== 'deletion_pending')
+    throw new SyncContractValidationError('Invalid lifecycleStatus');
+  if (typeof data.alreadyPending !== 'boolean')
+    throw new SyncContractValidationError('Invalid alreadyPending');
+  const deletionRequestedAt = integer(data.deletionRequestedAt);
+  const deletionExpiresAt = integer(data.deletionExpiresAt);
+  if (deletionExpiresAt <= deletionRequestedAt)
+    throw new SyncContractValidationError('deletionExpiresAt must exceed deletionRequestedAt');
+  return {
+    contractVersion: SYNC_CONTRACT_VERSION,
+    workplaceId: uuid(data.workplaceId) as WorkplaceId,
+    lifecycleStatus: 'deletion_pending',
+    deletionRequestedAt,
+    deletionExpiresAt,
+    alreadyPending: data.alreadyPending,
+  };
+}
+
+export function parsePendingDeletionWorkplacesResponse(
+  value: unknown,
+): PendingDeletionWorkplacesResponse {
+  const raw = object(value);
+  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
+    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
+  const data = object(raw, ['contractVersion', 'workplaces']);
+  if (!Array.isArray(data.workplaces)) throw new SyncContractValidationError('Invalid workplaces');
+  return {
+    contractVersion: SYNC_CONTRACT_VERSION,
+    workplaces: data.workplaces.map(item => {
+      const row = object(item, [
+        'workplaceId',
+        'name',
+        'icon',
+        'defaultCurrencyCode',
+        'updatedAt',
+        'currentCheckpoint',
+        'publishedAt',
+        'lifecycleStatus',
+        'deletionRequestedAt',
+        'deletionExpiresAt',
+        'canRestore',
+      ]);
+      if (
+        row.lifecycleStatus !== 'deletion_pending' &&
+        row.lifecycleStatus !== 'deletion_expired'
+      ) {
+        throw new SyncContractValidationError('Invalid pending deletion lifecycleStatus');
+      }
+      if (typeof row.canRestore !== 'boolean') {
+        throw new SyncContractValidationError('Invalid canRestore');
+      }
+      return {
+        workplaceId: uuid(row.workplaceId) as WorkplaceId,
+        name: string(row.name),
+        icon: string(row.icon),
+        defaultCurrencyCode: string(row.defaultCurrencyCode),
+        updatedAt: integer(row.updatedAt),
+        currentCheckpoint: integer(row.currentCheckpoint),
+        publishedAt: integer(row.publishedAt),
+        lifecycleStatus: row.lifecycleStatus,
+        deletionRequestedAt: integer(row.deletionRequestedAt),
+        deletionExpiresAt: integer(row.deletionExpiresAt),
+        canRestore: row.canRestore,
+      };
+    }),
+  };
+}
+
+export function parseRestoreWorkplaceResponse(value: unknown): RestoreWorkplaceResponse {
+  const raw = object(value);
+  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
+    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
+  const data = object(raw, [
+    'contractVersion',
+    'workplaceId',
+    'lifecycleStatus',
+    'restored',
+    'alreadyActive',
+  ]);
+  if (data.lifecycleStatus !== 'active')
+    throw new SyncContractValidationError('Invalid lifecycleStatus');
+  if (typeof data.restored !== 'boolean' || typeof data.alreadyActive !== 'boolean')
+    throw new SyncContractValidationError('Invalid restore response flags');
+  return {
+    contractVersion: SYNC_CONTRACT_VERSION,
+    workplaceId: uuid(data.workplaceId) as WorkplaceId,
+    lifecycleStatus: 'active',
+    restored: data.restored,
+    alreadyActive: data.alreadyActive,
+  };
+}
+
+export function parseWorkplaceLifecycleStatusResponse(
+  value: unknown,
+): WorkplaceLifecycleStatusResponse {
+  const raw = object(value);
+  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
+    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
+  const data = object(raw, [
+    'contractVersion',
+    'workplaceId',
+    'lifecycleStatus',
+    'deletionRequestedAt',
+    'deletionExpiresAt',
+    'canRestore',
+  ]);
+  const lifecycleStatus = data.lifecycleStatus;
+  if (
+    lifecycleStatus !== 'active' &&
+    lifecycleStatus !== 'deletion_pending' &&
+    lifecycleStatus !== 'deletion_expired' &&
+    lifecycleStatus !== 'not_found'
+  ) {
+    throw new SyncContractValidationError('Invalid lifecycleStatus');
+  }
+  if (typeof data.canRestore !== 'boolean') {
+    throw new SyncContractValidationError('Invalid canRestore');
+  }
+  const deletionRequestedAt =
+    data.deletionRequestedAt === null ? null : integer(data.deletionRequestedAt);
+  const deletionExpiresAt =
+    data.deletionExpiresAt === null ? null : integer(data.deletionExpiresAt);
+  return {
+    contractVersion: SYNC_CONTRACT_VERSION,
+    workplaceId: uuid(data.workplaceId) as WorkplaceId,
+    lifecycleStatus,
+    deletionRequestedAt,
+    deletionExpiresAt,
+    canRestore: data.canRestore,
   };
 }

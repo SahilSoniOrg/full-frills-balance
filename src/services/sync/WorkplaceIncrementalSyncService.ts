@@ -11,8 +11,10 @@ import { rebuildQueueService } from '@/src/services/RebuildQueueService';
 import type { WorkplaceId } from '@/src/types/ids';
 import { CloudAuthService, cloudAuthService } from './CloudAuthService';
 import {
+  parseDeletionErrorTimestamp,
   parsePullChangesResponse,
   parsePushActionsResponse,
+  parseWorkplaceLifecycleStatusResponse,
   SYNC_CLIENT_SCHEMA_VERSION,
   SYNC_CONTRACT_VERSION,
   SyncAccessDeniedError,
@@ -20,6 +22,8 @@ import {
   SyncContractValidationError,
   SyncContractVersionUnsupportedError,
   SyncDeviceNotEnrolledError,
+  SyncWorkplaceDeletionExpiredError,
+  SyncWorkplaceDeletionPendingError,
   type DeviceEnrollment,
   type SyncPushActionResult,
 } from './contracts';
@@ -54,6 +58,8 @@ export interface IncrementalSyncRunResult {
     | 'sync_off'
     | 'update_required'
     | 'auth_required'
+    | 'deletion_pending'
+    | 'cloud_expired'
     | null;
   pushedAppliedCount: number;
   pushedDuplicateCount: number;
@@ -65,12 +71,19 @@ export interface IncrementalSyncRunResult {
   pullConflictCount: number;
   checkpoint: number;
   pausedForUnsupportedContract: boolean;
+  deletionExpiresAt?: number | null;
 }
 
 function classifyRpcError(error: { message: string }): Error {
   const msg = error.message;
   if (msg.includes('CONTRACT_VERSION_UNSUPPORTED')) {
     return new SyncContractVersionUnsupportedError(msg);
+  }
+  if (msg.includes('WORKPLACE_DELETION_EXPIRED')) {
+    return new SyncWorkplaceDeletionExpiredError(msg, parseDeletionErrorTimestamp(msg));
+  }
+  if (msg.includes('WORKPLACE_DELETION_PENDING')) {
+    return new SyncWorkplaceDeletionPendingError(msg, parseDeletionErrorTimestamp(msg));
   }
   if (msg.includes('WORKPLACE_ACCESS_DENIED')) {
     return new SyncAccessDeniedError(msg);
@@ -201,7 +214,12 @@ export class WorkplaceIncrementalSyncService {
     while (this.queuedFollowUpByWorkplace.has(workplaceId)) {
       const nextOptions = this.queuedFollowUpByWorkplace.get(workplaceId)!;
       this.queuedFollowUpByWorkplace.delete(workplaceId);
-      if (result.pausedForUnsupportedContract || result.skippedReason === 'update_required') {
+      if (
+        result.pausedForUnsupportedContract ||
+        result.skippedReason === 'update_required' ||
+        result.skippedReason === 'deletion_pending' ||
+        result.skippedReason === 'cloud_expired'
+      ) {
         break;
       }
       result = await this.executeSinglePass(workplaceId, nextOptions);
@@ -247,6 +265,9 @@ export class WorkplaceIncrementalSyncService {
     if (syncState.syncPausedReason === 'update_required') {
       return emptyResult('update_required', syncState.lastAcceptedCheckpoint, true);
     }
+    if (syncState.syncPausedReason === 'cloud_expired') {
+      return emptyResult('cloud_expired', syncState.lastAcceptedCheckpoint);
+    }
 
     const session = await this.auth.getSession();
     if (!session) {
@@ -260,10 +281,7 @@ export class WorkplaceIncrementalSyncService {
     try {
       enrollment = options.enrollment ?? (await this.auth.enrollCurrentDevice());
     } catch (error) {
-      if (
-        error instanceof SyncAuthRequiredError ||
-        error instanceof SyncDeviceNotEnrolledError
-      ) {
+      if (error instanceof SyncAuthRequiredError || error instanceof SyncDeviceNotEnrolledError) {
         await workplaceSyncStateRepository.upsertState(workplaceId, {
           syncPausedReason: 'auth_required',
           lastSyncError: error.message,
@@ -274,6 +292,20 @@ export class WorkplaceIncrementalSyncService {
     }
 
     const result = emptyResult(null, syncState.lastAcceptedCheckpoint);
+
+    // When paused for pending cloud deletion, refresh server status on reconnect/sync
+    // before attempting any push or pull.
+    if (syncState.syncPausedReason === 'deletion_pending') {
+      const stillPaused = await this.refreshLifecycleStatusBeforeSync(
+        workplaceId,
+        enrollment,
+        syncState.cloudDeletionExpiresAt,
+        result,
+      );
+      if (stillPaused) {
+        return result;
+      }
+    }
     const canUpload = Boolean(options.allowGatedUpload || isCloudWorkplaceUploadEnabled());
     let pushErrorMessage: string | null = null;
 
@@ -330,6 +362,149 @@ export class WorkplaceIncrementalSyncService {
     });
     result.pausedForUnsupportedContract = true;
     result.skippedReason = 'update_required';
+  }
+
+  private async pauseForPendingDeletion(
+    workplaceId: WorkplaceId,
+    deletionExpiresAt: number | null,
+    result: IncrementalSyncRunResult,
+    deletionRequestedAt?: number | null,
+  ): Promise<void> {
+    await syncOutboxRepository.requeueInFlight(workplaceId);
+    await workplaceSyncStateRepository.upsertState(workplaceId, {
+      syncPausedReason: 'deletion_pending',
+      ...(deletionRequestedAt === undefined
+        ? {}
+        : { cloudDeletionRequestedAt: deletionRequestedAt }),
+      ...(deletionExpiresAt === null ? {} : { cloudDeletionExpiresAt: deletionExpiresAt }),
+      lastSyncError: null,
+    });
+    result.skippedReason = 'deletion_pending';
+    result.deletionExpiresAt = deletionExpiresAt;
+  }
+
+  private async preserveAsLocalOnlyOnExpiry(
+    workplaceId: WorkplaceId,
+    deletionExpiresAt: number | null,
+    result: IncrementalSyncRunResult,
+  ): Promise<void> {
+    await syncOutboxRepository.requeueInFlight(workplaceId);
+    await workplaceSyncStateRepository.upsertState(workplaceId, {
+      cloudWorkplaceId: null,
+      cloudDeviceEnrollmentId: null,
+      syncMode: 'off',
+      syncPausedReason: 'cloud_expired',
+      ...(deletionExpiresAt === null ? {} : { cloudDeletionExpiresAt: deletionExpiresAt }),
+      lastSyncError: null,
+    });
+    result.skippedReason = 'cloud_expired';
+    result.deletionExpiresAt = deletionExpiresAt;
+  }
+
+  private async refreshLifecycleStatusBeforeSync(
+    workplaceId: WorkplaceId,
+    enrollment: DeviceEnrollment,
+    cachedExpiresAt: number | null,
+    result: IncrementalSyncRunResult,
+  ): Promise<boolean> {
+    const rpcRes = await this.client.rpc('get_workplace_lifecycle_status', {
+      p_contract_version: SYNC_CONTRACT_VERSION,
+      p_workplace_id: workplaceId,
+      p_origin_device_id: enrollment.deviceId,
+    });
+    if (rpcRes.error) {
+      const err = classifyRpcError(rpcRes.error);
+      if (err instanceof SyncContractVersionUnsupportedError) {
+        await this.pauseForUnsupportedContract(workplaceId, err.message, result);
+        return true;
+      }
+      if (err instanceof SyncAuthRequiredError || err instanceof SyncDeviceNotEnrolledError) {
+        await workplaceSyncStateRepository.upsertState(workplaceId, {
+          syncPausedReason: 'auth_required',
+          lastSyncError: err.message,
+        });
+        result.skippedReason = 'auth_required';
+        return true;
+      }
+      // Still offline or server unreachable: keep pending-deletion pause intact.
+      result.skippedReason = 'deletion_pending';
+      result.deletionExpiresAt = cachedExpiresAt;
+      return true;
+    }
+    const status = parseWorkplaceLifecycleStatusResponse(rpcRes.data);
+    if (status.lifecycleStatus === 'deletion_pending') {
+      await this.pauseForPendingDeletion(
+        workplaceId,
+        status.deletionExpiresAt ?? cachedExpiresAt,
+        result,
+        status.deletionRequestedAt,
+      );
+      return true;
+    }
+    if (status.lifecycleStatus === 'deletion_expired' || status.lifecycleStatus === 'not_found') {
+      await this.preserveAsLocalOnlyOnExpiry(
+        workplaceId,
+        status.deletionExpiresAt ?? cachedExpiresAt,
+        result,
+      );
+      return true;
+    }
+    // Restored to active: clear pending-deletion pause and resume catch-up.
+    await workplaceSyncStateRepository.upsertState(workplaceId, {
+      syncPausedReason: null,
+      cloudDeletionRequestedAt: null,
+      cloudDeletionExpiresAt: null,
+      lastSyncError: null,
+    });
+    return false;
+  }
+
+  private async handleDeletionOrAccessError(
+    workplaceId: WorkplaceId,
+    enrollment: DeviceEnrollment,
+    err: Error,
+    result: IncrementalSyncRunResult,
+  ): Promise<boolean> {
+    if (err instanceof SyncWorkplaceDeletionPendingError) {
+      await this.pauseForPendingDeletion(workplaceId, err.deletionExpiresAt, result);
+      return true;
+    }
+    if (err instanceof SyncWorkplaceDeletionExpiredError) {
+      await this.preserveAsLocalOnlyOnExpiry(workplaceId, err.deletionExpiresAt, result);
+      return true;
+    }
+    if (err instanceof SyncAccessDeniedError) {
+      // Verify whether the cloud Workplace was permanently purged after the 30-day window.
+      const statusRpc = await this.client.rpc('get_workplace_lifecycle_status', {
+        p_contract_version: SYNC_CONTRACT_VERSION,
+        p_workplace_id: workplaceId,
+        p_origin_device_id: enrollment.deviceId,
+      });
+      if (!statusRpc.error && statusRpc.data) {
+        try {
+          const status = parseWorkplaceLifecycleStatusResponse(statusRpc.data);
+          if (status.lifecycleStatus === 'deletion_pending') {
+            await this.pauseForPendingDeletion(
+              workplaceId,
+              status.deletionExpiresAt,
+              result,
+              status.deletionRequestedAt,
+            );
+            return true;
+          }
+          if (
+            status.lifecycleStatus === 'deletion_expired' ||
+            status.lifecycleStatus === 'not_found'
+          ) {
+            await this.preserveAsLocalOnlyOnExpiry(workplaceId, status.deletionExpiresAt, result);
+            return true;
+          }
+        } catch {
+          // Fall through to standard error handling if status payload is malformed.
+        }
+      }
+    }
+    return false;
   }
 
   private async drainOutbox(
@@ -425,6 +600,9 @@ export class WorkplaceIncrementalSyncService {
           });
           result.skippedReason = 'auth_required';
           return { paused: true, errorMessage: err.message };
+        }
+        if (await this.handleDeletionOrAccessError(workplaceId, enrollment, err, result)) {
+          return { paused: true, errorMessage: null };
         }
         // Retryable network/server error: requeue claimed actions with exponential backoff.
         for (const action of claimed) {
@@ -534,7 +712,8 @@ export class WorkplaceIncrementalSyncService {
         } else if (outcome.status === 'rejected_dependency') {
           await syncOutboxRepository.markHeld(workplaceId, action.actionId, {
             code: outcome.errorCode ?? 'MISSING_DEPENDENCY',
-            message: outcome.errorMessage ?? `Missing dependency ${outcome.missingDependency ?? ''}`,
+            message:
+              outcome.errorMessage ?? `Missing dependency ${outcome.missingDependency ?? ''}`,
           });
           result.pushedHeldCount++;
           madeProgress = true;
@@ -588,6 +767,9 @@ export class WorkplaceIncrementalSyncService {
             lastSyncError: err.message,
           });
           result.skippedReason = 'auth_required';
+          return true;
+        }
+        if (await this.handleDeletionOrAccessError(workplaceId, enrollment, err, result)) {
           return true;
         }
         await workplaceSyncStateRepository.upsertState(workplaceId, {

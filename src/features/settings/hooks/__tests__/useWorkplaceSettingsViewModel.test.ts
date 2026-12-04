@@ -34,6 +34,28 @@ jest.mock('@/src/navigation/AppNavigation', () => ({
   AppNavigation: { toSyncConflicts: jest.fn() },
 }));
 jest.mock('@/src/services/sync', () => ({
+  workplaceCloudDeletionService: {
+    inspectRemovalImpact: jest.fn(),
+    removeFromThisDevice: jest.fn().mockResolvedValue({ status: 'committed', warnings: [] }),
+    deleteFromCloudAndThisDevice: jest.fn().mockResolvedValue({
+      cloudDeletion: {
+        contractVersion: 'workplace-sync.v1',
+        workplaceId: 'home',
+        lifecycleStatus: 'deletion_pending',
+        deletionRequestedAt: 1796300000000,
+        deletionExpiresAt: 1798892000000,
+        alreadyPending: false,
+      },
+      localDeletion: { status: 'committed', warnings: [] },
+    }),
+    restoreCloudWorkplace: jest.fn().mockResolvedValue({
+      contractVersion: 'workplace-sync.v1',
+      workplaceId: 'home',
+      lifecycleStatus: 'active',
+      restored: true,
+      alreadyActive: false,
+    }),
+  },
   workplaceConflictResolutionService: {
     observeIsWorkplaceSynced: jest.fn(() => mockSynced$.asObservable()),
     observeOpenConflictCount: jest.fn(() => mockConflictCount$.asObservable()),
@@ -140,6 +162,8 @@ describe('workplace settings', () => {
         lastSyncedAt: 1796295000000,
         lastSyncError: 'Network error',
         syncPausedReason: null,
+        cloudDeletionRequestedAt: null,
+        cloudDeletionExpiresAt: null,
         createdAt: 1796290000000,
         updatedAt: 1796295000000,
       });

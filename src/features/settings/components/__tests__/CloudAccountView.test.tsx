@@ -6,8 +6,13 @@ import type { CloudUserId, DeviceEnrollmentId } from '@/src/services/sync';
 import type { CloudAccountViewModel } from '../../hooks/useCloudAccountViewModel';
 
 jest.mock('@/src/hooks/reduced-motion-animation', () => ({
-  animateValue: ({ value, toValue }: { value: { setValue: (v: number) => void }; toValue: number }) =>
-    value.setValue(toValue),
+  animateValue: ({
+    value,
+    toValue,
+  }: {
+    value: { setValue: (v: number) => void };
+    toValue: number;
+  }) => value.setValue(toValue),
 }));
 
 const CLOUD_WP = asWorkplaceId('44444444-4444-4444-8444-444444444444');
@@ -25,6 +30,7 @@ function makeVm(overrides: Partial<CloudAccountViewModel> = {}): CloudAccountVie
     session: null,
     enrollment: null,
     workplaces: [],
+    pendingDeletionWorkplaces: [],
     localWorkplaces: [],
     pendingPublishWorkplaceId: null,
     signOutReview: null,
@@ -45,6 +51,7 @@ function makeVm(overrides: Partial<CloudAccountViewModel> = {}): CloudAccountVie
     cancelPublishWorkplace: jest.fn(),
     confirmPublishWorkplace: jest.fn(),
     downloadCloudWorkplace: jest.fn(),
+    restoreCloudWorkplace: jest.fn(),
     syncWorkplaceNow: jest.fn(),
     setWorkplaceSyncMode: jest.fn(),
     openPrivacyPolicy: jest.fn(),
@@ -112,6 +119,8 @@ test('shows concise plaintext disclosure with privacy policy link and keeps uplo
         lastSyncedAt: null,
         lastSyncError: null,
         syncPausedReason: null,
+        cloudDeletionRequestedAt: null,
+        cloudDeletionExpiresAt: null,
       },
     ],
     pendingPublishWorkplaceId: LOCAL_WP,
@@ -165,6 +174,8 @@ test('shows per-Workplace Automatic/Off controls, last-sync status, error banner
         lastSyncedAt: 1796295000000,
         lastSyncError: 'Network unreachable',
         syncPausedReason: null,
+        cloudDeletionRequestedAt: null,
+        cloudDeletionExpiresAt: null,
       },
     ],
   });
@@ -219,4 +230,51 @@ test('shows sign-out Factory Reset review with counts, export, sync-before-sign-
 
   fireEvent.press(screen.getByTestId('sign-out-confirm-reset'));
   expect(vm.confirmSignOut).toHaveBeenCalledTimes(1);
+});
+
+test('shows pending cloud deletions section with Owner restore button and cloud expired notice', () => {
+  const restoreCloudWorkplace = jest.fn();
+  const vm = makeVm({
+    session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
+    restoreCloudWorkplace,
+    localWorkplaces: [
+      {
+        workplaceId: LOCAL_WP,
+        name: 'Expired Books',
+        icon: 'briefcase',
+        defaultCurrencyCode: 'INR',
+        cloudWorkplaceId: null,
+        syncMode: 'off',
+        lastAcceptedCheckpoint: 3,
+        lastSyncedAt: 1796295000000,
+        lastSyncError: null,
+        syncPausedReason: 'cloud_expired',
+        cloudDeletionRequestedAt: null,
+        cloudDeletionExpiresAt: 1796295000000,
+      },
+    ],
+    pendingDeletionWorkplaces: [
+      {
+        workplaceId: CLOUD_WP,
+        name: 'Deleted Cloud Books',
+        icon: 'briefcase',
+        defaultCurrencyCode: 'INR',
+        updatedAt: 1796295000000,
+        currentCheckpoint: 4,
+        publishedAt: 1796200000000,
+        lifecycleStatus: 'deletion_pending',
+        deletionRequestedAt: 1796300000000,
+        deletionExpiresAt: 1798892000000,
+        canRestore: true,
+      },
+    ],
+  });
+  const screen = render(<CloudAccountView vm={vm} />);
+
+  expect(screen.getByTestId(`cloud-workplace-expired-${LOCAL_WP}`)).toBeTruthy();
+  expect(screen.getByText('Pending cloud deletions')).toBeTruthy();
+  expect(screen.getByText('Deleted Cloud Books')).toBeTruthy();
+
+  fireEvent.press(screen.getByTestId(`cloud-workplace-restore-${CLOUD_WP}`));
+  expect(restoreCloudWorkplace).toHaveBeenCalledWith(CLOUD_WP);
 });

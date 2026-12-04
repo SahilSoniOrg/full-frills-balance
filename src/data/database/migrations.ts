@@ -1290,5 +1290,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS open_items_active_wp_journal_account ON open_i
         unsafeExecuteSql(syncConflictsSql),
       ],
     },
+    {
+      toVersion: 44,
+      steps: [
+        addColumns({
+          table: 'workplace_sync_states',
+          columns: [
+            { name: 'cloud_deletion_requested_at', type: 'number', isOptional: true },
+            { name: 'cloud_deletion_expires_at', type: 'number', isOptional: true },
+          ],
+        }),
+      ],
+    },
   ],
 });

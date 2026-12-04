@@ -10,6 +10,8 @@ export const workplaceSyncStatesColumns = [
   { name: 'last_synced_at', type: 'number', isOptional: true },
   { name: 'last_sync_error', type: 'string', isOptional: true },
   { name: 'sync_paused_reason', type: 'string', isOptional: true },
+  { name: 'cloud_deletion_requested_at', type: 'number', isOptional: true },
+  { name: 'cloud_deletion_expires_at', type: 'number', isOptional: true },
   { name: 'created_at', type: 'number', isIndexed: true },
   { name: 'updated_at', type: 'number' },
 ] satisfies Parameters<typeof tableSchema>[0]['columns'];

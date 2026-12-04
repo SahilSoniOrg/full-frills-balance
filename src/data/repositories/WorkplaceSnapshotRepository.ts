@@ -41,7 +41,10 @@ import {
   serializeSyncSettlementAllocation,
   serializeSyncTransaction,
 } from '@/src/services/sync/journalSyncPayload';
-import { serializeSyncPerson, serializeSyncPersonAccount } from '@/src/services/sync/personSyncPayload';
+import {
+  serializeSyncPerson,
+  serializeSyncPersonAccount,
+} from '@/src/services/sync/personSyncPayload';
 import {
   normalizeSyncedWorkplaceSettings,
   serializeSyncWorkplaceSettings,
@@ -118,7 +121,10 @@ export interface LocalWorkplaceSummary {
   lastAcceptedCheckpoint: number;
   lastSyncedAt: number | null;
   lastSyncError: string | null;
-  syncPausedReason: 'update_required' | 'auth_required' | null;
+  syncPausedReason:
+    'update_required' | 'auth_required' | 'deletion_pending' | 'cloud_expired' | null;
+  cloudDeletionRequestedAt: number | null;
+  cloudDeletionExpiresAt: number | null;
 }
 
 export class WorkplaceSnapshotRepository {
@@ -132,7 +138,10 @@ export class WorkplaceSnapshotRepository {
       const state = stateByWorkplace.get(wp.id);
       const rawPausedReason = state?.syncPausedReason;
       const syncPausedReason =
-        rawPausedReason === 'update_required' || rawPausedReason === 'auth_required'
+        rawPausedReason === 'update_required' ||
+        rawPausedReason === 'auth_required' ||
+        rawPausedReason === 'deletion_pending' ||
+        rawPausedReason === 'cloud_expired'
           ? rawPausedReason
           : null;
       return {
@@ -146,6 +155,8 @@ export class WorkplaceSnapshotRepository {
         lastSyncedAt: state?.lastSyncedAt ?? null,
         lastSyncError: state?.lastSyncError ?? null,
         syncPausedReason,
+        cloudDeletionRequestedAt: state?.cloudDeletionRequestedAt ?? null,
+        cloudDeletionExpiresAt: state?.cloudDeletionExpiresAt ?? null,
       };
     });
   }
@@ -179,10 +190,7 @@ export class WorkplaceSnapshotRepository {
       .get<SyncOutboxAction>('sync_outbox_actions')
       .query(Q.where('workplace_id', workplaceId))
       .fetch();
-    const maxOutboxSequenceNum = outboxRows.reduce(
-      (max, row) => Math.max(max, row.sequenceNum),
-      0,
-    );
+    const maxOutboxSequenceNum = outboxRows.reduce((max, row) => Math.max(max, row.sequenceNum), 0);
 
     const [
       settings,
@@ -222,10 +230,7 @@ export class WorkplaceSnapshotRepository {
         .query(Q.where('workplace_id', workplaceId))
         .fetch(),
       database.get<Journal>('journals').query(Q.where('workplace_id', workplaceId)).fetch(),
-      database
-        .get<Transaction>('transactions')
-        .query(Q.where('workplace_id', workplaceId))
-        .fetch(),
+      database.get<Transaction>('transactions').query(Q.where('workplace_id', workplaceId)).fetch(),
       database
         .get<JournalMetadata>('journal_metadata')
         .query(Q.where('workplace_id', workplaceId))
@@ -794,7 +799,8 @@ export class WorkplaceSnapshotRepository {
           fromDate: earliestTxDateByAccount.get(acc.id) ?? 0,
         }));
       if (rebuildRequests.length > 0) {
-        const prepareRebuilds = await balanceRebuildIntentRepository.prepareUpserts(rebuildRequests);
+        const prepareRebuilds =
+          await balanceRebuildIntentRepository.prepareUpserts(rebuildRequests);
         ops.push(...prepareRebuilds());
       }
 

@@ -12,6 +12,8 @@ export default class WorkplaceSyncState extends BaseScopedModel {
   @field('last_synced_at') lastSyncedAt?: number;
   @field('last_sync_error') lastSyncError?: string;
   @field('sync_paused_reason') syncPausedReason?: string;
+  @field('cloud_deletion_requested_at') cloudDeletionRequestedAt?: number;
+  @field('cloud_deletion_expires_at') cloudDeletionExpiresAt?: number;
   @readonly @date('created_at') createdAt!: Date;
   @readonly @date('updated_at') updatedAt!: Date;
 }

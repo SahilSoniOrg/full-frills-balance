@@ -4,10 +4,12 @@ import { useStsPreferences } from '@/src/hooks/useStsPreferences';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { analytics } from '@/src/services/analytics';
 import {
+  workplaceCloudDeletionService,
   workplaceConflictResolutionService,
   workplaceSyncWorker,
   type SyncMode,
   type SyncPausedReason,
+  type WorkplaceRemovalImpact,
 } from '@/src/services/sync';
 import { workplaceService } from '@/src/services/WorkplaceService';
 import { AppConfig } from '@/src/constants/app-config';
@@ -33,13 +35,21 @@ export interface WorkplaceSettingsViewModel {
   lastSyncedAt: number | null;
   lastSyncError: string | null;
   syncPausedReason: SyncPausedReason;
+  cloudDeletionExpiresAt: number | null;
   isSyncing: boolean;
+  isRestoringCloud: boolean;
   onChangeSyncMode: (mode: SyncMode) => Promise<void>;
   onRetrySync: () => Promise<void>;
+  onRestoreCloudWorkplace: () => Promise<void>;
   openConflictCount: number;
   onReviewSyncConflicts: () => void;
   updateWorkplaceDetails: (name: string, icon: IconName) => Promise<boolean>;
   deleteWorkplace: () => void;
+  removeFromThisDevice: () => void;
+  requestCloudDeletionReview: () => Promise<void>;
+  cloudDeleteReview: WorkplaceRemovalImpact | null;
+  cancelCloudDeletion: () => void;
+  confirmCloudDeletion: () => Promise<void>;
   deletingWorkplaceId: string | null;
 }
 
@@ -61,57 +71,139 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
     },
     () => preferences.workplace.getSnapshot(activeWorkplaceId).autoSettlePeopleBalances ?? false,
   );
-  const [isWorkplaceSynced, setIsWorkplaceSynced] = useState(false);
-  const [syncMode, setSyncMode] = useState<SyncMode>('off');
-  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
-  const [lastSyncError, setLastSyncError] = useState<string | null>(null);
-  const [syncPausedReason, setSyncPausedReason] = useState<SyncPausedReason>(null);
+  const [syncMeta, setSyncMeta] = useState<{
+    workplaceId: string;
+    isWorkplaceSynced: boolean;
+    syncMode: SyncMode;
+    lastSyncedAt: number | null;
+    lastSyncError: string | null;
+    syncPausedReason: SyncPausedReason;
+    cloudDeletionExpiresAt: number | null;
+    openConflictCount: number;
+  }>({
+    workplaceId: activeWorkplaceId,
+    isWorkplaceSynced: false,
+    syncMode: 'off',
+    lastSyncedAt: null,
+    lastSyncError: null,
+    syncPausedReason: null,
+    cloudDeletionExpiresAt: null,
+    openConflictCount: 0,
+  });
   const [isSyncing, setIsSyncing] = useState(false);
-  const [openConflictCount, setOpenConflictCount] = useState(0);
+  const [isRestoringCloud, setIsRestoringCloud] = useState(false);
+  const [cloudDeleteReviewState, setCloudDeleteReviewState] = useState<{
+    workplaceId: string;
+    impact: WorkplaceRemovalImpact;
+  } | null>(null);
   const [deletingWorkplaceId, setDeletingWorkplaceId] = useState<string | null>(null);
+
+  const isCurrentWorkplaceMeta = syncMeta.workplaceId === activeWorkplaceId;
+  const isWorkplaceSynced = isCurrentWorkplaceMeta ? syncMeta.isWorkplaceSynced : false;
+  const syncMode = isCurrentWorkplaceMeta ? syncMeta.syncMode : 'off';
+  const lastSyncedAt = isCurrentWorkplaceMeta ? syncMeta.lastSyncedAt : null;
+  const lastSyncError = isCurrentWorkplaceMeta ? syncMeta.lastSyncError : null;
+  const syncPausedReason = isCurrentWorkplaceMeta ? syncMeta.syncPausedReason : null;
+  const cloudDeletionExpiresAt = isCurrentWorkplaceMeta ? syncMeta.cloudDeletionExpiresAt : null;
+  const openConflictCount = isCurrentWorkplaceMeta ? syncMeta.openConflictCount : 0;
+  const cloudDeleteReview =
+    cloudDeleteReviewState?.workplaceId === activeWorkplaceId
+      ? cloudDeleteReviewState.impact
+      : null;
 
   useEffect(() => {
     let active = true;
-    setIsWorkplaceSynced(false);
-    setSyncMode('off');
-    setLastSyncedAt(null);
-    setLastSyncError(null);
-    setSyncPausedReason(null);
-    setOpenConflictCount(0);
+
+    const patchMeta = (
+      updater: (prev: {
+        isWorkplaceSynced: boolean;
+        syncMode: SyncMode;
+        lastSyncedAt: number | null;
+        lastSyncError: string | null;
+        syncPausedReason: SyncPausedReason;
+        cloudDeletionExpiresAt: number | null;
+        openConflictCount: number;
+      }) => Partial<{
+        isWorkplaceSynced: boolean;
+        syncMode: SyncMode;
+        lastSyncedAt: number | null;
+        lastSyncError: string | null;
+        syncPausedReason: SyncPausedReason;
+        cloudDeletionExpiresAt: number | null;
+        openConflictCount: number;
+      }>,
+    ) => {
+      setSyncMeta(prev => {
+        const base =
+          prev.workplaceId === activeWorkplaceId
+            ? prev
+            : {
+                workplaceId: activeWorkplaceId,
+                isWorkplaceSynced: false,
+                syncMode: 'off' as SyncMode,
+                lastSyncedAt: null,
+                lastSyncError: null,
+                syncPausedReason: null as SyncPausedReason,
+                cloudDeletionExpiresAt: null,
+                openConflictCount: 0,
+              };
+        return { ...base, ...updater(base) };
+      });
+    };
 
     const syncedSub = workplaceConflictResolutionService
       .observeIsWorkplaceSynced(activeWorkplaceId)
       .subscribe({
         next: synced => {
-          if (active) setIsWorkplaceSynced(synced);
+          if (active) patchMeta(() => ({ isWorkplaceSynced: synced }));
         },
         error: () => {
-          if (active) setIsWorkplaceSynced(false);
+          if (active) patchMeta(() => ({ isWorkplaceSynced: false }));
         },
       });
 
     const stateSub = workplaceSyncWorker.observeWorkplaceSyncState(activeWorkplaceId).subscribe({
       next: state => {
         if (!active) return;
-        if (!state || !state.cloudWorkplaceId) {
-          setSyncMode('off');
-          setLastSyncedAt(null);
-          setLastSyncError(null);
-          setSyncPausedReason(null);
+        if (!state) {
+          patchMeta(() => ({
+            syncMode: 'off',
+            lastSyncedAt: null,
+            lastSyncError: null,
+            syncPausedReason: null,
+            cloudDeletionExpiresAt: null,
+          }));
           return;
         }
-        setIsWorkplaceSynced(true);
-        setSyncMode(state.syncMode);
-        setLastSyncedAt(state.lastSyncedAt);
-        setLastSyncError(state.lastSyncError);
-        setSyncPausedReason(state.syncPausedReason);
+        if (!state.cloudWorkplaceId) {
+          patchMeta(() => ({
+            isWorkplaceSynced: false,
+            syncMode: 'off',
+            lastSyncedAt: state.lastSyncedAt,
+            lastSyncError: state.lastSyncError,
+            syncPausedReason: state.syncPausedReason,
+            cloudDeletionExpiresAt: state.cloudDeletionExpiresAt,
+          }));
+          return;
+        }
+        patchMeta(() => ({
+          isWorkplaceSynced: true,
+          syncMode: state.syncMode,
+          lastSyncedAt: state.lastSyncedAt,
+          lastSyncError: state.lastSyncError,
+          syncPausedReason: state.syncPausedReason,
+          cloudDeletionExpiresAt: state.cloudDeletionExpiresAt,
+        }));
       },
       error: () => {
         if (!active) return;
-        setSyncMode('off');
-        setLastSyncedAt(null);
-        setLastSyncError(null);
-        setSyncPausedReason(null);
+        patchMeta(() => ({
+          syncMode: 'off',
+          lastSyncedAt: null,
+          lastSyncError: null,
+          syncPausedReason: null,
+          cloudDeletionExpiresAt: null,
+        }));
       },
     });
 
@@ -119,10 +211,10 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
       .observeOpenConflictCount(activeWorkplaceId)
       .subscribe({
         next: count => {
-          if (active) setOpenConflictCount(count);
+          if (active) patchMeta(() => ({ openConflictCount: count }));
         },
         error: () => {
-          if (active) setOpenConflictCount(0);
+          if (active) patchMeta(() => ({ openConflictCount: 0 }));
         },
       });
 
@@ -146,6 +238,10 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
           result.skippedReason === 'update_required'
         ) {
           toast.warning(CLOUD_ACCOUNT_STRINGS.updateRequiredToSync);
+        } else if (result.skippedReason === 'deletion_pending') {
+          toast.warning(CLOUD_ACCOUNT_STRINGS.deletionPendingStatusLabel);
+        } else if (result.skippedReason === 'cloud_expired') {
+          toast.warning(CLOUD_ACCOUNT_STRINGS.cloudExpiredStatusLabel);
         } else {
           toast.success(CLOUD_ACCOUNT_STRINGS.syncResumedNotice);
         }
@@ -168,6 +264,10 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
         toast.info(CLOUD_ACCOUNT_STRINGS.syncOffStatusLabel);
       } else if (result.skippedReason === 'auth_required') {
         toast.warning(CLOUD_ACCOUNT_STRINGS.authRequiredToSync);
+      } else if (result.skippedReason === 'deletion_pending') {
+        toast.warning(CLOUD_ACCOUNT_STRINGS.deletionPendingStatusLabel);
+      } else if (result.skippedReason === 'cloud_expired') {
+        toast.warning(CLOUD_ACCOUNT_STRINGS.cloudExpiredStatusLabel);
       } else {
         toast.success(CLOUD_ACCOUNT_STRINGS.syncSuccess);
       }
@@ -175,6 +275,18 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
       toast.error(cause instanceof Error ? cause.message : CLOUD_ACCOUNT_STRINGS.error);
     } finally {
       setIsSyncing(false);
+    }
+  }, [activeWorkplaceId]);
+
+  const onRestoreCloudWorkplace = useCallback(async () => {
+    setIsRestoringCloud(true);
+    try {
+      await workplaceCloudDeletionService.restoreCloudWorkplace(activeWorkplaceId);
+      toast.success(CLOUD_ACCOUNT_STRINGS.restoreCloudSuccess);
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : CLOUD_ACCOUNT_STRINGS.error);
+    } finally {
+      setIsRestoringCloud(false);
     }
   }, [activeWorkplaceId]);
 
@@ -270,6 +382,84 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
     });
   }, [activeWorkplace, deleteActiveWorkplace]);
 
+  const removeFromThisDevice = useCallback(async () => {
+    let isLast = false;
+    const spaceLower = AppConfig.strings.audit.entityLabels.workplace.toLowerCase();
+    try {
+      const workplaces = await workplaceService.getAllWorkplaces();
+      if (!workplaces.some(workplace => workplace.id === activeWorkplace.id)) {
+        toast.error(`This ${spaceLower} could not be found. Please try again.`);
+        return;
+      }
+      isLast = workplaces.length === 1;
+    } catch {
+      toast.error(`${AppConfig.strings.settings.workplacePicker.loadError}. Please try again.`);
+      return;
+    }
+    setCloudDeleteReviewState(null);
+    confirm.show({
+      title: CLOUD_ACCOUNT_STRINGS.removeFromDeviceConfirmTitle,
+      message: CLOUD_ACCOUNT_STRINGS.removeFromDeviceConfirmMessage(activeWorkplace.name, isLast),
+      confirmText: CLOUD_ACCOUNT_STRINGS.removeFromDeviceConfirmButton,
+      destructive: true,
+      requiredConfirmationValue: activeWorkplace.name,
+      onConfirm: async () => {
+        setDeletingWorkplaceId(activeWorkplace.id);
+        try {
+          const result = await workplaceCloudDeletionService.removeFromThisDevice(
+            activeWorkplace.id,
+            { deleteLocalWorkplace: deleteActiveWorkplace },
+          );
+          if (result.status === 'committed_with_warnings') {
+            toast.warning(
+              'Removed from this device, but some local cleanup steps had problems. Cloud copy remains available.',
+            );
+          } else {
+            toast.success(CLOUD_ACCOUNT_STRINGS.removeFromDeviceSuccess);
+          }
+        } catch {
+          toast.error(`Could not confirm whether the ${spaceLower} was removed from this device.`);
+        } finally {
+          setDeletingWorkplaceId(null);
+        }
+      },
+    });
+  }, [activeWorkplace, deleteActiveWorkplace]);
+
+  const requestCloudDeletionReview = useCallback(async () => {
+    try {
+      const impact = await workplaceCloudDeletionService.inspectRemovalImpact(activeWorkplace.id);
+      setCloudDeleteReviewState({ workplaceId: activeWorkplace.id, impact });
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : CLOUD_ACCOUNT_STRINGS.error);
+    }
+  }, [activeWorkplace.id]);
+
+  const cancelCloudDeletion = useCallback(() => {
+    setCloudDeleteReviewState(null);
+  }, []);
+
+  const confirmCloudDeletion = useCallback(async () => {
+    if (!cloudDeleteReview) return;
+    setDeletingWorkplaceId(activeWorkplace.id);
+    try {
+      const { cloudDeletion } = await workplaceCloudDeletionService.deleteFromCloudAndThisDevice(
+        activeWorkplace.id,
+        { deleteLocalWorkplace: deleteActiveWorkplace },
+      );
+      setCloudDeleteReviewState(null);
+      toast.success(
+        CLOUD_ACCOUNT_STRINGS.cloudDeleteSuccess(
+          new Date(cloudDeletion.deletionExpiresAt).toLocaleDateString(),
+        ),
+      );
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : CLOUD_ACCOUNT_STRINGS.error);
+    } finally {
+      setDeletingWorkplaceId(null);
+    }
+  }, [activeWorkplace.id, cloudDeleteReview, deleteActiveWorkplace]);
+
   return {
     activeWorkplace,
     workplaceCurrency,
@@ -284,13 +474,21 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
     lastSyncedAt,
     lastSyncError,
     syncPausedReason,
+    cloudDeletionExpiresAt,
     isSyncing,
+    isRestoringCloud,
     onChangeSyncMode,
     onRetrySync,
+    onRestoreCloudWorkplace,
     openConflictCount,
     onReviewSyncConflicts,
     updateWorkplaceDetails,
     deleteWorkplace,
+    removeFromThisDevice,
+    requestCloudDeletionReview,
+    cloudDeleteReview,
+    cancelCloudDeletion,
+    confirmCloudDeletion,
     deletingWorkplaceId,
   };
 }

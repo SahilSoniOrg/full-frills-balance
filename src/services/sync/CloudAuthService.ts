@@ -12,6 +12,7 @@ import {
 import { getSupabaseClient } from './supabaseClient';
 import {
   parseCloudIdentityResponse,
+  parseDeletionErrorTimestamp,
   parseDeviceEnrollmentResponse,
   parseOwnedWorkplacesResponse,
   parseWorkplaceAccessAuthorizationResponse,
@@ -21,12 +22,24 @@ import {
   SyncAuthRequiredError,
   SyncContractVersionUnsupportedError,
   SyncDeviceNotEnrolledError,
+  SyncWorkplaceDeletionExpiredError,
+  SyncWorkplaceDeletionPendingError,
   type DeviceEnrollment,
 } from './contracts';
 
 function throwSyncError(error: { message: string }): never {
   if (error.message.includes('CONTRACT_VERSION_UNSUPPORTED'))
     throw new SyncContractVersionUnsupportedError(error.message);
+  if (error.message.includes('WORKPLACE_DELETION_EXPIRED'))
+    throw new SyncWorkplaceDeletionExpiredError(
+      error.message,
+      parseDeletionErrorTimestamp(error.message),
+    );
+  if (error.message.includes('WORKPLACE_DELETION_PENDING'))
+    throw new SyncWorkplaceDeletionPendingError(
+      error.message,
+      parseDeletionErrorTimestamp(error.message),
+    );
   if (error.message.includes('WORKPLACE_ACCESS_DENIED'))
     throw new SyncAccessDeniedError(error.message);
   if (error.message.includes('DEVICE_NOT_ENROLLED') || error.message.includes('DEVICE_REVOKED'))

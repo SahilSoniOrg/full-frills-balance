@@ -25,6 +25,8 @@ type StatePatch = Partial<{
   lastSyncedAt: number | null;
   lastSyncError: string | null;
   syncPausedReason: SyncPausedReason;
+  cloudDeletionRequestedAt: number | null;
+  cloudDeletionExpiresAt: number | null;
 }>;
 const states = () => database.get<WorkplaceSyncState>('workplace_sync_states');
 const revisions = () => database.get<SyncEntityRevision>('sync_entity_revisions');
@@ -33,7 +35,13 @@ export function validateWorkplaceId(id: WorkplaceId): void {
 }
 function stateRecord(row: WorkplaceSyncState): WorkplaceSyncStateRecord {
   const reason = row.syncPausedReason;
-  if (reason != null && reason !== 'update_required' && reason !== 'auth_required')
+  if (
+    reason != null &&
+    reason !== 'update_required' &&
+    reason !== 'auth_required' &&
+    reason !== 'deletion_pending' &&
+    reason !== 'cloud_expired'
+  )
     throw new Error('Invalid sync paused reason');
   return {
     workplaceId: row.workplaceId,
@@ -45,6 +53,8 @@ function stateRecord(row: WorkplaceSyncState): WorkplaceSyncStateRecord {
     lastSyncedAt: row.lastSyncedAt ?? null,
     lastSyncError: row.lastSyncError ?? null,
     syncPausedReason: reason ?? null,
+    cloudDeletionRequestedAt: row.cloudDeletionRequestedAt ?? null,
+    cloudDeletionExpiresAt: row.cloudDeletionExpiresAt ?? null,
     createdAt: row.createdAt.getTime(),
     updatedAt: row.updatedAt.getTime(),
   };
@@ -62,6 +72,10 @@ function applyPatch(row: WorkplaceSyncState, patch: StatePatch): void {
   if (patch.lastSyncError !== undefined) row.lastSyncError = patch.lastSyncError ?? undefined;
   if (patch.syncPausedReason !== undefined)
     row.syncPausedReason = patch.syncPausedReason ?? undefined;
+  if (patch.cloudDeletionRequestedAt !== undefined)
+    row.cloudDeletionRequestedAt = patch.cloudDeletionRequestedAt ?? undefined;
+  if (patch.cloudDeletionExpiresAt !== undefined)
+    row.cloudDeletionExpiresAt = patch.cloudDeletionExpiresAt ?? undefined;
 }
 export class WorkplaceSyncStateRepository {
   private async findRow(id: WorkplaceId) {
@@ -73,7 +87,9 @@ export class WorkplaceSyncStateRepository {
     return row ? stateRecord(row) : null;
   }
   async listSyncedStates(): Promise<WorkplaceSyncStateRecord[]> {
-    const rows = await states().query(Q.where('cloud_workplace_id', Q.notEq(null))).fetch();
+    const rows = await states()
+      .query(Q.where('cloud_workplace_id', Q.notEq(null)))
+      .fetch();
     return rows.map(stateRecord);
   }
   observeState(id: WorkplaceId): Observable<WorkplaceSyncStateRecord | null> {
@@ -89,6 +105,8 @@ export class WorkplaceSyncStateRepository {
         'last_synced_at',
         'last_sync_error',
         'sync_paused_reason',
+        'cloud_deletion_requested_at',
+        'cloud_deletion_expires_at',
         'updated_at',
       ])
       .pipe(map(rows => (rows[0] ? stateRecord(rows[0]) : null)));
@@ -132,7 +150,9 @@ export class WorkplaceSyncStateRepository {
     if (keys && keys.length === 0) return {};
     const clauses = [Q.where('workplace_id', id)];
     if (keys) clauses.push(Q.where('aggregate_key', Q.oneOf([...keys])));
-    const rows = await revisions().query(...clauses).fetch();
+    const rows = await revisions()
+      .query(...clauses)
+      .fetch();
     const result: Record<SyncAggregateKey, number> = {};
     for (const row of rows) {
       const key = parseSyncAggregateKey(row.aggregateKey);

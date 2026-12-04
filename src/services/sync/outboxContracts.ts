@@ -62,7 +62,8 @@ export const SYNC_OUTBOX_ACTION_STATUSES = [
 ] as const;
 export type SyncOutboxActionStatus = (typeof SYNC_OUTBOX_ACTION_STATUSES)[number];
 export type SyncMode = 'automatic' | 'off';
-export type SyncPausedReason = 'update_required' | 'auth_required' | null;
+export type SyncPausedReason =
+  'update_required' | 'auth_required' | 'deletion_pending' | 'cloud_expired' | null;
 export type SyncBaseRevisions = Record<SyncAggregateKey, number | null>;
 
 export interface SyncHardDeleteTombstone {
@@ -95,6 +96,8 @@ export interface WorkplaceSyncStateRecord {
   lastSyncedAt: number | null;
   lastSyncError: string | null;
   syncPausedReason: SyncPausedReason;
+  cloudDeletionRequestedAt: number | null;
+  cloudDeletionExpiresAt: number | null;
   createdAt: number;
   updatedAt: number;
 }

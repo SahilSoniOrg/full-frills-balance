@@ -10,8 +10,13 @@ import { Text } from 'react-native';
 
 jest.mock('@/src/features/accounts', () => ({ CurrencySelector: () => null }));
 jest.mock('@/src/hooks/reduced-motion-animation', () => ({
-  animateValue: ({ value, toValue }: { value: { setValue: (v: number) => void }; toValue: number }) =>
-    value.setValue(toValue),
+  animateValue: ({
+    value,
+    toValue,
+  }: {
+    value: { setValue: (v: number) => void };
+    toValue: number;
+  }) => value.setValue(toValue),
 }));
 
 const mockVm: WorkplaceSettingsViewModel = {
@@ -33,13 +38,21 @@ const mockVm: WorkplaceSettingsViewModel = {
   lastSyncedAt: null,
   lastSyncError: null,
   syncPausedReason: null,
+  cloudDeletionExpiresAt: null,
   isSyncing: false,
+  isRestoringCloud: false,
   onChangeSyncMode: jest.fn().mockResolvedValue(undefined),
   onRetrySync: jest.fn().mockResolvedValue(undefined),
+  onRestoreCloudWorkplace: jest.fn().mockResolvedValue(undefined),
   openConflictCount: 0,
   onReviewSyncConflicts: jest.fn(),
   updateWorkplaceDetails: jest.fn(),
   deleteWorkplace: jest.fn(),
+  removeFromThisDevice: jest.fn(),
+  requestCloudDeletionReview: jest.fn().mockResolvedValue(undefined),
+  cloudDeleteReview: null,
+  cancelCloudDeletion: jest.fn(),
+  confirmCloudDeletion: jest.fn().mockResolvedValue(undefined),
   deletingWorkplaceId: null,
 };
 
@@ -127,5 +140,87 @@ describe('WorkplaceSettingsView', () => {
 
     fireEvent.press(view.getByTestId('workplace-review-sync-conflicts'));
     expect(onReviewSyncConflicts).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders distinct Remove from this Device and Delete from cloud and this Device actions with deletion review counts', () => {
+    const removeFromThisDevice = jest.fn();
+    const requestCloudDeletionReview = jest.fn().mockResolvedValue(undefined);
+    const confirmCloudDeletion = jest.fn().mockResolvedValue(undefined);
+    const cancelCloudDeletion = jest.fn();
+    const deadlineMs = Date.UTC(2027, 0, 3);
+
+    const view = render(
+      <WorkplaceSettingsView
+        vm={{
+          ...mockVm,
+          isWorkplaceSynced: true,
+          syncMode: 'automatic',
+          removeFromThisDevice,
+          requestCloudDeletionReview,
+          confirmCloudDeletion,
+          cancelCloudDeletion,
+          cloudDeleteReview: {
+            workplaceId: mockVm.activeWorkplace.id,
+            isSynced: true,
+            syncPausedReason: null,
+            pendingEditCount: 4,
+            conflictCount: 2,
+            estimatedDeletionExpiresAt: deadlineMs,
+            cloudDeletionExpiresAt: null,
+          },
+        }}
+      />,
+    );
+
+    expect(view.getByText('Remove from this Device')).toBeTruthy();
+    expect(view.getAllByText('Delete from cloud and this Device').length).toBeGreaterThanOrEqual(1);
+    expect(view.getByTestId('workplace-cloud-delete-review')).toBeTruthy();
+    expect(view.getByText('Pending edits on this device: 4')).toBeTruthy();
+    expect(view.getByText('Open conflicts on this device: 2')).toBeTruthy();
+    expect(view.getByTestId('cloud-delete-deadline')).toBeTruthy();
+
+    fireEvent.press(view.getByTestId(`workplace-remove-device-${mockVm.activeWorkplace.id}`));
+    expect(removeFromThisDevice).toHaveBeenCalledTimes(1);
+
+    fireEvent.press(view.getByTestId(`workplace-delete-cloud-${mockVm.activeWorkplace.id}`));
+    expect(requestCloudDeletionReview).toHaveBeenCalledTimes(1);
+
+    fireEvent.press(view.getByTestId('cloud-delete-confirm'));
+    expect(confirmCloudDeletion).toHaveBeenCalledTimes(1);
+
+    fireEvent.press(view.getByTestId('cloud-delete-cancel'));
+    expect(cancelCloudDeletion).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows pending cloud deletion banner with Owner restore button and cloud expired local-only banner', () => {
+    const onRestoreCloudWorkplace = jest.fn().mockResolvedValue(undefined);
+    const pendingView = render(
+      <WorkplaceSettingsView
+        vm={{
+          ...mockVm,
+          isWorkplaceSynced: true,
+          syncMode: 'automatic',
+          syncPausedReason: 'deletion_pending',
+          cloudDeletionExpiresAt: Date.UTC(2027, 0, 3),
+          onRestoreCloudWorkplace,
+        }}
+      />,
+    );
+
+    expect(pendingView.getByTestId('workplace-deletion-pending-card')).toBeTruthy();
+    fireEvent.press(pendingView.getByTestId('workplace-restore-cloud-button'));
+    expect(onRestoreCloudWorkplace).toHaveBeenCalledTimes(1);
+
+    const expiredView = render(
+      <WorkplaceSettingsView
+        vm={{
+          ...mockVm,
+          isWorkplaceSynced: false,
+          syncMode: 'off',
+          syncPausedReason: 'cloud_expired',
+        }}
+      />,
+    );
+    expect(expiredView.getByTestId('workplace-cloud-expired-banner')).toBeTruthy();
   });
 });
