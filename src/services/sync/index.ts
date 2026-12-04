@@ -13,3 +13,6 @@ export * from './journalSyncPayload';
 export * from './personSyncPayload';
 export * from './plannedPaymentSyncPayload';
 export * from './contractValidator';
+export * from './workplaceSnapshotIntegrity';
+export * from './pendingPublishStore';
+export * from './WorkplaceSnapshotSyncService';

@@ -46,6 +46,58 @@ export class SyncDeviceNotEnrolledError extends Error {}
 export class SyncAccessDeniedError extends Error {}
 export class SyncContractVersionUnsupportedError extends Error {}
 export class SyncContractValidationError extends Error {}
+export class SyncUploadGatedError extends Error {}
+export class SyncDisclosureRequiredError extends Error {}
+export class SyncWorkplaceAlreadyPublishedError extends Error {}
+export class SyncWorkplaceAlreadyLocalError extends Error {}
+export class SyncIncompleteSnapshotError extends Error {}
+
+export interface SyncPublishWorkplaceResponse {
+  contractVersion: typeof SYNC_CONTRACT_VERSION;
+  workplaceId: WorkplaceId;
+  ownerUserId: CloudUserId;
+  publishedByDeviceId: DeviceEnrollmentId;
+  serverAcceptedAt: number;
+  checkpoint: number;
+  revisions: Record<string, number>;
+  acceptedAuditIds: string[];
+}
+
+export interface SyncBeginPublishResponse {
+  contractVersion: typeof SYNC_CONTRACT_VERSION;
+  sessionId: string;
+  status: 'staging' | 'completed';
+  workplaceId: WorkplaceId;
+  result?: SyncPublishWorkplaceResponse;
+}
+
+export interface SyncUploadChunkResponse {
+  contractVersion: typeof SYNC_CONTRACT_VERSION;
+  sessionId: string;
+  status: 'staging' | 'completed';
+  chunkIndex: number;
+  recordCount: number;
+}
+
+export interface SyncDownloadAuditPageResponse {
+  contractVersion: typeof SYNC_CONTRACT_VERSION;
+  workplaceId: WorkplaceId;
+  checkpoint: number;
+  auditLogs: unknown[];
+  hasMoreAuditLogs: boolean;
+  nextAuditCursor: string | null;
+}
+
+export interface SyncDownloadSnapshotResponse {
+  contractVersion: typeof SYNC_CONTRACT_VERSION;
+  workplaceId: WorkplaceId;
+  checkpoint: number;
+  serverSnapshotAt: number;
+  revisions: Record<string, number>;
+  snapshot: unknown;
+  hasMoreAuditLogs: boolean;
+  nextAuditCursor: string | null;
+}
 
 function object(value: unknown, allowedKeys?: readonly string[]): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value))
@@ -188,4 +240,142 @@ export function parseSupabaseConfig(value: {
     return null;
   }
   return { url, anonKey, appEnv: value.appEnv?.trim() || 'development' };
+}
+
+function positiveInteger(value: unknown): number {
+  const result = integer(value);
+  if (result < 1) throw new SyncContractValidationError('Expected positive integer');
+  return result;
+}
+
+function parseRevisionsMap(value: unknown): Record<string, number> {
+  const raw = object(value);
+  const result: Record<string, number> = {};
+  for (const [key, rev] of Object.entries(raw)) {
+    if (!key.includes(':')) {
+      throw new SyncContractValidationError(`Invalid revision key "${key}"`);
+    }
+    result[key] = positiveInteger(rev);
+  }
+  return result;
+}
+
+export function parsePublishWorkplaceResponse(value: unknown): SyncPublishWorkplaceResponse {
+  const raw = object(value);
+  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
+    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
+  const data = object(raw, [
+    'contractVersion',
+    'workplaceId',
+    'ownerUserId',
+    'publishedByDeviceId',
+    'serverAcceptedAt',
+    'checkpoint',
+    'revisions',
+    'acceptedAuditIds',
+  ]);
+  if (!Array.isArray(data.acceptedAuditIds))
+    throw new SyncContractValidationError('Invalid acceptedAuditIds');
+  const acceptedAuditIds = data.acceptedAuditIds.map(item => string(item));
+  return {
+    contractVersion: SYNC_CONTRACT_VERSION,
+    workplaceId: uuid(data.workplaceId) as WorkplaceId,
+    ownerUserId: uuid(data.ownerUserId) as CloudUserId,
+    publishedByDeviceId: uuid(data.publishedByDeviceId) as DeviceEnrollmentId,
+    serverAcceptedAt: integer(data.serverAcceptedAt),
+    checkpoint: positiveInteger(data.checkpoint),
+    revisions: parseRevisionsMap(data.revisions),
+    acceptedAuditIds,
+  };
+}
+
+export function parseBeginPublishResponse(value: unknown): SyncBeginPublishResponse {
+  const raw = object(value);
+  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
+    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
+  const data = object(raw, ['contractVersion', 'sessionId', 'status', 'workplaceId', 'result']);
+  if (data.status !== 'staging' && data.status !== 'completed')
+    throw new SyncContractValidationError('Invalid publish session status');
+  const result =
+    data.status === 'completed' ? parsePublishWorkplaceResponse(data.result) : undefined;
+  return {
+    contractVersion: SYNC_CONTRACT_VERSION,
+    sessionId: uuid(data.sessionId),
+    status: data.status,
+    workplaceId: uuid(data.workplaceId) as WorkplaceId,
+    ...(result ? { result } : {}),
+  };
+}
+
+export function parseUploadChunkResponse(value: unknown): SyncUploadChunkResponse {
+  const raw = object(value);
+  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
+    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
+  const data = object(raw, ['contractVersion', 'sessionId', 'status', 'chunkIndex', 'recordCount']);
+  if (data.status !== 'staging' && data.status !== 'completed')
+    throw new SyncContractValidationError('Invalid publish chunk status');
+  return {
+    contractVersion: SYNC_CONTRACT_VERSION,
+    sessionId: uuid(data.sessionId),
+    status: data.status,
+    chunkIndex: integer(data.chunkIndex),
+    recordCount: integer(data.recordCount),
+  };
+}
+
+export function parseDownloadSnapshotResponse(value: unknown): SyncDownloadSnapshotResponse {
+  const raw = object(value);
+  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
+    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
+  const data = object(raw, [
+    'contractVersion',
+    'workplaceId',
+    'checkpoint',
+    'serverSnapshotAt',
+    'revisions',
+    'snapshot',
+    'hasMoreAuditLogs',
+    'nextAuditCursor',
+  ]);
+  if (typeof data.hasMoreAuditLogs !== 'boolean')
+    throw new SyncContractValidationError('Invalid hasMoreAuditLogs');
+  if (data.nextAuditCursor !== null && typeof data.nextAuditCursor !== 'string')
+    throw new SyncContractValidationError('Invalid nextAuditCursor');
+  return {
+    contractVersion: SYNC_CONTRACT_VERSION,
+    workplaceId: uuid(data.workplaceId) as WorkplaceId,
+    checkpoint: positiveInteger(data.checkpoint),
+    serverSnapshotAt: integer(data.serverSnapshotAt),
+    revisions: parseRevisionsMap(data.revisions),
+    snapshot: data.snapshot,
+    hasMoreAuditLogs: data.hasMoreAuditLogs,
+    nextAuditCursor: data.nextAuditCursor,
+  };
+}
+
+export function parseDownloadAuditPageResponse(value: unknown): SyncDownloadAuditPageResponse {
+  const raw = object(value);
+  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
+    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
+  const data = object(raw, [
+    'contractVersion',
+    'workplaceId',
+    'checkpoint',
+    'auditLogs',
+    'hasMoreAuditLogs',
+    'nextAuditCursor',
+  ]);
+  if (!Array.isArray(data.auditLogs)) throw new SyncContractValidationError('Invalid auditLogs');
+  if (typeof data.hasMoreAuditLogs !== 'boolean')
+    throw new SyncContractValidationError('Invalid hasMoreAuditLogs');
+  if (data.nextAuditCursor !== null && typeof data.nextAuditCursor !== 'string')
+    throw new SyncContractValidationError('Invalid nextAuditCursor');
+  return {
+    contractVersion: SYNC_CONTRACT_VERSION,
+    workplaceId: uuid(data.workplaceId) as WorkplaceId,
+    checkpoint: positiveInteger(data.checkpoint),
+    auditLogs: data.auditLogs,
+    hasMoreAuditLogs: data.hasMoreAuditLogs,
+    nextAuditCursor: data.nextAuditCursor,
+  };
 }

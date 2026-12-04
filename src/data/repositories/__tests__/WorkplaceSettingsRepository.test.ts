@@ -1,4 +1,5 @@
 import { database } from '@/src/data/database/Database';
+import AuditLog from '@/src/data/models/AuditLog';
 import { accountWriteRepository } from '@/src/data/repositories/account';
 import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import { workplaceSettingsRepository } from '@/src/data/repositories/WorkplaceSettingsRepository';
@@ -62,7 +63,7 @@ describe('WorkplaceSettingsRepository', () => {
     expect(actions[0].auditEvents[0].entityId).toBe(WP);
     expect(actions[0].auditEvents[0].action).toBe('CREATE');
 
-    const auditLogs = await database.collections.get('audit_logs').query().fetch();
+    const auditLogs = await database.collections.get<AuditLog>('audit_logs').query().fetch();
     expect(auditLogs).toHaveLength(1);
     expect(auditLogs[0].entityType).toBe('workplace_settings');
   });

@@ -8,10 +8,10 @@ This status reflects repository evidence reviewed on 2026-12-04. Code present in
 
 | PR | Status | Implemented evidence | Still needed |
 | --- | --- | --- | --- |
-| 1. Freeze the sync contract | **Mostly done** | `contract.md`, contract types, allowlisted serializers, and a runtime validator exist. | Run the validator tests. Live round-trip and performance checks remain unverified. |
-| 2. Supabase identity and access | **Partial** | Local Supabase config and identity/access migration exist. The app can authenticate, enroll a Device, list Workplaces, and authorize Workplace access. A local verification script and security tests exist. | Run local verification and deploy the migration to staging. Record hosted cross-User denial and latency evidence. No cloud book API exists yet. |
-| 3. Local outbox and checkpoints | **Partial** | Sync state/outbox/revision tables and atomic staging cover current incremental action writers. | Run the outbox checks, verify restart, retry, and migration behavior, and persist conflict proposals. File restore does not replay outbox actions; PR 4 handles restored Workplaces as new publishes. |
-| 4. Publish and download | **Not started** | The contract defines the protocol. | Implement snapshot publication, download, local registration, and retry-safe ownership/checkpoint creation. |
+| 1. Freeze the sync contract | **Mostly done** | `contract.md`, contract types, allowlisted serializers, and a runtime validator exist. Fixed `account_matchers.definitionJson` structured validation; 16 validator tests pass. | Live local/staging round-trip and performance checks remain unverified. |
+| 2. Supabase identity and access | **Partial** | Local Supabase config and identity/access migration exist. The app can authenticate, enroll a Device, list Workplaces, and authorize Workplace access. A local verification script and security tests exist. | Run `scripts/sync/verify-local.mjs` against a running local Supabase Docker instance and deploy the migration to staging. Record hosted cross-User denial and latency evidence. |
+| 3. Local outbox and checkpoints | **Partial** | Sync state/outbox/revision tables and atomic staging cover current incremental action writers. Focused outbox and `WorkplaceSettingsRepository` unit tests pass. | Verify restart, retry, and migration behavior live, and persist conflict proposals in PR 6. File restore does not replay outbox actions; PR 4 handles restored Workplaces as new publishes. |
+| 4. Publish and download | **Implemented locally (staging & live Supabase unverified)** | Additive migration `20261204000000_workplace_snapshots.sql` (cloud book tables, RLS, staged publish RPCs, consistent download RPC), `WorkplaceSnapshotRepository`, `WorkplaceSnapshotSyncService`, `workplaceSnapshotIntegrity`, `pendingPublishStore`, and gated Cloud Account publish/download UI with plaintext disclosure & privacy policy link. 55 focused PR 1–4 unit tests, `tsc --noEmit`, and ESLint pass. | Run `scripts/sync/verify-local.mjs` against local Supabase (Docker daemon unavailable in sandbox), deploy migrations to hosted staging, run live publish/download & performance baseline checks, and lift the real-user upload gate after PR 9 updates `PRIVACY.MD`. |
 | 5. Incremental sync and conflict detection | **Partial** | The local outbox has retry, acknowledgment, and conflict status helpers. | Implement server action/pull APIs, the client sync worker, durable checkpoints, reconnect/realtime catch-up, and conflict creation. |
 | 6. Conflict storage and resolution engine | **Partial** | Actions can be marked conflicted. | Store the stale proposal and accepted version, then implement revision-checked resolution and dependency handling. |
 | 7. Conflict review and entity operations | **Not started** | The contract describes the choices. Existing duplicate-import UI is unrelated. | Implement conflict review and operations for every synced entity. |
@@ -19,7 +19,7 @@ This status reflects repository evidence reviewed on 2026-12-04. Code present in
 | 9. Pause, sign-out, disclosure, and privacy | **Partial** | Factory Reset exists; Supabase sign-out exists. | Connect sign-out to the required warning and full reset, add pause/disclosure UI, and update the privacy policy. |
 | 10. Compatibility and staged rollout | **Partial** | Local schema and contract versions and an EAS staging profile exist. | Add compatibility coverage for sync requests, migration deployment automation, rollout controls, and old-client staging evidence. |
 
-The app can sign in and list cloud Workplaces, but it cannot publish or download books. No end-to-end multi-Device sync path is implemented.
+The app can sign in, list owned cloud Workplaces, download an owned cloud Workplace with local balance rebuild, and stage-publish a local Workplace (gated for real users until PR 9 updates `PRIVACY.MD`). Incremental multi-Device sync (PR 5+) is not yet implemented.
 
 ## Dependency graph
 
@@ -100,18 +100,18 @@ Every implementation PR needs a unit check, a live scenario against local Supaba
 
 **Depends on:** PRs 2 and 3.
 
-**Status:** Protocol only. No snapshot publish/download flow or cloud book endpoint was found.
+**Status:** Implemented locally on `feat/sync-publish-download-workplace`. Real-user upload remains gated behind `AppConfig.features.cloudWorkplaceUploadEnabled` (default `false`) until PR 9 updates `PRIVACY.MD`. Live local Supabase (`scripts/sync/verify-local.mjs`) and hosted staging deployment/verification remain unverified.
 
-**Files:** sync snapshot services under `src/services/sync/`, Supabase migrations or RPCs, Workplace selection/settings UI, and local import/restore publication boundaries.
+**Files:** `supabase/migrations/20261204000000_workplace_snapshots.sql`, `scripts/sync/verify-local.mjs`, `src/services/sync/WorkplaceSnapshotSyncService.ts`, `src/services/sync/workplaceSnapshotIntegrity.ts`, `src/services/sync/pendingPublishStore.ts`, `src/services/sync/contracts.ts`, `src/services/sync/contractValidator.ts`, `src/data/repositories/WorkplaceSnapshotRepository.ts`, `src/features/settings/components/CloudAccountView.tsx`, `src/features/settings/hooks/useCloudAccountViewModel.ts`, `src/constants/copy/domains/cloudAccountStrings.ts`, `src/constants/app-config.ts`, `src/services/sync/__tests__/WorkplaceSnapshotSyncService.test.ts`, and `src/features/settings/components/__tests__/CloudAccountView.test.tsx`.
 
-**Change:** Add explicit publish-as-new and select-existing flows. Publish a consistent allowlisted snapshot with existing IDs and timestamps, Owner relationship, publisher attribution, and matching checkpoint. Download and validate a consistent snapshot before registering it locally. Rebuild derived balances locally. Reuse cloud identity on retries. Queue edits made outside the snapshot as pending actions. Support removing a Workplace from this Device while retaining its cloud copy. Cloud deletion marks the Workplace and cascade-deletes its data after 30 days. Include `Person.email`; exclude Gmail messages, email inbox records, and raw email content.
+**Change:** Add explicit publish-as-new and select-existing flows. Publish a consistent allowlisted snapshot via staged chunks (`begin_workplace_publish`, `upload_workplace_publish_chunk`, `finalize_workplace_publish`) with existing IDs and timestamps, Owner relationship, publisher attribution, and matching checkpoint 1. Download and validate a consistent snapshot (`get_workplace_snapshot` with checkpoint-pinned audit pagination) before registering it locally. Rebuild derived balances locally via `rebuildAllAccountBalancesAfterImport`. Reuse persisted idempotency keys on retries. Keep edits made after snapshot capture pending in `sync_outbox_actions`. Include `Person.email`; exclude Gmail messages, email inbox records, raw email content, Device data, and derived balances. Show first-upload plaintext disclosure with Privacy Policy link and keep real-user upload gated until PR 9.
 
 **Result:** The User can move a Workplace to another Device without merging independently created books.
 
 **Verify:**
-- [ ] Unit: snapshot validation rejects incomplete relations, excluded fields, and mismatched checkpoints.
-- [ ] Live: interrupt first publication and retry; then download on a clean Device and compare records and balances.
-- [ ] Performance: measure publish and download duration for a representative large Workplace; fail if either is over 10 percent slower than the approved snapshot baseline.
+- [x] Unit: `WorkplaceSnapshotSyncService.test.ts`, `contractValidator.test.ts`, and `CloudAccountView.test.tsx` verify publish/download round-trip, lost-response retry, incomplete upload invisibility, duplicate publish rejection, malformed/excluded payload rejection, wrong-User/wrong-Device/contract-version denial, disclosure/policy gate, and post-snapshot outbox preservation (55/55 focused tests passing, `tsc --noEmit` passing, ESLint passing).
+- [ ] Live: run `node scripts/sync/verify-local.mjs` against local Supabase (blocked in sandbox because Docker daemon is unreachable) and exercise staged publish/download against hosted staging.
+- [ ] Performance: measure publish and download duration for a representative large Workplace against the approved snapshot baseline in local/staging.
 
 ## PR 5. Sync incremental edits and detect conflicts
 

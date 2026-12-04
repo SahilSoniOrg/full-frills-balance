@@ -591,6 +591,43 @@ export function validateSyncAccountMetadataPayload(
   return record as unknown as SyncAccountMetadataPayload;
 }
 
+function validateAccountMatcherDefinitionJson(value: unknown, label: string): string {
+  if (typeof value !== 'string') fail(`Expected JSON string for ${label}`);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    fail(`Invalid JSON string for ${label}`);
+  }
+  const def = asRecord(parsed, label, ['version', 'sender', 'body', 'flow']);
+  if (def.version !== 1) fail(`Invalid matcher definition version on ${label}`);
+  if (def.flow !== undefined && def.flow !== 'incoming' && def.flow !== 'outgoing') {
+    fail(`Invalid matcher flow on ${label}`);
+  }
+  if (def.sender !== undefined) {
+    if (typeof def.sender === 'string') {
+      reqString(def.sender, `${label}.sender`);
+    } else {
+      const sender = asRecord(def.sender, `${label}.sender`, ['op', 'value']);
+      if (sender.op !== 'contains') fail(`Invalid sender op on ${label}.sender`);
+      reqString(sender.value, `${label}.sender.value`);
+    }
+  }
+  if (def.body !== undefined) {
+    const body = asRecord(def.body, `${label}.body`, ['kind', 'fragments', 'pattern']);
+    if (body.kind === 'fragments') {
+      if (body.pattern !== undefined) fail(`Unexpected field "pattern" on ${label}.body`);
+      asArray(body.fragments, `${label}.body.fragments`, reqString);
+    } else if (body.kind === 'regex') {
+      if (body.fragments !== undefined) fail(`Unexpected field "fragments" on ${label}.body`);
+      reqString(body.pattern, `${label}.body.pattern`);
+    } else {
+      fail(`Invalid body kind on ${label}.body`);
+    }
+  }
+  return value;
+}
+
 export function validateSyncAccountMatcherPayload(
   value: unknown,
   label = 'accountMatcher',
@@ -609,7 +646,7 @@ export function validateSyncAccountMatcherPayload(
   reqString(record.id, `${label}.id`);
   reqString(record.workplaceId, `${label}.workplaceId`);
   reqString(record.accountId, `${label}.accountId`);
-  validateSanitizedJsonString(record.definitionJson, `${label}.definitionJson`, false);
+  validateAccountMatcherDefinitionJson(record.definitionJson, `${label}.definitionJson`);
   reqString(record.conditionsKey, `${label}.conditionsKey`);
   reqBoolean(record.isEnabled, `${label}.isEnabled`);
   reqString(record.provenance, `${label}.provenance`);

@@ -19,6 +19,11 @@ import {
 } from '../hooks/useCloudAccountViewModel';
 
 export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
+  const localIds = new Set(vm.localWorkplaces.map(item => item.workplaceId));
+  const pendingPublishWorkplace = vm.pendingPublishWorkplaceId
+    ? vm.localWorkplaces.find(item => item.workplaceId === vm.pendingPublishWorkplaceId)
+    : undefined;
+
   return (
     <SettingsLayout title={strings.title}>
       <Stack gap="md">
@@ -78,15 +83,95 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
                 </AppButton>
               </Stack>
             </AppCard>
+
+            {pendingPublishWorkplace && (
+              <AppCard>
+                <Stack gap="sm">
+                  <AppText variant="subheading">{strings.disclosureTitle}</AppText>
+                  <AppText>{pendingPublishWorkplace.name}</AppText>
+                  <AppText variant="bodySmall">{strings.disclosureBody}</AppText>
+                  <AppButton variant="ghost" onPress={vm.openPrivacyPolicy}>
+                    {strings.privacyPolicyLink}
+                  </AppButton>
+                  {!vm.uploadEnabled && (
+                    <NoticeBanner tone="warning" message={strings.uploadGatedNotice} />
+                  )}
+                  <AppButton
+                    disabled={vm.loading || !vm.uploadEnabled}
+                    onPress={vm.confirmPublishWorkplace}
+                  >
+                    {strings.confirmPublish}
+                  </AppButton>
+                  <AppButton
+                    variant="secondary"
+                    disabled={vm.loading}
+                    onPress={vm.cancelPublishWorkplace}
+                  >
+                    {strings.cancel}
+                  </AppButton>
+                </Stack>
+              </AppCard>
+            )}
+
+            <ListGroup variant="plain" header={strings.localWorkplaces}>
+              {vm.localWorkplaces.map(workplace => {
+                const isPublished = workplace.cloudWorkplaceId !== null;
+                return (
+                  <ListRow
+                    key={workplace.workplaceId}
+                    title={workplace.name}
+                    subtitle={
+                      isPublished
+                        ? `${workplace.defaultCurrencyCode} · ${strings.synced}`
+                        : workplace.defaultCurrencyCode
+                    }
+                    trailing={
+                      !isPublished ? (
+                        <AppButton
+                          variant="secondary"
+                          disabled={vm.loading}
+                          onPress={() => vm.requestPublishWorkplace(workplace.workplaceId)}
+                        >
+                          {strings.publish}
+                        </AppButton>
+                      ) : undefined
+                    }
+                    disabled
+                  />
+                );
+              })}
+            </ListGroup>
+            {!vm.loading && !vm.error && vm.localWorkplaces.length === 0 && (
+              <EmptyStateView title={strings.noLocalWorkplaces} />
+            )}
+
             <ListGroup variant="plain" header={strings.workplaces}>
-              {vm.workplaces.map(workplace => (
-                <ListRow
-                  key={workplace.workplaceId}
-                  title={workplace.name}
-                  subtitle={workplace.defaultCurrencyCode}
-                  disabled
-                />
-              ))}
+              {vm.workplaces.map(workplace => {
+                const isLocal = localIds.has(workplace.workplaceId);
+                return (
+                  <ListRow
+                    key={workplace.workplaceId}
+                    title={workplace.name}
+                    subtitle={
+                      isLocal
+                        ? `${workplace.defaultCurrencyCode} · ${strings.onThisDevice}`
+                        : workplace.defaultCurrencyCode
+                    }
+                    trailing={
+                      !isLocal ? (
+                        <AppButton
+                          variant="secondary"
+                          disabled={vm.loading}
+                          onPress={() => vm.downloadCloudWorkplace(workplace.workplaceId)}
+                        >
+                          {strings.download}
+                        </AppButton>
+                      ) : undefined
+                    }
+                    disabled
+                  />
+                );
+              })}
             </ListGroup>
             {!vm.loading && !vm.error && vm.workplaces.length === 0 && (
               <EmptyStateView title={strings.noWorkplaces} />

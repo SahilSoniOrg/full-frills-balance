@@ -5,9 +5,14 @@ import { asWorkplaceId } from '@/src/types/ids';
 import type { CloudUserId, DeviceEnrollmentId } from '@/src/services/sync';
 import type { CloudAccountViewModel } from '../../hooks/useCloudAccountViewModel';
 
+const CLOUD_WP = asWorkplaceId('44444444-4444-4444-8444-444444444444');
+const LOCAL_WP = asWorkplaceId('55555555-5555-4555-8555-555555555555');
+
 function makeVm(overrides: Partial<CloudAccountViewModel> = {}): CloudAccountViewModel {
   return {
     configured: true,
+    uploadEnabled: false,
+    privacyPolicyUrl: 'https://fullfrills.sahilsoni.in/privacy.html',
     email: 'a@example.test',
     password: 'password',
     setEmail: jest.fn(),
@@ -15,6 +20,8 @@ function makeVm(overrides: Partial<CloudAccountViewModel> = {}): CloudAccountVie
     session: null,
     enrollment: null,
     workplaces: [],
+    localWorkplaces: [],
+    pendingPublishWorkplaceId: null,
     loading: false,
     error: null,
     notice: null,
@@ -22,6 +29,11 @@ function makeVm(overrides: Partial<CloudAccountViewModel> = {}): CloudAccountVie
     signIn: jest.fn(),
     signUp: jest.fn(),
     signOut: jest.fn(),
+    requestPublishWorkplace: jest.fn(),
+    cancelPublishWorkplace: jest.fn(),
+    confirmPublishWorkplace: jest.fn(),
+    downloadCloudWorkplace: jest.fn(),
+    openPrivacyPolicy: jest.fn(),
     ...overrides,
   };
 }
@@ -33,9 +45,10 @@ test('offers email authentication without exposing workplace actions', () => {
   expect(vm.signIn).toHaveBeenCalledTimes(1);
   expect(screen.getByText('Sign Up')).toBeTruthy();
   expect(screen.queryByText('Publish')).toBeNull();
+  expect(screen.queryByText('Download')).toBeNull();
 });
 
-test('shows signed-in identity, enrolled device, and owned workplaces', () => {
+test('shows signed-in identity, enrolled device, and owned workplaces with explicit download action', () => {
   const vm = makeVm({
     session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
     enrollment: {
@@ -48,7 +61,7 @@ test('shows signed-in identity, enrolled device, and owned workplaces', () => {
     },
     workplaces: [
       {
-        workplaceId: asWorkplaceId('44444444-4444-4444-8444-444444444444'),
+        workplaceId: CLOUD_WP,
         name: 'Personal',
         icon: 'briefcase',
         defaultCurrencyCode: 'INR',
@@ -64,6 +77,42 @@ test('shows signed-in identity, enrolled device, and owned workplaces', () => {
   expect(screen.getByText(/22222222-2222-4222-8222-222222222222/)).toBeTruthy();
   expect(screen.getByText('Personal')).toBeTruthy();
   expect(screen.getByText('INR')).toBeTruthy();
+
+  fireEvent.press(screen.getByText('Download'));
+  expect(vm.downloadCloudWorkplace).toHaveBeenCalledWith(CLOUD_WP);
+});
+
+test('shows plaintext disclosure with privacy policy link and keeps upload gated until PR 9', () => {
+  const vm = makeVm({
+    session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
+    uploadEnabled: false,
+    localWorkplaces: [
+      {
+        workplaceId: LOCAL_WP,
+        name: 'Local Ledger',
+        icon: 'briefcase',
+        defaultCurrencyCode: 'INR',
+        cloudWorkplaceId: null,
+        lastAcceptedCheckpoint: 0,
+        lastSyncedAt: null,
+      },
+    ],
+    pendingPublishWorkplaceId: LOCAL_WP,
+  });
+  const screen = render(<CloudAccountView vm={vm} />);
+
+  expect(screen.getByText('Before your first cloud upload')).toBeTruthy();
+  expect(screen.getByText(/without client-side encryption/i)).toBeTruthy();
+  expect(screen.getByText(/contact email addresses on Person records/i)).toBeTruthy();
+  expect(
+    screen.getByText('Cloud upload is paused for real users until the privacy policy update is complete.'),
+  ).toBeTruthy();
+
+  fireEvent.press(screen.getByText('Read privacy policy'));
+  expect(vm.openPrivacyPolicy).toHaveBeenCalledTimes(1);
+
+  fireEvent.press(screen.getByText('Confirm & Publish'));
+  expect(vm.confirmPublishWorkplace).not.toHaveBeenCalled();
 });
 
 test('shows unconfigured state cleanly when Supabase is not configured', () => {
