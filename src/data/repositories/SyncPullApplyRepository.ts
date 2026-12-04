@@ -31,6 +31,7 @@ import {
   validateWorkplaceId,
   workplaceSyncStateRepository,
 } from '@/src/data/repositories/WorkplaceSyncStateRepository';
+import { isConflictEligibleEntityType } from '@/src/services/sync/conflictEntityOperations';
 import type {
   SyncAccountMatcherPayload,
   SyncAccountMetadataPayload,
@@ -146,6 +147,83 @@ export class SyncPullApplyRepository {
     let appliedEntryCount = 0;
     const earliestTxDateByAccount = new Map<AccountId, number>();
 
+    // Collect targeted entity IDs referenced by this pulled page so conflict detection
+    // and pull application stay O(batch_size) even on 10,000+ record Workplaces.
+    let needWorkplace = false;
+    let needSettings = false;
+    const accountIds = new Set<string>();
+    const accountMetaIds = new Set<string>();
+    const clearedMetaAccountIds = new Set<string>();
+    const matcherIds = new Set<string>();
+    const budgetIds = new Set<string>();
+    const budgetScopeIds = new Set<string>();
+    const replaceScopeBudgetIds = new Set<string>();
+    const planIds = new Set<string>();
+    const journalIds = new Set<string>();
+    const txIds = new Set<string>();
+    const journalMetaIds = new Set<string>();
+    const personIds = new Set<string>();
+    const personAccountIds = new Set<string>();
+    const openItemIds = new Set<string>();
+    const settlementIds = new Set<string>();
+    const inboxIds = new Set<string>();
+    const auditIds = new Set<string>();
+
+    for (const entry of entries) {
+      const ent = entry.entities;
+      if (ent.workplace) needWorkplace = true;
+      if (ent.workplaceSettings) needSettings = true;
+      for (const a of arrayField<SyncAccountPayload>(ent, 'accounts')) accountIds.add(a.id);
+      for (const m of arrayField<SyncAccountMetadataPayload>(ent, 'accountMetadata')) accountMetaIds.add(m.id);
+      for (const id of arrayField<string>(ent, 'clearedAccountMetadataAccountIds')) clearedMetaAccountIds.add(id);
+      for (const id of arrayField<string>(ent, 'removedAccountMetadataIds')) accountMetaIds.add(id);
+      for (const m of arrayField<SyncAccountMatcherPayload>(ent, 'accountMatchers')) matcherIds.add(m.id);
+      for (const b of arrayField<SyncBudgetPayload>(ent, 'budgets')) budgetIds.add(b.id);
+      for (const s of arrayField<SyncBudgetScopePayload>(ent, 'budgetScopes')) budgetScopeIds.add(s.id);
+      for (const id of arrayField<string>(ent, 'replaceBudgetScopeBudgetIds')) replaceScopeBudgetIds.add(id);
+      for (const id of arrayField<string>(ent, 'removedBudgetScopeIds')) budgetScopeIds.add(id);
+      for (const p of arrayField<SyncPlannedPaymentPayload>(ent, 'plannedPayments')) planIds.add(p.id);
+      for (const j of arrayField<SyncJournalPayload>(ent, 'journals')) journalIds.add(j.id);
+      for (const t of arrayField<SyncTransactionPayload>(ent, 'transactions')) txIds.add(t.id);
+      for (const m of arrayField<SyncJournalMetadataPayload>(ent, 'journalMetadata')) journalMetaIds.add(m.id);
+      for (const p of arrayField<SyncPersonPayload>(ent, 'people')) personIds.add(p.id);
+      for (const pa of arrayField<SyncPersonAccountPayload>(ent, 'personAccounts')) personAccountIds.add(pa.id);
+      for (const oi of arrayField<SyncOpenItemPayload>(ent, 'openItems')) openItemIds.add(oi.id);
+      for (const sa of arrayField<SyncSettlementAllocationPayload>(ent, 'settlementAllocations')) settlementIds.add(sa.id);
+      for (const inb of arrayField<SyncInboxRecordPayload>(ent, 'inboxRecords')) inboxIds.add(inb.id);
+      for (const tomb of entry.tombstones as SyncHardDeleteTombstone[]) {
+        if (tomb.entityType === 'budget') {
+          budgetIds.add(tomb.entityId);
+          replaceScopeBudgetIds.add(tomb.entityId);
+        } else if (tomb.entityType === 'account_matcher') {
+          matcherIds.add(tomb.entityId);
+        }
+      }
+      for (const aud of entry.auditLogs as SyncAuditEventPayload[]) {
+        if (aud?.id) auditIds.add(aud.id);
+      }
+    }
+
+    const fetchByIds = <T extends Model>(table: string, ids: Set<string>): Promise<T[]> =>
+      ids.size === 0
+        ? Promise.resolve([])
+        : database
+            .get<T>(table)
+            .query(Q.where('workplace_id', workplaceId), Q.where('id', Q.oneOf([...ids])))
+            .fetch();
+
+    const fetchByCol = <T extends Model>(
+      table: string,
+      col: string,
+      ids: Set<string>,
+    ): Promise<T[]> =>
+      ids.size === 0
+        ? Promise.resolve([])
+        : database
+            .get<T>(table)
+            .query(Q.where('workplace_id', workplaceId), Q.where(col, Q.oneOf([...ids])))
+            .fetch();
+
     await database.write(async () => {
       const [
         workplaceRows,
@@ -154,10 +232,12 @@ export class SyncPullApplyRepository {
         outboxRows,
         conflictRows,
         accountsRows,
-        accountMetaRows,
+        accountMetaByIdRows,
+        accountMetaByAccRows,
         matcherRows,
         budgetRows,
-        budgetScopeRows,
+        budgetScopeByIdRows,
+        budgetScopeByBudgetRows,
         planRows,
         journalRows,
         txRows,
@@ -169,11 +249,15 @@ export class SyncPullApplyRepository {
         inboxRows,
         auditRows,
       ] = await Promise.all([
-        database.get<Workplace>('workplaces').query(Q.where('id', workplaceId)).fetch(),
-        database
-          .get<WorkplaceSettings>('workplace_settings')
-          .query(Q.where('workplace_id', workplaceId))
-          .fetch(),
+        needWorkplace
+          ? database.get<Workplace>('workplaces').query(Q.where('id', workplaceId)).fetch()
+          : Promise.resolve([]),
+        needSettings
+          ? database
+              .get<WorkplaceSettings>('workplace_settings')
+              .query(Q.where('workplace_id', workplaceId))
+              .fetch()
+          : Promise.resolve([]),
         database
           .get<WorkplaceSyncState>('workplace_sync_states')
           .query(Q.where('workplace_id', workplaceId))
@@ -184,51 +268,28 @@ export class SyncPullApplyRepository {
           .fetch(),
         database
           .get<SyncConflict>('sync_conflicts')
-          .query(Q.where('workplace_id', workplaceId))
+          .query(Q.where('workplace_id', workplaceId), Q.where('status', 'open'))
           .fetch(),
-        database.get<Account>('accounts').query(Q.where('workplace_id', workplaceId)).fetch(),
-        database
-          .get<AccountMetadata>('account_metadata')
-          .query(Q.where('workplace_id', workplaceId))
-          .fetch(),
-        database
-          .get<AccountMatcher>('account_matchers')
-          .query(Q.where('workplace_id', workplaceId))
-          .fetch(),
-        database.get<Budget>('budgets').query(Q.where('workplace_id', workplaceId)).fetch(),
-        database
-          .get<BudgetScope>('budget_scopes')
-          .query(Q.where('workplace_id', workplaceId))
-          .fetch(),
-        database
-          .get<PlannedPayment>('planned_payments')
-          .query(Q.where('workplace_id', workplaceId))
-          .fetch(),
-        database.get<Journal>('journals').query(Q.where('workplace_id', workplaceId)).fetch(),
-        database
-          .get<Transaction>('transactions')
-          .query(Q.where('workplace_id', workplaceId))
-          .fetch(),
-        database
-          .get<JournalMetadata>('journal_metadata')
-          .query(Q.where('workplace_id', workplaceId))
-          .fetch(),
-        database.get<Person>('people').query(Q.where('workplace_id', workplaceId)).fetch(),
-        database
-          .get<PersonAccount>('person_accounts')
-          .query(Q.where('workplace_id', workplaceId))
-          .fetch(),
-        database.get<OpenItem>('open_items').query(Q.where('workplace_id', workplaceId)).fetch(),
-        database
-          .get<SettlementAllocation>('settlement_allocations')
-          .query(Q.where('workplace_id', workplaceId))
-          .fetch(),
-        database
-          .get<TransactionInboxRecord>('transaction_inbox_records')
-          .query(Q.where('workplace_id', workplaceId))
-          .fetch(),
-        database.get<AuditLog>('audit_logs').query(Q.where('workplace_id', workplaceId)).fetch(),
+        fetchByIds<Account>('accounts', accountIds),
+        fetchByIds<AccountMetadata>('account_metadata', accountMetaIds),
+        fetchByCol<AccountMetadata>('account_metadata', 'account_id', clearedMetaAccountIds),
+        fetchByIds<AccountMatcher>('account_matchers', matcherIds),
+        fetchByIds<Budget>('budgets', budgetIds),
+        fetchByIds<BudgetScope>('budget_scopes', budgetScopeIds),
+        fetchByCol<BudgetScope>('budget_scopes', 'budget_id', replaceScopeBudgetIds),
+        fetchByIds<PlannedPayment>('planned_payments', planIds),
+        fetchByIds<Journal>('journals', journalIds),
+        fetchByIds<Transaction>('transactions', txIds),
+        fetchByIds<JournalMetadata>('journal_metadata', journalMetaIds),
+        fetchByIds<Person>('people', personIds),
+        fetchByIds<PersonAccount>('person_accounts', personAccountIds),
+        fetchByIds<OpenItem>('open_items', openItemIds),
+        fetchByIds<SettlementAllocation>('settlement_allocations', settlementIds),
+        fetchByIds<TransactionInboxRecord>('transaction_inbox_records', inboxIds),
+        fetchByIds<AuditLog>('audit_logs', auditIds),
       ]);
+      const accountMetaRows = [...accountMetaByIdRows, ...accountMetaByAccRows];
+      const budgetScopeRows = [...budgetScopeByIdRows, ...budgetScopeByBudgetRows];
 
       const currentState = syncStateRows[0];
       const existingOutboxByActionId = new Map(outboxRows.map(row => [row.actionId, row]));
@@ -357,6 +418,7 @@ export class SyncPullApplyRepository {
 
           for (const row of outboxRows) {
             if (!isUnpushed(row)) continue;
+            if (row.kind === 'audit.append') continue;
             const rowKeys: string[] = JSON.parse(row.aggregateKeysJson);
             const rowBaseRevs: Record<string, number | null> = JSON.parse(row.baseRevisionsJson);
             const overlappingKey = rowKeys.find(k => k in entry.revisions);
@@ -367,6 +429,7 @@ export class SyncPullApplyRepository {
                 const { entityType, entityId } = splitSyncAggregateKey(
                   parseSyncAggregateKey(overlappingKey),
                 );
+                if (!isConflictEligibleEntityType(entityType)) continue;
                 const isDeleted =
                   entry.tombstones.length > 0 ||
                   entry.kind.endsWith('.delete') ||

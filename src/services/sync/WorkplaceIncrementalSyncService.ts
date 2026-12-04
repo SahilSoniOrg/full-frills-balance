@@ -101,6 +101,7 @@ function selectEligibleBatch(
 ): SyncOutboxActionRecord[] {
   const blockedActionIds = new Set<string>();
   const blockedAggregateKeys = new Set<string>();
+  const pendingPrerequisiteIds = new Set<string>();
   const eligible: SyncOutboxActionRecord[] = [];
 
   for (const action of allActions) {
@@ -126,6 +127,12 @@ function selectEligibleBatch(
       continue;
     }
 
+    if (action.prerequisiteActionIds.some(id => pendingPrerequisiteIds.has(id))) {
+      // Wait for the prerequisite action in this batch to finish before sending its dependent.
+      pendingPrerequisiteIds.add(action.actionId);
+      continue;
+    }
+
     if (!forceRetry && action.nextRetryAt !== null && action.nextRetryAt > nowMs) {
       // Backed-off action blocks later actions on the same aggregate, not unrelated ones.
       blockedActionIds.add(action.actionId);
@@ -134,6 +141,7 @@ function selectEligibleBatch(
     }
 
     eligible.push(action);
+    pendingPrerequisiteIds.add(action.actionId);
     if (eligible.length >= maxBatchSize) break;
   }
 

@@ -129,11 +129,14 @@ export class WorkplaceSyncStateRepository {
     keys?: readonly SyncAggregateKey[],
   ): Promise<Record<SyncAggregateKey, number>> {
     validateWorkplaceId(id);
-    const rows = await revisions().query(Q.where('workplace_id', id)).fetch();
+    if (keys && keys.length === 0) return {};
+    const clauses = [Q.where('workplace_id', id)];
+    if (keys) clauses.push(Q.where('aggregate_key', Q.oneOf([...keys])));
+    const rows = await revisions().query(...clauses).fetch();
     const result: Record<SyncAggregateKey, number> = {};
     for (const row of rows) {
       const key = parseSyncAggregateKey(row.aggregateKey);
-      if (!keys || keys.includes(key)) result[key] = row.revision;
+      result[key] = row.revision;
     }
     return result;
   }
@@ -148,7 +151,13 @@ export class WorkplaceSyncStateRepository {
       if (!Number.isSafeInteger(value) || value < 1) throw new Error('Invalid entity revision');
       return { key, value, ...splitSyncAggregateKey(key) };
     });
-    const rows = await revisions().query(Q.where('workplace_id', id)).fetch();
+    if (entries.length === 0) return () => [];
+    const rows = await revisions()
+      .query(
+        Q.where('workplace_id', id),
+        Q.where('aggregate_key', Q.oneOf(entries.map(e => e.key))),
+      )
+      .fetch();
     const existing = new Map(rows.map(row => [row.aggregateKey, row]));
     return () =>
       entries.map(({ key, value, entityType, entityId }) => {
