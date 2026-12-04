@@ -4,7 +4,7 @@
 
 **Contract version:** `workplace-sync.v1`
 
-**Local database baseline:** WatermelonDB schema `v40` ([`schema.ts`](../../../src/data/database/schema.ts)).
+**Local database baseline:** WatermelonDB schema `v42` ([`schema.ts`](../../../src/data/database/schema.ts)).
 
 This document freezes the Phase 1 field-level allowlist, exclusions, atomic write groups, dependency rules, identity/provenance/revision semantics, versioned request/response shapes, conflict proposal representation, and repository boundary mapping so backend (`supabase/`) and app implementation PRs build against one explicit contract.
 
@@ -15,7 +15,7 @@ It implements the settled product decisions in [the Workplace sync spec](spec.md
 ## 1. Contract invariants and compatibility
 
 1. **Explicit allowlist.** Only entities and fields explicitly listed as **Synced** in §2 may leave the Device or be accepted by the server. Unknown entities, unknown fields, excluded local fields, all email data, or raw SMS content MUST be rejected by schema validation on both publish and incremental push.
-2. **Protocol versioning.** Every request and response carries `contractVersion: "workplace-sync.v1"`. Clients also send `clientLocalSchemaVersion` (integer, currently `40`) and `clientAppVersion` for diagnostics and minimum-version enforcement.
+2. **Protocol versioning.** Every request and response carries `contractVersion: "workplace-sync.v1"`. Clients also send `clientLocalSchemaVersion` (integer, currently `42`) and `clientAppVersion` for diagnostics and minimum-version enforcement.
    - When the server no longer accepts a client's `contractVersion`, it rejects requests with HTTP `426` / error code `CONTRACT_VERSION_UNSUPPORTED` (including `minSupportedContractVersion` and `currentContractVersion`), without modifying cloud books.
    - On `CONTRACT_VERSION_UNSUPPORTED`, the client pauses sync for that Workplace, shows **Update required to sync**, preserves `lastAcceptedCheckpoint` and all local outbox/conflict rows, and allows continued offline editing.
 3. **Auth, ownership, and device binding.**
@@ -67,7 +67,7 @@ Across **all** WatermelonDB tables, WatermelonDB internal sync columns (`_status
 
 ### 2.2 Synced entities — field-by-field rules
 
-For every entity below, `revision` is a server-tracked integer maintained alongside the cloud record (and cached locally in PR 3 sync metadata); it is not an existing WatermelonDB schema v40 column.
+For every entity below, `revision` is a server-tracked integer maintained alongside the cloud record (and cached locally in PR 3 sync metadata); it is not an existing WatermelonDB schema v42 column.
 
 #### 1. `workplaces` (`Workplace`)
 - **Eligible fields:** `id` (UUID), `name` (string), `icon` (string / `IconName`, optional in schema, default `'briefcase'`), `default_currency_code` (string, ISO 4217), `created_at` (epoch ms), `updated_at` (epoch ms).
@@ -165,7 +165,7 @@ For every entity below, `revision` is a server-tracked integer maintained alongs
   - `budget_scopes.account_id` → `accounts.id`
 - **Atomic write group:** `budget` + its full `budget_scopes` set + `audit_logs` always mutate, sync, and resolve as one aggregate (`budget.upsert`, `budget.delete`).
 - **Create / Update / Delete:**
-  - `budgets` and `budget_scopes` have no `deleted_at` column in schema v40 and are hard-deleted locally (`prepareDestroyPermanently()`).
+  - `budgets` and `budget_scopes` have no `deleted_at` column in schema v42 and are hard-deleted locally (`prepareDestroyPermanently()`).
   - Sync contract transmits explicit `budget.delete` by `budget.id` with `baseRevision`; server stores a tombstone so other Devices remove the `budget` and its `budget_scopes`.
 - **Identity, revision, provenance:** `budget.id` is canonical UUID; `revision` is tracked per `budget` aggregate (including its `budget_scopes`).
 - **Conflict behavior:** Standard conflict mechanism at the `budget` aggregate level.
@@ -194,8 +194,9 @@ For every entity below, `revision` is a server-tracked integer maintained alongs
   - `open_items`: `person_id` → `people.id`, `originating_journal_id` → `journals.id`, `account_id` → `accounts.id`. Unique active `(workplace_id, originating_journal_id, account_id) WHERE deleted_at IS NULL`.
   - `settlement_allocations`: `person_id` → `people.id`, `open_item_id` → `open_items.id`, `settlement_journal_id` → `journals.id`, `account_id` → `accounts.id`.
 - **Atomic write groups:**
-  - `person.upsert` (`createPersonInSession`, `updatePersonInSession`, `setPersonArchivedInSession`): `person` + `audit_logs` (or bundled with `account` + `person_account` when creating a linked Person account).
-  - `person_account.link` / `person_account.unlink`: `person_account` + `audit_logs`.
+  - `person.upsert` (`createPersonInSession`, `updatePersonInSession`, `setPersonArchivedInSession`): `person` + `audit_logs`. Unlinked Person creates and later profile/archive updates keep this standalone action.
+  - `person.create_linked` (`createPerson` with `initialAccountId`, `createPersonWithReceivable`): `person` + `person_account` + optional newly-created `account` + `audit_logs` in one atomic action. A link to an existing account declares `account:<id>` as a dependency instead of embedding the account. Individual `person.upsert`, `person_account.link`, and `account.upsert` actions MUST NOT also be emitted for entities claimed by this action.
+  - `person_account.link` / `person_account.unlink`: `person_account` + `audit_logs`. Standalone links (including `ensurePersonAccount` on an existing Person) keep these actions.
   - `open_items` and `settlement_allocations`: Never written standalone by UI; always bundled inside their originating/settlement `Journal` atomic write group (`journal.upsert`, `journal.delete`, `journal.recover`, `journal.reverse`, `journal.plan_attach`, `journal.undo_plan_attach`).
 - **Create / Update / Delete:** All four tables use soft delete (`deleted_at`); `settlement_allocations` also uses `is_active = false` deactivation when a settlement journal is deleted/reversed/reverted.
 - **Conflict behavior:**
@@ -331,6 +332,7 @@ graph TD
 | `journal.plan_attach` / `undo_plan_attach` | Capture `journal` + `transactions[]` + `journal_metadata` + retired/restored `PLANNED` twin `journal` + `transactions[]` + `settlement_allocations[]` + `audit_logs` | `captureJournalId`, `plannedPaymentId`, `plannedJournalId` (unless minted in batch) |
 | `journal.delete` / `recover` / `status_update` | Target `journal(s)` (including reversal partner) + `transactions[]` + `open_items[]` + `settlement_allocations[]` + `audit_logs` | Target `journal(s)` and (for `recover`) referenced `accounts` / `open_items` |
 | `person.upsert` | `person` + `audit_logs` | Published `workplace` |
+| `person.create_linked` | `person` + `person_account` + optional `account` + `audit_logs` | Existing `account_id` when the linked account is not created in this action |
 | `person_account.link` / `unlink` | `person_account` + `audit_logs` | `person_id` and `account_id` |
 | `inbox_record.upsert` | `transaction_inbox_record` (+ `journal_metadata` if unlinked) + `audit_logs` | `linked_journal_id` (if linking to an existing journal not created in same action) |
 | `audit.append` | `audit_logs[]` | Published `workplace` (never held on conflict) |
@@ -358,7 +360,7 @@ Used once per local-only Workplace after explicit User opt-in and disclosure ack
 ```json
 {
   "contractVersion": "workplace-sync.v1",
-  "clientSchemaVersion": 40,
+  "clientSchemaVersion": 42,
   "clientAppVersion": "1.14.0",
   "idempotencyKey": "pub-018f7c10-9a22-7000-8000-000000000001",
   "originDeviceId": "dev-9c1e2a3b-4d5e-4f60-8a1b-2c3d4e5f6a7b",
@@ -603,7 +605,7 @@ Client rules on download:
 ```json
 {
   "contractVersion": "workplace-sync.v1",
-  "clientSchemaVersion": 40,
+  "clientSchemaVersion": 42,
   "originDeviceId": "dev-22222222-2222-4222-8222-222222222222",
   "actions": [
     {
@@ -895,7 +897,7 @@ The contract maps directly onto existing persistence boundaries without inventin
 These are genuine implementation choices not dictated by settled product behavior and deferred to their owning implementation PRs:
 
 1. **Resolved — hard-delete tombstones:** `budgets`, `budget_scopes`, `account_matchers`, and `account_metadata` continue to use local `prepareDestroyPermanently()`. A `budget.delete` or `account_matcher.delete` writes a self-contained `SyncHardDeleteTombstone` (`entityType`, `entityId`, `workplaceId`, `deletedAt`, and optional `lastKnownSummary`) to `sync_outbox_actions` in the same `database.write` batch as the hard delete. Owned children need no standalone tombstone: clear account metadata using `account.upsert` with `metadata: null`, and remove budget scopes through `budget.upsert` or `budget.delete`.
-2. **`workplace_settings` storage migration vs MMKV-outbox bridge (PR 3):** Because `WorkplacePreferencesStore` writes to MMKV outside `AccountingWriteSession`, PR 3 must decide whether to move the 8 allowlisted Workplace settings into a SQLite table (`workplace_settings`) or keep MMKV as read cache while writing canonical changes + outbox rows atomically in SQLite.
+2. **Resolved — `workplace_settings` storage:** The 8 allowlisted Workplace settings are stored canonically in the SQLite `workplace_settings` table. MMKV remains a preference cache; `WorkplaceSettingsRepository` and `AccountingWriteSession` persist settings changes, audit events, and sync outbox actions atomically.
 3. **Server retention of soft-deleted `transactions` from line replacements (PR 4 / PR 5):** `stagePut` soft-deletes prior `Transaction` rows and creates new line UUIDs on every line edit. PR 5 must decide whether Postgres retains all historical soft-deleted `transactions` rows indefinitely or compacts tombstones older than active device checkpoints.
 4. **Snapshot chunking / pagination threshold (PR 4):** Large Workplaces (10,000+ records and long `audit_logs` history) may exceed single-response Edge Function / RPC payload budgets. PR 4 must fix the page size and chunking mechanism for `publish` and `snapshot` download while preserving single-`checkpoint` consistency.
 5. **Resolved — email exclusion:** Phase 1 sync excludes all email data, including email-channel `transaction_inbox_records`, email capture sources (`channel === 'email'`), raw email keys, and email provenance (`import_source === 'email'` is serialized as `importSource: null` when the row carries sync-safe non-email fields such as `originalPlannedDate`, FX metadata, `historicalSmsEvidence`, or categorization allocations). Financial journal/line fields still sync unchanged. Revisit email support only after the sync system is in place.
