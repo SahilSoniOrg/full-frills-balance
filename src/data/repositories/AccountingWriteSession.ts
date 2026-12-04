@@ -50,6 +50,7 @@ import {
   buildPlannedPaymentOutboxInputsByWorkplaceSync,
   type PlannedPaymentSyncIntent,
 } from '@/src/data/repositories/plannedPaymentOutbox';
+import { buildInboxRecordOutboxInputsByWorkplaceSync } from '@/src/data/repositories/transactionInbox/inboxOutbox';
 import { prepareOutboxBatchesByWorkplaceSync } from '@/src/data/repositories/syncOutboxBatch';
 import {
   syncOutboxRepository,
@@ -223,12 +224,11 @@ function collectPreloadTargets(
       addJournalId(model.workplaceId, model.originatingJournalId);
     } else if (model instanceof SettlementAllocation) {
       addJournalId(model.workplaceId, model.settlementJournalId);
-    } else if (
-      model instanceof TransactionInboxRecord &&
-      model.channel !== 'email' &&
-      model.linkedJournalId
-    ) {
-      addJournalId(model.workplaceId, model.linkedJournalId);
+    } else if (model instanceof TransactionInboxRecord && model.channel !== 'email') {
+      workplaceIds.add(model.workplaceId);
+      if (model.linkedJournalId) {
+        addJournalId(model.workplaceId, model.linkedJournalId);
+      }
     }
   }
   for (const { item } of state.openItemPatches.values()) {
@@ -390,6 +390,24 @@ export async function runAccountingWriteSession<T>(
         claimedJournalIds,
         preloadedJournalsByWorkplace,
       });
+      const claimedInboxRecordIds = new Set<string>();
+      for (const inputs of journalInputs.values()) {
+        for (const input of inputs) {
+          for (const key of input.aggregateKeys ?? []) {
+            if (key.startsWith('inbox_record:')) {
+              claimedInboxRecordIds.add(key.slice('inbox_record:'.length));
+            }
+          }
+          const payload = input.payload as { inboxRecords?: readonly { id: string }[] } | null;
+          for (const row of payload?.inboxRecords ?? []) {
+            claimedInboxRecordIds.add(row.id);
+          }
+        }
+      }
+      const inboxRecordInputs = buildInboxRecordOutboxInputsByWorkplaceSync({
+        operations,
+        claimedInboxRecordIds,
+      });
       const combinedInputs = new Map<WorkplaceId, EnqueueSyncOutboxActionInput[]>();
       for (const [workplaceId, inputs] of accountInputs) {
         combinedInputs.set(workplaceId, [...inputs]);
@@ -407,6 +425,9 @@ export async function runAccountingWriteSession<T>(
         combinedInputs.set(workplaceId, [...(combinedInputs.get(workplaceId) ?? []), ...inputs]);
       }
       for (const [workplaceId, inputs] of journalInputs) {
+        combinedInputs.set(workplaceId, [...(combinedInputs.get(workplaceId) ?? []), ...inputs]);
+      }
+      for (const [workplaceId, inputs] of inboxRecordInputs) {
         combinedInputs.set(workplaceId, [...(combinedInputs.get(workplaceId) ?? []), ...inputs]);
       }
       const projectedSettings: {

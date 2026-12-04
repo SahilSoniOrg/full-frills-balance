@@ -11,6 +11,13 @@ import type { AuditEventSource, AuditEventType } from '@/src/types/auditEvents';
 import { accountWriteRepository } from './account/AccountWriteRepository';
 import { prepareAccountOutboxOperationsSync } from './account/accountOutbox';
 import { syncOutboxRepository } from './SyncOutboxRepository';
+import { prepareWorkplaceOutboxBatchSync } from './syncOutboxBatch';
+import { serializeSyncAuditEvent } from '@/src/services/sync/journalSyncPayload';
+import { formatSyncAggregateKey } from '@/src/services/sync/outboxContracts';
+import {
+  serializeSyncWorkplace,
+  type SyncWorkplaceUpdatePayload,
+} from '@/src/services/sync/workplaceSyncPayload';
 import type { AccountPersistenceInput } from './account/types';
 import type { AccountingWriteSession } from './AccountingWriteSession';
 import { stageModelWrite } from './AccountingWriteSession';
@@ -215,34 +222,55 @@ export class WorkplaceRepository {
         after.defaultCurrencyCode = data.defaultCurrencyCode;
       }
 
+      const outboxContextByWorkplace = await syncOutboxRepository.preloadEnqueueContext([
+        workplace.id,
+      ]);
+      const now = new Date();
       const update = current.prepareUpdate(w => {
         if (data.name !== undefined) w.name = data.name;
         if (data.icon !== undefined) w.icon = data.icon;
         if (data.defaultCurrencyCode !== undefined)
           w.defaultCurrencyCode = data.defaultCurrencyCode;
-        w.updatedAt = new Date();
+        w.updatedAt = now;
       });
-      await database.batch(
-        update,
-        ...(Object.keys(after).length > 0
-          ? [
-              auditRepository.prepareLog(
-                {
-                  entityType: 'workplace',
-                  entityId: workplace.id,
-                  action: AuditAction.UPDATE,
-                  eventType: audit.eventType ?? 'workplace.updated',
-                  source: audit.source ?? 'app',
-                  undoable:
-                    audit.undoable ?? (audit.source === undefined || audit.source === 'app'),
-                  revertsLogId: audit.revertsLogId,
-                  changes: { before, after },
-                },
-                workplace.id,
-              ),
-            ]
-          : []),
-      );
+      if (Object.keys(after).length > 0) {
+        const auditLog = auditRepository.prepareLog(
+          {
+            entityType: 'workplace',
+            entityId: workplace.id,
+            action: AuditAction.UPDATE,
+            eventType: audit.eventType ?? 'workplace.updated',
+            source: audit.source ?? 'app',
+            undoable:
+              audit.undoable ?? (audit.source === undefined || audit.source === 'app'),
+            revertsLogId: audit.revertsLogId,
+            changes: { before, after },
+          },
+          workplace.id,
+        );
+        const primaryKey = formatSyncAggregateKey('workplace', workplace.id);
+        const outboxOps = prepareWorkplaceOutboxBatchSync(
+          workplace.id,
+          [
+            {
+              workplaceId: workplace.id,
+              kind: 'workplace.update',
+              primaryAggregateKey: primaryKey,
+              aggregateKeys: [primaryKey],
+              dependencies: [],
+              payload: {
+                workplace: serializeSyncWorkplace(current, now.getTime()),
+              } satisfies SyncWorkplaceUpdatePayload,
+              auditEvents: [serializeSyncAuditEvent(auditLog, now.getTime())],
+              clientEditedAt: now.getTime(),
+            },
+          ],
+          outboxContextByWorkplace,
+        )();
+        await database.batch(update, auditLog, ...outboxOps);
+      } else {
+        await database.batch(update);
+      }
     });
   }
 

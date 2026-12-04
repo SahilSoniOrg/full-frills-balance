@@ -4,10 +4,12 @@ import {
   deviceSmsInboxRepository,
   deviceSmsSnapshot,
 } from '@/src/data/repositories/DeviceSmsInboxRepository';
+import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import { InboxProcessingStatus } from '@/src/types/enums';
 import type { InboxRecordSnapshot } from '@/src/types/smsInbox';
 import { AccountId, JournalId, WorkplaceId } from '@/src/types/ids';
 import { Q } from '@nozbe/watermelondb';
+import { prepareInboxRecordOutboxOperationsSync } from './inboxOutbox';
 import { copiesForSourceIds, inboxCollection, projectInbox } from './inboxProjection';
 
 export interface ParsedMerchantRepair {
@@ -198,13 +200,16 @@ export async function repairParsedSmsMerchants(
   const repairsById = new Map(repairs.map(repair => [repair.recordId, repair]));
 
   return database.write(async () => {
-    const records = await inboxCollection()
-      .query(
-        Q.where('workplace_id', workplaceId),
-        Q.where('channel', 'sms'),
-        Q.where('id', Q.oneOf([...repairsById.keys()])),
-      )
-      .fetch();
+    const [records, outboxContextByWorkplace] = await Promise.all([
+      inboxCollection()
+        .query(
+          Q.where('workplace_id', workplaceId),
+          Q.where('channel', 'sms'),
+          Q.where('id', Q.oneOf([...repairsById.keys()])),
+        )
+        .fetch(),
+      syncOutboxRepository.preloadEnqueueContext([workplaceId]),
+    ]);
     const updates = records.flatMap(record => {
       const repair = repairsById.get(record.id);
       if (
@@ -223,7 +228,13 @@ export async function repairParsedSmsMerchants(
         }),
       ];
     });
-    if (updates.length) await database.batch(...updates);
+    if (updates.length) {
+      const outboxOps = prepareInboxRecordOutboxOperationsSync({
+        operations: updates,
+        outboxContextByWorkplace,
+      });
+      await database.batch(...updates, ...outboxOps);
+    }
     return updates.length;
   });
 }
