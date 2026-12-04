@@ -57,6 +57,7 @@ export interface IncrementalSyncRunResult {
     | null;
   pushedAppliedCount: number;
   pushedDuplicateCount: number;
+  pushedConvergedCount: number;
   pushedConflictCount: number;
   pushedHeldCount: number;
   pushedValidationFailureCount: number;
@@ -222,6 +223,7 @@ export class WorkplaceIncrementalSyncService {
       skippedReason,
       pushedAppliedCount: 0,
       pushedDuplicateCount: 0,
+      pushedConvergedCount: 0,
       pushedConflictCount: 0,
       pushedHeldCount: 0,
       pushedValidationFailureCount: 0,
@@ -461,6 +463,51 @@ export class WorkplaceIncrementalSyncService {
           }
           if (outcome.status === 'applied') result.pushedAppliedCount++;
           else result.pushedDuplicateCount++;
+          madeProgress = true;
+        } else if (outcome.status === 'planned_occurrence_converged') {
+          const payloadObj =
+            action.payload && typeof action.payload === 'object'
+              ? (action.payload as Record<string, unknown>)
+              : {};
+          const jrnObj =
+            payloadObj.journal && typeof payloadObj.journal === 'object'
+              ? (payloadObj.journal as { id?: string; plannedPaymentId?: string | null })
+              : payloadObj.captureJournal && typeof payloadObj.captureJournal === 'object'
+                ? (payloadObj.captureJournal as { id?: string; plannedPaymentId?: string | null })
+                : null;
+          const duplicateJournalId = typeof jrnObj?.id === 'string' ? jrnObj.id : null;
+          const plannedPaymentId =
+            typeof payloadObj.plannedPaymentId === 'string'
+              ? payloadObj.plannedPaymentId
+              : typeof jrnObj?.plannedPaymentId === 'string'
+                ? jrnObj.plannedPaymentId
+                : null;
+          const convergedRes = await syncPullApplyRepository.applyPushOccurrenceConvergence({
+            workplaceId,
+            actionId: action.actionId,
+            canonicalJournalId: outcome.canonicalJournalId ?? duplicateJournalId,
+            duplicateJournalId,
+            plannedPaymentId,
+            nextOccurrence: outcome.nextOccurrence,
+            plannedPaymentStatus: outcome.plannedPaymentStatus,
+            serverSeq: outcome.serverSeq,
+            serverAcceptedAt: outcome.serverAcceptedAt,
+            newRevisions: outcome.newRevisions,
+            syncedAt: nowMs,
+          });
+          if (convergedRes.retiredDuplicateJournal) {
+            reactiveDataService.clearCache(workplaceId);
+            snapshotService.clearSnapshotsForWorkplace(workplaceId);
+          }
+          if (convergedRes.rebuildAccountIds.length > 0) {
+            void rebuildQueueService.flush().catch(error => {
+              logger.warn('[IncrementalSync] Post-convergence balance rebuild flush failed', {
+                workplaceId,
+                error,
+              });
+            });
+          }
+          result.pushedConvergedCount++;
           madeProgress = true;
         } else if (outcome.status === 'conflict' && outcome.conflict) {
           const proposed = claimedById.get(action.actionId) ?? action;

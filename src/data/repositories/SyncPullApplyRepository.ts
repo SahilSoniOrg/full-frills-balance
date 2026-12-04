@@ -53,9 +53,19 @@ import type {
   SyncTransactionPayload,
 } from '@/src/services/sync/journalSyncPayload';
 import {
+  arePostedFinancialEntriesEqual,
+  buildOccurrenceIdentityKey,
+  extractOccurrenceDay,
+  rewriteOutboxActionJournalId,
+  type RewrittenOutboxAction,
+} from '@/src/services/planned-payment/plannedOccurrenceConvergence';
+import {
+  formatSyncAggregateKey,
   parseSyncAggregateKey,
   parseSyncCheckpoint,
   splitSyncAggregateKey,
+  type SyncActionId,
+  type SyncActionKind,
   type SyncAuditEventPayload,
   type SyncHardDeleteTombstone,
 } from '@/src/services/sync/outboxContracts';
@@ -68,22 +78,22 @@ import {
   type SyncWorkplaceSettingsPayload,
 } from '@/src/services/sync/workplaceSettingsSyncPayload';
 import type { SyncWorkplacePayload } from '@/src/services/sync/workplaceSyncPayload';
-import type {
-  AccountSubtype,
-  AccountType,
-  AuditAction,
-  AuditEntityType,
-  InboxParseStatus,
-  InboxProcessingStatus,
-  JournalDisplayType,
+import {
   JournalStatus,
-  PlannedPaymentInterval,
   PlannedPaymentStatus,
-  TransactionDirection,
-  TransactionType,
+  type AccountSubtype,
+  type AccountType,
+  type AuditAction,
+  type AuditEntityType,
+  type InboxParseStatus,
+  type InboxProcessingStatus,
+  type JournalDisplayType,
+  type PlannedPaymentInterval,
+  type TransactionDirection,
+  type TransactionType,
 } from '@/src/types/enums';
 import type { TransactionChannel } from '@/src/types/domainJournal';
-import type { AccountId, WorkplaceId } from '@/src/types/ids';
+import type { AccountId, JournalId, WorkplaceId } from '@/src/types/ids';
 import { generator } from '@/src/utils/idGenerator';
 import { Model, Q } from '@nozbe/watermelondb';
 
@@ -128,6 +138,26 @@ export interface ApplyPulledPageResult {
   updatedSettings: SyncWorkplaceSettingsPayload | null;
   rebuildAccountIds: AccountId[];
   nextCheckpoint: number;
+}
+
+export interface ApplyPushOccurrenceConvergenceInput {
+  workplaceId: WorkplaceId;
+  actionId: string;
+  canonicalJournalId: string | null;
+  duplicateJournalId: string | null;
+  plannedPaymentId: string | null;
+  nextOccurrence?: number;
+  plannedPaymentStatus?: string;
+  serverSeq?: number;
+  serverAcceptedAt?: number;
+  newRevisions?: Record<string, number>;
+  syncedAt: number;
+}
+
+export interface ApplyPushOccurrenceConvergenceResult {
+  retiredDuplicateJournal: boolean;
+  rewrittenOutboxActionCount: number;
+  rebuildAccountIds: AccountId[];
 }
 
 /**
@@ -329,6 +359,7 @@ export class SyncPullApplyRepository {
           serverAcceptedAt?: number;
           lastErrorCode?: string;
           lastErrorMessage?: string;
+          rewritten?: RewrittenOutboxAction;
         }
       >();
       const conflictOps: Model[] = [];
@@ -416,12 +447,311 @@ export class SyncPullApplyRepository {
           const blockedActionIds = new Set<string>();
           const blockedAggregateKeys = new Set<string>();
 
+          // Pre-index pulled active planned-payment occurrences by canonical
+          // (workplaceId, plannedPaymentId, occurrenceDay) identity.
+          const pulledJournals = arrayField<SyncJournalPayload>(entry.entities, 'journals');
+          const pulledTransactions = arrayField<SyncTransactionPayload>(
+            entry.entities,
+            'transactions',
+          );
+          const pulledMetaByJournalId = new Map<string, SyncJournalMetadataPayload>();
+          for (const meta of arrayField<SyncJournalMetadataPayload>(
+            entry.entities,
+            'journalMetadata',
+          )) {
+            pulledMetaByJournalId.set(meta.journalId, meta);
+          }
+          const pulledOccurrenceByKey = new Map<
+            string,
+            {
+              journal: SyncJournalPayload;
+              transactions: SyncTransactionPayload[];
+              occurrenceDay: number;
+            }
+          >();
+          for (const jrn of pulledJournals) {
+            if (jrn.plannedPaymentId && jrn.deletedAt === null) {
+              const meta = pulledMetaByJournalId.get(jrn.id);
+              const occDay = extractOccurrenceDay(jrn.journalDate, meta?.metadataJson);
+              const occKey = buildOccurrenceIdentityKey(workplaceId, jrn.plannedPaymentId, occDay);
+              pulledOccurrenceByKey.set(occKey, {
+                journal: jrn,
+                transactions: pulledTransactions.filter(t => t.journalId === jrn.id),
+                occurrenceDay: occDay,
+              });
+            }
+          }
+
+          const retiredDupToCanonical = new Map<JournalId, { canonicalId: JournalId; actionId: SyncActionId }>();
+
           for (const row of outboxRows) {
             if (!isUnpushed(row)) continue;
             if (row.kind === 'audit.append') continue;
-            const rowKeys: string[] = JSON.parse(row.aggregateKeysJson);
-            const rowBaseRevs: Record<string, number | null> = JSON.parse(row.baseRevisionsJson);
-            const overlappingKey = rowKeys.find(k => k in entry.revisions);
+
+            // Rewrite queued dependent actions whose prerequisite duplicate journal was converged.
+            if (retiredDupToCanonical.size > 0) {
+              for (const [dupId, { canonicalId, actionId: convergedId }] of retiredDupToCanonical) {
+                const currentOverride = outboxStatusOverrides.get(row.actionId);
+                const rewritten = rewriteOutboxActionJournalId(
+                  {
+                    actionId: row.actionId as SyncActionId,
+                    kind: row.kind as SyncActionKind,
+                    primaryAggregateKey: parseSyncAggregateKey(
+                      currentOverride?.rewritten?.primaryAggregateKey ?? row.primaryAggregateKey,
+                    ),
+                    aggregateKeys: (
+                      currentOverride?.rewritten?.aggregateKeys ??
+                      (JSON.parse(row.aggregateKeysJson) as string[])
+                    ).map(parseSyncAggregateKey),
+                    dependencies: (
+                      currentOverride?.rewritten?.dependencies ??
+                      (JSON.parse(row.dependenciesJson) as string[])
+                    ).map(parseSyncAggregateKey),
+                    baseRevisions:
+                      currentOverride?.rewritten?.baseRevisions ?? JSON.parse(row.baseRevisionsJson),
+                    prerequisiteActionIds:
+                      currentOverride?.rewritten?.prerequisiteActionIds ??
+                      JSON.parse(row.prerequisiteActionIdsJson),
+                    payload: currentOverride?.rewritten?.payload ?? JSON.parse(row.payloadJson),
+                    auditEvents:
+                      currentOverride?.rewritten?.auditEvents ?? JSON.parse(row.auditEventsJson),
+                  },
+                  dupId,
+                  canonicalId,
+                  {
+                    canonicalRevision:
+                      entry.revisions[formatSyncAggregateKey('journal', canonicalId)],
+                    convergedActionId: convergedId,
+                  },
+                );
+                if (rewritten) {
+                  outboxStatusOverrides.set(row.actionId, {
+                    ...(currentOverride ?? { status: row.status }),
+                    rewritten,
+                  });
+                }
+              }
+            }
+
+            const currentOverride = outboxStatusOverrides.get(row.actionId);
+            const rowKeys: string[] =
+              currentOverride?.rewritten?.aggregateKeys ?? JSON.parse(row.aggregateKeysJson);
+            const rowBaseRevs: Record<string, number | null> =
+              currentOverride?.rewritten?.baseRevisions ?? JSON.parse(row.baseRevisionsJson);
+            const rowPayload: Record<string, unknown> =
+              currentOverride?.rewritten?.payload ?? JSON.parse(row.payloadJson);
+
+            // Planned payment occurrence convergence on pull before revision_mismatch check.
+            if (
+              row.kind === 'planned_payment.occurrence_settle' &&
+              pulledOccurrenceByKey.size > 0
+            ) {
+              const localJrn =
+                (rowPayload.journal as SyncJournalPayload | undefined) ??
+                (rowPayload.captureJournal as SyncJournalPayload | undefined);
+              const localPlanId =
+                typeof rowPayload.plannedPaymentId === 'string'
+                  ? rowPayload.plannedPaymentId
+                  : localJrn?.plannedPaymentId ?? null;
+              if (localJrn && localPlanId && localJrn.deletedAt === null) {
+                const localMeta = rowPayload.journalMetadata as
+                  | SyncJournalMetadataPayload
+                  | undefined;
+                const localOccDay = extractOccurrenceDay(
+                  localJrn.journalDate,
+                  localMeta?.metadataJson,
+                  typeof rowPayload.occurrenceDay === 'number'
+                    ? rowPayload.occurrenceDay
+                    : undefined,
+                );
+                const occKey = buildOccurrenceIdentityKey(workplaceId, localPlanId, localOccDay);
+                const pulledOcc = pulledOccurrenceByKey.get(occKey);
+                if (pulledOcc && pulledOcc.journal.id !== localJrn.id) {
+                  const localTxs = Array.isArray(rowPayload.transactions)
+                    ? (rowPayload.transactions as SyncTransactionPayload[])
+                    : [];
+                  const retireLocalDuplicate = async (canonicalId: JournalId) => {
+                    const dupJournals = await database
+                      .get<Journal>('journals')
+                      .query(
+                        Q.where('workplace_id', workplaceId),
+                        Q.where('id', localJrn.id),
+                      )
+                      .fetch();
+                    for (const dj of dupJournals) {
+                      if (rawOf(dj).deleted_at == null) {
+                        stageOp(
+                          'journals',
+                          dj.id,
+                          dj.prepareUpdate(r => {
+                            setTimestamps(r, { updatedAt: syncedAt, deletedAt: syncedAt });
+                          }),
+                        );
+                      }
+                    }
+                    const dupTxs = await database
+                      .get<Transaction>('transactions')
+                      .query(
+                        Q.where('workplace_id', workplaceId),
+                        Q.where('journal_id', localJrn.id),
+                      )
+                      .fetch();
+                    for (const dt of dupTxs) {
+                      if (rawOf(dt).deleted_at == null) {
+                        if (localJrn.status === JournalStatus.POSTED) {
+                          markAccountRebuild(dt.accountId, dt.transactionDate);
+                        }
+                        stageOp(
+                          'transactions',
+                          dt.id,
+                          dt.prepareUpdate(r => {
+                            setTimestamps(r, { updatedAt: syncedAt, deletedAt: syncedAt });
+                          }),
+                        );
+                      }
+                    }
+                    const dupInbox = await database
+                      .get<TransactionInboxRecord>('transaction_inbox_records')
+                      .query(
+                        Q.where('workplace_id', workplaceId),
+                        Q.or(
+                          Q.where('linked_journal_id', localJrn.id),
+                          Q.where('duplicate_journal_id', localJrn.id),
+                        ),
+                      )
+                      .fetch();
+                    for (const inb of dupInbox) {
+                      stageOp(
+                        'transaction_inbox_records',
+                        inb.id,
+                        inb.prepareUpdate(r => {
+                          if (r.linkedJournalId === localJrn.id) r.linkedJournalId = canonicalId;
+                          if (r.duplicateJournalId === localJrn.id)
+                            r.duplicateJournalId = canonicalId;
+                          setTimestamps(r, { updatedAt: syncedAt });
+                        }),
+                      );
+                    }
+                  };
+
+                  // Rules 1 & 2: local PLANNED duplicate or late PLANNED copy
+                  if (localJrn.status === JournalStatus.PLANNED) {
+                    await retireLocalDuplicate(pulledOcc.journal.id);
+                    retiredDupToCanonical.set(localJrn.id, {
+                      canonicalId: pulledOcc.journal.id,
+                      actionId: row.actionId as SyncActionId,
+                    });
+                    outboxStatusOverrides.set(row.actionId, {
+                      status: 'applied',
+                      serverSeq: entry.serverSeq,
+                      serverAcceptedAt: entry.serverAcceptedAt,
+                    });
+                    continue;
+                  }
+
+                  // Rules 3, 4, 5: competing POSTED vs accepted POSTED
+                  if (
+                    localJrn.status === JournalStatus.POSTED &&
+                    pulledOcc.journal.status === JournalStatus.POSTED
+                  ) {
+                    const entriesMatch = arePostedFinancialEntriesEqual(
+                      pulledOcc.journal.currencyCode,
+                      pulledOcc.transactions,
+                      localJrn.currencyCode,
+                      localTxs,
+                      { leftJournalId: pulledOcc.journal.id, rightJournalId: localJrn.id },
+                    );
+                    if (entriesMatch) {
+                      await retireLocalDuplicate(pulledOcc.journal.id);
+                      retiredDupToCanonical.set(localJrn.id, {
+                        canonicalId: pulledOcc.journal.id,
+                        actionId: row.actionId as SyncActionId,
+                      });
+                      const localAudits: SyncAuditEventPayload[] = JSON.parse(row.auditEventsJson);
+                      const hasExtraEvidence =
+                        localAudits.length > 0 ||
+                        Boolean(rowPayload.inboxRecord) ||
+                        (Array.isArray(rowPayload.inboxRecords) &&
+                          rowPayload.inboxRecords.length > 0) ||
+                        Boolean(localMeta?.originalSmsId) ||
+                        Boolean(localMeta?.referenceNumber);
+                      if (!hasExtraEvidence) {
+                        outboxStatusOverrides.set(row.actionId, {
+                          status: 'applied',
+                          serverSeq: entry.serverSeq,
+                          serverAcceptedAt: entry.serverAcceptedAt,
+                        });
+                      }
+                      continue;
+                    } else {
+                      // Diverging POSTED: never leave two active POSTED journals.
+                      await retireLocalDuplicate(pulledOcc.journal.id);
+                      const canonKey = formatSyncAggregateKey('journal', pulledOcc.journal.id);
+                      const conflictId = generator();
+                      const proposal: SyncConflictProposalPayload = {
+                        conflictId,
+                        actionId: row.actionId,
+                        workplaceId,
+                        aggregateKey: canonKey,
+                        entityType: 'journal',
+                        entityId: pulledOcc.journal.id,
+                        conflictReason: 'planned_occurrence_diverged',
+                        acceptedRevision: entry.revisions[canonKey] ?? 1,
+                        acceptedSeq: entry.serverSeq,
+                        acceptedAt: entry.serverAcceptedAt,
+                        acceptedByDeviceId: entry.originDeviceId,
+                        acceptedState: entry.entities,
+                        proposedBaseRevision: rowBaseRevs[canonKey] ?? null,
+                        proposedActionKind: row.kind,
+                      };
+                      conflictOps.push(
+                        syncConflictRepository.prepareUpsertSync(existingConflictByActionId, {
+                          workplaceId,
+                          proposal,
+                          proposedAction: {
+                            actionId: row.actionId,
+                            kind: row.kind,
+                            primaryAggregateKey: row.primaryAggregateKey,
+                            aggregateKeys: rowKeys,
+                            baseRevisions: rowBaseRevs,
+                            dependencies: JSON.parse(row.dependenciesJson),
+                            payload: rowPayload,
+                            auditEvents: JSON.parse(row.auditEventsJson),
+                            clientEditedAt: row.clientEditedAt,
+                          },
+                        }),
+                      );
+                      createdConflictCount++;
+                      outboxStatusOverrides.set(row.actionId, {
+                        status: 'conflicted',
+                        lastErrorCode: 'planned_occurrence_diverged',
+                        lastErrorMessage:
+                          'Competing POSTED entries for the same planned payment occurrence differ',
+                      });
+                      blockedActionIds.add(row.actionId);
+                      for (const k of rowKeys) blockedAggregateKeys.add(k);
+                      continue;
+                    }
+                  }
+                }
+              }
+            }
+
+            const overlappingKey = rowKeys.find(k => {
+              if (!(k in entry.revisions)) return false;
+              // Two devices settling occurrences of the same planned payment advance
+              // planned_payment:<id> monotonically without creating a revision conflict
+              // unless the planned payment itself was deleted.
+              if (
+                row.kind === 'planned_payment.occurrence_settle' &&
+                k.startsWith('planned_payment:') &&
+                !entry.kind.endsWith('.delete') &&
+                entry.tombstones.length === 0
+              ) {
+                return false;
+              }
+              return true;
+            });
             if (overlappingKey) {
               const incomingRev = entry.revisions[overlappingKey];
               const localBaseRev = rowBaseRevs[overlappingKey] ?? null;
@@ -462,7 +792,7 @@ export class SyncPullApplyRepository {
                       aggregateKeys: rowKeys,
                       baseRevisions: rowBaseRevs,
                       dependencies: JSON.parse(row.dependenciesJson),
-                      payload: JSON.parse(row.payloadJson),
+                      payload: rowPayload,
                       auditEvents: JSON.parse(row.auditEventsJson),
                       clientEditedAt: row.clientEditedAt,
                     },
@@ -481,14 +811,18 @@ export class SyncPullApplyRepository {
             }
 
             // Hold dependent actions
-            const prereqs: string[] = JSON.parse(row.prerequisiteActionIdsJson);
-            const deps: string[] = JSON.parse(row.dependenciesJson);
+            const prereqs: string[] =
+              currentOverride?.rewritten?.prerequisiteActionIds ??
+              JSON.parse(row.prerequisiteActionIdsJson);
+            const deps: string[] =
+              currentOverride?.rewritten?.dependencies ?? JSON.parse(row.dependenciesJson);
             if (
               prereqs.some(id => blockedActionIds.has(id)) ||
               deps.some(k => blockedAggregateKeys.has(k)) ||
               rowKeys.some(k => blockedAggregateKeys.has(k))
             ) {
               outboxStatusOverrides.set(row.actionId, {
+                ...(currentOverride ?? {}),
                 status: 'held',
                 lastErrorCode: 'HELD_BY_CONFLICT',
                 lastErrorMessage: 'Waiting on conflicted prerequisite action',
@@ -768,8 +1102,22 @@ export class SyncPullApplyRepository {
                 row.intervalType = plan.intervalType as PlannedPaymentInterval;
                 row.startDate = plan.startDate;
                 row.endDate = plan.endDate ?? undefined;
-                row.nextOccurrence = plan.nextOccurrence;
-                row.status = plan.status as PlannedPaymentStatus;
+                if (entry.kind === 'planned_payment.occurrence_settle') {
+                  // Monotonic cursor advance: never regress nextOccurrence on occurrence settle.
+                  const effectiveNext = Math.max(row.nextOccurrence, plan.nextOccurrence);
+                  row.nextOccurrence = effectiveNext;
+                  if (
+                    plan.status === PlannedPaymentStatus.COMPLETED ||
+                    (plan.endDate !== null && effectiveNext > plan.endDate)
+                  ) {
+                    row.status = PlannedPaymentStatus.COMPLETED;
+                  } else {
+                    row.status = plan.status as PlannedPaymentStatus;
+                  }
+                } else {
+                  row.nextOccurrence = plan.nextOccurrence;
+                  row.status = plan.status as PlannedPaymentStatus;
+                }
                 row.isAutoPost = plan.isAutoPost;
                 row.recurrenceDay = plan.recurrenceDay ?? undefined;
                 row.recurrenceMonth = plan.recurrenceMonth ?? undefined;
@@ -1166,7 +1514,7 @@ export class SyncPullApplyRepository {
 
       const ops: Model[] = [...stagedByTableAndId.values(), ...conflictOps];
 
-      // Outbox status updates (applied / conflicted / held) and pruning applied actions up to nextSeq
+      // Outbox status updates (applied / conflicted / held / rewritten) and pruning applied actions up to nextSeq
       for (const row of outboxRows) {
         const override = outboxStatusOverrides.get(row.actionId);
         const effectiveStatus = override?.status ?? row.status;
@@ -1188,6 +1536,17 @@ export class SyncPullApplyRepository {
               }
               if (override.lastErrorMessage !== undefined) {
                 item.lastErrorMessage = override.lastErrorMessage;
+              }
+              if (override.rewritten) {
+                item.primaryAggregateKey = override.rewritten.primaryAggregateKey;
+                item.aggregateKeysJson = JSON.stringify(override.rewritten.aggregateKeys);
+                item.dependenciesJson = JSON.stringify(override.rewritten.dependencies);
+                item.baseRevisionsJson = JSON.stringify(override.rewritten.baseRevisions);
+                item.prerequisiteActionIdsJson = JSON.stringify(
+                  override.rewritten.prerequisiteActionIds,
+                );
+                item.payloadJson = JSON.stringify(override.rewritten.payload);
+                item.auditEventsJson = JSON.stringify(override.rewritten.auditEvents);
               }
             }),
           );
@@ -1244,6 +1603,303 @@ export class SyncPullApplyRepository {
       updatedSettings,
       rebuildAccountIds: [...earliestTxDateByAccount.keys()],
       nextCheckpoint: nextSeq,
+    };
+  }
+
+  /**
+   * Atomically applies a server `planned_occurrence_converged` push outcome:
+   * retires the duplicate local journal and its child rows (staging balance rebuilds
+   * if it was POSTED), retargets local inbox records, rewrites queued dependent outbox
+   * actions to reference `canonicalJournalId`, advances the local planned payment cursor
+   * monotonically, upserts entity revisions, and marks/prunes the converged outbox action.
+   */
+  async applyPushOccurrenceConvergence(
+    input: ApplyPushOccurrenceConvergenceInput,
+  ): Promise<ApplyPushOccurrenceConvergenceResult> {
+    const {
+      workplaceId,
+      actionId,
+      canonicalJournalId,
+      duplicateJournalId,
+      plannedPaymentId,
+      nextOccurrence,
+      plannedPaymentStatus,
+      serverSeq,
+      serverAcceptedAt,
+      newRevisions,
+      syncedAt,
+    } = input;
+    validateWorkplaceId(workplaceId);
+
+    let retiredDuplicateJournal = false;
+    let rewrittenOutboxActionCount = 0;
+    const earliestTxDateByAccount = new Map<AccountId, number>();
+    const shouldRetireDup =
+      Boolean(duplicateJournalId) &&
+      Boolean(canonicalJournalId) &&
+      duplicateJournalId !== canonicalJournalId;
+
+    await database.write(async () => {
+      const [
+        syncStateRows,
+        outboxRows,
+        dupJournalRows,
+        dupTxRows,
+        dupOpenItemRows,
+        dupSettlementRows,
+        dupInboxRows,
+        planRows,
+      ] = await Promise.all([
+        database
+          .get<WorkplaceSyncState>('workplace_sync_states')
+          .query(Q.where('workplace_id', workplaceId))
+          .fetch(),
+        database
+          .get<SyncOutboxAction>('sync_outbox_actions')
+          .query(Q.where('workplace_id', workplaceId), Q.sortBy('sequence_num', Q.asc))
+          .fetch(),
+        shouldRetireDup
+          ? database
+              .get<Journal>('journals')
+              .query(Q.where('workplace_id', workplaceId), Q.where('id', duplicateJournalId!))
+              .fetch()
+          : Promise.resolve([]),
+        shouldRetireDup
+          ? database
+              .get<Transaction>('transactions')
+              .query(
+                Q.where('workplace_id', workplaceId),
+                Q.where('journal_id', duplicateJournalId!),
+              )
+              .fetch()
+          : Promise.resolve([]),
+        shouldRetireDup
+          ? database
+              .get<OpenItem>('open_items')
+              .query(
+                Q.where('workplace_id', workplaceId),
+                Q.where('originating_journal_id', duplicateJournalId!),
+              )
+              .fetch()
+          : Promise.resolve([]),
+        shouldRetireDup
+          ? database
+              .get<SettlementAllocation>('settlement_allocations')
+              .query(
+                Q.where('workplace_id', workplaceId),
+                Q.where('settlement_journal_id', duplicateJournalId!),
+              )
+              .fetch()
+          : Promise.resolve([]),
+        shouldRetireDup
+          ? database
+              .get<TransactionInboxRecord>('transaction_inbox_records')
+              .query(
+                Q.where('workplace_id', workplaceId),
+                Q.or(
+                  Q.where('linked_journal_id', duplicateJournalId!),
+                  Q.where('duplicate_journal_id', duplicateJournalId!),
+                ),
+              )
+              .fetch()
+          : Promise.resolve([]),
+        plannedPaymentId
+          ? database
+              .get<PlannedPayment>('planned_payments')
+              .query(Q.where('workplace_id', workplaceId), Q.where('id', plannedPaymentId))
+              .fetch()
+          : Promise.resolve([]),
+      ]);
+
+      const currentState = syncStateRows[0];
+      const ops: Model[] = [];
+
+      if (shouldRetireDup && canonicalJournalId && duplicateJournalId) {
+        const dupJournal = dupJournalRows[0];
+        const wasPosted = dupJournal?.status === JournalStatus.POSTED;
+        if (dupJournal && rawOf(dupJournal).deleted_at == null) {
+          retiredDuplicateJournal = true;
+          ops.push(
+            dupJournal.prepareUpdate(row => {
+              setTimestamps(row, { updatedAt: syncedAt, deletedAt: syncedAt });
+            }),
+          );
+        }
+        for (const tx of dupTxRows) {
+          if (rawOf(tx).deleted_at == null) {
+            if (wasPosted) {
+              const prev = earliestTxDateByAccount.get(tx.accountId);
+              if (prev === undefined || tx.transactionDate < prev) {
+                earliestTxDateByAccount.set(tx.accountId, tx.transactionDate);
+              }
+            }
+            ops.push(
+              tx.prepareUpdate(row => {
+                setTimestamps(row, { updatedAt: syncedAt, deletedAt: syncedAt });
+              }),
+            );
+          }
+        }
+        for (const oi of dupOpenItemRows) {
+          if (rawOf(oi).deleted_at == null) {
+            ops.push(
+              oi.prepareUpdate(row => {
+                setTimestamps(row, { updatedAt: syncedAt, deletedAt: syncedAt });
+              }),
+            );
+          }
+        }
+        for (const sa of dupSettlementRows) {
+          if (rawOf(sa).deleted_at == null) {
+            ops.push(
+              sa.prepareUpdate(row => {
+                setTimestamps(row, { updatedAt: syncedAt, deletedAt: syncedAt });
+              }),
+            );
+          }
+        }
+        for (const inb of dupInboxRows) {
+          ops.push(
+            inb.prepareUpdate(row => {
+              if (row.linkedJournalId === duplicateJournalId) {
+                row.linkedJournalId = canonicalJournalId as JournalId;
+              }
+              if (row.duplicateJournalId === duplicateJournalId) {
+                row.duplicateJournalId = canonicalJournalId as JournalId;
+              }
+              setTimestamps(row, { updatedAt: syncedAt });
+            }),
+          );
+        }
+      }
+
+      // Monotonic cursor update on the local planned payment.
+      const plan = planRows[0];
+      if (plan && nextOccurrence !== undefined) {
+        const effectiveNext = Math.max(plan.nextOccurrence, nextOccurrence);
+        const nextStatus =
+          plannedPaymentStatus === PlannedPaymentStatus.COMPLETED ||
+          (plan.endDate !== undefined && effectiveNext > plan.endDate)
+            ? PlannedPaymentStatus.COMPLETED
+            : plan.status;
+        if (effectiveNext !== plan.nextOccurrence || nextStatus !== plan.status) {
+          ops.push(
+            plan.prepareUpdate(row => {
+              row.nextOccurrence = effectiveNext;
+              row.status = nextStatus;
+              setTimestamps(row, { updatedAt: syncedAt });
+            }),
+          );
+        }
+      }
+
+      const canonicalRevision =
+        canonicalJournalId && newRevisions
+          ? newRevisions[formatSyncAggregateKey('journal', canonicalJournalId)]
+          : undefined;
+
+      // Mark/prune the converged outbox action and rewrite queued dependent actions.
+      for (const row of outboxRows) {
+        if (row.actionId === actionId) {
+          if (
+            serverSeq === undefined ||
+            (currentState && serverSeq <= currentState.lastAcceptedCheckpoint)
+          ) {
+            ops.push(row.prepareDestroyPermanently());
+          } else {
+            ops.push(
+              row.prepareUpdate(item => {
+                item.status = 'applied';
+                item.serverSeq = Math.max(item.serverSeq ?? 0, serverSeq);
+                if (serverAcceptedAt !== undefined) {
+                  item.serverAcceptedAt = serverAcceptedAt;
+                }
+                item.lastErrorCode = undefined;
+                item.lastErrorMessage = undefined;
+              }),
+            );
+          }
+          continue;
+        }
+
+        if (
+          shouldRetireDup &&
+          canonicalJournalId &&
+          duplicateJournalId &&
+          (row.status === 'pending' || row.status === 'in_flight' || row.status === 'held')
+        ) {
+          const rewritten = rewriteOutboxActionJournalId(
+            {
+              actionId: row.actionId as SyncActionId,
+              kind: row.kind as SyncActionKind,
+              primaryAggregateKey: parseSyncAggregateKey(row.primaryAggregateKey),
+              aggregateKeys: (JSON.parse(row.aggregateKeysJson) as string[]).map(
+                parseSyncAggregateKey,
+              ),
+              dependencies: (JSON.parse(row.dependenciesJson) as string[]).map(
+                parseSyncAggregateKey,
+              ),
+              baseRevisions: JSON.parse(row.baseRevisionsJson),
+              prerequisiteActionIds: JSON.parse(row.prerequisiteActionIdsJson),
+              payload: JSON.parse(row.payloadJson),
+              auditEvents: JSON.parse(row.auditEventsJson),
+            },
+            duplicateJournalId as JournalId,
+            canonicalJournalId as JournalId,
+            {
+              canonicalRevision,
+              convergedActionId: actionId as SyncActionId,
+            },
+          );
+          if (rewritten) {
+            rewrittenOutboxActionCount++;
+            ops.push(
+              row.prepareUpdate(item => {
+                item.primaryAggregateKey = rewritten.primaryAggregateKey;
+                item.aggregateKeysJson = JSON.stringify(rewritten.aggregateKeys);
+                item.dependenciesJson = JSON.stringify(rewritten.dependencies);
+                item.baseRevisionsJson = JSON.stringify(rewritten.baseRevisions);
+                item.prerequisiteActionIdsJson = JSON.stringify(rewritten.prerequisiteActionIds);
+                item.payloadJson = JSON.stringify(rewritten.payload);
+                item.auditEventsJson = JSON.stringify(rewritten.auditEvents);
+                if (item.status === 'held' && rewritten.prerequisiteActionIds.length === 0) {
+                  item.status = 'pending';
+                  item.lastErrorCode = undefined;
+                  item.lastErrorMessage = undefined;
+                }
+              }),
+            );
+          }
+        }
+      }
+
+      if (newRevisions && Object.keys(newRevisions).length > 0) {
+        const prepareRevisions = await workplaceSyncStateRepository.prepareEntityRevisionUpserts(
+          workplaceId,
+          newRevisions,
+          serverSeq ?? currentState?.lastAcceptedCheckpoint ?? 0,
+        );
+        ops.push(...prepareRevisions());
+      }
+
+      if (earliestTxDateByAccount.size > 0) {
+        const rebuildRequests: BalanceRebuildRequest[] = [];
+        for (const [accountId, fromDate] of earliestTxDateByAccount) {
+          rebuildRequests.push({ workplaceId, accountId, fromDate });
+        }
+        const prepareRebuilds = await balanceRebuildIntentRepository.prepareUpserts(rebuildRequests);
+        ops.push(...prepareRebuilds());
+      }
+
+      if (ops.length > 0) {
+        await database.batch(ops);
+      }
+    });
+
+    return {
+      retiredDuplicateJournal,
+      rewrittenOutboxActionCount,
+      rebuildAccountIds: [...earliestTxDateByAccount.keys()],
     };
   }
 }

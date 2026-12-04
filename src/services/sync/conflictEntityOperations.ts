@@ -1806,6 +1806,144 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
           Array.isArray(payload.settlementAllocations) ? payload.settlementAllocations : []
         ) as SyncSettlementAllocationPayload[];
 
+        if (conflict.conflictReason === 'planned_occurrence_diverged' && journal.id !== conflict.entityId) {
+          const duplicateJournalId = journal.id;
+          const canonicalJournalId = conflict.entityId as SyncJournalPayload['id'];
+          journal.id = canonicalJournalId;
+          journal.deletedAt = null;
+          journal.updatedAt = nowMs;
+
+          const retargetedTxs: SyncTransactionPayload[] = [];
+          const incomingTxIds = new Set<string>();
+          for (const tx of transactions) {
+            const nextTx: SyncTransactionPayload = {
+              ...tx,
+              journalId: tx.journalId === duplicateJournalId ? canonicalJournalId : tx.journalId,
+              updatedAt: nowMs,
+            };
+            retargetedTxs.push(nextTx);
+            incomingTxIds.add(nextTx.id);
+          }
+
+          // Soft-delete existing active lines on the canonical journal so line replacement is balanced.
+          const retiredCanonicalTxIds = new Set<string>();
+          const acceptedTxs = Array.isArray(conflict.acceptedState.transactions)
+            ? (conflict.acceptedState.transactions as SyncTransactionPayload[])
+            : [];
+          for (const oldTx of acceptedTxs) {
+            if (
+              oldTx.journalId === canonicalJournalId &&
+              oldTx.deletedAt === null &&
+              !incomingTxIds.has(oldTx.id) &&
+              !retiredCanonicalTxIds.has(oldTx.id)
+            ) {
+              retiredCanonicalTxIds.add(oldTx.id);
+              retargetedTxs.push({
+                ...oldTx,
+                deletedAt: nowMs,
+                updatedAt: nowMs,
+              });
+            }
+          }
+          for (const localTx of loaded.txByJournalId.get(canonicalJournalId) ?? []) {
+            if (
+              !isRowDeleted(localTx) &&
+              !incomingTxIds.has(localTx.id) &&
+              !retiredCanonicalTxIds.has(localTx.id)
+            ) {
+              retiredCanonicalTxIds.add(localTx.id);
+              retargetedTxs.push({
+                id: localTx.id,
+                workplaceId: conflict.workplaceId,
+                journalId: canonicalJournalId,
+                accountId: localTx.accountId,
+                amount: localTx.amount,
+                transactionType: localTx.transactionType,
+                currencyCode: localTx.currencyCode,
+                transactionDate: localTx.transactionDate,
+                notes: localTx.notes ?? null,
+                exchangeRate: localTx.exchangeRate ?? null,
+                createdAt: localTx.createdAt.getTime(),
+                updatedAt: nowMs,
+                deletedAt: nowMs,
+              });
+            }
+          }
+
+          const rawMeta = isObject(payload.journalMetadata)
+            ? (payload.journalMetadata as unknown as SyncJournalMetadataPayload)
+            : null;
+          const nextMeta = rawMeta
+            ? {
+                ...rawMeta,
+                journalId:
+                  rawMeta.journalId === duplicateJournalId ? canonicalJournalId : rawMeta.journalId,
+                updatedAt: nowMs,
+              }
+            : null;
+          for (const oi of openItems) {
+            if (oi.originatingJournalId === duplicateJournalId) {
+              oi.originatingJournalId = canonicalJournalId;
+              oi.updatedAt = nowMs;
+            }
+          }
+          for (const sa of settlementAllocations) {
+            if (sa.settlementJournalId === duplicateJournalId) {
+              sa.settlementJournalId = canonicalJournalId;
+              sa.updatedAt = nowMs;
+            }
+          }
+          const inboxRecords = (
+            Array.isArray(payload.inboxRecords) ? payload.inboxRecords : []
+          ) as SyncInboxRecordPayload[];
+          for (const inb of inboxRecords) {
+            if (inb.linkedJournalId === duplicateJournalId) {
+              inb.linkedJournalId = canonicalJournalId;
+              inb.updatedAt = nowMs;
+            }
+            if (inb.duplicateJournalId === duplicateJournalId) {
+              inb.duplicateJournalId = canonicalJournalId;
+              inb.updatedAt = nowMs;
+            }
+          }
+
+          assertPostedJournalBalanced(journal, retargetedTxs, loaded);
+
+          const canonicalKey = formatSyncAggregateKey('journal', canonicalJournalId);
+          const nextAggregateKeys: SyncAggregateKey[] = [
+            canonicalKey,
+            ...openItems.map(oi => formatSyncAggregateKey('open_item', oi.id)),
+            ...inboxRecords.map(inb => formatSyncAggregateKey('inbox_record', inb.id)),
+          ];
+          const existingAudits = Array.isArray(conflict.proposedAction.auditEvents)
+            ? conflict.proposedAction.auditEvents.map(ev =>
+                ev.entityType === 'journal' && ev.entityId === duplicateJournalId
+                  ? { ...ev, entityId: canonicalJournalId }
+                  : ev,
+              )
+            : [];
+          return {
+            kind: 'journal.upsert',
+            primaryAggregateKey: canonicalKey,
+            aggregateKeys: [...new Set(nextAggregateKeys)],
+            baseRevisions: { [canonicalKey]: conflict.acceptedRevision },
+            dependencies: [...new Set(conflict.proposedAction.dependencies ?? [])].filter(
+              dep => dep !== formatSyncAggregateKey('journal', duplicateJournalId) && dep !== canonicalKey,
+            ),
+            payload: {
+              journal,
+              transactions: retargetedTxs,
+              journalMetadata: nextMeta,
+              openItems,
+              settlementAllocations,
+              inboxRecords,
+            },
+            auditEvents: existingAudits,
+            localAuditEventsToCreate: [],
+            clientEditedAt: nowMs,
+          };
+        }
+
         if (conflict.conflictReason === 'accepted_deletion') {
           // Reinstate the edited journal and its valid related rows.
           journal.deletedAt = null;

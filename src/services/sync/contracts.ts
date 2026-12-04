@@ -420,6 +420,9 @@ export interface SyncPushActionResult {
   actingUserId?: CloudUserId;
   newRevisions?: Record<string, number>;
   acceptedAuditIds?: string[];
+  canonicalJournalId?: string;
+  nextOccurrence?: number;
+  plannedPaymentStatus?: string;
   conflict?: SyncConflictProposalPayload;
   missingDependency?: string;
   errorCode?: string;
@@ -534,6 +537,9 @@ export function parsePushActionsResponse(value: unknown): SyncPushActionsRespons
         'actingUserId',
         'newRevisions',
         'acceptedAuditIds',
+        'canonicalJournalId',
+        'nextOccurrence',
+        'plannedPaymentStatus',
         'conflict',
         'missingDependency',
         'errorCode',
@@ -560,6 +566,12 @@ export function parsePushActionsResponse(value: unknown): SyncPushActionsRespons
           throw new SyncContractValidationError('Invalid acceptedAuditIds');
         parsed.acceptedAuditIds = row.acceptedAuditIds.map(id => string(id));
       }
+      if (row.canonicalJournalId !== undefined && row.canonicalJournalId !== null)
+        parsed.canonicalJournalId = string(row.canonicalJournalId);
+      if (row.nextOccurrence !== undefined && row.nextOccurrence !== null)
+        parsed.nextOccurrence = integer(row.nextOccurrence);
+      if (row.plannedPaymentStatus !== undefined && row.plannedPaymentStatus !== null)
+        parsed.plannedPaymentStatus = string(row.plannedPaymentStatus);
       if (row.conflict !== undefined && row.conflict !== null)
         parsed.conflict = parseConflictProposal(row.conflict);
       if (row.missingDependency !== undefined && row.missingDependency !== null)

@@ -18,6 +18,7 @@ function makeRunResult(): IncrementalSyncRunResult {
     skippedReason: null,
     pushedAppliedCount: 0,
     pushedDuplicateCount: 0,
+    pushedConvergedCount: 0,
     pushedConflictCount: 0,
     pushedHeldCount: 0,
     pushedValidationFailureCount: 0,
