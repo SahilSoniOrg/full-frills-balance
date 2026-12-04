@@ -16,3 +16,5 @@ export * from './contractValidator';
 export * from './workplaceSnapshotIntegrity';
 export * from './pendingPublishStore';
 export * from './WorkplaceSnapshotSyncService';
+export * from './WorkplaceIncrementalSyncService';
+export * from './WorkplaceSyncWorker';

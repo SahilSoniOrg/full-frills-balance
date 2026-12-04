@@ -18,6 +18,7 @@ import {
   SyncWorkplaceAlreadyLocalError,
   SyncWorkplaceAlreadyPublishedError,
   workplaceSnapshotSyncService,
+  workplaceSyncWorker,
   type DeviceEnrollment,
   type LocalWorkplaceSummary,
   type OwnedWorkplace,
@@ -181,6 +182,18 @@ export function useCloudAccountViewModel() {
     });
   };
 
+  const syncWorkplaceNow = (workplaceId: WorkplaceId) => {
+    void run(async () => {
+      const result = await workplaceSyncWorker.syncNow(workplaceId, {
+        enrollment: enrollment ?? undefined,
+      });
+      if (result.pausedForUnsupportedContract || result.skippedReason === 'update_required') {
+        return CLOUD_ACCOUNT_STRINGS.updateRequiredToSync;
+      }
+      return CLOUD_ACCOUNT_STRINGS.syncSuccess;
+    });
+  };
+
   const openPrivacyPolicy = () => {
     void Linking.openURL(AppConfig.links.privacyPolicyUrl);
   };
@@ -209,6 +222,7 @@ export function useCloudAccountViewModel() {
     cancelPublishWorkplace,
     confirmPublishWorkplace,
     downloadCloudWorkplace,
+    syncWorkplaceNow,
     openPrivacyPolicy,
   };
 }

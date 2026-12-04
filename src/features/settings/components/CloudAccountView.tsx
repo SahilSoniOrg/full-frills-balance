@@ -134,7 +134,15 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
                         >
                           {strings.publish}
                         </AppButton>
-                      ) : undefined
+                      ) : (
+                        <AppButton
+                          variant="secondary"
+                          disabled={vm.loading}
+                          onPress={() => vm.syncWorkplaceNow(workplace.workplaceId)}
+                        >
+                          {strings.syncNow}
+                        </AppButton>
+                      )
                     }
                     disabled
                   />

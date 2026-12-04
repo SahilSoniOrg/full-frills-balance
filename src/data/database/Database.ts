@@ -2,6 +2,7 @@ import WorkplaceSyncState from '@/src/data/models/WorkplaceSyncState';
 import SyncOutboxAction from '@/src/data/models/SyncOutboxAction';
 import SyncEntityRevision from '@/src/data/models/SyncEntityRevision';
 import WorkplaceSettings from '@/src/data/models/WorkplaceSettings';
+import SyncConflict from '@/src/data/models/SyncConflict';
 import { generator } from '@/src/utils/idGenerator';
 import { Database as WatermelonDB } from '@nozbe/watermelondb';
 import { setGenerator } from '@nozbe/watermelondb/utils/common/randomId';
@@ -45,6 +46,7 @@ export const database = new WatermelonDB({
     SyncOutboxAction,
     SyncEntityRevision,
     WorkplaceSettings,
+    SyncConflict,
 
     DeviceSmsInboxRecord,
     Account,

@@ -33,6 +33,7 @@ function makeVm(overrides: Partial<CloudAccountViewModel> = {}): CloudAccountVie
     cancelPublishWorkplace: jest.fn(),
     confirmPublishWorkplace: jest.fn(),
     downloadCloudWorkplace: jest.fn(),
+    syncWorkplaceNow: jest.fn(),
     openPrivacyPolicy: jest.fn(),
     ...overrides,
   };
@@ -130,4 +131,24 @@ test('shows confirmation notice banner when provided', () => {
   expect(
     screen.getByText('Check your email to confirm your account before signing in.'),
   ).toBeTruthy();
+});
+
+test('shows Sync now button for synced local workplaces', () => {
+  const vm = makeVm({
+    session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
+    localWorkplaces: [
+      {
+        workplaceId: CLOUD_WP,
+        name: 'Synced Books',
+        icon: 'briefcase',
+        defaultCurrencyCode: 'INR',
+        cloudWorkplaceId: CLOUD_WP,
+        lastAcceptedCheckpoint: 3,
+        lastSyncedAt: 1796295000000,
+      },
+    ],
+  });
+  const screen = render(<CloudAccountView vm={vm} />);
+  fireEvent.press(screen.getByText('Sync now'));
+  expect(vm.syncWorkplaceNow).toHaveBeenCalledWith(CLOUD_WP);
 });

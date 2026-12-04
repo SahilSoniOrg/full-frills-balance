@@ -7,6 +7,8 @@ import {
   syncEntityRevisionsSql,
   workplaceSettingsColumns,
   workplaceSettingsSql,
+  syncConflictsColumns,
+  syncConflictsSql,
 } from './workplaceSyncSchema';
 import { AppConfig } from '@/src/constants';
 import { deviceSmsInboxColumns } from './deviceSmsInboxSchema';
@@ -1279,6 +1281,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS open_items_active_wp_journal_account ON open_i
       steps: [
         createTable({ name: 'workplace_settings', columns: workplaceSettingsColumns }),
         unsafeExecuteSql(workplaceSettingsSql),
+      ],
+    },
+    {
+      toVersion: 43,
+      steps: [
+        createTable({ name: 'sync_conflicts', columns: syncConflictsColumns }),
+        unsafeExecuteSql(syncConflictsSql),
       ],
     },
   ],

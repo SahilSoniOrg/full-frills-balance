@@ -72,6 +72,10 @@ export class WorkplaceSyncStateRepository {
     const row = await this.findRow(id);
     return row ? stateRecord(row) : null;
   }
+  async listSyncedStates(): Promise<WorkplaceSyncStateRecord[]> {
+    const rows = await states().query(Q.where('cloud_workplace_id', Q.notEq(null))).fetch();
+    return rows.map(stateRecord);
+  }
   observeState(id: WorkplaceId): Observable<WorkplaceSyncStateRecord | null> {
     validateWorkplaceId(id);
     return states()
