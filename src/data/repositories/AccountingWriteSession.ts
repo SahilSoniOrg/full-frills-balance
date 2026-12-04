@@ -1,6 +1,8 @@
 import { database } from '@/src/data/database/Database';
 import Account from '@/src/data/models/Account';
 import AccountMetadata from '@/src/data/models/AccountMetadata';
+import Budget from '@/src/data/models/Budget';
+import BudgetScope from '@/src/data/models/BudgetScope';
 import Journal from '@/src/data/models/Journal';
 import type PersonAccount from '@/src/data/models/PersonAccount';
 import PlannedPayment from '@/src/data/models/PlannedPayment';
@@ -29,6 +31,11 @@ import {
   preloadAccountOutboxData,
   type AccountSyncIntent,
 } from '@/src/data/repositories/account/accountOutbox';
+import {
+  buildBudgetOutboxInputsByWorkplaceSync,
+  preloadBudgetOutboxData,
+  type BudgetSyncIntent,
+} from '@/src/data/repositories/budget/budgetOutbox';
 import {
   buildPlannedPaymentOutboxInputsByWorkplaceSync,
   type PlannedPaymentSyncIntent,
@@ -60,6 +67,7 @@ interface SessionState {
   captureMetadata: Map<JournalId, CaptureMetadataMutation>;
   rebuildIntents: Map<string, BalanceRebuildRequest>;
   accountSyncIntents: AccountSyncIntent[];
+  budgetSyncIntents: BudgetSyncIntent[];
   plannedPaymentSyncIntents: PlannedPaymentSyncIntent[];
   journalSyncIntents: JournalSyncIntent[];
   closed: boolean;
@@ -113,6 +121,9 @@ function collectPreloadTargets(
   for (const intent of state.accountSyncIntents) {
     workplaceIds.add(intent.workplaceId);
   }
+  for (const intent of state.budgetSyncIntents) {
+    workplaceIds.add(intent.workplaceId);
+  }
   for (const intent of state.plannedPaymentSyncIntents) {
     workplaceIds.add(intent.workplaceId);
   }
@@ -163,6 +174,8 @@ function collectPreloadTargets(
     if (
       model instanceof Account ||
       model instanceof AccountMetadata ||
+      model instanceof Budget ||
+      model instanceof BudgetScope ||
       model instanceof PlannedPayment
     ) {
       workplaceIds.add(model.workplaceId);
@@ -220,6 +233,7 @@ export async function runAccountingWriteSession<T>(
       captureMetadata: new Map(),
       rebuildIntents: new Map(),
       accountSyncIntents: [],
+      budgetSyncIntents: [],
       plannedPaymentSyncIntents: [],
       journalSyncIntents: [],
       closed: false,
@@ -237,6 +251,7 @@ export async function runAccountingWriteSession<T>(
       const [
         prepareIntents,
         preloadedAccountsByWorkplace,
+        preloadedBudgetsByWorkplace,
         preloadedJournalsByWorkplace,
         outboxContext,
       ] = await Promise.all([
@@ -246,6 +261,12 @@ export async function runAccountingWriteSession<T>(
         workplaceIds.length > 0
           ? preloadAccountOutboxData({
               intents: state.accountSyncIntents,
+              eagerOperations,
+            })
+          : Promise.resolve(new Map()),
+        workplaceIds.length > 0
+          ? preloadBudgetOutboxData({
+              intents: state.budgetSyncIntents,
               eagerOperations,
             })
           : Promise.resolve(new Map()),
@@ -273,11 +294,18 @@ export async function runAccountingWriteSession<T>(
         inputsByWorkplace: accountInputs,
         claimedJournalIds: accountClaimedJournalIds,
         claimedPlannedPaymentIds: accountClaimedPlannedPaymentIds,
+        claimedBudgetIds: accountClaimedBudgetIds,
       } = buildAccountOutboxInputsByWorkplaceSync({
         intents: state.accountSyncIntents,
         operations,
         preloadedByWorkplace: preloadedAccountsByWorkplace,
         outboxContextByWorkplace: outboxContext,
+      });
+      const budgetInputs = buildBudgetOutboxInputsByWorkplaceSync({
+        intents: state.budgetSyncIntents,
+        operations,
+        preloadedByWorkplace: preloadedBudgetsByWorkplace,
+        claimedBudgetIds: accountClaimedBudgetIds,
       });
       const claimedPlannedPaymentIds = new Set<PlannedPaymentId>(accountClaimedPlannedPaymentIds);
       for (const intent of state.journalSyncIntents) {
@@ -307,6 +335,9 @@ export async function runAccountingWriteSession<T>(
       const combinedInputs = new Map<WorkplaceId, EnqueueSyncOutboxActionInput[]>();
       for (const [workplaceId, inputs] of accountInputs) {
         combinedInputs.set(workplaceId, [...inputs]);
+      }
+      for (const [workplaceId, inputs] of budgetInputs) {
+        combinedInputs.set(workplaceId, [...(combinedInputs.get(workplaceId) ?? []), ...inputs]);
       }
       for (const [workplaceId, inputs] of plannedPaymentInputs) {
         combinedInputs.set(workplaceId, [...(combinedInputs.get(workplaceId) ?? []), ...inputs]);
@@ -526,6 +557,13 @@ export function stageAccountSyncIntent(
   intent: AccountSyncIntent,
 ): void {
   getOpenState(session).accountSyncIntents.push(intent);
+}
+
+export function stageBudgetSyncIntent(
+  session: AccountingWriteSession,
+  intent: BudgetSyncIntent,
+): void {
+  getOpenState(session).budgetSyncIntents.push(intent);
 }
 
 export function stagePlannedPaymentSyncIntent(

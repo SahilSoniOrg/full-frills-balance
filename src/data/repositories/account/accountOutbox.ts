@@ -1205,6 +1205,7 @@ export function buildAccountOutboxInputsByWorkplaceSync(params: {
   inputsByWorkplace: Map<WorkplaceId, EnqueueSyncOutboxActionInput[]>;
   claimedJournalIds: Set<JournalId>;
   claimedPlannedPaymentIds: Set<PlannedPaymentId>;
+  claimedBudgetIds: Set<BudgetId>;
 } {
   const { intents, operations, preloadedByWorkplace, outboxContextByWorkplace, clientEditedAt } =
     params;
@@ -1224,6 +1225,7 @@ export function buildAccountOutboxInputsByWorkplaceSync(params: {
       inputsByWorkplace: new Map(),
       claimedJournalIds: new Set(),
       claimedPlannedPaymentIds: new Set(),
+      claimedBudgetIds: new Set(),
     };
   }
 
@@ -1231,6 +1233,7 @@ export function buildAccountOutboxInputsByWorkplaceSync(params: {
   const inputsByWorkplace = new Map<WorkplaceId, EnqueueSyncOutboxActionInput[]>();
   const claimedJournalIds = new Set<JournalId>();
   const claimedPlannedPaymentIds = new Set<PlannedPaymentId>();
+  const claimedBudgetIds = new Set<BudgetId>();
 
   for (const [workplaceId, rawIntents] of intentsByWorkplace) {
     const bucket = modelsByWorkplace.get(workplaceId) ?? emptyWorkplaceModels();
@@ -1260,6 +1263,9 @@ export function buildAccountOutboxInputsByWorkplaceSync(params: {
         for (const payment of bucket.plannedPayments) {
           claimedPlannedPaymentIds.add(payment.id);
         }
+        for (const budgetId of bucket.affectedBudgetIds) {
+          claimedBudgetIds.add(budgetId);
+        }
       }
       const built = buildActionForIntent({
         intent,
@@ -1279,7 +1285,7 @@ export function buildAccountOutboxInputsByWorkplaceSync(params: {
     }
   }
 
-  return { inputsByWorkplace, claimedJournalIds, claimedPlannedPaymentIds };
+  return { inputsByWorkplace, claimedJournalIds, claimedPlannedPaymentIds, claimedBudgetIds };
 }
 
 export function prepareAccountOutboxOperationsSync(params: {
