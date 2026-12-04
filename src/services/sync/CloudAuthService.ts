@@ -4,6 +4,7 @@ import { AppConfig } from '@/src/constants/app-config';
 import type { WorkplaceId } from '@/src/types/ids';
 import {
   cacheDeviceEnrollment,
+  clearCloudSyncIdentity,
   clearDeviceEnrollment,
   getCachedDeviceEnrollment,
   getInstallationKey,
@@ -56,6 +57,15 @@ export class CloudAuthService {
       if (error) throwSyncError(error);
     } finally {
       clearDeviceEnrollment();
+    }
+  }
+  async signOutLocal(): Promise<void> {
+    try {
+      await this.client.auth.signOut({ scope: 'local' });
+    } catch {
+      // Best-effort local session cleanup; Factory Reset also clears storage.
+    } finally {
+      clearCloudSyncIdentity();
     }
   }
   async getSession(): Promise<Session | null> {

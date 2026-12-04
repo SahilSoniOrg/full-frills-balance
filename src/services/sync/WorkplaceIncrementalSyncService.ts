@@ -275,11 +275,13 @@ export class WorkplaceIncrementalSyncService {
 
     const result = emptyResult(null, syncState.lastAcceptedCheckpoint);
     const canUpload = Boolean(options.allowGatedUpload || isCloudWorkplaceUploadEnabled());
+    let pushErrorMessage: string | null = null;
 
     // 1. Drain eligible outbox actions (push) if upload is enabled.
     if (canUpload) {
-      const paused = await this.drainOutbox(workplaceId, enrollment, options, nowMs, result);
-      if (paused) {
+      const pushOutcome = await this.drainOutbox(workplaceId, enrollment, options, nowMs, result);
+      pushErrorMessage = pushOutcome.errorMessage;
+      if (pushOutcome.paused) {
         return result;
       }
     }
@@ -294,8 +296,23 @@ export class WorkplaceIncrementalSyncService {
     if (canUpload && result.pulledEntryCount > 0) {
       const releasedCount = await this.releaseUnblockedHeldActions(workplaceId);
       if (releasedCount > 0) {
-        await this.drainOutbox(workplaceId, enrollment, options, nowMs, result);
+        const followUpPush = await this.drainOutbox(
+          workplaceId,
+          enrollment,
+          options,
+          nowMs,
+          result,
+        );
+        if (followUpPush.errorMessage) {
+          pushErrorMessage = followUpPush.errorMessage;
+        }
       }
+    }
+
+    if (pushErrorMessage) {
+      await workplaceSyncStateRepository.upsertState(workplaceId, {
+        lastSyncError: pushErrorMessage,
+      });
     }
 
     return result;
@@ -321,7 +338,7 @@ export class WorkplaceIncrementalSyncService {
     options: IncrementalSyncOptions,
     nowMs: number,
     result: IncrementalSyncRunResult,
-  ): Promise<boolean> {
+  ): Promise<{ paused: boolean; errorMessage: string | null }> {
     // Requeue any stale in_flight actions from a prior crash/lost response so they retry
     // with the exact same actionId.
     await syncOutboxRepository.requeueInFlight(workplaceId);
@@ -398,7 +415,7 @@ export class WorkplaceIncrementalSyncService {
         const err = classifyRpcError(rpcRes.error);
         if (err instanceof SyncContractVersionUnsupportedError) {
           await this.pauseForUnsupportedContract(workplaceId, err.message, result);
-          return true;
+          return { paused: true, errorMessage: err.message };
         }
         if (err instanceof SyncAuthRequiredError || err instanceof SyncDeviceNotEnrolledError) {
           await syncOutboxRepository.requeueInFlight(workplaceId);
@@ -407,7 +424,7 @@ export class WorkplaceIncrementalSyncService {
             lastSyncError: err.message,
           });
           result.skippedReason = 'auth_required';
-          return true;
+          return { paused: true, errorMessage: err.message };
         }
         // Retryable network/server error: requeue claimed actions with exponential backoff.
         for (const action of claimed) {
@@ -421,7 +438,7 @@ export class WorkplaceIncrementalSyncService {
         await workplaceSyncStateRepository.upsertState(workplaceId, {
           lastSyncError: err.message,
         });
-        return false;
+        return { paused: false, errorMessage: err.message };
       }
 
       let parsed;
@@ -430,7 +447,7 @@ export class WorkplaceIncrementalSyncService {
       } catch (error) {
         if (error instanceof SyncContractVersionUnsupportedError) {
           await this.pauseForUnsupportedContract(workplaceId, error.message, result);
-          return true;
+          return { paused: true, errorMessage: error.message };
         }
         throw error;
       }
@@ -534,7 +551,7 @@ export class WorkplaceIncrementalSyncService {
       if (!madeProgress) break;
     }
 
-    return false;
+    return { paused: false, errorMessage: null };
   }
 
   private async pullChanges(

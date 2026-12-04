@@ -5,6 +5,11 @@ import { asWorkplaceId } from '@/src/types/ids';
 import type { CloudUserId, DeviceEnrollmentId } from '@/src/services/sync';
 import type { CloudAccountViewModel } from '../../hooks/useCloudAccountViewModel';
 
+jest.mock('@/src/hooks/reduced-motion-animation', () => ({
+  animateValue: ({ value, toValue }: { value: { setValue: (v: number) => void }; toValue: number }) =>
+    value.setValue(toValue),
+}));
+
 const CLOUD_WP = asWorkplaceId('44444444-4444-4444-8444-444444444444');
 const LOCAL_WP = asWorkplaceId('55555555-5555-4555-8555-555555555555');
 
@@ -22,6 +27,9 @@ function makeVm(overrides: Partial<CloudAccountViewModel> = {}): CloudAccountVie
     workplaces: [],
     localWorkplaces: [],
     pendingPublishWorkplaceId: null,
+    signOutReview: null,
+    signOutBusy: false,
+    signOutWarning: null,
     loading: false,
     error: null,
     notice: null,
@@ -29,11 +37,16 @@ function makeVm(overrides: Partial<CloudAccountViewModel> = {}): CloudAccountVie
     signIn: jest.fn(),
     signUp: jest.fn(),
     signOut: jest.fn(),
+    cancelSignOut: jest.fn(),
+    openExportBackup: jest.fn(),
+    syncBeforeSignOut: jest.fn(),
+    confirmSignOut: jest.fn(),
     requestPublishWorkplace: jest.fn(),
     cancelPublishWorkplace: jest.fn(),
     confirmPublishWorkplace: jest.fn(),
     downloadCloudWorkplace: jest.fn(),
     syncWorkplaceNow: jest.fn(),
+    setWorkplaceSyncMode: jest.fn(),
     openPrivacyPolicy: jest.fn(),
     ...overrides,
   };
@@ -83,7 +96,7 @@ test('shows signed-in identity, enrolled device, and owned workplaces with expli
   expect(vm.downloadCloudWorkplace).toHaveBeenCalledWith(CLOUD_WP);
 });
 
-test('shows plaintext disclosure with privacy policy link and keeps upload gated until PR 9', () => {
+test('shows concise plaintext disclosure with privacy policy link and keeps upload gated', () => {
   const vm = makeVm({
     session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
     uploadEnabled: false,
@@ -94,8 +107,11 @@ test('shows plaintext disclosure with privacy policy link and keeps upload gated
         icon: 'briefcase',
         defaultCurrencyCode: 'INR',
         cloudWorkplaceId: null,
+        syncMode: 'off',
         lastAcceptedCheckpoint: 0,
         lastSyncedAt: null,
+        lastSyncError: null,
+        syncPausedReason: null,
       },
     ],
     pendingPublishWorkplaceId: LOCAL_WP,
@@ -103,10 +119,11 @@ test('shows plaintext disclosure with privacy policy link and keeps upload gated
   const screen = render(<CloudAccountView vm={vm} />);
 
   expect(screen.getByText('Before your first cloud upload')).toBeTruthy();
-  expect(screen.getByText(/without client-side encryption/i)).toBeTruthy();
+  expect(screen.getByText(/not encrypted client-side/i)).toBeTruthy();
+  expect(screen.getByText(/readable by the service/i)).toBeTruthy();
   expect(screen.getByText(/contact email addresses on Person records/i)).toBeTruthy();
   expect(
-    screen.getByText('Cloud upload is paused for real users until the privacy policy update is complete.'),
+    screen.getByText('Cloud upload is currently disabled in this build while rollout is staged.'),
   ).toBeTruthy();
 
   fireEvent.press(screen.getByText('Read privacy policy'));
@@ -133,7 +150,7 @@ test('shows confirmation notice banner when provided', () => {
   ).toBeTruthy();
 });
 
-test('shows Sync now button for synced local workplaces', () => {
+test('shows per-Workplace Automatic/Off controls, last-sync status, error banner, and Retry sync button', () => {
   const vm = makeVm({
     session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
     localWorkplaces: [
@@ -143,12 +160,63 @@ test('shows Sync now button for synced local workplaces', () => {
         icon: 'briefcase',
         defaultCurrencyCode: 'INR',
         cloudWorkplaceId: CLOUD_WP,
+        syncMode: 'automatic',
         lastAcceptedCheckpoint: 3,
         lastSyncedAt: 1796295000000,
+        lastSyncError: 'Network unreachable',
+        syncPausedReason: null,
       },
     ],
   });
   const screen = render(<CloudAccountView vm={vm} />);
-  fireEvent.press(screen.getByText('Sync now'));
+  expect(screen.getByText(/Last synced/i)).toBeTruthy();
+  expect(screen.getByText('Sync error: Network unreachable')).toBeTruthy();
+
+  fireEvent(screen.getByTestId(`cloud-workplace-sync-mode-${CLOUD_WP}`), 'layout', {
+    nativeEvent: { layout: { width: 300, height: 32 } },
+  });
+  fireEvent.press(screen.getByTestId(`cloud-workplace-sync-mode-${CLOUD_WP}-item-off`));
+  expect(vm.setWorkplaceSyncMode).toHaveBeenCalledWith(CLOUD_WP, 'off');
+
+  fireEvent.press(screen.getByText('Retry sync'));
   expect(vm.syncWorkplaceNow).toHaveBeenCalledWith(CLOUD_WP);
+});
+
+test('shows sign-out Factory Reset review with counts, export, sync-before-sign-out, cancel, and explicit confirmation', () => {
+  const vm = makeVm({
+    session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
+    signOutReview: {
+      localOnlyWorkplaceCount: 1,
+      localOnlyWorkplaceNames: ['Local Only'],
+      syncedWorkplaceCount: 2,
+      pendingEditCount: 3,
+      conflictCount: 2,
+      failedUploadCount: 1,
+      pausedWorkplaceCount: 0,
+      syncErrors: ['Network timeout'],
+    },
+    signOutWarning: 'Sync finished with remaining pending edits, conflicts, or upload errors.',
+  });
+  const screen = render(<CloudAccountView vm={vm} />);
+
+  expect(screen.getByTestId('cloud-sign-out-review')).toBeTruthy();
+  expect(screen.getByText('Local-only Workplaces: 1')).toBeTruthy();
+  expect(screen.getByText('Pending edits: 3')).toBeTruthy();
+  expect(screen.getByText('Conflicts: 2')).toBeTruthy();
+  expect(screen.getByText('Failed uploads: 1')).toBeTruthy();
+  expect(
+    screen.getByText('Sync finished with remaining pending edits, conflicts, or upload errors.'),
+  ).toBeTruthy();
+
+  fireEvent.press(screen.getByTestId('sign-out-export-backup'));
+  expect(vm.openExportBackup).toHaveBeenCalledTimes(1);
+
+  fireEvent.press(screen.getByTestId('sign-out-sync-before'));
+  expect(vm.syncBeforeSignOut).toHaveBeenCalledTimes(1);
+
+  fireEvent.press(screen.getByTestId('sign-out-cancel'));
+  expect(vm.cancelSignOut).toHaveBeenCalledTimes(1);
+
+  fireEvent.press(screen.getByTestId('sign-out-confirm-reset'));
+  expect(vm.confirmSignOut).toHaveBeenCalledTimes(1);
 });

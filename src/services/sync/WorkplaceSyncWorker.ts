@@ -3,6 +3,7 @@ import { AppState, type AppStateStatus, Platform } from 'react-native';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
 import { logger } from '@/src/services/observability/logger';
 import type { WorkplaceId } from '@/src/types/ids';
+import type { SyncMode } from './outboxContracts';
 import { getSupabaseClient } from './supabaseClient';
 import { isSupabaseConfigured } from './supabaseConfig';
 import {
@@ -120,12 +121,103 @@ export class WorkplaceSyncWorker {
     this.hintTimersByWorkplace.set(workplaceId, timer);
   }
 
-  /** Explicit user "Sync now" trigger (bypasses retry backoff timers). */
-  syncNow(
+  /** Observes live sync state (mode, checkpoint, lastSyncedAt, error, paused reason) for a Workplace. */
+  observeWorkplaceSyncState(workplaceId: WorkplaceId) {
+    return workplaceSyncStateRepository.observeState(workplaceId);
+  }
+
+  /** Cancels pending Realtime hint timers and unsubscribes the Realtime channel for one Workplace. */
+  pauseWorkplace(workplaceId: WorkplaceId): void {
+    const timer = this.hintTimersByWorkplace.get(workplaceId);
+    if (timer) {
+      clearTimeout(timer);
+      this.hintTimersByWorkplace.delete(workplaceId);
+    }
+    const channel = this.channelsByWorkplace.get(workplaceId);
+    if (channel) {
+      this.channelsByWorkplace.delete(workplaceId);
+      const client = this.client;
+      try {
+        if (client) void client.removeChannel(channel);
+        else void channel.unsubscribe();
+      } catch {
+        // Ignore teardown errors
+      }
+    }
+  }
+
+  /**
+   * Switches a synced Workplace between per-Device 'automatic' and 'off' modes.
+   * - 'off' pauses uploads and downloads while preserving offline edits, checkpoint, and outbox.
+   * - 'automatic' re-subscribes Realtime hints and immediately resumes catch-up.
+   */
+  async setSyncMode(
+    workplaceId: WorkplaceId,
+    mode: SyncMode,
+    options: IncrementalSyncOptions = {},
+  ): Promise<IncrementalSyncRunResult> {
+    const existing = await workplaceSyncStateRepository.findState(workplaceId);
+    if (!existing?.cloudWorkplaceId) {
+      return {
+        workplaceId,
+        skippedReason: 'not_synced',
+        pushedAppliedCount: 0,
+        pushedDuplicateCount: 0,
+        pushedConvergedCount: 0,
+        pushedConflictCount: 0,
+        pushedHeldCount: 0,
+        pushedValidationFailureCount: 0,
+        pulledEntryCount: 0,
+        pullConflictCount: 0,
+        checkpoint: existing?.lastAcceptedCheckpoint ?? 0,
+        pausedForUnsupportedContract: false,
+      };
+    }
+
+    const updated = await workplaceSyncStateRepository.upsertState(workplaceId, {
+      syncMode: mode,
+    });
+
+    if (mode === 'off') {
+      this.pauseWorkplace(workplaceId);
+      return {
+        workplaceId,
+        skippedReason: 'sync_off',
+        pushedAppliedCount: 0,
+        pushedDuplicateCount: 0,
+        pushedConvergedCount: 0,
+        pushedConflictCount: 0,
+        pushedHeldCount: 0,
+        pushedValidationFailureCount: 0,
+        pulledEntryCount: 0,
+        pullConflictCount: 0,
+        checkpoint: updated.lastAcceptedCheckpoint,
+        pausedForUnsupportedContract: updated.syncPausedReason === 'update_required',
+      };
+    }
+
+    if (updated.syncPausedReason !== 'update_required') {
+      this.ensureRealtimeSubscription(workplaceId);
+    }
+    return this.syncService.syncWorkplace(workplaceId, {
+      ...options,
+      forceRetry: true,
+    });
+  }
+
+  /** Explicit user "Sync now" trigger (bypasses retry backoff timers; respects 'off' mode). */
+  async syncNow(
     workplaceId: WorkplaceId,
     options: IncrementalSyncOptions = {},
   ): Promise<IncrementalSyncRunResult> {
-    this.ensureRealtimeSubscription(workplaceId);
+    const state = await workplaceSyncStateRepository.findState(workplaceId);
+    if (
+      state?.cloudWorkplaceId &&
+      state.syncMode === 'automatic' &&
+      state.syncPausedReason !== 'update_required'
+    ) {
+      this.ensureRealtimeSubscription(workplaceId);
+    }
     return this.syncService.syncWorkplace(workplaceId, {
       ...options,
       forceRetry: true,
@@ -142,6 +234,7 @@ export class WorkplaceSyncWorker {
     const results: IncrementalSyncRunResult[] = [];
     for (const state of states) {
       if (state.syncMode !== 'automatic' || state.syncPausedReason === 'update_required') {
+        this.pauseWorkplace(state.workplaceId);
         continue;
       }
       this.ensureRealtimeSubscription(state.workplaceId);

@@ -3,9 +3,15 @@ import { useCurrencies } from '@/src/hooks/use-currencies';
 import { useStsPreferences } from '@/src/hooks/useStsPreferences';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { analytics } from '@/src/services/analytics';
-import { workplaceConflictResolutionService } from '@/src/services/sync';
+import {
+  workplaceConflictResolutionService,
+  workplaceSyncWorker,
+  type SyncMode,
+  type SyncPausedReason,
+} from '@/src/services/sync';
 import { workplaceService } from '@/src/services/WorkplaceService';
 import { AppConfig } from '@/src/constants/app-config';
+import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { patchWorkplaceSettings } from '@/src/services/workplace/workplaceSettingsCommands';
 import type { IconName } from '@/src/types/domainIcons';
 import type { PlainCurrency, PlainWorkplace } from '@/src/types/plainDtos';
@@ -23,6 +29,13 @@ export interface WorkplaceSettingsViewModel {
   autoSettlePeopleBalances: boolean;
   setAutoSettlePeopleBalances: (enabled: boolean) => void;
   isWorkplaceSynced: boolean;
+  syncMode: SyncMode;
+  lastSyncedAt: number | null;
+  lastSyncError: string | null;
+  syncPausedReason: SyncPausedReason;
+  isSyncing: boolean;
+  onChangeSyncMode: (mode: SyncMode) => Promise<void>;
+  onRetrySync: () => Promise<void>;
   openConflictCount: number;
   onReviewSyncConflicts: () => void;
   updateWorkplaceDetails: (name: string, icon: IconName) => Promise<boolean>;
@@ -49,12 +62,21 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
     () => preferences.workplace.getSnapshot(activeWorkplaceId).autoSettlePeopleBalances ?? false,
   );
   const [isWorkplaceSynced, setIsWorkplaceSynced] = useState(false);
+  const [syncMode, setSyncMode] = useState<SyncMode>('off');
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
+  const [lastSyncError, setLastSyncError] = useState<string | null>(null);
+  const [syncPausedReason, setSyncPausedReason] = useState<SyncPausedReason>(null);
+  const [isSyncing, setIsSyncing] = useState(false);
   const [openConflictCount, setOpenConflictCount] = useState(0);
   const [deletingWorkplaceId, setDeletingWorkplaceId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     setIsWorkplaceSynced(false);
+    setSyncMode('off');
+    setLastSyncedAt(null);
+    setLastSyncError(null);
+    setSyncPausedReason(null);
     setOpenConflictCount(0);
 
     const syncedSub = workplaceConflictResolutionService
@@ -67,6 +89,31 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
           if (active) setIsWorkplaceSynced(false);
         },
       });
+
+    const stateSub = workplaceSyncWorker.observeWorkplaceSyncState(activeWorkplaceId).subscribe({
+      next: state => {
+        if (!active) return;
+        if (!state || !state.cloudWorkplaceId) {
+          setSyncMode('off');
+          setLastSyncedAt(null);
+          setLastSyncError(null);
+          setSyncPausedReason(null);
+          return;
+        }
+        setIsWorkplaceSynced(true);
+        setSyncMode(state.syncMode);
+        setLastSyncedAt(state.lastSyncedAt);
+        setLastSyncError(state.lastSyncError);
+        setSyncPausedReason(state.syncPausedReason);
+      },
+      error: () => {
+        if (!active) return;
+        setSyncMode('off');
+        setLastSyncedAt(null);
+        setLastSyncError(null);
+        setSyncPausedReason(null);
+      },
+    });
 
     const countSub = workplaceConflictResolutionService
       .observeOpenConflictCount(activeWorkplaceId)
@@ -82,8 +129,53 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
     return () => {
       active = false;
       syncedSub.unsubscribe();
+      stateSub.unsubscribe();
       countSub.unsubscribe();
     };
+  }, [activeWorkplaceId]);
+
+  const onChangeSyncMode = useCallback(
+    async (mode: SyncMode) => {
+      setIsSyncing(true);
+      try {
+        const result = await workplaceSyncWorker.setSyncMode(activeWorkplaceId, mode);
+        if (mode === 'off') {
+          toast.info(CLOUD_ACCOUNT_STRINGS.syncPausedNotice);
+        } else if (
+          result.pausedForUnsupportedContract ||
+          result.skippedReason === 'update_required'
+        ) {
+          toast.warning(CLOUD_ACCOUNT_STRINGS.updateRequiredToSync);
+        } else {
+          toast.success(CLOUD_ACCOUNT_STRINGS.syncResumedNotice);
+        }
+      } catch (cause) {
+        toast.error(cause instanceof Error ? cause.message : CLOUD_ACCOUNT_STRINGS.error);
+      } finally {
+        setIsSyncing(false);
+      }
+    },
+    [activeWorkplaceId],
+  );
+
+  const onRetrySync = useCallback(async () => {
+    setIsSyncing(true);
+    try {
+      const result = await workplaceSyncWorker.syncNow(activeWorkplaceId);
+      if (result.pausedForUnsupportedContract || result.skippedReason === 'update_required') {
+        toast.warning(CLOUD_ACCOUNT_STRINGS.updateRequiredToSync);
+      } else if (result.skippedReason === 'sync_off') {
+        toast.info(CLOUD_ACCOUNT_STRINGS.syncOffStatusLabel);
+      } else if (result.skippedReason === 'auth_required') {
+        toast.warning(CLOUD_ACCOUNT_STRINGS.authRequiredToSync);
+      } else {
+        toast.success(CLOUD_ACCOUNT_STRINGS.syncSuccess);
+      }
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : CLOUD_ACCOUNT_STRINGS.error);
+    } finally {
+      setIsSyncing(false);
+    }
   }, [activeWorkplaceId]);
 
   const onReviewSyncConflicts = useCallback(() => {
@@ -188,6 +280,13 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
     autoSettlePeopleBalances,
     setAutoSettlePeopleBalances,
     isWorkplaceSynced,
+    syncMode,
+    lastSyncedAt,
+    lastSyncError,
+    syncPausedReason,
+    isSyncing,
+    onChangeSyncMode,
+    onRetrySync,
     openConflictCount,
     onReviewSyncConflicts,
     updateWorkplaceDetails,

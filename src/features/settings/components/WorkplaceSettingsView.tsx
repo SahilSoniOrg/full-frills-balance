@@ -1,4 +1,5 @@
 import {
+  AppButton,
   AppSegmentedControl,
   AppText,
   Badge,
@@ -6,7 +7,9 @@ import {
   ListGroup,
   ListRow,
 } from '@/src/components/core';
+import { NoticeBanner } from '@/src/components/shared/NoticeBanner';
 import { WorkplaceEditorModal } from '@/src/components/workplace/WorkplaceEditorModal';
+import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { SYNC_CONFLICTS_STRINGS } from '@/src/constants/copy/domains/syncConflictsStrings';
 import { CurrencySelector } from '@/src/features/accounts';
 import { SettingsLayout } from '@/src/features/settings/components/SettingsLayout';
@@ -15,6 +18,7 @@ import {
   type WorkplaceSettingsViewModel,
 } from '@/src/features/settings/hooks/useWorkplaceSettingsViewModel';
 import { useAppStrings } from '@/src/hooks/useCopyTone';
+import type { SyncMode } from '@/src/services/sync';
 import { useState } from 'react';
 
 interface WorkplaceSettingsViewProps {
@@ -27,12 +31,41 @@ const SAFE_TO_SPEND_OPTIONS = [
   { id: 90, label: '90 Days' },
 ] as const;
 
+const SYNC_MODE_OPTIONS = [
+  { id: 'automatic', label: CLOUD_ACCOUNT_STRINGS.syncModeAutomatic },
+  { id: 'off', label: CLOUD_ACCOUNT_STRINGS.syncModeOff },
+] as const;
+
+function formatSyncStatusSubtitle(vm: WorkplaceSettingsViewModel): string {
+  const parts: string[] = [];
+  if (vm.syncMode === 'off') {
+    parts.push(CLOUD_ACCOUNT_STRINGS.syncOffStatusLabel);
+  } else if (vm.syncPausedReason === 'update_required') {
+    parts.push(CLOUD_ACCOUNT_STRINGS.updateRequiredToSync);
+  } else if (vm.syncPausedReason === 'auth_required') {
+    parts.push(CLOUD_ACCOUNT_STRINGS.authRequiredToSync);
+  }
+
+  if (vm.lastSyncedAt !== null) {
+    parts.push(CLOUD_ACCOUNT_STRINGS.lastSyncedLabel(new Date(vm.lastSyncedAt).toLocaleString()));
+  } else {
+    parts.push(CLOUD_ACCOUNT_STRINGS.neverSyncedLabel);
+  }
+
+  return parts.join(' · ');
+}
+
 export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
   const strings = useAppStrings();
   const [isEditorVisible, setIsEditorVisible] = useState(false);
   const { activeWorkplace } = vm;
   const openConflictCount = vm.openConflictCount ?? 0;
-  const showSyncConflictsRow = Boolean(vm.isWorkplaceSynced) || openConflictCount > 0;
+  const showSyncSection = Boolean(vm.isWorkplaceSynced) || openConflictCount > 0;
+  const canRetrySync =
+    Boolean(vm.isWorkplaceSynced) &&
+    vm.syncMode === 'automatic' &&
+    vm.syncPausedReason !== 'update_required' &&
+    !vm.isSyncing;
 
   return (
     <>
@@ -52,8 +85,58 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
             testID={`workplace-edit-${activeWorkplace.id}`}
           />
         </ListGroup>
-        {showSyncConflictsRow && (
+        {showSyncSection && (
           <ListGroup variant="plain" header={SYNC_CONFLICTS_STRINGS.settingsSectionHeader}>
+            {vm.isWorkplaceSynced && (
+              <>
+                <ListRow
+                  focusId="workplace-sync-mode"
+                  icon={Icon.Refresh}
+                  title={CLOUD_ACCOUNT_STRINGS.syncModeTitle}
+                  subtitle={
+                    vm.syncMode === 'automatic'
+                      ? CLOUD_ACCOUNT_STRINGS.syncModeAutomaticDesc
+                      : CLOUD_ACCOUNT_STRINGS.syncModeOffDesc
+                  }
+                >
+                  <AppSegmentedControl
+                    options={SYNC_MODE_OPTIONS}
+                    value={vm.syncMode}
+                    onChange={mode => void vm.onChangeSyncMode(mode as SyncMode)}
+                    flex
+                    size="md"
+                    testID="workplace-sync-mode-control"
+                  />
+                </ListRow>
+                <ListRow
+                  focusId="workplace-sync-status"
+                  icon={vm.lastSyncError ? Icon.Alert : Icon.Check}
+                  title={CLOUD_ACCOUNT_STRINGS.syncStatusTitle}
+                  subtitle={formatSyncStatusSubtitle(vm)}
+                  trailing={
+                    <AppButton
+                      variant="secondary"
+                      disabled={!canRetrySync}
+                      onPress={() => void vm.onRetrySync()}
+                      testID="workplace-sync-retry-button"
+                    >
+                      {vm.lastSyncError
+                        ? CLOUD_ACCOUNT_STRINGS.retrySync
+                        : CLOUD_ACCOUNT_STRINGS.syncNow}
+                    </AppButton>
+                  }
+                  disabled
+                  testID="workplace-sync-status-row"
+                >
+                  {vm.lastSyncError && (
+                    <NoticeBanner
+                      tone="warning"
+                      message={CLOUD_ACCOUNT_STRINGS.syncErrorPrefix(vm.lastSyncError)}
+                    />
+                  )}
+                </ListRow>
+              </>
+            )}
             <ListRow
               focusId="sync-conflicts"
               icon={Icon.Alert}

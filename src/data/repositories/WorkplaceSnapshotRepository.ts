@@ -114,8 +114,11 @@ export interface LocalWorkplaceSummary {
   icon: string;
   defaultCurrencyCode: string;
   cloudWorkplaceId: string | null;
+  syncMode: 'automatic' | 'off';
   lastAcceptedCheckpoint: number;
   lastSyncedAt: number | null;
+  lastSyncError: string | null;
+  syncPausedReason: 'update_required' | 'auth_required' | null;
 }
 
 export class WorkplaceSnapshotRepository {
@@ -127,14 +130,22 @@ export class WorkplaceSnapshotRepository {
     const stateByWorkplace = new Map(syncStates.map(row => [row.workplaceId, row]));
     return workplaces.map(wp => {
       const state = stateByWorkplace.get(wp.id);
+      const rawPausedReason = state?.syncPausedReason;
+      const syncPausedReason =
+        rawPausedReason === 'update_required' || rawPausedReason === 'auth_required'
+          ? rawPausedReason
+          : null;
       return {
         workplaceId: wp.id,
         name: wp.name,
         icon: wp.icon || 'briefcase',
         defaultCurrencyCode: wp.defaultCurrencyCode,
         cloudWorkplaceId: state?.cloudWorkplaceId ?? null,
+        syncMode: state?.syncMode === 'automatic' ? 'automatic' : 'off',
         lastAcceptedCheckpoint: state?.lastAcceptedCheckpoint ?? 0,
         lastSyncedAt: state?.lastSyncedAt ?? null,
+        lastSyncError: state?.lastSyncError ?? null,
+        syncPausedReason,
       };
     });
   }

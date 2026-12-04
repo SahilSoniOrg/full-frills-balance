@@ -9,6 +9,10 @@ import { fireEvent } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
 jest.mock('@/src/features/accounts', () => ({ CurrencySelector: () => null }));
+jest.mock('@/src/hooks/reduced-motion-animation', () => ({
+  animateValue: ({ value, toValue }: { value: { setValue: (v: number) => void }; toValue: number }) =>
+    value.setValue(toValue),
+}));
 
 const mockVm: WorkplaceSettingsViewModel = {
   activeWorkplace: {
@@ -25,6 +29,13 @@ const mockVm: WorkplaceSettingsViewModel = {
   autoSettlePeopleBalances: false,
   setAutoSettlePeopleBalances: jest.fn(),
   isWorkplaceSynced: false,
+  syncMode: 'off',
+  lastSyncedAt: null,
+  lastSyncError: null,
+  syncPausedReason: null,
+  isSyncing: false,
+  onChangeSyncMode: jest.fn().mockResolvedValue(undefined),
+  onRetrySync: jest.fn().mockResolvedValue(undefined),
   openConflictCount: 0,
   onReviewSyncConflicts: jest.fn(),
   updateWorkplaceDetails: jest.fn(),
@@ -77,22 +88,42 @@ describe('WorkplaceSettingsView', () => {
     expect(view.getByText('Permanently delete this workplace and its books')).toBeTruthy();
   });
 
-  it('shows Review sync conflicts row with live open conflict count for synced spaces', () => {
+  it('shows per-Device Automatic/Off controls, last-sync status, error banner, retry button, and open conflict count for synced spaces', () => {
     const onReviewSyncConflicts = jest.fn();
+    const onChangeSyncMode = jest.fn().mockResolvedValue(undefined);
+    const onRetrySync = jest.fn().mockResolvedValue(undefined);
     const view = render(
       <WorkplaceSettingsView
         vm={{
           ...mockVm,
           isWorkplaceSynced: true,
+          syncMode: 'automatic',
+          lastSyncedAt: 1796295000000,
+          lastSyncError: 'Connection lost',
           openConflictCount: 3,
+          onChangeSyncMode,
+          onRetrySync,
           onReviewSyncConflicts,
         }}
       />,
     );
 
+    expect(view.getByText('Sync on this device')).toBeTruthy();
+    expect(view.getByText('Sync status')).toBeTruthy();
+    expect(view.getByText(/Last synced/i)).toBeTruthy();
+    expect(view.getByText('Sync error: Connection lost')).toBeTruthy();
     expect(view.getByText('Review sync conflicts')).toBeTruthy();
     expect(view.getByText('3 open conflicts need review')).toBeTruthy();
     expect(view.getByText('3')).toBeTruthy();
+
+    fireEvent(view.getByTestId('workplace-sync-mode-control'), 'layout', {
+      nativeEvent: { layout: { width: 300, height: 40 } },
+    });
+    fireEvent.press(view.getByTestId('workplace-sync-mode-control-item-off'));
+    expect(onChangeSyncMode).toHaveBeenCalledWith('off');
+
+    fireEvent.press(view.getByTestId('workplace-sync-retry-button'));
+    expect(onRetrySync).toHaveBeenCalledTimes(1);
 
     fireEvent.press(view.getByTestId('workplace-review-sync-conflicts'));
     expect(onReviewSyncConflicts).toHaveBeenCalledTimes(1);
