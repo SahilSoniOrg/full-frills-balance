@@ -209,14 +209,20 @@ export function serializeSyncWorkplaceSettings(
     openCaptureMerchants: [...(normalized.openCaptureMerchants ?? [])],
     captureDescriptionDefaults: { ...(normalized.captureDescriptionDefaults ?? {}) },
     captureCategoryDefaults: (normalized.captureCategoryDefaults ?? []).map(item => ({
-      ...item,
+      merchant: item.merchant,
+      financialAccountId: item.financialAccountId,
+      kind: item.kind,
+      currencyCode: item.currencyCode,
+      categoryAccountId: item.categoryAccountId,
       ...(item.conflictingCategoryAccountIds?.length
         ? { conflictingCategoryAccountIds: [...item.conflictingCategoryAccountIds] }
         : {}),
     })),
     dismissedPatternIds: [...normalized.dismissedPatternIds],
     accountMatcherSuppressions: (normalized.accountMatcherSuppressions ?? []).map(item => ({
-      ...item,
+      accountId: item.accountId,
+      conditionsKey: item.conditionsKey,
+      reason: item.reason,
     })),
     safeToSpendDays: normalized.safeToSpendDays,
   };

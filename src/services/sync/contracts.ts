@@ -38,41 +38,62 @@ export class SyncAuthRequiredError extends Error {}
 export class SyncDeviceNotEnrolledError extends Error {}
 export class SyncAccessDeniedError extends Error {}
 export class SyncContractVersionUnsupportedError extends Error {}
+export class SyncContractValidationError extends Error {}
 
-function object(value: unknown): Record<string, unknown> {
+function object(value: unknown, allowedKeys?: readonly string[]): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value))
-    throw new Error('Invalid sync response');
-  return value as Record<string, unknown>;
+    throw new SyncContractValidationError('Invalid sync response');
+  const record = value as Record<string, unknown>;
+  if (allowedKeys) {
+    const allowed = new Set(allowedKeys);
+    for (const key of Object.keys(record)) {
+      if (!allowed.has(key)) {
+        throw new SyncContractValidationError(`Unexpected field "${key}" in sync response`);
+      }
+    }
+  }
+  return record;
 }
 function string(value: unknown): string {
-  if (typeof value !== 'string' || value.length === 0) throw new Error('Invalid sync response');
+  if (typeof value !== 'string' || value.length === 0)
+    throw new SyncContractValidationError('Invalid sync response');
   return value;
 }
 function uuid(value: unknown): string {
   const result = string(value);
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(result))
-    throw new Error('Invalid sync UUID');
+    throw new SyncContractValidationError('Invalid sync UUID');
   return result;
 }
 function integer(value: unknown): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
-    throw new Error('Invalid sync response');
+    throw new SyncContractValidationError('Invalid sync response');
   return value;
 }
 export function parseCloudIdentityResponse(value: unknown): CloudIdentity {
-  return { userId: uuid(object(value).userId) as CloudUserId };
+  return { userId: uuid(object(value, ['userId']).userId) as CloudUserId };
 }
 export function parseDeviceEnrollmentResponse(value: unknown): DeviceEnrollment {
-  const data = object(value);
+  const data = object(value, [
+    'userId',
+    'deviceId',
+    'installationKey',
+    'platform',
+    'enrolledAt',
+    'isNew',
+  ]);
   const platform = data.platform;
   if (platform !== 'ios' && platform !== 'android' && platform !== 'web' && platform !== 'unknown')
-    throw new Error('Invalid device platform');
-  if (typeof data.isNew !== 'boolean') throw new Error('Invalid device enrollment');
+    throw new SyncContractValidationError('Invalid device platform');
+  if (typeof data.isNew !== 'boolean')
+    throw new SyncContractValidationError('Invalid device enrollment');
   const userId = uuid(data.userId) as CloudUserId;
   const deviceId = uuid(data.deviceId) as DeviceEnrollmentId;
-  if (userId === (deviceId as string)) throw new Error('Device and user IDs must differ');
+  if (userId === (deviceId as string))
+    throw new SyncContractValidationError('Device and user IDs must differ');
   const enrolledAt = string(data.enrolledAt);
-  if (!Number.isFinite(Date.parse(enrolledAt))) throw new Error('Invalid enrollment date');
+  if (!Number.isFinite(Date.parse(enrolledAt)))
+    throw new SyncContractValidationError('Invalid enrollment date');
   return {
     userId,
     deviceId,
@@ -83,14 +104,23 @@ export function parseDeviceEnrollmentResponse(value: unknown): DeviceEnrollment 
   };
 }
 export function parseOwnedWorkplacesResponse(value: unknown): OwnedWorkplacesResponse {
-  const data = object(value);
-  if (data.contractVersion !== SYNC_CONTRACT_VERSION)
+  const raw = object(value);
+  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
     throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
-  if (!Array.isArray(data.workplaces)) throw new Error('Invalid workplaces');
+  const data = object(raw, ['contractVersion', 'workplaces']);
+  if (!Array.isArray(data.workplaces)) throw new SyncContractValidationError('Invalid workplaces');
   return {
     contractVersion: SYNC_CONTRACT_VERSION,
     workplaces: data.workplaces.map(item => {
-      const row = object(item);
+      const row = object(item, [
+        'workplaceId',
+        'name',
+        'icon',
+        'defaultCurrencyCode',
+        'updatedAt',
+        'currentCheckpoint',
+        'publishedAt',
+      ]);
       return {
         workplaceId: uuid(row.workplaceId) as WorkplaceId,
         name: string(row.name),

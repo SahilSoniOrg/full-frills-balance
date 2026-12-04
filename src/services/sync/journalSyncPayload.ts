@@ -20,7 +20,7 @@ import type {
   WorkplaceId,
 } from '@/src/types/ids';
 
-const EXCLUDED_RAW_KEY_NORMALIZED = new Set([
+export const EXCLUDED_RAW_SYNC_KEYS_NORMALIZED = new Set([
   'rawsmsbody',
   'rawsmssender',
   'originalsmsbody',
@@ -28,6 +28,10 @@ const EXCLUDED_RAW_KEY_NORMALIZED = new Set([
   'rawbody',
   'senderaddress',
   'emailsubject',
+  'emailbody',
+  'rawemail',
+  'rawemailbody',
+  'emailsender',
   'body',
   'message',
   'messagebody',
@@ -35,9 +39,15 @@ const EXCLUDED_RAW_KEY_NORMALIZED = new Set([
   'smssender',
   'sender',
   'gmailmessageid',
+  'gmailthreadid',
+  'gmailhistoryid',
   'internetmessageid',
   'emailrecognition',
 ]);
+
+export function isExcludedRawSyncKey(key: string): boolean {
+  return EXCLUDED_RAW_SYNC_KEYS_NORMALIZED.has(key.replace(/[_-]/g, '').toLowerCase());
+}
 
 export interface SyncJournalPayload {
   id: JournalId;
@@ -398,7 +408,7 @@ function scrubSyncValue(value: unknown): unknown {
   const cleaned: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value)) {
     const norm = normalizedKey(key);
-    if (EXCLUDED_RAW_KEY_NORMALIZED.has(norm)) continue;
+    if (EXCLUDED_RAW_SYNC_KEYS_NORMALIZED.has(norm)) continue;
     if (norm === 'importsource' && entry === 'email') {
       cleaned[key] = null;
     } else if (norm === 'smsfingerprint' && typeof entry === 'string') {

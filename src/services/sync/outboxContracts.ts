@@ -212,6 +212,16 @@ export function parseSyncHardDeleteTombstone(
   if (typeof value !== 'object' || value === null || Array.isArray(value))
     throw new Error('Invalid tombstone');
   const record = value as Record<string, unknown>;
+  const allowedKeys = new Set([
+    'entityType',
+    'entityId',
+    'workplaceId',
+    'deletedAt',
+    'lastKnownSummary',
+  ]);
+  for (const key of Object.keys(record)) {
+    if (!allowedKeys.has(key)) throw new Error(`Invalid tombstone field: ${key}`);
+  }
   const expected = kind === 'budget.delete' ? 'budget' : 'account_matcher';
   if (
     record.entityType !== expected ||
