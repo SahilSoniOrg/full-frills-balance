@@ -180,7 +180,7 @@ function buildActionForIntent(params: {
   now: number;
 }): {
   input: EnqueueSyncOutboxActionInput;
-  claimedJournalIds: JournalId[];
+  bundledDeletedJournalIds: JournalId[];
 } | null {
   const { intent, bucket, now } = params;
   const payment = bucket.plannedPaymentsById.get(intent.plannedPaymentId);
@@ -229,15 +229,10 @@ function buildActionForIntent(params: {
       auditEvents: collectPlannedPaymentAuditEvents(bucket, payment.id, deletedJournalIds, now),
       clientEditedAt: now,
     },
-    claimedJournalIds: deletedJournalIds,
+    bundledDeletedJournalIds: deletedJournalIds,
   };
 }
 
-/**
- * Synchronously builds per-workplace standalone Planned Payment outbox actions from
- * staged session operations, claiming any soft-deleted unposted journals bundled into
- * schedule edits or deletes so journal outbox does not emit duplicate delete actions.
- */
 export function buildPlannedPaymentOutboxInputsByWorkplaceSync(params: {
   intents: readonly PlannedPaymentSyncIntent[];
   operations: readonly Model[];
@@ -245,7 +240,7 @@ export function buildPlannedPaymentOutboxInputsByWorkplaceSync(params: {
   clientEditedAt?: number;
 }): {
   inputsByWorkplace: Map<WorkplaceId, EnqueueSyncOutboxActionInput[]>;
-  claimedJournalIds: Set<JournalId>;
+  bundledDeletedJournalIds: Set<JournalId>;
 } {
   const { intents, operations, claimedPlannedPaymentIds = new Set(), clientEditedAt } = params;
   const modelsByWorkplace = collectModelsByWorkplace(operations);
@@ -260,12 +255,12 @@ export function buildPlannedPaymentOutboxInputsByWorkplaceSync(params: {
     }
   }
   if (intentsByWorkplace.size === 0) {
-    return { inputsByWorkplace: new Map(), claimedJournalIds: new Set() };
+    return { inputsByWorkplace: new Map(), bundledDeletedJournalIds: new Set() };
   }
 
   const now = clientEditedAt ?? Date.now();
   const inputsByWorkplace = new Map<WorkplaceId, EnqueueSyncOutboxActionInput[]>();
-  const claimedJournalIds = new Set<JournalId>();
+  const bundledDeletedJournalIds = new Set<JournalId>();
 
   for (const [workplaceId, rawIntents] of intentsByWorkplace) {
     const bucket = modelsByWorkplace.get(workplaceId) ?? emptyWorkplaceModels();
@@ -277,8 +272,8 @@ export function buildPlannedPaymentOutboxInputsByWorkplaceSync(params: {
       const built = buildActionForIntent({ intent, bucket, now });
       if (!built) continue;
       inputs.push(built.input);
-      for (const journalId of built.claimedJournalIds) {
-        claimedJournalIds.add(journalId);
+      for (const journalId of built.bundledDeletedJournalIds) {
+        bundledDeletedJournalIds.add(journalId);
       }
     }
     if (inputs.length > 0) {
@@ -286,7 +281,7 @@ export function buildPlannedPaymentOutboxInputsByWorkplaceSync(params: {
     }
   }
 
-  return { inputsByWorkplace, claimedJournalIds };
+  return { inputsByWorkplace, bundledDeletedJournalIds };
 }
 
 export function preparePlannedPaymentOutboxOperationsSync(params: {

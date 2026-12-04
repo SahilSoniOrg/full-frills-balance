@@ -287,7 +287,7 @@ export async function runAccountingWriteSession<T>(
       }
       const {
         inputsByWorkplace: plannedPaymentInputs,
-        claimedJournalIds: plannedPaymentClaimedJournalIds,
+        bundledDeletedJournalIds: plannedPaymentBundledDeletedJournalIds,
       } = buildPlannedPaymentOutboxInputsByWorkplaceSync({
         intents: state.plannedPaymentSyncIntents,
         operations,
@@ -295,7 +295,7 @@ export async function runAccountingWriteSession<T>(
       });
       const claimedJournalIds = new Set<JournalId>([
         ...accountClaimedJournalIds,
-        ...plannedPaymentClaimedJournalIds,
+        ...plannedPaymentBundledDeletedJournalIds,
       ]);
       const journalInputs = buildJournalOutboxInputsByWorkplaceSync({
         intents: state.journalSyncIntents,
@@ -528,7 +528,6 @@ export function stageAccountSyncIntent(
   getOpenState(session).accountSyncIntents.push(intent);
 }
 
-/** @internal Stages a durable planned payment sync outbox intent for flush with this session's batch. */
 export function stagePlannedPaymentSyncIntent(
   session: AccountingWriteSession,
   intent: PlannedPaymentSyncIntent,
