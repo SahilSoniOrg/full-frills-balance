@@ -5,6 +5,7 @@ import { DEFAULT_COPY_TONE_ID, setActiveCopyTone } from '@/src/constants/copy/co
 import { preferences } from '@/src/services/preferences';
 import { render } from '@/src/testing/render';
 import { asWorkplaceId } from '@/src/types/ids';
+import { fireEvent } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
 jest.mock('@/src/features/accounts', () => ({ CurrencySelector: () => null }));
@@ -23,6 +24,9 @@ const mockVm: WorkplaceSettingsViewModel = {
   setSafeToSpendDays: jest.fn(),
   autoSettlePeopleBalances: false,
   setAutoSettlePeopleBalances: jest.fn(),
+  isWorkplaceSynced: false,
+  openConflictCount: 0,
+  onReviewSyncConflicts: jest.fn(),
   updateWorkplaceDetails: jest.fn(),
   deleteWorkplace: jest.fn(),
   deletingWorkplaceId: null,
@@ -30,6 +34,7 @@ const mockVm: WorkplaceSettingsViewModel = {
 
 describe('WorkplaceSettingsView', () => {
   beforeEach(() => {
+    jest.clearAllMocks();
     setActiveCopyTone(DEFAULT_COPY_TONE_ID);
     preferences.update({ copyTone: DEFAULT_COPY_TONE_ID });
   });
@@ -52,6 +57,7 @@ describe('WorkplaceSettingsView', () => {
     expect(view.getByText('Rename this space or change its icon')).toBeTruthy();
     expect(view.getByText('Delete space')).toBeTruthy();
     expect(view.getByText('Permanently delete this space and its records')).toBeTruthy();
+    expect(view.queryByTestId('workplace-review-sync-conflicts')).toBeNull();
 
     const visibleText = view
       .UNSAFE_getAllByType(Text)
@@ -69,5 +75,26 @@ describe('WorkplaceSettingsView', () => {
     expect(view.getByText('Current workplace')).toBeTruthy();
     expect(view.getByText('Delete workplace')).toBeTruthy();
     expect(view.getByText('Permanently delete this workplace and its books')).toBeTruthy();
+  });
+
+  it('shows Review sync conflicts row with live open conflict count for synced spaces', () => {
+    const onReviewSyncConflicts = jest.fn();
+    const view = render(
+      <WorkplaceSettingsView
+        vm={{
+          ...mockVm,
+          isWorkplaceSynced: true,
+          openConflictCount: 3,
+          onReviewSyncConflicts,
+        }}
+      />,
+    );
+
+    expect(view.getByText('Review sync conflicts')).toBeTruthy();
+    expect(view.getByText('3 open conflicts need review')).toBeTruthy();
+    expect(view.getByText('3')).toBeTruthy();
+
+    fireEvent.press(view.getByTestId('workplace-review-sync-conflicts'));
+    expect(onReviewSyncConflicts).toHaveBeenCalledTimes(1);
   });
 });

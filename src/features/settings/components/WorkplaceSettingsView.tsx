@@ -1,5 +1,13 @@
-import { AppSegmentedControl, AppText, ListGroup, ListRow, Icon } from '@/src/components/core';
+import {
+  AppSegmentedControl,
+  AppText,
+  Badge,
+  Icon,
+  ListGroup,
+  ListRow,
+} from '@/src/components/core';
 import { WorkplaceEditorModal } from '@/src/components/workplace/WorkplaceEditorModal';
+import { SYNC_CONFLICTS_STRINGS } from '@/src/constants/copy/domains/syncConflictsStrings';
 import { CurrencySelector } from '@/src/features/accounts';
 import { SettingsLayout } from '@/src/features/settings/components/SettingsLayout';
 import {
@@ -23,6 +31,8 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
   const strings = useAppStrings();
   const [isEditorVisible, setIsEditorVisible] = useState(false);
   const { activeWorkplace } = vm;
+  const openConflictCount = vm.openConflictCount ?? 0;
+  const showSyncConflictsRow = Boolean(vm.isWorkplaceSynced) || openConflictCount > 0;
 
   return (
     <>
@@ -42,6 +52,32 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
             testID={`workplace-edit-${activeWorkplace.id}`}
           />
         </ListGroup>
+        {showSyncConflictsRow && (
+          <ListGroup variant="plain" header={SYNC_CONFLICTS_STRINGS.settingsSectionHeader}>
+            <ListRow
+              focusId="sync-conflicts"
+              icon={Icon.Alert}
+              title={SYNC_CONFLICTS_STRINGS.reviewRowTitle}
+              subtitle={
+                openConflictCount > 0
+                  ? SYNC_CONFLICTS_STRINGS.reviewRowSubtitleOpen(openConflictCount)
+                  : SYNC_CONFLICTS_STRINGS.reviewRowSubtitleEmpty
+              }
+              trailing={
+                openConflictCount > 0 ? (
+                  <Badge variant="warning" size="sm" testID="workplace-sync-conflicts-count">
+                    {openConflictCount}
+                  </Badge>
+                ) : (
+                  <ListRow.Value testID="workplace-sync-conflicts-count">0</ListRow.Value>
+                )
+              }
+              chevron
+              onPress={vm.onReviewSyncConflicts}
+              testID="workplace-review-sync-conflicts"
+            />
+          </ListGroup>
+        )}
         <ListGroup variant="plain" header={strings.settings.sections.moneyDefaults}>
           <ListRow
             focusId="auto-settle-people"

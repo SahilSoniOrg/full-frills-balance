@@ -262,6 +262,10 @@ export const AppNavigation = {
     router.push('/cloud-account');
   },
 
+  toSyncConflicts: () => {
+    router.push('/sync-conflicts' as Href);
+  },
+
   /** Push the returnable Settings destination above the originating tab. */
   toSettings: () => {
     router.push('/settings');

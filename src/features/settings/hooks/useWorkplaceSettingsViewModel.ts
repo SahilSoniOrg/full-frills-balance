@@ -1,7 +1,9 @@
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { useCurrencies } from '@/src/hooks/use-currencies';
 import { useStsPreferences } from '@/src/hooks/useStsPreferences';
+import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { analytics } from '@/src/services/analytics';
+import { workplaceConflictResolutionService } from '@/src/services/sync';
 import { workplaceService } from '@/src/services/WorkplaceService';
 import { AppConfig } from '@/src/constants/app-config';
 import { patchWorkplaceSettings } from '@/src/services/workplace/workplaceSettingsCommands';
@@ -9,7 +11,7 @@ import type { IconName } from '@/src/types/domainIcons';
 import type { PlainCurrency, PlainWorkplace } from '@/src/types/plainDtos';
 import { confirm, toast } from '@/src/services/feedback/alerts';
 import { preferences } from '@/src/services/preferences';
-import { useCallback, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 export interface WorkplaceSettingsViewModel {
   activeWorkplace: PlainWorkplace;
@@ -20,6 +22,9 @@ export interface WorkplaceSettingsViewModel {
   setSafeToSpendDays: (days: number) => void;
   autoSettlePeopleBalances: boolean;
   setAutoSettlePeopleBalances: (enabled: boolean) => void;
+  isWorkplaceSynced: boolean;
+  openConflictCount: number;
+  onReviewSyncConflicts: () => void;
   updateWorkplaceDetails: (name: string, icon: IconName) => Promise<boolean>;
   deleteWorkplace: () => void;
   deletingWorkplaceId: string | null;
@@ -43,7 +48,47 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
     },
     () => preferences.workplace.getSnapshot(activeWorkplaceId).autoSettlePeopleBalances ?? false,
   );
+  const [isWorkplaceSynced, setIsWorkplaceSynced] = useState(false);
+  const [openConflictCount, setOpenConflictCount] = useState(0);
   const [deletingWorkplaceId, setDeletingWorkplaceId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setIsWorkplaceSynced(false);
+    setOpenConflictCount(0);
+
+    const syncedSub = workplaceConflictResolutionService
+      .observeIsWorkplaceSynced(activeWorkplaceId)
+      .subscribe({
+        next: synced => {
+          if (active) setIsWorkplaceSynced(synced);
+        },
+        error: () => {
+          if (active) setIsWorkplaceSynced(false);
+        },
+      });
+
+    const countSub = workplaceConflictResolutionService
+      .observeOpenConflictCount(activeWorkplaceId)
+      .subscribe({
+        next: count => {
+          if (active) setOpenConflictCount(count);
+        },
+        error: () => {
+          if (active) setOpenConflictCount(0);
+        },
+      });
+
+    return () => {
+      active = false;
+      syncedSub.unsubscribe();
+      countSub.unsubscribe();
+    };
+  }, [activeWorkplaceId]);
+
+  const onReviewSyncConflicts = useCallback(() => {
+    AppNavigation.toSyncConflicts();
+  }, []);
 
   const onUpdateCurrency = useCallback(
     async (code: string) => {
@@ -142,6 +187,9 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
     setSafeToSpendDays,
     autoSettlePeopleBalances,
     setAutoSettlePeopleBalances,
+    isWorkplaceSynced,
+    openConflictCount,
+    onReviewSyncConflicts,
     updateWorkplaceDetails,
     deleteWorkplace,
     deletingWorkplaceId,

@@ -13,7 +13,11 @@ import { preferences } from '@/src/services/preferences';
 import { reactiveDataService } from '@/src/services/ReactiveDataService';
 import { rebuildQueueService } from '@/src/services/RebuildQueueService';
 import type { WorkplaceId } from '@/src/types/ids';
-import type { Observable } from 'rxjs';
+import {
+  workplaceSyncStateRepository,
+  type WorkplaceSyncStateRepository,
+} from '@/src/data/repositories/WorkplaceSyncStateRepository';
+import { map, type Observable } from 'rxjs';
 import type { SyncActionId } from './outboxContracts';
 import {
   workplaceIncrementalSyncService,
@@ -23,6 +27,7 @@ import {
 } from './WorkplaceIncrementalSyncService';
 import { normalizeSyncedWorkplaceSettings } from './workplaceSettingsSyncPayload';
 
+export type { InvalidatedDependentAction, SyncConflictRecord, SyncConflictStatus };
 export type KeepCloudResolutionResult = KeepCloudPersistenceResult;
 
 export interface KeepMineResolutionOptions {
@@ -64,7 +69,19 @@ export class WorkplaceConflictResolutionService {
   constructor(
     private readonly conflicts: SyncConflictRepository = syncConflictRepository,
     private readonly incrementalSync: WorkplaceIncrementalSyncService = workplaceIncrementalSyncService,
+    private readonly syncStates: WorkplaceSyncStateRepository = workplaceSyncStateRepository,
   ) {}
+
+  async isWorkplaceSynced(workplaceId: WorkplaceId): Promise<boolean> {
+    const state = await this.syncStates.findState(workplaceId);
+    return state !== null && state.cloudWorkplaceId !== null;
+  }
+
+  observeIsWorkplaceSynced(workplaceId: WorkplaceId): Observable<boolean> {
+    return this.syncStates
+      .observeState(workplaceId)
+      .pipe(map(state => state !== null && state.cloudWorkplaceId !== null));
+  }
 
   listOpenConflicts(workplaceId: WorkplaceId): Promise<SyncConflictRecord[]> {
     return this.conflicts.listOpenConflicts(workplaceId);
@@ -96,7 +113,12 @@ export class WorkplaceConflictResolutionService {
   ): Promise<KeepCloudResolutionResult> {
     const res = await this.conflicts.applyKeepCloud(workplaceId, conflictId);
     if (!res.alreadyResolved) {
-      this.applySideEffects(workplaceId, res.updatedSettings, res.rebuildAccountIds.length > 0, res.appliedAcceptedState);
+      this.applySideEffects(
+        workplaceId,
+        res.updatedSettings,
+        res.rebuildAccountIds.length > 0,
+        res.appliedAcceptedState,
+      );
     }
     return res;
   }
@@ -177,7 +199,8 @@ export class WorkplaceConflictResolutionService {
     }
 
     const outcome: KeepMineResolutionOutcome =
-      syncResult.skippedReason === null && syncResult.pushedAppliedCount + syncResult.pushedDuplicateCount > 0
+      syncResult.skippedReason === null &&
+      syncResult.pushedAppliedCount + syncResult.pushedDuplicateCount > 0
         ? 'applied'
         : 'queued';
 
