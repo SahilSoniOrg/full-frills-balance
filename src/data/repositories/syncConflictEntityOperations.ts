@@ -1,3 +1,21 @@
+import {
+  validateSyncAccountMatcherPayload,
+  validateSyncAccountMetadataPayload,
+  validateSyncAccountPayload,
+  validateSyncBudgetPayload,
+  validateSyncInboxRecordPayload,
+  validateSyncJournalMetadataPayload,
+  validateSyncJournalPayload,
+  validateSyncPersonAccountPayload,
+  validateSyncPersonPayload,
+  validateSyncPlannedPaymentPayload,
+  validateSyncBudgetScopePayload,
+  validateSyncOpenItemPayload,
+  validateSyncSettlementAllocationPayload,
+  validateSyncTransactionPayload,
+  validateSyncWorkplacePayload,
+  validateSyncWorkplaceSettingsPayload,
+} from '@/src/services/sync/contractValidator';
 import { database } from '@/src/data/database/Database';
 import Account from '@/src/data/models/Account';
 import AccountMatcher from '@/src/data/models/AccountMatcher';
@@ -55,7 +73,6 @@ import {
   normalizeSyncedWorkplaceSettings,
   type SyncWorkplaceSettingsPayload,
 } from '@/src/services/sync/workplaceSettingsSyncPayload';
-import type { SyncWorkplacePayload } from '@/src/services/sync/workplaceSyncPayload';
 import type { TransactionChannel } from '@/src/types/domainJournal';
 import {
   AuditAction,
@@ -71,75 +88,13 @@ import {
   type TransactionDirection,
 } from '@/src/types/enums';
 import type { WorkplaceId } from '@/src/types/ids';
+import {
+  assertConflictEligible,
+  SyncConflictInvariantError,
+  type SyncConflictEntityType,
+} from '@/src/services/sync/conflictEntityTypes';
 import { generator } from '@/src/utils/idGenerator';
 import { Model, Q } from '@nozbe/watermelondb';
-
-export const SYNC_CONFLICT_ENTITY_TYPES = [
-  'workplace',
-  'workplace_settings',
-  'account',
-  'account_matcher',
-  'budget',
-  'planned_payment',
-  'journal',
-  'person',
-  'person_account',
-  'inbox_record',
-] as const;
-
-export type SyncConflictEntityType = (typeof SYNC_CONFLICT_ENTITY_TYPES)[number];
-
-const CONFLICT_ENTITY_SET = new Set<string>(SYNC_CONFLICT_ENTITY_TYPES);
-
-export class SyncConflictError extends Error {
-  constructor(
-    message: string,
-    public readonly code: string,
-  ) {
-    super(message);
-    this.name = 'SyncConflictError';
-  }
-}
-
-export class SyncConflictNotFoundError extends SyncConflictError {
-  constructor(conflictId: string) {
-    super(`Sync conflict not found: ${conflictId}`, 'CONFLICT_NOT_FOUND');
-    this.name = 'SyncConflictNotFoundError';
-  }
-}
-
-export class SyncConflictAlreadyResolvedError extends SyncConflictError {
-  constructor(conflictId: string, status: string) {
-    super(`Sync conflict ${conflictId} is already closed (${status})`, 'CONFLICT_ALREADY_RESOLVED');
-    this.name = 'SyncConflictAlreadyResolvedError';
-  }
-}
-
-export class SyncConflictInvariantError extends SyncConflictError {
-  constructor(message: string) {
-    super(message, 'CONFLICT_INVARIANT_VIOLATION');
-    this.name = 'SyncConflictInvariantError';
-  }
-}
-
-export function isConflictEligibleEntityType(
-  entityType: string,
-): entityType is SyncConflictEntityType {
-  return CONFLICT_ENTITY_SET.has(entityType);
-}
-
-export function assertConflictEligible(
-  entityType: string,
-  actionKind?: string,
-): SyncConflictEntityType {
-  if (entityType === 'audit' || actionKind === 'audit.append') {
-    throw new SyncConflictInvariantError('Audit logs are append-only and never enter Conflicts');
-  }
-  if (!isConflictEligibleEntityType(entityType)) {
-    throw new SyncConflictInvariantError(`Unsupported conflict entity type: ${entityType}`);
-  }
-  return entityType;
-}
 
 export interface StoredProposedActionEnvelope {
   actionId?: string;
@@ -440,11 +395,7 @@ export interface LocalApplySideEffects {
 
 export interface SyncConflictEntityOperation {
   readonly entityType: SyncConflictEntityType;
-  readonly supportsDeletionReinstatement: boolean;
-  collectTargetIds(
-    conflict: ConflictResolutionContextSnapshot,
-    ids: EntityIdCollection,
-  ): void;
+  collectTargetIds(conflict: ConflictResolutionContextSnapshot, ids: EntityIdCollection): void;
   prepareKeepMineProposal(
     conflict: ConflictResolutionContextSnapshot,
     loaded: LoadedConflictEntities,
@@ -1227,9 +1178,7 @@ function assertPostedJournalBalanced(
   let balanceDiff = 0;
   for (const line of activeLines) {
     if (line.amount <= 0 || !Number.isFinite(line.amount)) {
-      throw new SyncConflictInvariantError(
-        `Invalid transaction amount on journal ${journal.id}`,
-      );
+      throw new SyncConflictInvariantError(`Invalid transaction amount on journal ${journal.id}`);
     }
     const account = loaded.accountsById.get(line.accountId);
     if (!account || isRowDeleted(account)) {
@@ -1266,8 +1215,10 @@ function assertNoReversalCreationOrUndo(
         )
       : undefined;
 
-  const baselineOrig = acceptedJournalRaw?.originalJournalId ?? existingLocal?.originalJournalId ?? null;
-  const baselineRev = acceptedJournalRaw?.reversingJournalId ?? existingLocal?.reversingJournalId ?? null;
+  const baselineOrig =
+    acceptedJournalRaw?.originalJournalId ?? existingLocal?.originalJournalId ?? null;
+  const baselineRev =
+    acceptedJournalRaw?.reversingJournalId ?? existingLocal?.reversingJournalId ?? null;
   if (
     (proposedJournal.originalJournalId ?? null) !== (baselineOrig ?? null) ||
     (proposedJournal.reversingJournalId ?? null) !== (baselineRev ?? null)
@@ -1340,7 +1291,6 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
 > = {
   workplace: {
     entityType: 'workplace',
-    supportsDeletionReinstatement: false,
     collectTargetIds(_conflict, ids) {
       ids.needWorkplace = true;
     },
@@ -1349,7 +1299,9 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
     },
     prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
       const fx = emptySideEffects();
-      const wp = proposal.payload.workplace as SyncWorkplacePayload | undefined;
+      const wp = proposal.payload.workplace
+        ? validateSyncWorkplacePayload(proposal.payload.workplace)
+        : undefined;
       if (wp && loaded.workplace) {
         fx.ops.push(
           loaded.workplace.prepareUpdate(row => {
@@ -1365,7 +1317,9 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
     },
     prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
       const fx = emptySideEffects();
-      const wp = conflict.acceptedState.workplace as SyncWorkplacePayload | undefined;
+      const wp = conflict.acceptedState.workplace
+        ? validateSyncWorkplacePayload(conflict.acceptedState.workplace)
+        : undefined;
       if (wp && loaded.workplace) {
         fx.ops.push(
           loaded.workplace.prepareUpdate(row => {
@@ -1383,7 +1337,6 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
 
   workplace_settings: {
     entityType: 'workplace_settings',
-    supportsDeletionReinstatement: false,
     collectTargetIds(_conflict, ids) {
       ids.needSettings = true;
     },
@@ -1392,7 +1345,9 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
     },
     prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
       const fx = emptySideEffects();
-      const ws = proposal.payload.workplaceSettings as SyncWorkplaceSettingsPayload | undefined;
+      const ws = proposal.payload.workplaceSettings
+        ? validateSyncWorkplaceSettingsPayload(proposal.payload.workplaceSettings)
+        : undefined;
       if (ws) {
         fx.updatedSettings = ws;
         fx.ops.push(
@@ -1414,9 +1369,9 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
     },
     prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
       const fx = emptySideEffects();
-      const ws = conflict.acceptedState.workplaceSettings as
-        | SyncWorkplaceSettingsPayload
-        | undefined;
+      const ws = conflict.acceptedState.workplaceSettings
+        ? validateSyncWorkplaceSettingsPayload(conflict.acceptedState.workplaceSettings)
+        : undefined;
       if (ws) {
         fx.updatedSettings = ws;
         fx.ops.push(
@@ -1440,7 +1395,6 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
 
   account: {
     entityType: 'account',
-    supportsDeletionReinstatement: true,
     collectTargetIds(conflict, ids) {
       ids.accountIds.add(conflict.entityId);
       ids.accountMetaAccountIds.add(conflict.entityId);
@@ -1470,12 +1424,12 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       const fx = emptySideEffects();
       const p = proposal.payload;
       if (isObject(p.account)) {
-        const acc = p.account as unknown as SyncAccountPayload;
+        const acc = validateSyncAccountPayload(p.account);
         stageAccountPayload(workplaceId, acc, loaded, fx);
         if (isObject(p.metadata)) {
           stageAccountMetadataPayload(
             workplaceId,
-            p.metadata as unknown as SyncAccountMetadataPayload,
+            validateSyncAccountMetadataPayload(p.metadata),
             loaded,
             fx,
           );
@@ -1486,28 +1440,23 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
         }
       }
       if (Array.isArray(p.accounts)) {
-        for (const acc of p.accounts as SyncAccountPayload[]) {
+        for (const acc of p.accounts.map(item => validateSyncAccountPayload(item))) {
           stageAccountPayload(workplaceId, acc, loaded, fx);
         }
       }
       if (isObject(p.openingBalancesAccount)) {
         stageAccountPayload(
           workplaceId,
-          p.openingBalancesAccount as unknown as SyncAccountPayload,
+          validateSyncAccountPayload(p.openingBalancesAccount),
           loaded,
           fx,
         );
       }
       if (isObject(p.openingJournal)) {
-        stageJournalPayload(
-          workplaceId,
-          p.openingJournal as unknown as SyncJournalPayload,
-          loaded,
-          fx,
-        );
+        stageJournalPayload(workplaceId, validateSyncJournalPayload(p.openingJournal), loaded, fx);
       }
       if (Array.isArray(p.openingTransactions)) {
-        for (const tx of p.openingTransactions as SyncTransactionPayload[]) {
+        for (const tx of p.openingTransactions.map(item => validateSyncTransactionPayload(item))) {
           stageTransactionPayload(workplaceId, tx, loaded, fx);
         }
       }
@@ -1517,9 +1466,11 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       const fx = emptySideEffects();
       const accepted = conflict.acceptedState;
       const acc = isObject(accepted.account)
-        ? (accepted.account as unknown as SyncAccountPayload)
+        ? validateSyncAccountPayload(accepted.account)
         : Array.isArray(accepted.accounts)
-          ? (accepted.accounts as SyncAccountPayload[]).find(a => a.id === conflict.entityId)
+          ? accepted.accounts
+              .map(item => validateSyncAccountPayload(item))
+              .find(a => a.id === conflict.entityId)
           : undefined;
       if (acc) {
         stageAccountPayload(workplaceId, acc, loaded, fx);
@@ -1540,11 +1491,13 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
 
   account_matcher: {
     entityType: 'account_matcher',
-    supportsDeletionReinstatement: true,
     collectTargetIds(conflict, ids) {
       ids.matcherIds.add(conflict.entityId);
       const payload = conflict.proposedAction.payload;
-      if (isObject(payload.accountMatcher) && typeof payload.accountMatcher.accountId === 'string') {
+      if (
+        isObject(payload.accountMatcher) &&
+        typeof payload.accountMatcher.accountId === 'string'
+      ) {
         ids.accountIds.add(payload.accountMatcher.accountId);
       }
     },
@@ -1576,7 +1529,7 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       } else if (isObject(p.accountMatcher)) {
         stageAccountMatcherPayload(
           workplaceId,
-          p.accountMatcher as unknown as SyncAccountMatcherPayload,
+          validateSyncAccountMatcherPayload(p.accountMatcher),
           loaded,
           fx,
         );
@@ -1593,11 +1546,11 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
         return fx;
       }
       const matcher = isObject(accepted.accountMatcher)
-        ? (accepted.accountMatcher as unknown as SyncAccountMatcherPayload)
+        ? validateSyncAccountMatcherPayload(accepted.accountMatcher)
         : Array.isArray(accepted.accountMatchers)
-          ? (accepted.accountMatchers as SyncAccountMatcherPayload[]).find(
-              m => m.id === conflict.entityId,
-            )
+          ? accepted.accountMatchers
+              .map(item => validateSyncAccountMatcherPayload(item))
+              .find(m => m.id === conflict.entityId)
           : undefined;
       if (matcher) {
         stageAccountMatcherPayload(workplaceId, matcher, loaded, fx);
@@ -1608,7 +1561,6 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
 
   budget: {
     entityType: 'budget',
-    supportsDeletionReinstatement: true,
     collectTargetIds(conflict, ids) {
       ids.budgetIds.add(conflict.entityId);
       const payload = conflict.proposedAction.payload;
@@ -1647,8 +1599,10 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       } else if (isObject(p.budget)) {
         stageBudgetAndScopes(
           workplaceId,
-          p.budget as unknown as SyncBudgetPayload,
-          (Array.isArray(p.budgetScopes) ? p.budgetScopes : []) as SyncBudgetScopePayload[],
+          validateSyncBudgetPayload(p.budget),
+          (Array.isArray(p.budgetScopes) ? p.budgetScopes : []).map(item =>
+            validateSyncBudgetScopePayload(item),
+          ),
           loaded,
           fx,
         );
@@ -1668,13 +1622,15 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
         return fx;
       }
       const budget = isObject(accepted.budget)
-        ? (accepted.budget as unknown as SyncBudgetPayload)
+        ? validateSyncBudgetPayload(accepted.budget)
         : Array.isArray(accepted.budgets)
-          ? (accepted.budgets as SyncBudgetPayload[]).find(b => b.id === conflict.entityId)
+          ? accepted.budgets
+              .map(item => validateSyncBudgetPayload(item))
+              .find(b => b.id === conflict.entityId)
           : undefined;
       if (budget) {
         const scopes = Array.isArray(accepted.budgetScopes)
-          ? (accepted.budgetScopes as SyncBudgetScopePayload[])
+          ? accepted.budgetScopes.map(item => validateSyncBudgetScopePayload(item))
           : [];
         stageBudgetAndScopes(workplaceId, budget, scopes, loaded, fx);
       }
@@ -1684,7 +1640,6 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
 
   planned_payment: {
     entityType: 'planned_payment',
-    supportsDeletionReinstatement: true,
     collectTargetIds(conflict, ids) {
       ids.planIds.add(conflict.entityId);
       const payload = conflict.proposedAction.payload;
@@ -1711,7 +1666,7 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       if (isObject(p.plannedPayment)) {
         stagePlannedPaymentPayload(
           workplaceId,
-          p.plannedPayment as unknown as SyncPlannedPaymentPayload,
+          validateSyncPlannedPaymentPayload(p.plannedPayment),
           loaded,
           fx,
         );
@@ -1722,11 +1677,11 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       const fx = emptySideEffects();
       const accepted = conflict.acceptedState;
       const plan = isObject(accepted.plannedPayment)
-        ? (accepted.plannedPayment as unknown as SyncPlannedPaymentPayload)
+        ? validateSyncPlannedPaymentPayload(accepted.plannedPayment)
         : Array.isArray(accepted.plannedPayments)
-          ? (accepted.plannedPayments as SyncPlannedPaymentPayload[]).find(
-              p => p.id === conflict.entityId,
-            )
+          ? accepted.plannedPayments
+              .map(item => validateSyncPlannedPaymentPayload(item))
+              .find(p => p.id === conflict.entityId)
           : undefined;
       if (plan) {
         stagePlannedPaymentPayload(workplaceId, plan, loaded, fx);
@@ -1747,7 +1702,6 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
 
   journal: {
     entityType: 'journal',
-    supportsDeletionReinstatement: true,
     collectTargetIds(conflict, ids) {
       ids.journalIds.add(conflict.entityId);
       const payload = conflict.proposedAction.payload;
@@ -1793,20 +1747,29 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       const extraAudits: SyncAuditEventPayload[] = [];
 
       if (isObject(payload.journal)) {
-        const journal = payload.journal as unknown as SyncJournalPayload;
+        const journal = validateSyncJournalPayload(payload.journal);
+        payload.journal = journal;
         assertNoReversalCreationOrUndo(conflict, journal, loaded);
 
-        const transactions = (
-          Array.isArray(payload.transactions) ? payload.transactions : []
-        ) as SyncTransactionPayload[];
-        const openItems = (
-          Array.isArray(payload.openItems) ? payload.openItems : []
-        ) as SyncOpenItemPayload[];
+        const transactions = (Array.isArray(payload.transactions) ? payload.transactions : []).map(
+          item => validateSyncTransactionPayload(item),
+        );
+        const openItems = (Array.isArray(payload.openItems) ? payload.openItems : []).map(item =>
+          validateSyncOpenItemPayload(item),
+        );
         const settlementAllocations = (
           Array.isArray(payload.settlementAllocations) ? payload.settlementAllocations : []
-        ) as SyncSettlementAllocationPayload[];
+        ).map(item => validateSyncSettlementAllocationPayload(item));
 
-        if (conflict.conflictReason === 'planned_occurrence_diverged' && journal.id !== conflict.entityId) {
+        if (Array.isArray(payload.transactions)) payload.transactions = transactions;
+        if (Array.isArray(payload.openItems)) payload.openItems = openItems;
+        if (Array.isArray(payload.settlementAllocations))
+          payload.settlementAllocations = settlementAllocations;
+
+        if (
+          conflict.conflictReason === 'planned_occurrence_diverged' &&
+          journal.id !== conflict.entityId
+        ) {
           const duplicateJournalId = journal.id;
           const canonicalJournalId = conflict.entityId as SyncJournalPayload['id'];
           journal.id = canonicalJournalId;
@@ -1828,7 +1791,7 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
           // Soft-delete existing active lines on the canonical journal so line replacement is balanced.
           const retiredCanonicalTxIds = new Set<string>();
           const acceptedTxs = Array.isArray(conflict.acceptedState.transactions)
-            ? (conflict.acceptedState.transactions as SyncTransactionPayload[])
+            ? conflict.acceptedState.transactions.map(item => validateSyncTransactionPayload(item))
             : [];
           for (const oldTx of acceptedTxs) {
             if (
@@ -1871,7 +1834,7 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
           }
 
           const rawMeta = isObject(payload.journalMetadata)
-            ? (payload.journalMetadata as unknown as SyncJournalMetadataPayload)
+            ? validateSyncJournalMetadataPayload(payload.journalMetadata)
             : null;
           const nextMeta = rawMeta
             ? {
@@ -1895,7 +1858,7 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
           }
           const inboxRecords = (
             Array.isArray(payload.inboxRecords) ? payload.inboxRecords : []
-          ) as SyncInboxRecordPayload[];
+          ).map(item => validateSyncInboxRecordPayload(item));
           for (const inb of inboxRecords) {
             if (inb.linkedJournalId === duplicateJournalId) {
               inb.linkedJournalId = canonicalJournalId;
@@ -1928,7 +1891,9 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
             aggregateKeys: [...new Set(nextAggregateKeys)],
             baseRevisions: { [canonicalKey]: conflict.acceptedRevision },
             dependencies: [...new Set(conflict.proposedAction.dependencies ?? [])].filter(
-              dep => dep !== formatSyncAggregateKey('journal', duplicateJournalId) && dep !== canonicalKey,
+              dep =>
+                dep !== formatSyncAggregateKey('journal', duplicateJournalId) &&
+                dep !== canonicalKey,
             ),
             payload: {
               journal,
@@ -2045,38 +2010,40 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       const fx = emptySideEffects();
       const p = proposal.payload;
       if (isObject(p.journal)) {
-        stageJournalPayload(workplaceId, p.journal as unknown as SyncJournalPayload, loaded, fx);
+        stageJournalPayload(workplaceId, validateSyncJournalPayload(p.journal), loaded, fx);
       }
       if (Array.isArray(p.journals)) {
-        for (const j of p.journals as SyncJournalPayload[]) {
+        for (const j of p.journals.map(item => validateSyncJournalPayload(item))) {
           stageJournalPayload(workplaceId, j, loaded, fx);
         }
       }
       if (Array.isArray(p.transactions)) {
-        for (const tx of p.transactions as SyncTransactionPayload[]) {
+        for (const tx of p.transactions.map(item => validateSyncTransactionPayload(item))) {
           stageTransactionPayload(workplaceId, tx, loaded, fx);
         }
       }
       if (isObject(p.journalMetadata)) {
         stageJournalMetadataPayload(
           workplaceId,
-          p.journalMetadata as unknown as SyncJournalMetadataPayload,
+          validateSyncJournalMetadataPayload(p.journalMetadata),
           loaded,
           fx,
         );
       }
       if (Array.isArray(p.openItems)) {
-        for (const oi of p.openItems as SyncOpenItemPayload[]) {
+        for (const oi of p.openItems.map(item => validateSyncOpenItemPayload(item))) {
           stageOpenItemPayload(workplaceId, oi, loaded, fx);
         }
       }
       if (Array.isArray(p.settlementAllocations)) {
-        for (const sa of p.settlementAllocations as SyncSettlementAllocationPayload[]) {
+        for (const sa of p.settlementAllocations.map(item =>
+          validateSyncSettlementAllocationPayload(item),
+        )) {
           stageSettlementAllocationPayload(workplaceId, sa, loaded, fx);
         }
       }
       if (Array.isArray(p.inboxRecords)) {
-        for (const inb of p.inboxRecords as SyncInboxRecordPayload[]) {
+        for (const inb of p.inboxRecords.map(item => validateSyncInboxRecordPayload(item))) {
           stageInboxRecordPayload(workplaceId, inb, loaded, fx);
         }
       }
@@ -2086,9 +2053,11 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       const fx = emptySideEffects();
       const accepted = conflict.acceptedState;
       const journal = isObject(accepted.journal)
-        ? (accepted.journal as unknown as SyncJournalPayload)
+        ? validateSyncJournalPayload(accepted.journal)
         : Array.isArray(accepted.journals)
-          ? (accepted.journals as SyncJournalPayload[]).find(j => j.id === conflict.entityId)
+          ? accepted.journals
+              .map(item => validateSyncJournalPayload(item))
+              .find(j => j.id === conflict.entityId)
           : undefined;
       if (journal) {
         // Only apply full journal payload if it contains required core fields (from pull/server)
@@ -2107,7 +2076,7 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
         }
       }
       if (Array.isArray(accepted.transactions)) {
-        for (const tx of accepted.transactions as SyncTransactionPayload[]) {
+        for (const tx of accepted.transactions.map(item => validateSyncTransactionPayload(item))) {
           stageTransactionPayload(workplaceId, tx, loaded, fx);
         }
       } else if (accepted.deleted === true) {
@@ -2163,7 +2132,6 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
 
   person: {
     entityType: 'person',
-    supportsDeletionReinstatement: true,
     collectTargetIds(conflict, ids) {
       ids.personIds.add(conflict.entityId);
       const p = conflict.proposedAction.payload;
@@ -2186,15 +2154,15 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       const fx = emptySideEffects();
       const p = proposal.payload;
       if (isObject(p.account)) {
-        stageAccountPayload(workplaceId, p.account as unknown as SyncAccountPayload, loaded, fx);
+        stageAccountPayload(workplaceId, validateSyncAccountPayload(p.account), loaded, fx);
       }
       if (isObject(p.person)) {
-        stagePersonPayload(workplaceId, p.person as unknown as SyncPersonPayload, loaded, fx);
+        stagePersonPayload(workplaceId, validateSyncPersonPayload(p.person), loaded, fx);
       }
       if (isObject(p.personAccount)) {
         stagePersonAccountPayload(
           workplaceId,
-          p.personAccount as unknown as SyncPersonAccountPayload,
+          validateSyncPersonAccountPayload(p.personAccount),
           loaded,
           fx,
         );
@@ -2205,9 +2173,11 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       const fx = emptySideEffects();
       const accepted = conflict.acceptedState;
       const person = isObject(accepted.person)
-        ? (accepted.person as unknown as SyncPersonPayload)
+        ? validateSyncPersonPayload(accepted.person)
         : Array.isArray(accepted.people)
-          ? (accepted.people as SyncPersonPayload[]).find(p => p.id === conflict.entityId)
+          ? accepted.people
+              .map(item => validateSyncPersonPayload(item))
+              .find(p => p.id === conflict.entityId)
           : undefined;
       if (person) {
         stagePersonPayload(workplaceId, person, loaded, fx);
@@ -2228,12 +2198,12 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
 
   person_account: {
     entityType: 'person_account',
-    supportsDeletionReinstatement: true,
     collectTargetIds(conflict, ids) {
       ids.personAccountIds.add(conflict.entityId);
       const p = conflict.proposedAction.payload;
       if (isObject(p.personAccount)) {
-        if (typeof p.personAccount.personId === 'string') ids.personIds.add(p.personAccount.personId);
+        if (typeof p.personAccount.personId === 'string')
+          ids.personIds.add(p.personAccount.personId);
         if (typeof p.personAccount.accountId === 'string') {
           ids.accountIds.add(p.personAccount.accountId);
         }
@@ -2253,7 +2223,7 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       if (isObject(p.personAccount)) {
         stagePersonAccountPayload(
           workplaceId,
-          p.personAccount as unknown as SyncPersonAccountPayload,
+          validateSyncPersonAccountPayload(p.personAccount),
           loaded,
           fx,
         );
@@ -2264,11 +2234,11 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       const fx = emptySideEffects();
       const accepted = conflict.acceptedState;
       const link = isObject(accepted.personAccount)
-        ? (accepted.personAccount as unknown as SyncPersonAccountPayload)
+        ? validateSyncPersonAccountPayload(accepted.personAccount)
         : Array.isArray(accepted.personAccounts)
-          ? (accepted.personAccounts as SyncPersonAccountPayload[]).find(
-              pa => pa.id === conflict.entityId,
-            )
+          ? accepted.personAccounts
+              .map(item => validateSyncPersonAccountPayload(item))
+              .find(pa => pa.id === conflict.entityId)
           : undefined;
       if (link) {
         stagePersonAccountPayload(workplaceId, link, loaded, fx);
@@ -2289,7 +2259,6 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
 
   inbox_record: {
     entityType: 'inbox_record',
-    supportsDeletionReinstatement: false,
     collectTargetIds(conflict, ids) {
       ids.inboxIds.add(conflict.entityId);
       const p = conflict.proposedAction.payload;
@@ -2306,7 +2275,7 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       if (isObject(p.inboxRecord)) {
         stageInboxRecordPayload(
           workplaceId,
-          p.inboxRecord as unknown as SyncInboxRecordPayload,
+          validateSyncInboxRecordPayload(p.inboxRecord),
           loaded,
           fx,
         );
@@ -2314,7 +2283,7 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       if (isObject(p.journalMetadata)) {
         stageJournalMetadataPayload(
           workplaceId,
-          p.journalMetadata as unknown as SyncJournalMetadataPayload,
+          validateSyncJournalMetadataPayload(p.journalMetadata),
           loaded,
           fx,
         );
@@ -2325,11 +2294,11 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       const fx = emptySideEffects();
       const accepted = conflict.acceptedState;
       const inbox = isObject(accepted.inboxRecord)
-        ? (accepted.inboxRecord as unknown as SyncInboxRecordPayload)
+        ? validateSyncInboxRecordPayload(accepted.inboxRecord)
         : Array.isArray(accepted.inboxRecords)
-          ? (accepted.inboxRecords as SyncInboxRecordPayload[]).find(
-              r => r.id === conflict.entityId,
-            )
+          ? accepted.inboxRecords
+              .map(item => validateSyncInboxRecordPayload(item))
+              .find(r => r.id === conflict.entityId)
           : undefined;
       if (inbox && typeof inbox.deviceSourceId === 'string') {
         stageInboxRecordPayload(workplaceId, inbox, loaded, fx);

@@ -45,12 +45,23 @@ describe('Journal People integrity', () => {
       originatingJournalId: original.journal.id,
     });
     expect(item).toBeTruthy();
+    const settlement = await repository.put(
+      {
+        journalDate: 2,
+        currencyCode: 'USD',
+        transactions: [
+          { accountId: receivable.id, amount: 20, transactionType: TransactionType.CREDIT },
+          { accountId: equity.id, amount: 20, transactionType: TransactionType.DEBIT },
+        ],
+      },
+      workplaceId,
+    );
     const [allocation] = await runAccountingWriteSession(s =>
       personWriteRepository.createSettlementAllocationsInSession(s, workplaceId, [
         {
           personId: person.id,
           openItemId: item.id,
-          settlementJournalId: 'settlement' as never,
+          settlementJournalId: settlement.journal.id,
           accountId: receivable.id,
           allocationKind: 'repayment',
           amount: 20,
@@ -183,12 +194,23 @@ describe('Journal People integrity', () => {
     const [item] = await personQueryRepository.listOpenItems(workplaceId, {
       originatingJournalId: journal.journal.id,
     });
+    const settlement = await repository.put(
+      {
+        journalDate: 2,
+        currencyCode: 'USD',
+        transactions: [
+          { accountId: receivable.id, amount: 50, transactionType: TransactionType.CREDIT },
+          { accountId: equity.id, amount: 50, transactionType: TransactionType.DEBIT },
+        ],
+      },
+      workplaceId,
+    );
     await runAccountingWriteSession(s =>
       personWriteRepository.createSettlementAllocationsInSession(s, workplaceId, [
         {
           personId: person.id,
           openItemId: item.id,
-          settlementJournalId: 'settlement' as never,
+          settlementJournalId: settlement.journal.id,
           accountId: receivable.id,
           allocationKind: 'repayment',
           amount: 50,

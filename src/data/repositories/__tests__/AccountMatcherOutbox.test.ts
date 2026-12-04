@@ -115,7 +115,10 @@ describe('AccountMatcher sync outbox', () => {
       workplaceId: wp,
       accountId: account.id,
       definitionJson: JSON.stringify(DEFINITION),
-      conditionsKey: matcher.conditionsKey,
+      conditionsKey: JSON.stringify({
+        sender: 'vm-fedbnk',
+        body: { kind: 'fragments', fragments: ['credited to'] },
+      }),
       isEnabled: true,
       provenance: 'manual',
       createdAt: expect.any(Number),

@@ -79,6 +79,7 @@ export interface AccountingWriteSession {
 
 interface SessionState {
   operations: (Model | (() => readonly Model[]))[];
+  syncOutboxPreloadTargets: SyncOutboxPreloadTarget[];
   createdAccounts: Account[];
   createdPersonAccounts: PersonAccount[];
   stagedOpenItems: Map<string, OpenItem>;
@@ -98,6 +99,11 @@ interface SessionState {
   journalSyncIntents: JournalSyncIntent[];
   workplaceSettingsPatches: Map<WorkplaceId, WorkplaceSettingsUpdater[]>;
   closed: boolean;
+}
+
+interface SyncOutboxPreloadTarget {
+  workplaceId: WorkplaceId;
+  journalIds?: readonly JournalId[];
 }
 
 interface CaptureMetadataMutation {
@@ -144,6 +150,13 @@ function collectPreloadTargets(
     }
     ids.add(journalId);
   };
+
+  for (const target of state.syncOutboxPreloadTargets) {
+    workplaceIds.add(target.workplaceId);
+    for (const journalId of target.journalIds ?? []) {
+      addJournalId(target.workplaceId, journalId);
+    }
+  }
 
   for (const intent of state.accountSyncIntents) {
     workplaceIds.add(intent.workplaceId);
@@ -260,6 +273,7 @@ export async function runAccountingWriteSession<T>(
     const session = Object.freeze({}) as AccountingWriteSession;
     const state: SessionState = {
       operations: [],
+      syncOutboxPreloadTargets: [],
       createdAccounts: [],
       createdPersonAccounts: [],
       stagedOpenItems: new Map(),
@@ -754,8 +768,10 @@ export function stageAccountCreation(
 export function stageModelWrite(
   session: AccountingWriteSession,
   operations: readonly Model[] | (() => readonly Model[]),
+  syncOutboxPreloadTargets: readonly SyncOutboxPreloadTarget[] = [],
 ): void {
   const state = getOpenState(session);
+  state.syncOutboxPreloadTargets.push(...syncOutboxPreloadTargets);
   if (typeof operations === 'function') state.operations.push(operations);
   else state.operations.push(...operations);
 }

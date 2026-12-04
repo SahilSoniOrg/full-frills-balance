@@ -118,6 +118,7 @@ describe('restore service boundary', () => {
       }),
       expect.anything(),
       expect.any(Function),
+      undefined,
     );
     expect(preferences.restoreImportedPreferences).not.toHaveBeenCalled();
     expect(preferences.device.setDeviceRegistered).not.toHaveBeenCalled();

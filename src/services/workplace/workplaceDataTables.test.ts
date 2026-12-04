@@ -20,6 +20,7 @@ describe('workplaceDataTables', () => {
       'workplace_sync_states',
       'sync_outbox_actions',
       'sync_entity_revisions',
+      'sync_conflicts',
       'workplace_settings',
     ];
     for (const table of purgeOnlyTables) {

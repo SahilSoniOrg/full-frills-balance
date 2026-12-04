@@ -29,7 +29,7 @@ jest.mock('@/src/services/feedback/alerts', () => ({
 }));
 
 jest.mock('@/src/services/sync', () => ({
-  ...jest.requireActual('@/src/services/sync/conflictEntityOperations'),
+  ...jest.requireActual('@/src/services/sync/conflictEntityTypes'),
   workplaceConflictResolutionService: {
     isWorkplaceSynced: jest.fn(),
     observeIsWorkplaceSynced: jest.fn(),
@@ -126,6 +126,36 @@ describe('useSyncConflictsViewModel', () => {
       expect(workplaceConflictResolutionService.listOpenConflicts).toHaveBeenCalledWith(WP_B),
     );
     await waitFor(() => expect(result.current.conflicts).toEqual([]));
+  });
+
+  it('ignores an old load after switching away and back to the same workplace', async () => {
+    let resolveOld: (rows: SyncConflictRecord[]) => void = () => {};
+    const oldLoad = new Promise<SyncConflictRecord[]>(resolve => {
+      resolveOld = resolve;
+    });
+    jest
+      .mocked(workplaceConflictResolutionService.listOpenConflicts)
+      .mockReturnValueOnce(oldLoad)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([makeRecord({ conflictId: 'current' })]);
+
+    const { result, rerender, unmount } = renderHook(() => useSyncConflictsViewModel());
+    mockActiveWorkplace = { id: WP_B, name: 'Business' };
+    rerender({});
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    mockActiveWorkplace = { id: WP_A, name: 'Personal' };
+    rerender({});
+    await waitFor(() =>
+      expect(result.current.conflicts.map(item => item.conflictId)).toEqual(['current']),
+    );
+
+    await act(async () => {
+      resolveOld([makeRecord({ conflictId: 'stale' })]);
+    });
+    expect(result.current.conflicts.map(item => item.conflictId)).toEqual(['current']);
+    unmount();
+    expect(syncedSubject.observers).toHaveLength(0);
+    expect(countSubject.observers).toHaveLength(0);
   });
 
   it('wires Keep cloud and surfaces DEPENDENCY_MISSING_AFTER_RESOLUTION', async () => {

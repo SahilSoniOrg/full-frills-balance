@@ -21,5 +21,5 @@ export * from './WorkplaceIncrementalSyncService';
 export * from './WorkplaceSyncWorker';
 export * from './WorkplaceCloudDeletionService';
 export * from './CloudSignOutService';
-export * from './conflictEntityOperations';
+export * from './conflictEntityTypes';
 export * from './WorkplaceConflictResolutionService';

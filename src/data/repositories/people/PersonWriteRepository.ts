@@ -402,13 +402,21 @@ export class PersonWriteRepository {
         Q.where('deleted_at', Q.eq(null)),
       )
       .fetch();
-    stageModelWrite(s, () =>
-      xs.map(x =>
-        x.prepareUpdate(r => {
-          r.isActive = false;
-          r.updatedAt = deactivatedAt;
-        }),
-      ),
+    stageModelWrite(
+      s,
+      () =>
+        xs.map(x =>
+          x.prepareUpdate(r => {
+            r.isActive = false;
+            r.updatedAt = deactivatedAt;
+          }),
+        ),
+      [
+        {
+          workplaceId: w,
+          journalIds: [...new Set(xs.map(x => x.settlementJournalId))],
+        },
+      ],
     );
   }
 }

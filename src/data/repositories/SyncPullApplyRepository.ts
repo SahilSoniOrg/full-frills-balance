@@ -31,7 +31,7 @@ import {
   validateWorkplaceId,
   workplaceSyncStateRepository,
 } from '@/src/data/repositories/WorkplaceSyncStateRepository';
-import { isConflictEligibleEntityType } from '@/src/services/sync/conflictEntityOperations';
+import { isConflictEligibleEntityType } from '@/src/services/sync/conflictEntityTypes';
 import type {
   SyncAccountMatcherPayload,
   SyncAccountMetadataPayload,
@@ -204,23 +204,33 @@ export class SyncPullApplyRepository {
       if (ent.workplace) needWorkplace = true;
       if (ent.workplaceSettings) needSettings = true;
       for (const a of arrayField<SyncAccountPayload>(ent, 'accounts')) accountIds.add(a.id);
-      for (const m of arrayField<SyncAccountMetadataPayload>(ent, 'accountMetadata')) accountMetaIds.add(m.id);
-      for (const id of arrayField<string>(ent, 'clearedAccountMetadataAccountIds')) clearedMetaAccountIds.add(id);
+      for (const m of arrayField<SyncAccountMetadataPayload>(ent, 'accountMetadata'))
+        accountMetaIds.add(m.id);
+      for (const id of arrayField<string>(ent, 'clearedAccountMetadataAccountIds'))
+        clearedMetaAccountIds.add(id);
       for (const id of arrayField<string>(ent, 'removedAccountMetadataIds')) accountMetaIds.add(id);
-      for (const m of arrayField<SyncAccountMatcherPayload>(ent, 'accountMatchers')) matcherIds.add(m.id);
+      for (const m of arrayField<SyncAccountMatcherPayload>(ent, 'accountMatchers'))
+        matcherIds.add(m.id);
       for (const b of arrayField<SyncBudgetPayload>(ent, 'budgets')) budgetIds.add(b.id);
-      for (const s of arrayField<SyncBudgetScopePayload>(ent, 'budgetScopes')) budgetScopeIds.add(s.id);
-      for (const id of arrayField<string>(ent, 'replaceBudgetScopeBudgetIds')) replaceScopeBudgetIds.add(id);
+      for (const s of arrayField<SyncBudgetScopePayload>(ent, 'budgetScopes'))
+        budgetScopeIds.add(s.id);
+      for (const id of arrayField<string>(ent, 'replaceBudgetScopeBudgetIds'))
+        replaceScopeBudgetIds.add(id);
       for (const id of arrayField<string>(ent, 'removedBudgetScopeIds')) budgetScopeIds.add(id);
-      for (const p of arrayField<SyncPlannedPaymentPayload>(ent, 'plannedPayments')) planIds.add(p.id);
+      for (const p of arrayField<SyncPlannedPaymentPayload>(ent, 'plannedPayments'))
+        planIds.add(p.id);
       for (const j of arrayField<SyncJournalPayload>(ent, 'journals')) journalIds.add(j.id);
       for (const t of arrayField<SyncTransactionPayload>(ent, 'transactions')) txIds.add(t.id);
-      for (const m of arrayField<SyncJournalMetadataPayload>(ent, 'journalMetadata')) journalMetaIds.add(m.id);
+      for (const m of arrayField<SyncJournalMetadataPayload>(ent, 'journalMetadata'))
+        journalMetaIds.add(m.id);
       for (const p of arrayField<SyncPersonPayload>(ent, 'people')) personIds.add(p.id);
-      for (const pa of arrayField<SyncPersonAccountPayload>(ent, 'personAccounts')) personAccountIds.add(pa.id);
+      for (const pa of arrayField<SyncPersonAccountPayload>(ent, 'personAccounts'))
+        personAccountIds.add(pa.id);
       for (const oi of arrayField<SyncOpenItemPayload>(ent, 'openItems')) openItemIds.add(oi.id);
-      for (const sa of arrayField<SyncSettlementAllocationPayload>(ent, 'settlementAllocations')) settlementIds.add(sa.id);
-      for (const inb of arrayField<SyncInboxRecordPayload>(ent, 'inboxRecords')) inboxIds.add(inb.id);
+      for (const sa of arrayField<SyncSettlementAllocationPayload>(ent, 'settlementAllocations'))
+        settlementIds.add(sa.id);
+      for (const inb of arrayField<SyncInboxRecordPayload>(ent, 'inboxRecords'))
+        inboxIds.add(inb.id);
       for (const tomb of entry.tombstones as SyncHardDeleteTombstone[]) {
         if (tomb.entityType === 'budget') {
           budgetIds.add(tomb.entityId);
@@ -482,7 +492,10 @@ export class SyncPullApplyRepository {
             }
           }
 
-          const retiredDupToCanonical = new Map<JournalId, { canonicalId: JournalId; actionId: SyncActionId }>();
+          const retiredDupToCanonical = new Map<
+            JournalId,
+            { canonicalId: JournalId; actionId: SyncActionId }
+          >();
 
           for (const row of outboxRows) {
             if (!isUnpushed(row)) continue;
@@ -508,7 +521,8 @@ export class SyncPullApplyRepository {
                       (JSON.parse(row.dependenciesJson) as string[])
                     ).map(parseSyncAggregateKey),
                     baseRevisions:
-                      currentOverride?.rewritten?.baseRevisions ?? JSON.parse(row.baseRevisionsJson),
+                      currentOverride?.rewritten?.baseRevisions ??
+                      JSON.parse(row.baseRevisionsJson),
                     prerequisiteActionIds:
                       currentOverride?.rewritten?.prerequisiteActionIds ??
                       JSON.parse(row.prerequisiteActionIdsJson),
@@ -552,11 +566,10 @@ export class SyncPullApplyRepository {
               const localPlanId =
                 typeof rowPayload.plannedPaymentId === 'string'
                   ? rowPayload.plannedPaymentId
-                  : localJrn?.plannedPaymentId ?? null;
+                  : (localJrn?.plannedPaymentId ?? null);
               if (localJrn && localPlanId && localJrn.deletedAt === null) {
                 const localMeta = rowPayload.journalMetadata as
-                  | SyncJournalMetadataPayload
-                  | undefined;
+                  SyncJournalMetadataPayload | undefined;
                 const localOccDay = extractOccurrenceDay(
                   localJrn.journalDate,
                   localMeta?.metadataJson,
@@ -573,10 +586,7 @@ export class SyncPullApplyRepository {
                   const retireLocalDuplicate = async (canonicalId: JournalId) => {
                     const dupJournals = await database
                       .get<Journal>('journals')
-                      .query(
-                        Q.where('workplace_id', workplaceId),
-                        Q.where('id', localJrn.id),
-                      )
+                      .query(Q.where('workplace_id', workplaceId), Q.where('id', localJrn.id))
                       .fetch();
                     for (const dj of dupJournals) {
                       if (rawOf(dj).deleted_at == null) {
@@ -876,15 +886,15 @@ export class SyncPullApplyRepository {
                 row.name = acc.name;
                 row.accountType = acc.accountType as AccountType;
                 row.accountSubtype = (acc.accountSubtype ?? undefined) as
-                  | AccountSubtype
-                  | undefined;
+                  AccountSubtype | undefined;
                 row.currencyCode = acc.currencyCode;
                 row.parentAccountId = acc.parentAccountId ?? undefined;
                 row.description = acc.description ?? undefined;
                 row.icon = acc.icon ?? undefined;
                 row.color = acc.color ?? undefined;
                 row.orderNum = acc.orderNum ?? undefined;
-                row.reconciledAt = acc.reconciledAt !== null ? new Date(acc.reconciledAt) : undefined;
+                row.reconciledAt =
+                  acc.reconciledAt !== null ? new Date(acc.reconciledAt) : undefined;
                 row.archivedAt = acc.archivedAt !== null ? new Date(acc.archivedAt) : undefined;
                 setTimestamps(row, { updatedAt: acc.updatedAt, deletedAt: acc.deletedAt });
               })
@@ -894,8 +904,7 @@ export class SyncPullApplyRepository {
                 row.name = acc.name;
                 row.accountType = acc.accountType as AccountType;
                 row.accountSubtype = (acc.accountSubtype ?? undefined) as
-                  | AccountSubtype
-                  | undefined;
+                  AccountSubtype | undefined;
                 row.currencyCode = acc.currencyCode;
                 row.parentAccountId = acc.parentAccountId ?? undefined;
                 row.description = acc.description ?? undefined;
@@ -1569,7 +1578,8 @@ export class SyncPullApplyRepository {
         rebuildRequests.push({ workplaceId, accountId, fromDate });
       }
       if (rebuildRequests.length > 0) {
-        const prepareRebuilds = await balanceRebuildIntentRepository.prepareUpserts(rebuildRequests);
+        const prepareRebuilds =
+          await balanceRebuildIntentRepository.prepareUpserts(rebuildRequests);
         ops.push(...prepareRebuilds());
       }
 
@@ -1887,7 +1897,8 @@ export class SyncPullApplyRepository {
         for (const [accountId, fromDate] of earliestTxDateByAccount) {
           rebuildRequests.push({ workplaceId, accountId, fromDate });
         }
-        const prepareRebuilds = await balanceRebuildIntentRepository.prepareUpserts(rebuildRequests);
+        const prepareRebuilds =
+          await balanceRebuildIntentRepository.prepareUpserts(rebuildRequests);
         ops.push(...prepareRebuilds());
       }
 

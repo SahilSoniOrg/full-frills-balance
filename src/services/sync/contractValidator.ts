@@ -345,7 +345,11 @@ function assertNoExcludedJsonContent(value: unknown, path: string): void {
   }
 }
 
-function validateSanitizedJsonString(value: unknown, label: string, nullable: boolean): string | null {
+function validateSanitizedJsonString(
+  value: unknown,
+  label: string,
+  nullable: boolean,
+): string | null {
   if (value === null) {
     if (nullable) return null;
     fail(`Expected JSON string for ${label}`);
@@ -395,7 +399,14 @@ export function validateSyncWorkplacePayload(
   reqString(record.defaultCurrencyCode, `${label}.defaultCurrencyCode`);
   reqNonNegativeInt(record.createdAt, `${label}.createdAt`);
   reqNonNegativeInt(record.updatedAt, `${label}.updatedAt`);
-  return record as unknown as SyncWorkplacePayload;
+  return {
+    id: record.id as SyncWorkplacePayload['id'],
+    name: record.name as SyncWorkplacePayload['name'],
+    icon: record.icon as SyncWorkplacePayload['icon'],
+    defaultCurrencyCode: record.defaultCurrencyCode as SyncWorkplacePayload['defaultCurrencyCode'],
+    createdAt: record.createdAt as SyncWorkplacePayload['createdAt'],
+    updatedAt: record.updatedAt as SyncWorkplacePayload['updatedAt'],
+  };
 }
 
 export function validateSyncWorkplaceSettingsPayload(
@@ -438,7 +449,10 @@ export function validateSyncWorkplaceSettingsPayload(
       if (!/^(expense|income):[A-Z]{3}$/.test(roleKey)) {
         fail(`Invalid uncategorizedAccountIds key "${roleKey}" on ${label}`);
       }
-      reqString(accountId, `${label}.automaticTransactionCapture.uncategorizedAccountIds.${roleKey}`);
+      reqString(
+        accountId,
+        `${label}.automaticTransactionCapture.uncategorizedAccountIds.${roleKey}`,
+      );
     }
   }
   asArray(record.openCaptureMerchants, `${label}.openCaptureMerchants`, reqString);
@@ -501,7 +515,24 @@ export function validateSyncWorkplaceSettingsPayload(
   ) {
     fail(`Invalid safeToSpendDays on ${label}`);
   }
-  return record as unknown as SyncWorkplaceSettingsPayload;
+  return {
+    workplaceId: record.workplaceId as SyncWorkplaceSettingsPayload['workplaceId'],
+    autoSettlePeopleBalances:
+      record.autoSettlePeopleBalances as SyncWorkplaceSettingsPayload['autoSettlePeopleBalances'],
+    automaticTransactionCapture:
+      record.automaticTransactionCapture as SyncWorkplaceSettingsPayload['automaticTransactionCapture'],
+    openCaptureMerchants:
+      record.openCaptureMerchants as SyncWorkplaceSettingsPayload['openCaptureMerchants'],
+    captureDescriptionDefaults:
+      record.captureDescriptionDefaults as SyncWorkplaceSettingsPayload['captureDescriptionDefaults'],
+    captureCategoryDefaults:
+      record.captureCategoryDefaults as SyncWorkplaceSettingsPayload['captureCategoryDefaults'],
+    dismissedPatternIds:
+      record.dismissedPatternIds as SyncWorkplaceSettingsPayload['dismissedPatternIds'],
+    accountMatcherSuppressions:
+      record.accountMatcherSuppressions as SyncWorkplaceSettingsPayload['accountMatcherSuppressions'],
+    safeToSpendDays: record.safeToSpendDays as SyncWorkplaceSettingsPayload['safeToSpendDays'],
+  };
 }
 
 export function validateSyncAccountPayload(value: unknown, label = 'account'): SyncAccountPayload {
@@ -541,7 +572,24 @@ export function validateSyncAccountPayload(value: unknown, label = 'account'): S
   reqNonNegativeInt(record.createdAt, `${label}.createdAt`);
   reqNonNegativeInt(record.updatedAt, `${label}.updatedAt`);
   optNullNonNegativeInt(record.deletedAt, `${label}.deletedAt`);
-  return record as unknown as SyncAccountPayload;
+  return {
+    id: record.id as SyncAccountPayload['id'],
+    workplaceId: record.workplaceId as SyncAccountPayload['workplaceId'],
+    name: record.name as SyncAccountPayload['name'],
+    accountType: record.accountType as SyncAccountPayload['accountType'],
+    accountSubtype: record.accountSubtype as SyncAccountPayload['accountSubtype'],
+    currencyCode: record.currencyCode as SyncAccountPayload['currencyCode'],
+    parentAccountId: record.parentAccountId as SyncAccountPayload['parentAccountId'],
+    description: record.description as SyncAccountPayload['description'],
+    icon: record.icon as SyncAccountPayload['icon'],
+    color: record.color as SyncAccountPayload['color'],
+    orderNum: record.orderNum as SyncAccountPayload['orderNum'],
+    reconciledAt: record.reconciledAt as SyncAccountPayload['reconciledAt'],
+    archivedAt: record.archivedAt as SyncAccountPayload['archivedAt'],
+    createdAt: record.createdAt as SyncAccountPayload['createdAt'],
+    updatedAt: record.updatedAt as SyncAccountPayload['updatedAt'],
+    deletedAt: record.deletedAt as SyncAccountPayload['deletedAt'],
+  };
 }
 
 export function validateSyncAccountMetadataPayload(
@@ -588,7 +636,30 @@ export function validateSyncAccountMetadataPayload(
   optNullString(record.notes, `${label}.notes`);
   reqNonNegativeInt(record.createdAt, `${label}.createdAt`);
   reqNonNegativeInt(record.updatedAt, `${label}.updatedAt`);
-  return record as unknown as SyncAccountMetadataPayload;
+  return {
+    id: record.id as SyncAccountMetadataPayload['id'],
+    workplaceId: record.workplaceId as SyncAccountMetadataPayload['workplaceId'],
+    accountId: record.accountId as SyncAccountMetadataPayload['accountId'],
+    statementDay: record.statementDay as SyncAccountMetadataPayload['statementDay'],
+    dueDay: record.dueDay as SyncAccountMetadataPayload['dueDay'],
+    minimumPaymentAmount:
+      record.minimumPaymentAmount as SyncAccountMetadataPayload['minimumPaymentAmount'],
+    minimumBalanceAmount:
+      record.minimumBalanceAmount as SyncAccountMetadataPayload['minimumBalanceAmount'],
+    creditLimitAmount: record.creditLimitAmount as SyncAccountMetadataPayload['creditLimitAmount'],
+    aprBps: record.aprBps as SyncAccountMetadataPayload['aprBps'],
+    emiDay: record.emiDay as SyncAccountMetadataPayload['emiDay'],
+    loanTenureMonths: record.loanTenureMonths as SyncAccountMetadataPayload['loanTenureMonths'],
+    autopayEnabled: record.autopayEnabled as SyncAccountMetadataPayload['autopayEnabled'],
+    gracePeriodDays: record.gracePeriodDays as SyncAccountMetadataPayload['gracePeriodDays'],
+    payFromAccountId: record.payFromAccountId as SyncAccountMetadataPayload['payFromAccountId'],
+    minPaymentOnly: record.minPaymentOnly as SyncAccountMetadataPayload['minPaymentOnly'],
+    minimumPaymentPercent:
+      record.minimumPaymentPercent as SyncAccountMetadataPayload['minimumPaymentPercent'],
+    notes: record.notes as SyncAccountMetadataPayload['notes'],
+    createdAt: record.createdAt as SyncAccountMetadataPayload['createdAt'],
+    updatedAt: record.updatedAt as SyncAccountMetadataPayload['updatedAt'],
+  };
 }
 
 function validateAccountMatcherDefinitionJson(value: unknown, label: string): string {
@@ -652,7 +723,17 @@ export function validateSyncAccountMatcherPayload(
   reqString(record.provenance, `${label}.provenance`);
   reqNonNegativeInt(record.createdAt, `${label}.createdAt`);
   reqNonNegativeInt(record.updatedAt, `${label}.updatedAt`);
-  return record as unknown as SyncAccountMatcherPayload;
+  return {
+    id: record.id as SyncAccountMatcherPayload['id'],
+    workplaceId: record.workplaceId as SyncAccountMatcherPayload['workplaceId'],
+    accountId: record.accountId as SyncAccountMatcherPayload['accountId'],
+    definitionJson: record.definitionJson as SyncAccountMatcherPayload['definitionJson'],
+    conditionsKey: record.conditionsKey as SyncAccountMatcherPayload['conditionsKey'],
+    isEnabled: record.isEnabled as SyncAccountMatcherPayload['isEnabled'],
+    provenance: record.provenance as SyncAccountMatcherPayload['provenance'],
+    createdAt: record.createdAt as SyncAccountMatcherPayload['createdAt'],
+    updatedAt: record.updatedAt as SyncAccountMatcherPayload['updatedAt'],
+  };
 }
 
 export function validateSyncBudgetPayload(value: unknown, label = 'budget'): SyncBudgetPayload {
@@ -688,7 +769,23 @@ export function validateSyncBudgetPayload(value: unknown, label = 'budget'): Syn
   asArray(record.assetAccountIds, `${label}.assetAccountIds`, reqString);
   reqNonNegativeInt(record.createdAt, `${label}.createdAt`);
   reqNonNegativeInt(record.updatedAt, `${label}.updatedAt`);
-  return record as unknown as SyncBudgetPayload;
+  return {
+    id: record.id as SyncBudgetPayload['id'],
+    workplaceId: record.workplaceId as SyncBudgetPayload['workplaceId'],
+    name: record.name as SyncBudgetPayload['name'],
+    amount: record.amount as SyncBudgetPayload['amount'],
+    currencyCode: record.currencyCode as SyncBudgetPayload['currencyCode'],
+    startMonth: record.startMonth as SyncBudgetPayload['startMonth'],
+    intervalType: record.intervalType as SyncBudgetPayload['intervalType'],
+    intervalN: record.intervalN as SyncBudgetPayload['intervalN'],
+    startDate: record.startDate as SyncBudgetPayload['startDate'],
+    recurrenceDay: record.recurrenceDay as SyncBudgetPayload['recurrenceDay'],
+    recurrenceMonth: record.recurrenceMonth as SyncBudgetPayload['recurrenceMonth'],
+    active: record.active as SyncBudgetPayload['active'],
+    assetAccountIds: record.assetAccountIds as SyncBudgetPayload['assetAccountIds'],
+    createdAt: record.createdAt as SyncBudgetPayload['createdAt'],
+    updatedAt: record.updatedAt as SyncBudgetPayload['updatedAt'],
+  };
 }
 
 export function validateSyncBudgetScopePayload(
@@ -709,7 +806,14 @@ export function validateSyncBudgetScopePayload(
   reqString(record.accountId, `${label}.accountId`);
   reqNonNegativeInt(record.createdAt, `${label}.createdAt`);
   reqNonNegativeInt(record.updatedAt, `${label}.updatedAt`);
-  return record as unknown as SyncBudgetScopePayload;
+  return {
+    id: record.id as SyncBudgetScopePayload['id'],
+    workplaceId: record.workplaceId as SyncBudgetScopePayload['workplaceId'],
+    budgetId: record.budgetId as SyncBudgetScopePayload['budgetId'],
+    accountId: record.accountId as SyncBudgetScopePayload['accountId'],
+    createdAt: record.createdAt as SyncBudgetScopePayload['createdAt'],
+    updatedAt: record.updatedAt as SyncBudgetScopePayload['updatedAt'],
+  };
 }
 
 export function validateSyncPlannedPaymentPayload(
@@ -764,7 +868,30 @@ export function validateSyncPlannedPaymentPayload(
   reqNonNegativeInt(record.createdAt, `${label}.createdAt`);
   reqNonNegativeInt(record.updatedAt, `${label}.updatedAt`);
   optNullNonNegativeInt(record.deletedAt, `${label}.deletedAt`);
-  return record as unknown as SyncPlannedPaymentPayload;
+  return {
+    id: record.id as SyncPlannedPaymentPayload['id'],
+    workplaceId: record.workplaceId as SyncPlannedPaymentPayload['workplaceId'],
+    name: record.name as SyncPlannedPaymentPayload['name'],
+    description: record.description as SyncPlannedPaymentPayload['description'],
+    amount: record.amount as SyncPlannedPaymentPayload['amount'],
+    currencyCode: record.currencyCode as SyncPlannedPaymentPayload['currencyCode'],
+    fxMode: record.fxMode as SyncPlannedPaymentPayload['fxMode'],
+    destinationAmount: record.destinationAmount as SyncPlannedPaymentPayload['destinationAmount'],
+    fromAccountId: record.fromAccountId as SyncPlannedPaymentPayload['fromAccountId'],
+    toAccountId: record.toAccountId as SyncPlannedPaymentPayload['toAccountId'],
+    intervalN: record.intervalN as SyncPlannedPaymentPayload['intervalN'],
+    intervalType: record.intervalType as SyncPlannedPaymentPayload['intervalType'],
+    startDate: record.startDate as SyncPlannedPaymentPayload['startDate'],
+    endDate: record.endDate as SyncPlannedPaymentPayload['endDate'],
+    nextOccurrence: record.nextOccurrence as SyncPlannedPaymentPayload['nextOccurrence'],
+    status: record.status as SyncPlannedPaymentPayload['status'],
+    isAutoPost: record.isAutoPost as SyncPlannedPaymentPayload['isAutoPost'],
+    recurrenceDay: record.recurrenceDay as SyncPlannedPaymentPayload['recurrenceDay'],
+    recurrenceMonth: record.recurrenceMonth as SyncPlannedPaymentPayload['recurrenceMonth'],
+    createdAt: record.createdAt as SyncPlannedPaymentPayload['createdAt'],
+    updatedAt: record.updatedAt as SyncPlannedPaymentPayload['updatedAt'],
+    deletedAt: record.deletedAt as SyncPlannedPaymentPayload['deletedAt'],
+  };
 }
 
 export function validateSyncPlannedPaymentCursorPayload(
@@ -783,7 +910,13 @@ export function validateSyncPlannedPaymentCursorPayload(
   reqNonNegativeInt(record.nextOccurrence, `${label}.nextOccurrence`);
   reqEnum(record.status, PLANNED_PAYMENT_STATUSES, `${label}.status`);
   reqNonNegativeInt(record.updatedAt, `${label}.updatedAt`);
-  return record as unknown as SyncPlannedPaymentCursorPayload;
+  return {
+    id: record.id as SyncPlannedPaymentCursorPayload['id'],
+    workplaceId: record.workplaceId as SyncPlannedPaymentCursorPayload['workplaceId'],
+    nextOccurrence: record.nextOccurrence as SyncPlannedPaymentCursorPayload['nextOccurrence'],
+    status: record.status as SyncPlannedPaymentCursorPayload['status'],
+    updatedAt: record.updatedAt as SyncPlannedPaymentCursorPayload['updatedAt'],
+  };
 }
 
 export function validateSyncJournalPayload(value: unknown, label = 'journal'): SyncJournalPayload {
@@ -821,7 +954,24 @@ export function validateSyncJournalPayload(value: unknown, label = 'journal'): S
   reqNonNegativeInt(record.createdAt, `${label}.createdAt`);
   reqNonNegativeInt(record.updatedAt, `${label}.updatedAt`);
   optNullNonNegativeInt(record.deletedAt, `${label}.deletedAt`);
-  return record as unknown as SyncJournalPayload;
+  return {
+    id: record.id as SyncJournalPayload['id'],
+    workplaceId: record.workplaceId as SyncJournalPayload['workplaceId'],
+    journalDate: record.journalDate as SyncJournalPayload['journalDate'],
+    description: record.description as SyncJournalPayload['description'],
+    notes: record.notes as SyncJournalPayload['notes'],
+    currencyCode: record.currencyCode as SyncJournalPayload['currencyCode'],
+    status: record.status as SyncJournalPayload['status'],
+    originalJournalId: record.originalJournalId as SyncJournalPayload['originalJournalId'],
+    reversingJournalId: record.reversingJournalId as SyncJournalPayload['reversingJournalId'],
+    plannedPaymentId: record.plannedPaymentId as SyncJournalPayload['plannedPaymentId'],
+    totalAmount: record.totalAmount as SyncJournalPayload['totalAmount'],
+    transactionCount: record.transactionCount as SyncJournalPayload['transactionCount'],
+    displayType: record.displayType as SyncJournalPayload['displayType'],
+    createdAt: record.createdAt as SyncJournalPayload['createdAt'],
+    updatedAt: record.updatedAt as SyncJournalPayload['updatedAt'],
+    deletedAt: record.deletedAt as SyncJournalPayload['deletedAt'],
+  };
 }
 
 export function validateSyncTransactionPayload(
@@ -856,7 +1006,21 @@ export function validateSyncTransactionPayload(
   reqNonNegativeInt(record.createdAt, `${label}.createdAt`);
   reqNonNegativeInt(record.updatedAt, `${label}.updatedAt`);
   optNullNonNegativeInt(record.deletedAt, `${label}.deletedAt`);
-  return record as unknown as SyncTransactionPayload;
+  return {
+    id: record.id as SyncTransactionPayload['id'],
+    workplaceId: record.workplaceId as SyncTransactionPayload['workplaceId'],
+    journalId: record.journalId as SyncTransactionPayload['journalId'],
+    accountId: record.accountId as SyncTransactionPayload['accountId'],
+    amount: record.amount as SyncTransactionPayload['amount'],
+    transactionType: record.transactionType as SyncTransactionPayload['transactionType'],
+    currencyCode: record.currencyCode as SyncTransactionPayload['currencyCode'],
+    transactionDate: record.transactionDate as SyncTransactionPayload['transactionDate'],
+    notes: record.notes as SyncTransactionPayload['notes'],
+    exchangeRate: record.exchangeRate as SyncTransactionPayload['exchangeRate'],
+    createdAt: record.createdAt as SyncTransactionPayload['createdAt'],
+    updatedAt: record.updatedAt as SyncTransactionPayload['updatedAt'],
+    deletedAt: record.deletedAt as SyncTransactionPayload['deletedAt'],
+  };
 }
 
 export function validateSyncJournalMetadataPayload(
@@ -890,7 +1054,21 @@ export function validateSyncJournalMetadataPayload(
   optNullBoolean(record.hasHistoricalSmsEvidence, `${label}.hasHistoricalSmsEvidence`);
   reqNonNegativeInt(record.createdAt, `${label}.createdAt`);
   reqNonNegativeInt(record.updatedAt, `${label}.updatedAt`);
-  return record as unknown as SyncJournalMetadataPayload;
+  return {
+    id: record.id as SyncJournalMetadataPayload['id'],
+    workplaceId: record.workplaceId as SyncJournalMetadataPayload['workplaceId'],
+    journalId: record.journalId as SyncJournalMetadataPayload['journalId'],
+    importSource: record.importSource as SyncJournalMetadataPayload['importSource'],
+    originalSmsId: record.originalSmsId as SyncJournalMetadataPayload['originalSmsId'],
+    metadataJson: record.metadataJson as SyncJournalMetadataPayload['metadataJson'],
+    referenceNumber: record.referenceNumber as SyncJournalMetadataPayload['referenceNumber'],
+    captureReviewState:
+      record.captureReviewState as SyncJournalMetadataPayload['captureReviewState'],
+    hasHistoricalSmsEvidence:
+      record.hasHistoricalSmsEvidence as SyncJournalMetadataPayload['hasHistoricalSmsEvidence'],
+    createdAt: record.createdAt as SyncJournalMetadataPayload['createdAt'],
+    updatedAt: record.updatedAt as SyncJournalMetadataPayload['updatedAt'],
+  };
 }
 
 export function validateSyncPersonPayload(value: unknown, label = 'person'): SyncPersonPayload {
@@ -926,7 +1104,23 @@ export function validateSyncPersonPayload(value: unknown, label = 'person'): Syn
   reqNonNegativeInt(record.createdAt, `${label}.createdAt`);
   reqNonNegativeInt(record.updatedAt, `${label}.updatedAt`);
   optNullNonNegativeInt(record.deletedAt, `${label}.deletedAt`);
-  return record as unknown as SyncPersonPayload;
+  return {
+    id: record.id as SyncPersonPayload['id'],
+    workplaceId: record.workplaceId as SyncPersonPayload['workplaceId'],
+    name: record.name as SyncPersonPayload['name'],
+    notes: record.notes as SyncPersonPayload['notes'],
+    icon: record.icon as SyncPersonPayload['icon'],
+    color: record.color as SyncPersonPayload['color'],
+    defaultCurrencyCode: record.defaultCurrencyCode as SyncPersonPayload['defaultCurrencyCode'],
+    paymentHandle: record.paymentHandle as SyncPersonPayload['paymentHandle'],
+    phone: record.phone as SyncPersonPayload['phone'],
+    email: record.email as SyncPersonPayload['email'],
+    isPinned: record.isPinned as SyncPersonPayload['isPinned'],
+    archivedAt: record.archivedAt as SyncPersonPayload['archivedAt'],
+    createdAt: record.createdAt as SyncPersonPayload['createdAt'],
+    updatedAt: record.updatedAt as SyncPersonPayload['updatedAt'],
+    deletedAt: record.deletedAt as SyncPersonPayload['deletedAt'],
+  };
 }
 
 export function validateSyncPersonAccountPayload(
@@ -949,7 +1143,15 @@ export function validateSyncPersonAccountPayload(
   reqNonNegativeInt(record.createdAt, `${label}.createdAt`);
   reqNonNegativeInt(record.updatedAt, `${label}.updatedAt`);
   optNullNonNegativeInt(record.deletedAt, `${label}.deletedAt`);
-  return record as unknown as SyncPersonAccountPayload;
+  return {
+    id: record.id as SyncPersonAccountPayload['id'],
+    workplaceId: record.workplaceId as SyncPersonAccountPayload['workplaceId'],
+    personId: record.personId as SyncPersonAccountPayload['personId'],
+    accountId: record.accountId as SyncPersonAccountPayload['accountId'],
+    createdAt: record.createdAt as SyncPersonAccountPayload['createdAt'],
+    updatedAt: record.updatedAt as SyncPersonAccountPayload['updatedAt'],
+    deletedAt: record.deletedAt as SyncPersonAccountPayload['deletedAt'],
+  };
 }
 
 export function validateSyncOpenItemPayload(
@@ -982,7 +1184,20 @@ export function validateSyncOpenItemPayload(
   reqNonNegativeInt(record.createdAt, `${label}.createdAt`);
   reqNonNegativeInt(record.updatedAt, `${label}.updatedAt`);
   optNullNonNegativeInt(record.deletedAt, `${label}.deletedAt`);
-  return record as unknown as SyncOpenItemPayload;
+  return {
+    id: record.id as SyncOpenItemPayload['id'],
+    workplaceId: record.workplaceId as SyncOpenItemPayload['workplaceId'],
+    personId: record.personId as SyncOpenItemPayload['personId'],
+    originatingJournalId:
+      record.originatingJournalId as SyncOpenItemPayload['originatingJournalId'],
+    accountId: record.accountId as SyncOpenItemPayload['accountId'],
+    direction: record.direction as SyncOpenItemPayload['direction'],
+    originalAmount: record.originalAmount as SyncOpenItemPayload['originalAmount'],
+    currencyCode: record.currencyCode as SyncOpenItemPayload['currencyCode'],
+    createdAt: record.createdAt as SyncOpenItemPayload['createdAt'],
+    updatedAt: record.updatedAt as SyncOpenItemPayload['updatedAt'],
+    deletedAt: record.deletedAt as SyncOpenItemPayload['deletedAt'],
+  };
 }
 
 export function validateSyncSettlementAllocationPayload(
@@ -1021,7 +1236,21 @@ export function validateSyncSettlementAllocationPayload(
   reqNonNegativeInt(record.createdAt, `${label}.createdAt`);
   reqNonNegativeInt(record.updatedAt, `${label}.updatedAt`);
   optNullNonNegativeInt(record.deletedAt, `${label}.deletedAt`);
-  return record as unknown as SyncSettlementAllocationPayload;
+  return {
+    id: record.id as SyncSettlementAllocationPayload['id'],
+    workplaceId: record.workplaceId as SyncSettlementAllocationPayload['workplaceId'],
+    personId: record.personId as SyncSettlementAllocationPayload['personId'],
+    openItemId: record.openItemId as SyncSettlementAllocationPayload['openItemId'],
+    settlementJournalId:
+      record.settlementJournalId as SyncSettlementAllocationPayload['settlementJournalId'],
+    accountId: record.accountId as SyncSettlementAllocationPayload['accountId'],
+    allocationKind: record.allocationKind as SyncSettlementAllocationPayload['allocationKind'],
+    amount: record.amount as SyncSettlementAllocationPayload['amount'],
+    isActive: record.isActive as SyncSettlementAllocationPayload['isActive'],
+    createdAt: record.createdAt as SyncSettlementAllocationPayload['createdAt'],
+    updatedAt: record.updatedAt as SyncSettlementAllocationPayload['updatedAt'],
+    deletedAt: record.deletedAt as SyncSettlementAllocationPayload['deletedAt'],
+  };
 }
 
 export function validateSyncInboxRecordPayload(
@@ -1082,7 +1311,35 @@ export function validateSyncInboxRecordPayload(
   optNullNonNegativeInt(record.processedAt, `${label}.processedAt`);
   reqNonNegativeInt(record.createdAt, `${label}.createdAt`);
   reqNonNegativeInt(record.updatedAt, `${label}.updatedAt`);
-  return record as unknown as SyncInboxRecordPayload;
+  return {
+    id: record.id as SyncInboxRecordPayload['id'],
+    workplaceId: record.workplaceId as SyncInboxRecordPayload['workplaceId'],
+    channel: record.channel as SyncInboxRecordPayload['channel'],
+    deviceSourceId: record.deviceSourceId as SyncInboxRecordPayload['deviceSourceId'],
+    inputDate: record.inputDate as SyncInboxRecordPayload['inputDate'],
+    inputFingerprint: record.inputFingerprint as SyncInboxRecordPayload['inputFingerprint'],
+    parseStatus: record.parseStatus as SyncInboxRecordPayload['parseStatus'],
+    parsedAmount: record.parsedAmount as SyncInboxRecordPayload['parsedAmount'],
+    parsedCurrencyCode: record.parsedCurrencyCode as SyncInboxRecordPayload['parsedCurrencyCode'],
+    parsedMerchant: record.parsedMerchant as SyncInboxRecordPayload['parsedMerchant'],
+    parsedAccountSource:
+      record.parsedAccountSource as SyncInboxRecordPayload['parsedAccountSource'],
+    referenceNumber: record.referenceNumber as SyncInboxRecordPayload['referenceNumber'],
+    direction: record.direction as SyncInboxRecordPayload['direction'],
+    processingStatus: record.processingStatus as SyncInboxRecordPayload['processingStatus'],
+    linkedJournalId: record.linkedJournalId as SyncInboxRecordPayload['linkedJournalId'],
+    duplicateJournalId: record.duplicateJournalId as SyncInboxRecordPayload['duplicateJournalId'],
+    duplicateConfidence:
+      record.duplicateConfidence as SyncInboxRecordPayload['duplicateConfidence'],
+    parseConfidence: record.parseConfidence as SyncInboxRecordPayload['parseConfidence'],
+    parseReason: record.parseReason as SyncInboxRecordPayload['parseReason'],
+    metadataJson: record.metadataJson as SyncInboxRecordPayload['metadataJson'],
+    firstSeenAt: record.firstSeenAt as SyncInboxRecordPayload['firstSeenAt'],
+    lastScannedAt: record.lastScannedAt as SyncInboxRecordPayload['lastScannedAt'],
+    processedAt: record.processedAt as SyncInboxRecordPayload['processedAt'],
+    createdAt: record.createdAt as SyncInboxRecordPayload['createdAt'],
+    updatedAt: record.updatedAt as SyncInboxRecordPayload['updatedAt'],
+  };
 }
 
 export function validateSyncAuditEventPayload(
@@ -1116,7 +1373,19 @@ export function validateSyncAuditEventPayload(
   optNullString(record.source, `${label}.source`);
   optNullString(record.eventType, `${label}.eventType`);
   optNullString(record.correlationId, `${label}.correlationId`);
-  return record as unknown as SyncAuditEventPayload;
+  return {
+    id: record.id as SyncAuditEventPayload['id'],
+    workplaceId: record.workplaceId as SyncAuditEventPayload['workplaceId'],
+    entityType: record.entityType as SyncAuditEventPayload['entityType'],
+    entityId: record.entityId as SyncAuditEventPayload['entityId'],
+    action: record.action as SyncAuditEventPayload['action'],
+    changes: record.changes as SyncAuditEventPayload['changes'],
+    timestamp: record.timestamp as SyncAuditEventPayload['timestamp'],
+    createdAt: record.createdAt as SyncAuditEventPayload['createdAt'],
+    source: record.source as SyncAuditEventPayload['source'],
+    eventType: record.eventType as SyncAuditEventPayload['eventType'],
+    correlationId: record.correlationId as SyncAuditEventPayload['correlationId'],
+  };
 }
 
 export function validateSyncWorkplaceSnapshot(
@@ -1149,7 +1418,28 @@ export function validateSyncWorkplaceSnapshot(
     validateSyncInboxRecordPayload,
   );
   asArray(record.auditLogs, `${label}.auditLogs`, validateSyncAuditEventPayload);
-  return record as unknown as SyncWorkplaceSnapshotPayload;
+  return {
+    workplace: record.workplace as SyncWorkplaceSnapshotPayload['workplace'],
+    workplaceSettings:
+      record.workplaceSettings as SyncWorkplaceSnapshotPayload['workplaceSettings'],
+    accounts: record.accounts as SyncWorkplaceSnapshotPayload['accounts'],
+    accountMetadata: record.accountMetadata as SyncWorkplaceSnapshotPayload['accountMetadata'],
+    accountMatchers: record.accountMatchers as SyncWorkplaceSnapshotPayload['accountMatchers'],
+    budgets: record.budgets as SyncWorkplaceSnapshotPayload['budgets'],
+    budgetScopes: record.budgetScopes as SyncWorkplaceSnapshotPayload['budgetScopes'],
+    plannedPayments: record.plannedPayments as SyncWorkplaceSnapshotPayload['plannedPayments'],
+    journals: record.journals as SyncWorkplaceSnapshotPayload['journals'],
+    transactions: record.transactions as SyncWorkplaceSnapshotPayload['transactions'],
+    journalMetadata: record.journalMetadata as SyncWorkplaceSnapshotPayload['journalMetadata'],
+    people: record.people as SyncWorkplaceSnapshotPayload['people'],
+    personAccounts: record.personAccounts as SyncWorkplaceSnapshotPayload['personAccounts'],
+    openItems: record.openItems as SyncWorkplaceSnapshotPayload['openItems'],
+    settlementAllocations:
+      record.settlementAllocations as SyncWorkplaceSnapshotPayload['settlementAllocations'],
+    transactionInboxRecords:
+      record.transactionInboxRecords as SyncWorkplaceSnapshotPayload['transactionInboxRecords'],
+    auditLogs: record.auditLogs as SyncWorkplaceSnapshotPayload['auditLogs'],
+  };
 }
 
 function validateTombstoneOrFail(
@@ -1186,12 +1476,17 @@ export function validateSyncActionPayload(
     case 'workplace.update': {
       const record = asRecord(payload, label, ['workplace']);
       validateSyncWorkplacePayload(record.workplace, `${label}.workplace`);
-      return record as unknown as SyncWorkplaceUpdatePayload;
+      return {
+        workplace: record.workplace as SyncWorkplaceUpdatePayload['workplace'],
+      };
     }
     case 'workplace_settings.update': {
       const record = asRecord(payload, label, ['workplaceSettings']);
       validateSyncWorkplaceSettingsPayload(record.workplaceSettings, `${label}.workplaceSettings`);
-      return record as unknown as SyncWorkplaceSettingsUpdatePayload;
+      return {
+        workplaceSettings:
+          record.workplaceSettings as SyncWorkplaceSettingsUpdatePayload['workplaceSettings'],
+      };
     }
     case 'account.upsert': {
       const record = asRecord(payload, label, [
@@ -1221,19 +1516,43 @@ export function validateSyncActionPayload(
           validateSyncTransactionPayload,
         );
       }
-      return record as unknown as SyncAccountUpsertPayload;
+      return {
+        account: record.account as SyncAccountUpsertPayload['account'],
+        metadata: record.metadata as SyncAccountUpsertPayload['metadata'],
+        ...('openingBalancesAccount' in record
+          ? {
+              openingBalancesAccount:
+                record.openingBalancesAccount as SyncAccountUpsertPayload['openingBalancesAccount'],
+            }
+          : {}),
+        ...('openingJournal' in record
+          ? { openingJournal: record.openingJournal as SyncAccountUpsertPayload['openingJournal'] }
+          : {}),
+        ...('openingTransactions' in record
+          ? {
+              openingTransactions:
+                record.openingTransactions as SyncAccountUpsertPayload['openingTransactions'],
+            }
+          : {}),
+      };
     }
     case 'account.tree_update': {
       const record = asRecord(payload, label, ['accounts']);
       const accounts = asArray(record.accounts, `${label}.accounts`, validateSyncAccountPayload);
       if (accounts.length === 0) fail(`${label}.accounts must not be empty`);
-      return record as unknown as SyncAccountTreeUpdatePayload;
+      return {
+        accounts: record.accounts as SyncAccountTreeUpdatePayload['accounts'],
+      };
     }
     case 'account.delete':
     case 'account.recover': {
       const record = asRecord(payload, label, ['account']);
       validateSyncAccountPayload(record.account, `${label}.account`);
-      return record as unknown as SyncAccountDeletePayload | SyncAccountRecoverPayload;
+      return {
+        account: record.account as (
+          SyncAccountDeletePayload | SyncAccountRecoverPayload
+        )['account'],
+      };
     }
     case 'account.merge': {
       const record = asRecord(payload, label, [
@@ -1270,33 +1589,68 @@ export function validateSyncActionPayload(
         `${label}.retargetedJournalMetadata`,
         validateSyncJournalMetadataPayload,
       );
-      asArray(record.plannedPayments, `${label}.plannedPayments`, validateSyncPlannedPaymentPayload);
+      asArray(
+        record.plannedPayments,
+        `${label}.plannedPayments`,
+        validateSyncPlannedPaymentPayload,
+      );
       asArray(record.budgets, `${label}.budgets`, validateSyncBudgetPayload);
       asArray(record.budgetScopes, `${label}.budgetScopes`, validateSyncBudgetScopePayload);
       asArray(record.removedBudgetScopeIds, `${label}.removedBudgetScopeIds`, reqString);
-      asArray(record.accountMatchers, `${label}.accountMatchers`, validateSyncAccountMatcherPayload);
+      asArray(
+        record.accountMatchers,
+        `${label}.accountMatchers`,
+        validateSyncAccountMatcherPayload,
+      );
       asArray(
         record.deletedAccountMatcherTombstones,
         `${label}.deletedAccountMatcherTombstones`,
         (item, itemLabel) => validateTombstoneOrFail('account_matcher.delete', item, itemLabel),
       );
-      return record as unknown as SyncAccountMergePayload;
+      return {
+        targetAccountId: record.targetAccountId as SyncAccountMergePayload['targetAccountId'],
+        sourceAccounts: record.sourceAccounts as SyncAccountMergePayload['sourceAccounts'],
+        movedChildren: record.movedChildren as SyncAccountMergePayload['movedChildren'],
+        retargetedAccountMetadata:
+          record.retargetedAccountMetadata as SyncAccountMergePayload['retargetedAccountMetadata'],
+        removedSourceMetadataIds:
+          record.removedSourceMetadataIds as SyncAccountMergePayload['removedSourceMetadataIds'],
+        retargetedTransactions:
+          record.retargetedTransactions as SyncAccountMergePayload['retargetedTransactions'],
+        retargetedJournalMetadata:
+          record.retargetedJournalMetadata as SyncAccountMergePayload['retargetedJournalMetadata'],
+        plannedPayments: record.plannedPayments as SyncAccountMergePayload['plannedPayments'],
+        budgets: record.budgets as SyncAccountMergePayload['budgets'],
+        budgetScopes: record.budgetScopes as SyncAccountMergePayload['budgetScopes'],
+        removedBudgetScopeIds:
+          record.removedBudgetScopeIds as SyncAccountMergePayload['removedBudgetScopeIds'],
+        accountMatchers: record.accountMatchers as SyncAccountMergePayload['accountMatchers'],
+        deletedAccountMatcherTombstones:
+          record.deletedAccountMatcherTombstones as SyncAccountMergePayload['deletedAccountMatcherTombstones'],
+      };
     }
     case 'account_matcher.upsert': {
       const record = asRecord(payload, label, ['accountMatcher']);
       validateSyncAccountMatcherPayload(record.accountMatcher, `${label}.accountMatcher`);
-      return record as unknown as SyncAccountMatcherUpsertPayload;
+      return {
+        accountMatcher: record.accountMatcher as SyncAccountMatcherUpsertPayload['accountMatcher'],
+      };
     }
     case 'account_matcher.delete': {
       const record = asRecord(payload, label, ['tombstone']);
       validateTombstoneOrFail('account_matcher.delete', record.tombstone, `${label}.tombstone`);
-      return record as unknown as SyncAccountMatcherDeletePayload;
+      return {
+        tombstone: record.tombstone as SyncAccountMatcherDeletePayload['tombstone'],
+      };
     }
     case 'budget.upsert': {
       const record = asRecord(payload, label, ['budget', 'budgetScopes']);
       validateSyncBudgetPayload(record.budget, `${label}.budget`);
       asArray(record.budgetScopes, `${label}.budgetScopes`, validateSyncBudgetScopePayload);
-      return record as unknown as SyncBudgetUpsertPayload;
+      return {
+        budget: record.budget as SyncBudgetUpsertPayload['budget'],
+        budgetScopes: record.budgetScopes as SyncBudgetUpsertPayload['budgetScopes'],
+      };
     }
     case 'budget.delete': {
       const record = asRecord(payload, label, ['tombstone', 'budget', 'budgetScopes']);
@@ -1307,7 +1661,11 @@ export function validateSyncActionPayload(
       if (record.budgetScopes !== undefined) {
         asArray(record.budgetScopes, `${label}.budgetScopes`, validateSyncBudgetScopePayload);
       }
-      return record as unknown as SyncBudgetDeletePayload;
+      return {
+        tombstone: record.tombstone as SyncBudgetDeletePayload['tombstone'],
+        budget: record.budget as SyncBudgetDeletePayload['budget'],
+        budgetScopes: record.budgetScopes as SyncBudgetDeletePayload['budgetScopes'],
+      };
     }
     case 'planned_payment.upsert':
     case 'planned_payment.delete': {
@@ -1323,9 +1681,17 @@ export function validateSyncActionPayload(
         `${label}.deletedTransactions`,
         validateSyncTransactionPayload,
       );
-      return record as unknown as
-        | SyncPlannedPaymentUpsertPayload
-        | SyncPlannedPaymentDeletePayload;
+      return {
+        plannedPayment: record.plannedPayment as (
+          SyncPlannedPaymentUpsertPayload | SyncPlannedPaymentDeletePayload
+        )['plannedPayment'],
+        deletedJournals: record.deletedJournals as (
+          SyncPlannedPaymentUpsertPayload | SyncPlannedPaymentDeletePayload
+        )['deletedJournals'],
+        deletedTransactions: record.deletedTransactions as (
+          SyncPlannedPaymentUpsertPayload | SyncPlannedPaymentDeletePayload
+        )['deletedTransactions'],
+      };
     }
     case 'planned_payment.occurrence_settle': {
       const record = asRecord(payload, label, [
@@ -1370,7 +1736,32 @@ export function validateSyncActionPayload(
       if (record.plannedPayment !== null) {
         validateSyncPlannedPaymentCursorPayload(record.plannedPayment, `${label}.plannedPayment`);
       }
-      return record as unknown as SyncPlannedPaymentOccurrenceSettlePayload;
+      return {
+        plannedPaymentId:
+          record.plannedPaymentId as SyncPlannedPaymentOccurrenceSettlePayload['plannedPaymentId'],
+        occurrenceDay:
+          record.occurrenceDay as SyncPlannedPaymentOccurrenceSettlePayload['occurrenceDay'],
+        journal: record.journal as SyncPlannedPaymentOccurrenceSettlePayload['journal'],
+        retiredPlannedJournal:
+          record.retiredPlannedJournal as SyncPlannedPaymentOccurrenceSettlePayload['retiredPlannedJournal'],
+        ...('additionalSkippedJournals' in record
+          ? {
+              additionalSkippedJournals:
+                record.additionalSkippedJournals as SyncPlannedPaymentOccurrenceSettlePayload['additionalSkippedJournals'],
+            }
+          : {}),
+        transactions:
+          record.transactions as SyncPlannedPaymentOccurrenceSettlePayload['transactions'],
+        journalMetadata:
+          record.journalMetadata as SyncPlannedPaymentOccurrenceSettlePayload['journalMetadata'],
+        openItems: record.openItems as SyncPlannedPaymentOccurrenceSettlePayload['openItems'],
+        settlementAllocations:
+          record.settlementAllocations as SyncPlannedPaymentOccurrenceSettlePayload['settlementAllocations'],
+        inboxRecords:
+          record.inboxRecords as SyncPlannedPaymentOccurrenceSettlePayload['inboxRecords'],
+        plannedPayment:
+          record.plannedPayment as SyncPlannedPaymentOccurrenceSettlePayload['plannedPayment'],
+      };
     }
     case 'journal.upsert': {
       const record = asRecord(payload, label, [
@@ -1393,7 +1784,15 @@ export function validateSyncActionPayload(
         validateSyncSettlementAllocationPayload,
       );
       asArray(record.inboxRecords, `${label}.inboxRecords`, validateSyncInboxRecordPayload);
-      return record as unknown as SyncJournalUpsertPayload;
+      return {
+        journal: record.journal as SyncJournalUpsertPayload['journal'],
+        transactions: record.transactions as SyncJournalUpsertPayload['transactions'],
+        journalMetadata: record.journalMetadata as SyncJournalUpsertPayload['journalMetadata'],
+        openItems: record.openItems as SyncJournalUpsertPayload['openItems'],
+        settlementAllocations:
+          record.settlementAllocations as SyncJournalUpsertPayload['settlementAllocations'],
+        inboxRecords: record.inboxRecords as SyncJournalUpsertPayload['inboxRecords'],
+      };
     }
     case 'journal.reverse': {
       const record = asRecord(payload, label, [
@@ -1416,7 +1815,15 @@ export function validateSyncActionPayload(
         `${label}.settlementAllocations`,
         validateSyncSettlementAllocationPayload,
       );
-      return record as unknown as SyncJournalReversePayload;
+      return {
+        originalJournal: record.originalJournal as SyncJournalReversePayload['originalJournal'],
+        reversingJournal: record.reversingJournal as SyncJournalReversePayload['reversingJournal'],
+        transactions: record.transactions as SyncJournalReversePayload['transactions'],
+        journalMetadata: record.journalMetadata as SyncJournalReversePayload['journalMetadata'],
+        openItems: record.openItems as SyncJournalReversePayload['openItems'],
+        settlementAllocations:
+          record.settlementAllocations as SyncJournalReversePayload['settlementAllocations'],
+      };
     }
     case 'journal.merge': {
       const record = asRecord(payload, label, [
@@ -1447,7 +1854,18 @@ export function validateSyncActionPayload(
         `${label}.settlementAllocations`,
         validateSyncSettlementAllocationPayload,
       );
-      return record as unknown as SyncJournalMergePayload;
+      return {
+        journal: record.journal as SyncJournalMergePayload['journal'],
+        transactions: record.transactions as SyncJournalMergePayload['transactions'],
+        journalMetadata: record.journalMetadata as SyncJournalMergePayload['journalMetadata'],
+        sourceJournals: record.sourceJournals as SyncJournalMergePayload['sourceJournals'],
+        retargetedMetadata:
+          record.retargetedMetadata as SyncJournalMergePayload['retargetedMetadata'],
+        inboxRecords: record.inboxRecords as SyncJournalMergePayload['inboxRecords'],
+        openItems: record.openItems as SyncJournalMergePayload['openItems'],
+        settlementAllocations:
+          record.settlementAllocations as SyncJournalMergePayload['settlementAllocations'],
+      };
     }
     case 'journal.plan_attach': {
       const record = asRecord(payload, label, [
@@ -1470,7 +1888,16 @@ export function validateSyncActionPayload(
         `${label}.settlementAllocations`,
         validateSyncSettlementAllocationPayload,
       );
-      return record as unknown as SyncJournalPlanAttachPayload;
+      return {
+        captureJournal: record.captureJournal as SyncJournalPlanAttachPayload['captureJournal'],
+        transactions: record.transactions as SyncJournalPlanAttachPayload['transactions'],
+        journalMetadata: record.journalMetadata as SyncJournalPlanAttachPayload['journalMetadata'],
+        retiredPlannedJournal:
+          record.retiredPlannedJournal as SyncJournalPlanAttachPayload['retiredPlannedJournal'],
+        openItems: record.openItems as SyncJournalPlanAttachPayload['openItems'],
+        settlementAllocations:
+          record.settlementAllocations as SyncJournalPlanAttachPayload['settlementAllocations'],
+      };
     }
     case 'journal.undo_plan_attach': {
       const record = asRecord(payload, label, [
@@ -1493,7 +1920,17 @@ export function validateSyncActionPayload(
         `${label}.settlementAllocations`,
         validateSyncSettlementAllocationPayload,
       );
-      return record as unknown as SyncJournalUndoPlanAttachPayload;
+      return {
+        captureJournal: record.captureJournal as SyncJournalUndoPlanAttachPayload['captureJournal'],
+        transactions: record.transactions as SyncJournalUndoPlanAttachPayload['transactions'],
+        journalMetadata:
+          record.journalMetadata as SyncJournalUndoPlanAttachPayload['journalMetadata'],
+        restoredPlannedJournal:
+          record.restoredPlannedJournal as SyncJournalUndoPlanAttachPayload['restoredPlannedJournal'],
+        openItems: record.openItems as SyncJournalUndoPlanAttachPayload['openItems'],
+        settlementAllocations:
+          record.settlementAllocations as SyncJournalUndoPlanAttachPayload['settlementAllocations'],
+      };
     }
     case 'journal.delete':
     case 'journal.recover': {
@@ -1512,18 +1949,35 @@ export function validateSyncActionPayload(
         `${label}.settlementAllocations`,
         validateSyncSettlementAllocationPayload,
       );
-      return record as unknown as SyncJournalDeletePayload | SyncJournalRecoverPayload;
+      return {
+        journals: record.journals as (
+          SyncJournalDeletePayload | SyncJournalRecoverPayload
+        )['journals'],
+        transactions: record.transactions as (
+          SyncJournalDeletePayload | SyncJournalRecoverPayload
+        )['transactions'],
+        openItems: record.openItems as (
+          SyncJournalDeletePayload | SyncJournalRecoverPayload
+        )['openItems'],
+        settlementAllocations: record.settlementAllocations as (
+          SyncJournalDeletePayload | SyncJournalRecoverPayload
+        )['settlementAllocations'],
+      };
     }
     case 'journal.status_update': {
       const record = asRecord(payload, label, ['journals']);
       const journals = asArray(record.journals, `${label}.journals`, validateSyncJournalPayload);
       if (journals.length === 0) fail(`${label}.journals must not be empty`);
-      return record as unknown as SyncJournalStatusUpdatePayload;
+      return {
+        journals: record.journals as SyncJournalStatusUpdatePayload['journals'],
+      };
     }
     case 'person.upsert': {
       const record = asRecord(payload, label, ['person']);
       validateSyncPersonPayload(record.person, `${label}.person`);
-      return record as unknown as SyncPersonUpsertPayload;
+      return {
+        person: record.person as SyncPersonUpsertPayload['person'],
+      };
     }
     case 'person.create_linked': {
       const record = asRecord(payload, label, ['person', 'personAccount', 'account']);
@@ -1532,13 +1986,23 @@ export function validateSyncActionPayload(
       if (record.account !== undefined) {
         validateSyncAccountPayload(record.account, `${label}.account`);
       }
-      return record as unknown as SyncPersonCreateLinkedPayload;
+      return {
+        person: record.person as SyncPersonCreateLinkedPayload['person'],
+        personAccount: record.personAccount as SyncPersonCreateLinkedPayload['personAccount'],
+        ...('account' in record
+          ? { account: record.account as SyncPersonCreateLinkedPayload['account'] }
+          : {}),
+      };
     }
     case 'person_account.link':
     case 'person_account.unlink': {
       const record = asRecord(payload, label, ['personAccount']);
       validateSyncPersonAccountPayload(record.personAccount, `${label}.personAccount`);
-      return record as unknown as SyncPersonAccountLinkPayload | SyncPersonAccountUnlinkPayload;
+      return {
+        personAccount: record.personAccount as (
+          SyncPersonAccountLinkPayload | SyncPersonAccountUnlinkPayload
+        )['personAccount'],
+      };
     }
     case 'inbox_record.upsert': {
       const record = asRecord(payload, label, ['inboxRecord', 'journalMetadata']);
@@ -1546,22 +2010,31 @@ export function validateSyncActionPayload(
       if (record.journalMetadata !== undefined && record.journalMetadata !== null) {
         validateSyncJournalMetadataPayload(record.journalMetadata, `${label}.journalMetadata`);
       }
-      return record as unknown as SyncInboxRecordUpsertPayload;
+      return {
+        inboxRecord: record.inboxRecord as SyncInboxRecordUpsertPayload['inboxRecord'],
+        ...('journalMetadata' in record
+          ? {
+              journalMetadata:
+                record.journalMetadata as SyncInboxRecordUpsertPayload['journalMetadata'],
+            }
+          : {}),
+      };
     }
     case 'audit.append': {
       const record = asRecord(payload, label, ['auditEvents']);
       if (record.auditEvents !== undefined) {
         asArray(record.auditEvents, `${label}.auditEvents`, validateSyncAuditEventPayload);
       }
-      return record as unknown as SyncAuditAppendPayload;
+      return {
+        ...('auditEvents' in record
+          ? { auditEvents: record.auditEvents as SyncAuditAppendPayload['auditEvents'] }
+          : {}),
+      };
     }
   }
 }
 
-export function validateSyncActionEnvelope(
-  value: unknown,
-  label = 'action',
-): SyncActionEnvelope {
+export function validateSyncActionEnvelope(value: unknown, label = 'action'): SyncActionEnvelope {
   const record = asRecord(value, label, [
     'actionId',
     'kind',
@@ -1590,7 +2063,9 @@ export function validateSyncActionEnvelope(
     try {
       return parseSyncBaseRevisions(record.baseRevisions);
     } catch (error) {
-      fail(`${label}.baseRevisions: ${error instanceof Error ? error.message : 'Invalid revisions'}`);
+      fail(
+        `${label}.baseRevisions: ${error instanceof Error ? error.message : 'Invalid revisions'}`,
+      );
     }
   })();
   const dependencies = asArray(record.dependencies, `${label}.dependencies`, (item, itemLabel) => {
@@ -1644,7 +2119,16 @@ export function validateSyncPublishRequest(
   reqString(record.originDeviceId, `${label}.originDeviceId`);
   reqNonNegativeInt(record.clientPublishedAt, `${label}.clientPublishedAt`);
   validateSyncWorkplaceSnapshot(record.snapshot, `${label}.snapshot`);
-  return record as unknown as SyncPublishRequestPayload;
+  return {
+    contractVersion: record.contractVersion as SyncPublishRequestPayload['contractVersion'],
+    clientSchemaVersion:
+      record.clientSchemaVersion as SyncPublishRequestPayload['clientSchemaVersion'],
+    clientAppVersion: record.clientAppVersion as SyncPublishRequestPayload['clientAppVersion'],
+    idempotencyKey: record.idempotencyKey as SyncPublishRequestPayload['idempotencyKey'],
+    originDeviceId: record.originDeviceId as SyncPublishRequestPayload['originDeviceId'],
+    clientPublishedAt: record.clientPublishedAt as SyncPublishRequestPayload['clientPublishedAt'],
+    snapshot: record.snapshot as SyncPublishRequestPayload['snapshot'],
+  };
 }
 
 /**

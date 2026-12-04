@@ -1,9 +1,9 @@
 import { SYNC_CONFLICTS_STRINGS } from '@/src/constants/copy/domains/syncConflictsStrings';
 import {
   isConflictEligibleEntityType,
-  SYNC_CONFLICT_ENTITY_OPERATIONS,
+  SYNC_CONFLICT_ENTITY_CAPABILITIES,
   type SyncConflictEntityType,
-} from '@/src/services/sync/conflictEntityOperations';
+} from '@/src/services/sync/conflictEntityTypes';
 import type { SyncConflictReason } from '@/src/services/sync/contracts';
 import { splitSyncAggregateKey, type SyncActionKind } from '@/src/services/sync/outboxContracts';
 import type {
@@ -787,8 +787,6 @@ export function presentSyncConflict(conflict: SyncConflictRecord): PresentedSync
   }
 
   const reasonCopy = SYNC_CONFLICTS_STRINGS.reasonLabels[conflict.conflictReason];
-  const entityOp = SYNC_CONFLICT_ENTITY_OPERATIONS[entityType];
-
   return {
     conflictId: conflict.conflictId,
     entityType,
@@ -798,7 +796,8 @@ export function presentSyncConflict(conflict: SyncConflictRecord): PresentedSync
     reasonBadge: reasonCopy.badge,
     reasonDetail: reasonCopy.detail,
     isCloudDeleted,
-    supportsDeletionReinstatement: entityOp.supportsDeletionReinstatement,
+    supportsDeletionReinstatement:
+      SYNC_CONFLICT_ENTITY_CAPABILITIES[entityType].supportsDeletionReinstatement,
     acceptedRevision: conflict.acceptedRevision,
     proposedBaseRevision: conflict.proposedBaseRevision,
     acceptedAtLabel: formatDateMs(conflict.acceptedAt),

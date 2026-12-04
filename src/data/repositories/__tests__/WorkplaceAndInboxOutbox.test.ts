@@ -9,11 +9,7 @@ import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceS
 import { validateSyncActionPayload } from '@/src/services/sync/contractValidator';
 import { formatSyncAggregateKey } from '@/src/services/sync/outboxContracts';
 import { resetDatabase } from '@/src/testing/resetDatabase';
-import {
-  InboxParseStatus,
-  InboxProcessingStatus,
-  TransactionDirection,
-} from '@/src/types/enums';
+import { InboxParseStatus, InboxProcessingStatus, TransactionDirection } from '@/src/types/enums';
 import { asJournalId, asWorkplaceId } from '@/src/types/ids';
 
 const WP = asWorkplaceId('11111111-1111-4111-8111-111111111111');
@@ -74,6 +70,7 @@ describe('WorkplaceRepository and TransactionInboxRepository atomic outbox stagi
         {
           workplaceId: WP,
           channel: 'sms',
+          deviceInboxId: 'device-sms-100',
           deviceSourceId: 'sms-100',
           senderAddress: 'VK-HDFCBK',
           rawBody: 'INR 500 debited from A/c XX1234',

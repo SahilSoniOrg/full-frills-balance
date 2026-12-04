@@ -53,7 +53,7 @@ import {
   SYNC_CONFLICT_ENTITY_TYPES,
   SyncConflictAlreadyResolvedError,
   SyncConflictInvariantError,
-} from '../conflictEntityOperations';
+} from '@/src/services/sync/conflictEntityTypes';
 import {
   SYNC_CONTRACT_VERSION,
   type CloudUserId,
@@ -61,11 +61,7 @@ import {
   type DeviceEnrollmentId,
   type SyncPullChangeEntry,
 } from '../contracts';
-import {
-  formatSyncAggregateKey,
-  parseSyncActionId,
-  type SyncActionKind,
-} from '../outboxContracts';
+import { formatSyncAggregateKey, parseSyncActionId, type SyncActionKind } from '../outboxContracts';
 import { WorkplaceConflictResolutionService } from '../WorkplaceConflictResolutionService';
 import { WorkplaceIncrementalSyncService } from '../WorkplaceIncrementalSyncService';
 
@@ -340,7 +336,11 @@ class MockConflictSyncServer {
         if (jrn) {
           applyKey(
             `journal:${jrn.id}`,
-            { deleted: jrn.deletedAt != null, journal: jrn, transactions: action.payload.transactions ?? [] },
+            {
+              deleted: jrn.deletedAt != null,
+              journal: jrn,
+              transactions: action.payload.transactions ?? [],
+            },
             jrn.deletedAt != null,
           );
           entities.journals = [jrn];
@@ -394,7 +394,10 @@ class MockConflictSyncServer {
         const t = action.payload.tombstone as { entityId: string };
         applyKey(`budget:${t.entityId}`, { deleted: true, tombstone: t }, true);
         tombstones.push(t);
-      } else if (action.kind === 'planned_payment.upsert' || action.kind === 'planned_payment.delete') {
+      } else if (
+        action.kind === 'planned_payment.upsert' ||
+        action.kind === 'planned_payment.delete'
+      ) {
         const pp = action.payload.plannedPayment as { id: string; deletedAt?: number | null };
         applyKey(
           `planned_payment:${pp.id}`,
@@ -404,7 +407,11 @@ class MockConflictSyncServer {
         entities.plannedPayments = [pp];
       } else if (action.kind === 'person.upsert') {
         const p = action.payload.person as { id: string; deletedAt?: number | null };
-        applyKey(`person:${p.id}`, { deleted: p.deletedAt != null, person: p }, p.deletedAt != null);
+        applyKey(
+          `person:${p.id}`,
+          { deleted: p.deletedAt != null, person: p },
+          p.deletedAt != null,
+        );
         entities.people = [p];
       } else if (action.kind === 'person_account.link' || action.kind === 'person_account.unlink') {
         const pa = action.payload.personAccount as { id: string; deletedAt?: number | null };
@@ -713,10 +720,7 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
     expect(keepCloudRes.appliedAcceptedState).toBe(false);
     expect(keepCloudRes.removedActionIds).toEqual([staleActionId]);
 
-    const [jrn] = await database
-      .get<Journal>('journals')
-      .query(Q.where('id', JRN_1))
-      .fetch();
+    const [jrn] = await database.get<Journal>('journals').query(Q.where('id', JRN_1)).fetch();
     expect(jrn.description).toBe('Cloud Rev 3 Newest');
     expect(jrn.totalAmount).toBe(250);
     expect(await resolutionService.countOpenConflicts(WP_ID)).toBe(0);
@@ -818,8 +822,9 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
 
     // Proposal is preserved on the newer conflict C2!
     const c2 = firstKeepMine.newerConflict!;
-    const preservedPayload = (c2.proposedAction as { payload: { journal: { description: string } } })
-      .payload;
+    const preservedPayload = (
+      c2.proposedAction as { payload: { journal: { description: string } } }
+    ).payload;
     expect(preservedPayload.journal.description).toBe('My Preferred Edit');
 
     // Repeated Keep mine on C1 is idempotent (does not create a duplicate action)
@@ -993,11 +998,17 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
     expect(keepMine.outcome).toBe('applied');
     expect(keepMine.createdAuditIds).toHaveLength(1);
 
-    const [restoredJrn] = await database.get<Journal>('journals').query(Q.where('id', JRN_1)).fetch();
+    const [restoredJrn] = await database
+      .get<Journal>('journals')
+      .query(Q.where('id', JRN_1))
+      .fetch();
     expect(restoredJrn.description).toBe('Reinstated Coffee');
     expect((restoredJrn._raw as Record<string, unknown>).deleted_at).toBeNull();
 
-    const [restoredOi] = await database.get<OpenItem>('open_items').query(Q.where('id', OI_1)).fetch();
+    const [restoredOi] = await database
+      .get<OpenItem>('open_items')
+      .query(Q.where('id', OI_1))
+      .fetch();
     expect((restoredOi._raw as Record<string, unknown>).deleted_at).toBeNull();
 
     const [restoredSa] = await database
@@ -1075,9 +1086,9 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
         updatedAt: NOW,
       },
     );
-    await expect(
-      resolutionService.keepMine(WP_ID, 'cnf-reversal-reject'),
-    ).rejects.toThrow(SyncConflictInvariantError);
+    await expect(resolutionService.keepMine(WP_ID, 'cnf-reversal-reject')).rejects.toThrow(
+      SyncConflictInvariantError,
+    );
   });
 
   it('revalidates dependent held actions after Keep cloud, Keep mine, and Discard my conflicts while unrelated actions keep syncing', async () => {
@@ -1537,7 +1548,9 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
     ];
 
     // Verify we covered EVERY conflict-eligible entity type
-    expect(entityCases.map(c => c.entityType).sort()).toEqual([...SYNC_CONFLICT_ENTITY_TYPES].sort());
+    expect(entityCases.map(c => c.entityType).sort()).toEqual(
+      [...SYNC_CONFLICT_ENTITY_TYPES].sort(),
+    );
 
     for (let i = 0; i < entityCases.length; i++) {
       const c = entityCases[i];
@@ -1887,7 +1900,10 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
 
     const res = await resolutionService.keepMine(WP_ID, 'cnf-preserve-rev-link');
     expect(res.outcome).toBe('queued');
-    const [updatedRev] = await database.get<Journal>('journals').query(Q.where('id', revId)).fetch();
+    const [updatedRev] = await database
+      .get<Journal>('journals')
+      .query(Q.where('id', revId))
+      .fetch();
     expect(updatedRev.originalJournalId).toBe(origId);
     expect(updatedRev.description).toBe('My Reversal Note');
 

@@ -10,18 +10,20 @@ import {
 import { validateWorkplaceId } from '@/src/data/repositories/WorkplaceSyncStateRepository';
 import {
   addAggregateKeyToIdCollection,
-  assertConflictEligible,
   checkAggregateExistsActive,
   createEmptyIdCollection,
   getConflictEntityOperation,
   loadTargetedConflictEntities,
-  SyncConflictAlreadyResolvedError,
-  SyncConflictInvariantError,
-  SyncConflictNotFoundError,
   type ConflictResolutionContextSnapshot,
   type StoredProposedActionEnvelope,
-  type SyncConflictEntityType,
-} from '@/src/services/sync/conflictEntityOperations';
+} from './syncConflictEntityOperations';
+import {
+  assertConflictEligible,
+  SyncConflictAlreadyResolvedError,
+  SyncConflictEntityType,
+  SyncConflictInvariantError,
+  SyncConflictNotFoundError,
+} from '@/src/services/sync/conflictEntityTypes';
 import type {
   SyncConflictProposalPayload,
   SyncConflictReason,
@@ -192,7 +194,9 @@ function parseJsonStringArray(raw: string): string[] {
   return Array.isArray(parsed) ? (parsed as string[]) : [];
 }
 
-function dedupeRebuildRequests(requests: readonly BalanceRebuildRequest[]): BalanceRebuildRequest[] {
+function dedupeRebuildRequests(
+  requests: readonly BalanceRebuildRequest[],
+): BalanceRebuildRequest[] {
   const earliestByAccount = new Map<AccountId, BalanceRebuildRequest>();
   for (const req of requests) {
     const prev = earliestByAccount.get(req.accountId);
@@ -347,9 +351,7 @@ export class SyncConflictRepository {
         conflicts()
           .query(Q.where('workplace_id', workplaceId), Q.where('conflict_id', conflictId))
           .fetch(),
-        conflicts()
-          .query(Q.where('workplace_id', workplaceId), Q.where('status', 'open'))
-          .fetch(),
+        conflicts().query(Q.where('workplace_id', workplaceId), Q.where('status', 'open')).fetch(),
         outbox()
           .query(Q.where('workplace_id', workplaceId), Q.sortBy('sequence_num', Q.asc))
           .fetch(),
@@ -444,9 +446,7 @@ export class SyncConflictRepository {
       // For planned_occurrence_diverged, ensure any local duplicate journal is retired so
       // two active POSTED journals never remain for one occurrence.
       if (snapshot.conflictReason === 'planned_occurrence_diverged') {
-        const proposedJrn = snapshot.proposedAction.payload.journal as
-          | { id?: string }
-          | undefined;
+        const proposedJrn = snapshot.proposedAction.payload.journal as { id?: string } | undefined;
         const dupId = typeof proposedJrn?.id === 'string' ? proposedJrn.id : null;
         if (dupId && dupId !== snapshot.entityId) {
           const dupJrn = loaded.journalsById.get(dupId);
@@ -583,7 +583,8 @@ export class SyncConflictRepository {
 
       const dedupedRebuilds = dedupeRebuildRequests(rebuildRequests);
       if (dedupedRebuilds.length > 0) {
-        const prepareRebuilds = await balanceRebuildIntentRepository.prepareUpserts(dedupedRebuilds);
+        const prepareRebuilds =
+          await balanceRebuildIntentRepository.prepareUpserts(dedupedRebuilds);
         ops.push(...prepareRebuilds());
       }
 
@@ -625,9 +626,7 @@ export class SyncConflictRepository {
         conflicts()
           .query(Q.where('workplace_id', workplaceId), Q.where('conflict_id', conflictId))
           .fetch(),
-        conflicts()
-          .query(Q.where('workplace_id', workplaceId), Q.where('status', 'open'))
-          .fetch(),
+        conflicts().query(Q.where('workplace_id', workplaceId), Q.where('status', 'open')).fetch(),
         outbox()
           .query(Q.where('workplace_id', workplaceId), Q.sortBy('sequence_num', Q.asc))
           .fetch(),
@@ -680,10 +679,7 @@ export class SyncConflictRepository {
       }
 
       const revisionKeysToFetch = [
-        ...new Set([
-          snapshot.aggregateKey,
-          ...(snapshot.proposedAction.aggregateKeys ?? []),
-        ]),
+        ...new Set([snapshot.aggregateKey, ...(snapshot.proposedAction.aggregateKeys ?? [])]),
       ];
 
       const [loaded, revRows] = await Promise.all([
@@ -711,9 +707,7 @@ export class SyncConflictRepository {
       // For planned_occurrence_diverged Keep mine, retire any local duplicate journal ID so
       // only the single canonical occurrence journal remains active.
       if (snapshot.conflictReason === 'planned_occurrence_diverged') {
-        const proposedJrn = snapshot.proposedAction.payload.journal as
-          | { id?: string }
-          | undefined;
+        const proposedJrn = snapshot.proposedAction.payload.journal as { id?: string } | undefined;
         const dupId = typeof proposedJrn?.id === 'string' ? proposedJrn.id : null;
         if (dupId && dupId !== snapshot.entityId) {
           const dupJrn = loaded.journalsById.get(dupId);
@@ -912,7 +906,8 @@ export class SyncConflictRepository {
 
       const dedupedRebuilds = dedupeRebuildRequests(fx.rebuildRequests);
       if (dedupedRebuilds.length > 0) {
-        const prepareRebuilds = await balanceRebuildIntentRepository.prepareUpserts(dedupedRebuilds);
+        const prepareRebuilds =
+          await balanceRebuildIntentRepository.prepareUpserts(dedupedRebuilds);
         ops.push(...prepareRebuilds());
       }
 
@@ -1007,7 +1002,9 @@ export class SyncConflictRepository {
       ]);
 
       const revRowByKey = new Map(revRows.map(r => [r.aggregateKey, r]));
-      const appliedRevByKey = new Map<string, number>(revRows.map(r => [r.aggregateKey, r.revision]));
+      const appliedRevByKey = new Map<string, number>(
+        revRows.map(r => [r.aggregateKey, r.revision]),
+      );
 
       const ops: Model[] = [];
       const stagedEntityOps = new Map<string, Model>();
@@ -1167,7 +1164,8 @@ export class SyncConflictRepository {
 
       const dedupedRebuilds = dedupeRebuildRequests(rebuildRequests);
       if (dedupedRebuilds.length > 0) {
-        const prepareRebuilds = await balanceRebuildIntentRepository.prepareUpserts(dedupedRebuilds);
+        const prepareRebuilds =
+          await balanceRebuildIntentRepository.prepareUpserts(dedupedRebuilds);
         ops.push(...prepareRebuilds());
       }
 

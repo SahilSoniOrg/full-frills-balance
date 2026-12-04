@@ -572,9 +572,19 @@ export class PlannedPaymentRepository {
     correlationId?: string,
   ): Promise<void> {
     const records = await this.loadMergeRecords(workplaceId, sourceAccountIds, targetAccountId);
+    const affectedRecords = new Map(
+      [...records.sourceFrom, ...records.sourceTo].map(record => [record.id, record]),
+    );
     stageModelWrite(session, () =>
       this.prepareLoadedMergeOperations(records, sourceAccountIds, targetAccountId, correlationId),
     );
+    for (const record of affectedRecords.values()) {
+      stagePlannedPaymentSyncIntent(session, {
+        kind: 'planned_payment.upsert',
+        workplaceId,
+        plannedPaymentId: record.id,
+      });
+    }
   }
 
   private async loadMergeRecords(

@@ -13,6 +13,27 @@ import {
 } from '@/src/domain/transaction-intelligence/captureAccountEligibility';
 
 type Accounts = Awaited<ReturnType<typeof accountQueryRepository.findAll>>;
+type CaptureConfiguration = ReturnType<
+  typeof preferences.workplace.getSnapshot
+>['automaticTransactionCapture'];
+
+function sameCaptureConfiguration(
+  left: CaptureConfiguration,
+  right: CaptureConfiguration,
+): boolean {
+  if (left === undefined || right === undefined) return left === right;
+  if (left.enabled !== right.enabled || left.enabledAt !== right.enabledAt) return false;
+  const leftMappings = left.uncategorizedAccountIds ?? {};
+  const rightMappings = right.uncategorizedAccountIds ?? {};
+  const leftKeys = Object.keys(leftMappings).sort();
+  const rightKeys = Object.keys(rightMappings).sort();
+  return (
+    leftKeys.length === rightKeys.length &&
+    leftKeys.every(
+      (key, index) => key === rightKeys[index] && leftMappings[key] === rightMappings[key],
+    )
+  );
+}
 
 function mappingsAreEligible(accounts: Accounts, mappings: Record<string, AccountId>): boolean {
   return captureRoleMappingsAreEligible(createCaptureAccountIndex(accounts), mappings);
@@ -112,7 +133,14 @@ class TransactionCaptureService {
         workplaceId,
         current?.uncategorizedAccountIds ?? {},
       );
-      if (this.generations.get(workplaceId) !== generation) return;
+      if (
+        this.generations.get(workplaceId) !== generation ||
+        !sameCaptureConfiguration(
+          current,
+          preferences.workplace.getSnapshot(workplaceId).automaticTransactionCapture,
+        )
+      )
+        throw new Error('Automatic capture settings changed. Review them and try again.');
       const merged = { ...mappings, ...current?.uncategorizedAccountIds };
       stageWorkplaceSettingsPatch(session, workplaceId, latest => ({
         automaticTransactionCapture: {
@@ -139,7 +167,13 @@ class TransactionCaptureService {
       )
         throw new Error('Automatic capture settings changed. Review them and try again.');
       const mappings = await provisionRoles(session, workplaceId, current.uncategorizedAccountIds);
-      if ((this.generations.get(workplaceId) ?? 0) !== generation)
+      if (
+        (this.generations.get(workplaceId) ?? 0) !== generation ||
+        !sameCaptureConfiguration(
+          current,
+          preferences.workplace.getSnapshot(workplaceId).automaticTransactionCapture,
+        )
+      )
         throw new Error('Automatic capture settings changed. Review them and try again.');
       const merged = { ...mappings, ...current.uncategorizedAccountIds };
       stageWorkplaceSettingsPatch(session, workplaceId, latest => {
