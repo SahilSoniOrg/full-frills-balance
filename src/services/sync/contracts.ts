@@ -28,6 +28,13 @@ export interface OwnedWorkplacesResponse {
   contractVersion: typeof SYNC_CONTRACT_VERSION;
   workplaces: OwnedWorkplace[];
 }
+export interface WorkplaceAccessAuthorization {
+  contractVersion: typeof SYNC_CONTRACT_VERSION;
+  workplaceId: WorkplaceId;
+  actingUserId: CloudUserId;
+  originDeviceId: DeviceEnrollmentId;
+  role: 'owner';
+}
 export interface SupabaseConfig {
   url: string;
   anonKey: string;
@@ -131,6 +138,39 @@ export function parseOwnedWorkplacesResponse(value: unknown): OwnedWorkplacesRes
         publishedAt: integer(row.publishedAt),
       };
     }),
+  };
+}
+export function parseWorkplaceAccessAuthorizationResponse(
+  value: unknown,
+): WorkplaceAccessAuthorization {
+  const raw = object(value);
+  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
+    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
+  const data = object(raw, [
+    'contractVersion',
+    'workplaceId',
+    'actingUserId',
+    'originDeviceId',
+    'role',
+  ]);
+  if (data.role !== 'owner')
+    throw new SyncContractValidationError('Invalid workplace access role');
+  const workplaceId = uuid(data.workplaceId) as WorkplaceId;
+  const actingUserId = uuid(data.actingUserId) as CloudUserId;
+  const originDeviceId = uuid(data.originDeviceId) as DeviceEnrollmentId;
+  if (
+    (actingUserId as string) === (originDeviceId as string) ||
+    (workplaceId as string) === (actingUserId as string) ||
+    (workplaceId as string) === (originDeviceId as string)
+  ) {
+    throw new SyncContractValidationError('Authorization IDs must be distinct');
+  }
+  return {
+    contractVersion: SYNC_CONTRACT_VERSION,
+    workplaceId,
+    actingUserId,
+    originDeviceId,
+    role: 'owner',
   };
 }
 export function parseSupabaseConfig(value: {

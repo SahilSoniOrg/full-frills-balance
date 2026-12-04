@@ -3,6 +3,7 @@ import {
   parseDeviceEnrollmentResponse,
   parseOwnedWorkplacesResponse,
   parseSupabaseConfig,
+  parseWorkplaceAccessAuthorizationResponse,
   SyncContractValidationError,
   SyncContractVersionUnsupportedError,
 } from '../contracts';
@@ -82,6 +83,58 @@ test('rejects unsupported contracts, unknown fields, and invalid configuration',
     parseOwnedWorkplacesResponse({ contractVersion: 'workplace-sync.v1', workplaces: [] })
       .workplaces,
   ).toEqual([]);
+  expect(
+    parseWorkplaceAccessAuthorizationResponse({
+      contractVersion: 'workplace-sync.v1',
+      workplaceId,
+      actingUserId: userId,
+      originDeviceId: deviceId,
+      role: 'owner',
+    }),
+  ).toEqual({
+    contractVersion: 'workplace-sync.v1',
+    workplaceId,
+    actingUserId: userId,
+    originDeviceId: deviceId,
+    role: 'owner',
+  });
+  expect(() =>
+    parseWorkplaceAccessAuthorizationResponse({
+      contractVersion: 'workplace-sync.v2',
+      workplaceId,
+      actingUserId: userId,
+      originDeviceId: deviceId,
+      role: 'owner',
+    }),
+  ).toThrow(SyncContractVersionUnsupportedError);
+  expect(() =>
+    parseWorkplaceAccessAuthorizationResponse({
+      contractVersion: 'workplace-sync.v1',
+      workplaceId,
+      actingUserId: userId,
+      originDeviceId: deviceId,
+      role: 'member',
+    }),
+  ).toThrow(SyncContractValidationError);
+  expect(() =>
+    parseWorkplaceAccessAuthorizationResponse({
+      contractVersion: 'workplace-sync.v1',
+      workplaceId,
+      actingUserId: userId,
+      originDeviceId: userId,
+      role: 'owner',
+    }),
+  ).toThrow(SyncContractValidationError);
+  expect(() =>
+    parseWorkplaceAccessAuthorizationResponse({
+      contractVersion: 'workplace-sync.v1',
+      workplaceId,
+      actingUserId: userId,
+      originDeviceId: deviceId,
+      role: 'owner',
+      extraField: true,
+    }),
+  ).toThrow(SyncContractValidationError);
   expect(parseSupabaseConfig({ url: '', anonKey: '' })).toBeNull();
   expect(parseSupabaseConfig({ url: 'https://example.test', anonKey: 'public' })).toEqual({
     url: 'https://example.test',
