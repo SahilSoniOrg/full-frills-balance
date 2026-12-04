@@ -5,6 +5,7 @@ export * from './deviceEnrollmentStore';
 export * from './CloudAuthService';
 export * from './outboxContracts';
 export * from './accountSyncPayload';
+export * from './accountMatcherSyncPayload';
 export * from './budgetSyncPayload';
 export * from './journalSyncPayload';
 export * from './personSyncPayload';
