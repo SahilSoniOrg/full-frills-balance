@@ -7,4 +7,5 @@ export * from './outboxContracts';
 export * from './accountSyncPayload';
 export * from './budgetSyncPayload';
 export * from './journalSyncPayload';
+export * from './personSyncPayload';
 export * from './plannedPaymentSyncPayload';
