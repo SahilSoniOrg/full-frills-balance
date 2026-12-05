@@ -1,9 +1,4 @@
-import {
-  calculateNextOccurrence,
-  normalizeToStartOfDay,
-  type PlannedPaymentRecurrenceRule,
-} from '@/src/services/planned-payment/plannedPaymentRecurrence';
-import type { SyncJournalMetadataPayload } from '@/src/services/sync/journalSyncPayload';
+import { normalizeToStartOfDay } from '@/src/services/planned-payment/plannedPaymentRecurrence';
 import {
   formatSyncAggregateKey,
   parseSyncAggregateKey,
@@ -14,7 +9,7 @@ import {
   type SyncOutboxActionRecord,
 } from '@/src/services/sync/outboxContracts';
 import { isRecord as isObject } from '@/src/services/sync/payloadUtils';
-import { PlannedPaymentStatus, type TransactionType } from '@/src/types/enums';
+import type { TransactionType } from '@/src/types/enums';
 import type { AccountId, JournalId, PlannedPaymentId, WorkplaceId } from '@/src/types/ids';
 
 export interface ComparableTransactionLine {
@@ -25,18 +20,6 @@ export interface ComparableTransactionLine {
   currencyCode: string;
   exchangeRate?: number | null;
   deletedAt?: number | null;
-}
-
-export interface PlannedPaymentCursorState extends PlannedPaymentRecurrenceRule {
-  nextOccurrence: number;
-  status: PlannedPaymentStatus;
-  endDate?: number | null;
-}
-
-export interface CursorReconciliationResult {
-  nextOccurrence: number;
-  status: PlannedPaymentStatus;
-  changed: boolean;
 }
 
 export interface RewrittenOutboxAction {
@@ -143,197 +126,6 @@ export function arePostedFinancialEntriesEqual(
     else counts.set(sig, remaining - 1);
   }
   return counts.size === 0;
-}
-
-/**
- * Merges non-conflicting evidence links (transactionCapture.sources and nullable evidence
- * projection fields) from an agreeing POSTED journal into the canonical journal's metadata.
- * Never duplicates sources, never includes email sources, and preserves originalPlannedDate.
- */
-export function mergeNonConflictingJournalMetadata(
-  canonical: SyncJournalMetadataPayload | null,
-  incoming: SyncJournalMetadataPayload | null,
-  canonicalJournalId: JournalId,
-  occurrenceDay: number,
-  nowMs = Date.now(),
-): { merged: SyncJournalMetadataPayload | null; changed: boolean } {
-  if (!incoming) {
-    return { merged: canonical, changed: false };
-  }
-
-  let incomingParsed: Record<string, unknown> = {};
-  if (incoming.metadataJson) {
-    try {
-      const raw: unknown = JSON.parse(incoming.metadataJson);
-      if (isObject(raw)) incomingParsed = raw;
-    } catch {
-      incomingParsed = {};
-    }
-  }
-
-  if (!canonical) {
-    const nextJson: Record<string, unknown> = {
-      ...incomingParsed,
-      originalPlannedDate: occurrenceDay,
-    };
-    return {
-      merged: {
-        ...incoming,
-        journalId: canonicalJournalId,
-        metadataJson: JSON.stringify(nextJson),
-        updatedAt: Math.max(incoming.updatedAt, nowMs),
-      },
-      changed: true,
-    };
-  }
-
-  let canonicalParsed: Record<string, unknown> = {};
-  if (canonical.metadataJson) {
-    try {
-      const raw: unknown = JSON.parse(canonical.metadataJson);
-      if (isObject(raw)) canonicalParsed = raw;
-    } catch {
-      canonicalParsed = {};
-    }
-  }
-
-  const canonicalCapture = isObject(canonicalParsed.transactionCapture)
-    ? canonicalParsed.transactionCapture
-    : null;
-  const incomingCapture = isObject(incomingParsed.transactionCapture)
-    ? incomingParsed.transactionCapture
-    : null;
-
-  const existingSources = Array.isArray(canonicalCapture?.sources)
-    ? (canonicalCapture.sources as unknown[])
-    : [];
-  const incomingSources = Array.isArray(incomingCapture?.sources)
-    ? (incomingCapture.sources as unknown[])
-    : [];
-
-  const seenSourceKeys = new Set<string>();
-  const mergedSources: unknown[] = [];
-  let changed = false;
-
-  const sourceKey = (src: unknown): string => {
-    if (!isObject(src)) return JSON.stringify(src);
-    return `${String(src.channel ?? '')}:${String(src.sourceId ?? '')}:${String(src.fingerprint ?? '')}`;
-  };
-
-  for (const src of existingSources) {
-    const key = sourceKey(src);
-    if (!seenSourceKeys.has(key)) {
-      seenSourceKeys.add(key);
-      mergedSources.push(src);
-    }
-  }
-
-  for (const src of incomingSources) {
-    if (isObject(src) && src.channel === 'email') continue;
-    const key = sourceKey(src);
-    if (!seenSourceKeys.has(key)) {
-      seenSourceKeys.add(key);
-      mergedSources.push(src);
-      changed = true;
-    }
-  }
-
-  const importSource = canonical.importSource ?? incoming.importSource;
-  const originalSmsId = canonical.originalSmsId ?? incoming.originalSmsId;
-  const referenceNumber = canonical.referenceNumber ?? incoming.referenceNumber;
-  const captureReviewState = canonical.captureReviewState ?? incoming.captureReviewState;
-  const hasHistoricalSmsEvidence =
-    canonical.hasHistoricalSmsEvidence ?? incoming.hasHistoricalSmsEvidence;
-
-  if (
-    importSource !== canonical.importSource ||
-    originalSmsId !== canonical.originalSmsId ||
-    referenceNumber !== canonical.referenceNumber ||
-    captureReviewState !== canonical.captureReviewState ||
-    hasHistoricalSmsEvidence !== canonical.hasHistoricalSmsEvidence
-  ) {
-    changed = true;
-  }
-
-  const mergedParsed: Record<string, unknown> = { ...canonicalParsed };
-  if (mergedSources.length > 0) {
-    if (canonicalCapture) {
-      mergedParsed.transactionCapture = { ...canonicalCapture, sources: mergedSources };
-    } else if (incomingCapture) {
-      mergedParsed.transactionCapture = { ...incomingCapture, sources: mergedSources };
-      changed = true;
-    }
-  }
-  if (mergedParsed.originalPlannedDate === undefined) {
-    mergedParsed.originalPlannedDate = occurrenceDay;
-  }
-
-  if (!changed) {
-    return { merged: canonical, changed: false };
-  }
-
-  return {
-    merged: {
-      ...canonical,
-      journalId: canonicalJournalId,
-      importSource,
-      originalSmsId,
-      referenceNumber,
-      captureReviewState,
-      hasHistoricalSmsEvidence,
-      metadataJson:
-        Object.keys(mergedParsed).length > 0
-          ? JSON.stringify(mergedParsed)
-          : canonical.metadataJson,
-      updatedAt: Math.max(canonical.updatedAt, nowMs),
-    },
-    changed: true,
-  };
-}
-
-/**
- * Advances nextOccurrence monotonically only for accepted occurrence progress at the
- * current cursor. Never skips ungenerated occurrences, never regresses the cursor, and
- * applies COMPLETED when the accepted cursor passes endDate.
- */
-export function reconcilePlannedPaymentCursor(
-  current: PlannedPaymentCursorState,
-  acceptedOccurrenceDay: number,
-  proposedNextOccurrence?: number | null,
-): CursorReconciliationResult {
-  let nextOccurrence = current.nextOccurrence;
-  let status = current.status;
-
-  if (
-    current.status === PlannedPaymentStatus.ACTIVE &&
-    normalizeToStartOfDay(acceptedOccurrenceDay) === normalizeToStartOfDay(current.nextOccurrence)
-  ) {
-    const singleStepNext = calculateNextOccurrence(current.nextOccurrence, current);
-    if (
-      typeof proposedNextOccurrence === 'number' &&
-      Number.isFinite(proposedNextOccurrence) &&
-      proposedNextOccurrence > current.nextOccurrence
-    ) {
-      // Cap proposed cursor at the single schedule step so ungenerated occurrences are never skipped.
-      nextOccurrence = Math.min(proposedNextOccurrence, singleStepNext);
-    } else if (proposedNextOccurrence === undefined || proposedNextOccurrence === null) {
-      nextOccurrence = singleStepNext;
-    }
-
-    if (
-      typeof current.endDate === 'number' &&
-      Number.isFinite(current.endDate) &&
-      nextOccurrence > current.endDate
-    ) {
-      status = PlannedPaymentStatus.COMPLETED;
-    }
-  }
-
-  return {
-    nextOccurrence,
-    status,
-    changed: nextOccurrence !== current.nextOccurrence || status !== current.status,
-  };
 }
 
 function replaceIdInRecord(

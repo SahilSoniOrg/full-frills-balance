@@ -15,10 +15,7 @@ import {
   arePostedFinancialEntriesEqual,
   buildOccurrenceIdentityKey,
   extractOccurrenceDay,
-  mergeNonConflictingJournalMetadata,
-  reconcilePlannedPaymentCursor,
   rewriteOutboxActionJournalId,
-  type PlannedPaymentCursorState,
 } from '@/src/services/planned-payment/plannedOccurrenceConvergence';
 import { normalizeToStartOfDay } from '@/src/services/planned-payment/plannedPaymentRecurrence';
 import {
@@ -59,10 +56,6 @@ import type {
 import { formatSyncAggregateKey, parseSyncActionId } from '../outboxContracts';
 import { WorkplaceConflictResolutionService } from '../WorkplaceConflictResolutionService';
 import { WorkplaceIncrementalSyncService } from '../WorkplaceIncrementalSyncService';
-import {
-  reconcilePlannedOccurrencesBatch,
-  type BatchOccurrenceRecord,
-} from './plannedOccurrenceBatch.helpers';
 
 jest.mock('@/src/services/RebuildQueueService', () => ({
   rebuildQueueService: {
@@ -83,7 +76,6 @@ const PLAN_B = asPlannedPaymentId('plan-rent-b');
 
 const DAY_1 = normalizeToStartOfDay(new Date(2026, 11, 1, 9, 0, 0).getTime());
 const DAY_2 = normalizeToStartOfDay(new Date(2027, 0, 1, 9, 0, 0).getTime());
-const DAY_3 = normalizeToStartOfDay(new Date(2027, 1, 1, 9, 0, 0).getTime());
 const NOW = DAY_1 + 3_600_000;
 
 const ENROLLMENT_A: DeviceEnrollment = {
@@ -330,7 +322,12 @@ describe('Workplace Planned Payment Occurrence Convergence (PR 8)', () => {
 
       // Different currency -> false
       expect(
-        arePostedFinancialEntriesEqual('INR', txA, 'USD', makeTxPair(jrnB, 15000, 'b-cur', { currencyCode: 'USD' })),
+        arePostedFinancialEntriesEqual(
+          'INR',
+          txA,
+          'USD',
+          makeTxPair(jrnB, 15000, 'b-cur', { currencyCode: 'USD' }),
+        ),
       ).toBe(false);
 
       // Different exchangeRate -> false
@@ -354,69 +351,6 @@ describe('Workplace Planned Payment Occurrence Convergence (PR 8)', () => {
         },
       ];
       expect(arePostedFinancialEntriesEqual('INR', txA, 'INR', txBWithDeleted)).toBe(true);
-    });
-
-    it('merges non-conflicting evidence links without duplicating sources or importing email channels', () => {
-      const canonId = asJournalId('jrn-canon');
-      const dupId = asJournalId('jrn-dup');
-      const canonMeta = makeMeta('meta-canon', canonId, DAY_1, {
-        sources: [{ channel: 'sms', sourceId: 'sms-1', fingerprint: 'fp-1' }],
-      });
-      const dupMeta = makeMeta('meta-dup', dupId, DAY_1, {
-        referenceNumber: 'UTR123456',
-        sources: [
-          { channel: 'sms', sourceId: 'sms-1', fingerprint: 'fp-1' }, // duplicate
-          { channel: 'notification', sourceId: 'notif-2', fingerprint: 'fp-2' }, // new
-          { channel: 'email', sourceId: 'mail-1', fingerprint: 'fp-mail' }, // excluded
-        ],
-      });
-
-      const merged = mergeNonConflictingJournalMetadata(canonMeta, dupMeta, canonId, DAY_1, NOW + 10);
-      expect(merged.changed).toBe(true);
-      expect(merged.merged?.referenceNumber).toBe('UTR123456');
-      const parsed = JSON.parse(merged.merged?.metadataJson ?? '{}');
-      expect(parsed.transactionCapture.sources).toHaveLength(2);
-      expect(parsed.transactionCapture.sources.map((s: { sourceId: string }) => s.sourceId)).toEqual([
-        'sms-1',
-        'notif-2',
-      ]);
-
-      // Second merge with same incoming metadata is a no-op (idempotent)
-      const second = mergeNonConflictingJournalMetadata(merged.merged, dupMeta, canonId, DAY_1, NOW + 20);
-      expect(second.changed).toBe(false);
-    });
-
-    it('advances nextOccurrence monotonically, never regresses or skips ungenerated occurrences, and applies COMPLETED past endDate', () => {
-      const basePlan: PlannedPaymentCursorState = {
-        intervalN: 1,
-        intervalType: PlannedPaymentInterval.MONTHLY,
-        recurrenceDay: 1,
-        nextOccurrence: DAY_1,
-        status: PlannedPaymentStatus.ACTIVE,
-        endDate: DAY_2,
-      };
-
-      // Stale proposed cursor (< current) does not regress
-      const staleRes = reconcilePlannedPaymentCursor(
-        { ...basePlan, nextOccurrence: DAY_2 },
-        DAY_1,
-        DAY_1,
-      );
-      expect(staleRes.nextOccurrence).toBe(DAY_2);
-      expect(staleRes.changed).toBe(false);
-
-      // Skipping cursor (proposing DAY_3 when at DAY_1) is capped at single step DAY_2
-      const skipRes = reconcilePlannedPaymentCursor(basePlan, DAY_1, DAY_3);
-      expect(skipRes.nextOccurrence).toBe(DAY_2);
-      expect(skipRes.status).toBe(PlannedPaymentStatus.ACTIVE);
-
-      // Settling DAY_2 advances to DAY_3 > endDate (DAY_2) -> COMPLETED
-      const completeRes = reconcilePlannedPaymentCursor(
-        { ...basePlan, nextOccurrence: DAY_2 },
-        DAY_2,
-      );
-      expect(completeRes.nextOccurrence).toBe(DAY_3);
-      expect(completeRes.status).toBe(PlannedPaymentStatus.COMPLETED);
     });
 
     it('rewrites queued dependent outbox actions from retired duplicate journal ID to canonicalJournalId', () => {
@@ -574,7 +508,10 @@ describe('Workplace Planned Payment Occurrence Convergence (PR 8)', () => {
         },
         rpc: jest.fn(async (name: string, args: Record<string, unknown>) => {
           if (name === 'push_workplace_actions') {
-            const actions = args.p_actions as { actionId: string; payload: Record<string, unknown> }[];
+            const actions = args.p_actions as {
+              actionId: string;
+              payload: Record<string, unknown>;
+            }[];
             const results = actions.map(a => {
               pushedPayloads.push(a);
               if (a.actionId === genActionId) {
@@ -641,7 +578,10 @@ describe('Workplace Planned Payment Occurrence Convergence (PR 8)', () => {
       expect((dupJrn._raw as { deleted_at?: number | null }).deleted_at).not.toBeNull();
 
       // Local inbox record retargeted to canonicalJournalId
-      const [inb] = await database.get<TransactionInboxRecord>('transaction_inbox_records').query().fetch();
+      const [inb] = await database
+        .get<TransactionInboxRecord>('transaction_inbox_records')
+        .query()
+        .fetch();
       expect(inb.linkedJournalId).toBe(canonId);
 
       // Planned payment cursor advanced monotonically and transitioned to COMPLETED past endDate
@@ -766,7 +706,10 @@ describe('Workplace Planned Payment Occurrence Convergence (PR 8)', () => {
       expect(activePosted[0].id).toBe(cloudCanonId);
 
       // Balance rebuild intents staged for both affected accounts
-      const intents = await database.get<BalanceRebuildIntent>('balance_rebuild_intents').query().fetch();
+      const intents = await database
+        .get<BalanceRebuildIntent>('balance_rebuild_intents')
+        .query()
+        .fetch();
       expect(intents.map(i => i.accountId)).toEqual(expect.arrayContaining([ACC_RENT, ACC_BANK]));
 
       // Conflict is planned_occurrence_diverged targeting canonical cloud journal
@@ -788,212 +731,6 @@ describe('Workplace Planned Payment Occurrence Convergence (PR 8)', () => {
       expect(activeAfterKeepMine).toHaveLength(1);
       expect(activeAfterKeepMine[0].id).toBe(cloudCanonId);
       expect(activeAfterKeepMine[0].totalAmount).toBe(15500);
-    });
-  });
-
-  describe('1,000-occurrence reconciliation benchmark (500 ms limit vs local settlement baseline)', () => {
-    it('reconciles 1,000 planned occurrences deterministically within 500 ms across 7 runs', () => {
-      const TOTAL = 1000;
-      const RUNS = 7;
-
-      // Build deterministic dataset of 1,000 planned occurrences spanning:
-      // - 250 duplicate PLANNED
-      // - 150 late PLANNED vs POSTED/SKIPPED
-      // - 250 matching POSTED (reversed tx line order + extra audit + extra evidence)
-      // - 100 diverging POSTED (different amount -> conflict)
-      // - 250 distinct plans / new occurrences (same day, amount, accounts, different plannedPaymentId -> applied)
-      const accepted: BatchOccurrenceRecord[] = [];
-      const incoming: BatchOccurrenceRecord[] = [];
-      const schedules = new Map<PlannedPaymentId, PlannedPaymentCursorState>();
-
-      for (let i = 0; i < TOTAL; i++) {
-        const planId = asPlannedPaymentId(`plan-bench-${i}`);
-        const occDay = DAY_1;
-        schedules.set(planId, {
-          intervalN: 1,
-          intervalType: PlannedPaymentInterval.MONTHLY,
-          recurrenceDay: 1,
-          nextOccurrence: DAY_1,
-          status: PlannedPaymentStatus.ACTIVE,
-          endDate: i % 10 === 0 ? DAY_1 : undefined,
-        });
-
-        const canonId = asJournalId(`jrn-canon-${i}`);
-        const dupId = asJournalId(`jrn-dup-${i}`);
-
-        if (i < 250) {
-          // Duplicate PLANNED
-          accepted.push({
-            workplaceId: WP_ID,
-            plannedPaymentId: planId,
-            occurrenceDay: occDay,
-            journal: makeJournal(canonId, JournalStatus.PLANNED, planId, 1000 + i),
-            transactions: makeTxPair(canonId, 1000 + i, `c-${i}`),
-          });
-          incoming.push({
-            workplaceId: WP_ID,
-            plannedPaymentId: planId,
-            occurrenceDay: occDay,
-            journal: makeJournal(dupId, JournalStatus.PLANNED, planId, 1000 + i),
-            transactions: makeTxPair(dupId, 1000 + i, `d-${i}`),
-          });
-        } else if (i < 400) {
-          // Late PLANNED vs accepted POSTED (100) or SKIPPED (50)
-          const accStatus = i < 350 ? JournalStatus.POSTED : JournalStatus.SKIPPED;
-          accepted.push({
-            workplaceId: WP_ID,
-            plannedPaymentId: planId,
-            occurrenceDay: occDay,
-            journal: makeJournal(canonId, accStatus, planId, 1000 + i),
-            transactions: makeTxPair(canonId, 1000 + i, `c-${i}`),
-          });
-          incoming.push({
-            workplaceId: WP_ID,
-            plannedPaymentId: planId,
-            occurrenceDay: occDay,
-            journal: makeJournal(dupId, JournalStatus.PLANNED, planId, 1000 + i),
-            transactions: makeTxPair(dupId, 1000 + i, `d-${i}`),
-          });
-        } else if (i < 650) {
-          // Matching POSTED (reversed lines + extra audit + extra evidence)
-          accepted.push({
-            workplaceId: WP_ID,
-            plannedPaymentId: planId,
-            occurrenceDay: occDay,
-            journal: makeJournal(canonId, JournalStatus.POSTED, planId, 2000 + i),
-            transactions: makeTxPair(canonId, 2000 + i, `c-${i}`, { reverseOrder: false }),
-            journalMetadata: makeMeta(`mc-${i}`, canonId, occDay, {
-              sources: [{ channel: 'sms', sourceId: `sms-c-${i}`, fingerprint: `fpc-${i}` }],
-            }),
-            auditEvents: [makeAudit(`aud-c-${i}`, canonId)],
-          });
-          incoming.push({
-            workplaceId: WP_ID,
-            plannedPaymentId: planId,
-            occurrenceDay: occDay,
-            journal: makeJournal(dupId, JournalStatus.POSTED, planId, 2000 + i),
-            transactions: makeTxPair(dupId, 2000 + i, `d-${i}`, { reverseOrder: true }),
-            journalMetadata: makeMeta(`md-${i}`, dupId, occDay, {
-              sources: [{ channel: 'notification', sourceId: `notif-d-${i}`, fingerprint: `fpd-${i}` }],
-            }),
-            auditEvents: [makeAudit(`aud-d-${i}`, dupId)],
-          });
-        } else if (i < 750) {
-          // Diverging POSTED
-          accepted.push({
-            workplaceId: WP_ID,
-            plannedPaymentId: planId,
-            occurrenceDay: occDay,
-            journal: makeJournal(canonId, JournalStatus.POSTED, planId, 3000 + i),
-            transactions: makeTxPair(canonId, 3000 + i, `c-${i}`),
-          });
-          incoming.push({
-            workplaceId: WP_ID,
-            plannedPaymentId: planId,
-            occurrenceDay: occDay,
-            journal: makeJournal(dupId, JournalStatus.POSTED, planId, 3500 + i),
-            transactions: makeTxPair(dupId, 3500 + i, `d-${i}`),
-          });
-        } else {
-          // Distinct plans / new occurrences (no prior accepted entry)
-          incoming.push({
-            workplaceId: WP_ID,
-            plannedPaymentId: planId,
-            occurrenceDay: occDay,
-            journal: makeJournal(dupId, JournalStatus.POSTED, planId, 5000),
-            transactions: makeTxPair(dupId, 5000, `d-${i}`),
-          });
-        }
-      }
-
-      // Warmup 1 run
-      reconcilePlannedOccurrencesBatch({
-        acceptedOccurrences: accepted,
-        incomingOccurrences: incoming,
-        schedules,
-        nowMs: NOW,
-      });
-
-      const baselineDurationsMs: number[] = [];
-      const reconciliationDurationsMs: number[] = [];
-      let lastSummary: ReturnType<typeof reconcilePlannedOccurrencesBatch> | null = null;
-
-      for (let run = 0; run < RUNS; run++) {
-        // Local settlement baseline: 1,000 fresh occurrences with no conflicts/duplicates
-        const baseStart = performance.now();
-        const baseRes = reconcilePlannedOccurrencesBatch({
-          acceptedOccurrences: [],
-          incomingOccurrences: incoming,
-          schedules,
-          nowMs: NOW,
-        });
-        baselineDurationsMs.push(performance.now() - baseStart);
-        expect(baseRes.appliedCount).toBe(TOTAL);
-
-        // Full convergence reconciliation: 1,000 incoming against 750 accepted
-        const recStart = performance.now();
-        const recRes = reconcilePlannedOccurrencesBatch({
-          acceptedOccurrences: accepted,
-          incomingOccurrences: incoming,
-          schedules,
-          nowMs: NOW,
-        });
-        reconciliationDurationsMs.push(performance.now() - recStart);
-        lastSummary = recRes;
-      }
-
-      expect(lastSummary).not.toBeNull();
-      // Exact correctness counts
-      expect(lastSummary!.decisions).toHaveLength(TOTAL);
-      expect(lastSummary!.convergedDuplicatePlannedCount).toBe(250);
-      expect(lastSummary!.convergedLatePlannedCount).toBe(150);
-      expect(lastSummary!.convergedMatchingPostedCount).toBe(250);
-      expect(lastSummary!.conflictDivergedCount).toBe(100);
-      expect(lastSummary!.appliedCount).toBe(250);
-      // Active POSTED count: 100 (late planned) + 250 (matching) + 100 (diverging kept accepted) + 250 (new) = 700
-      expect(lastSummary!.activePostedCount).toBe(700);
-      expect(lastSummary!.mergedAuditCount).toBe(250);
-      expect(lastSummary!.mergedEvidenceCount).toBe(250);
-      expect(lastSummary!.updatedCursors.size).toBe(250);
-
-      const sortedBase = [...baselineDurationsMs].sort((a, b) => a - b);
-      const sortedRec = [...reconciliationDurationsMs].sort((a, b) => a - b);
-      const medianBase = sortedBase[Math.floor(RUNS / 2)];
-      const medianRec = sortedRec[Math.floor(RUNS / 2)];
-
-      // Log structured benchmark checklist output for verification reporting
-      console.info(
-        JSON.stringify({
-          benchmark: 'planned_occurrence_reconciliation_1000',
-          runs: RUNS,
-          occurrences: TOTAL,
-          baselineMs: {
-            median: Number(medianBase.toFixed(2)),
-            min: Number(sortedBase[0].toFixed(2)),
-            max: Number(sortedBase[RUNS - 1].toFixed(2)),
-          },
-          reconciliationMs: {
-            median: Number(medianRec.toFixed(2)),
-            min: Number(sortedRec[0].toFixed(2)),
-            max: Number(sortedRec[RUNS - 1].toFixed(2)),
-          },
-          correctness: {
-            total: lastSummary!.decisions.length,
-            applied: lastSummary!.appliedCount,
-            duplicatePlannedConverged: lastSummary!.convergedDuplicatePlannedCount,
-            latePlannedConverged: lastSummary!.convergedLatePlannedCount,
-            matchingPostedConverged: lastSummary!.convergedMatchingPostedCount,
-            divergedConflicts: lastSummary!.conflictDivergedCount,
-            activePosted: lastSummary!.activePostedCount,
-            mergedAudits: lastSummary!.mergedAuditCount,
-            mergedEvidence: lastSummary!.mergedEvidenceCount,
-            updatedCursors: lastSummary!.updatedCursors.size,
-          },
-        }),
-      );
-
-      expect(medianRec).toBeLessThan(500);
-      expect(sortedRec[RUNS - 1]).toBeLessThan(500);
     });
   });
 });
