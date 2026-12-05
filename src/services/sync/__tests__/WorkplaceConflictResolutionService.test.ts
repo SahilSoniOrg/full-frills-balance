@@ -47,7 +47,7 @@ import {
   asTransactionId,
   asWorkplaceId,
 } from '@/src/types/ids';
-import { Q } from '@nozbe/watermelondb';
+import { Model, Q } from '@nozbe/watermelondb';
 import { CloudAuthService } from '../CloudAuthService';
 import {
   SYNC_CONFLICT_ENTITY_TYPES,
@@ -1970,80 +1970,273 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
     );
   });
 
-  it('stays compatible with PR 5 single-active-POSTED Planned Payment occurrence guard', async () => {
+  it.each(['cloud', 'discard'] as const)(
+    'applies partial journal state on %s',
+    async resolution => {
+      await seedBaseWorkplace();
+      const server = new MockConflictSyncServer();
+      const key = formatSyncAggregateKey('journal', JRN_1);
+      server.revisions.set(key, 2);
+      server.entityStates.set(key, { journal: { id: JRN_1, status: 'SKIPPED' } });
+      const client = server.createClient();
+      const syncService = new WorkplaceIncrementalSyncService(client, new CloudAuthService(client));
+      const resolutionService = new WorkplaceConflictResolutionService(
+        syncConflictRepository,
+        syncService,
+      );
+      await syncOutboxRepository.enqueue({
+        workplaceId: WP_ID,
+        actionId: parseSyncActionId('018f7c40-0051-7000-8000-000000000051'),
+        kind: 'journal.upsert',
+        primaryAggregateKey: key,
+        baseRevisions: { [key]: 1 },
+        payload: {
+          journal: makeJournalPayload(JRN_1, 'Local', 100),
+          transactions: makeTxPair(JRN_1, 100, 'tx-partial'),
+          journalMetadata: null,
+          openItems: [],
+          settlementAllocations: [],
+          inboxRecords: [],
+        },
+      });
+      await syncService.syncWorkplace(WP_ID, { enrollment: ENROLLMENT_A, allowGatedUpload: true });
+      const [conflict] = await resolutionService.listOpenConflicts(WP_ID);
+      if (resolution === 'cloud') await resolutionService.keepCloud(WP_ID, conflict.conflictId);
+      else await syncConflictRepository.applyDiscardAllConflicts(WP_ID);
+      const [journal] = await database.get<Journal>('journals').query(Q.where('id', JRN_1)).fetch();
+      expect(journal.status).toBe(JournalStatus.SKIPPED);
+    },
+  );
+
+  it.each(['cloud', 'discard'] as const)('applies partial inbox state on %s', async resolution => {
     await seedBaseWorkplace();
+    await database.write(async () => {
+      await database.get<TransactionInboxRecord>('transaction_inbox_records').create(row => {
+        row._raw.id = INBOX_1;
+        row.workplaceId = WP_ID;
+        row.channel = 'sms';
+        row.deviceSourceId = 'sms-1';
+        row.inputDate = NOW;
+        row.inputFingerprint = 'sha256:abc';
+        row.parseStatus = InboxParseStatus.PARSED;
+        row.direction = TransactionDirection.DEBIT;
+        row.processingStatus = InboxProcessingStatus.PENDING;
+        row.firstSeenAt = NOW;
+        row.lastScannedAt = NOW;
+      });
+    });
     const server = new MockConflictSyncServer();
+    const key = formatSyncAggregateKey('inbox_record', INBOX_1);
+    server.revisions.set(key, 2);
+    server.entityStates.set(key, {
+      inboxRecord: {
+        id: INBOX_1,
+        workplaceId: WP_ID,
+        channel: 'sms',
+        processingStatus: 'dismissed',
+        linkedJournalId: null,
+        updatedAt: NOW,
+      },
+    });
     const client = server.createClient();
     const syncService = new WorkplaceIncrementalSyncService(client, new CloudAuthService(client));
     const resolutionService = new WorkplaceConflictResolutionService(
       syncConflictRepository,
       syncService,
     );
+    await syncOutboxRepository.enqueue({
+      workplaceId: WP_ID,
+      actionId: parseSyncActionId('018f7c40-0051-7000-8000-000000000051'),
+      kind: 'inbox_record.upsert',
+      primaryAggregateKey: key,
+      baseRevisions: { [key]: 1 },
+      payload: {
+        inboxRecord: {
+          id: INBOX_1,
+          workplaceId: WP_ID,
+          channel: 'sms',
+          deviceSourceId: 'sms-1',
+          inputDate: NOW,
+          inputFingerprint: 'sha256:abc',
+          parseStatus: 'parsed',
+          parsedAmount: null,
+          parsedCurrencyCode: null,
+          parsedMerchant: null,
+          parsedAccountSource: null,
+          referenceNumber: null,
+          direction: 'debit',
+          processingStatus: 'pending',
+          linkedJournalId: null,
+          duplicateJournalId: null,
+          duplicateConfidence: null,
+          parseConfidence: null,
+          parseReason: null,
+          metadataJson: null,
+          firstSeenAt: NOW,
+          lastScannedAt: NOW,
+          processedAt: null,
+          createdAt: NOW,
+          updatedAt: NOW,
+        },
+        journalMetadata: null,
+      },
+    });
+    await syncService.syncWorkplace(WP_ID, { enrollment: ENROLLMENT_A, allowGatedUpload: true });
+    const [conflict] = await resolutionService.listOpenConflicts(WP_ID);
+    if (resolution === 'cloud') await resolutionService.keepCloud(WP_ID, conflict.conflictId);
+    else await syncConflictRepository.applyDiscardAllConflicts(WP_ID);
+    const [inbox] = await database
+      .get<TransactionInboxRecord>('transaction_inbox_records')
+      .query(Q.where('id', INBOX_1))
+      .fetch();
+    expect(inbox.processingStatus).toBe(InboxProcessingStatus.DISMISSED);
+  });
 
-    const occDay = 1796342400000;
-    const jrnCloud = asJournalId('jrn-occ-cloud');
-    const jrnLocal = asJournalId('jrn-occ-local');
+  it.each(['cloud', 'discard'] as const)(
+    'retires a duplicate occurrence on %s',
+    async resolution => {
+      await seedBaseWorkplace();
+      const server = new MockConflictSyncServer();
+      const client = server.createClient();
+      const syncService = new WorkplaceIncrementalSyncService(client, new CloudAuthService(client));
+      const resolutionService = new WorkplaceConflictResolutionService(
+        syncConflictRepository,
+        syncService,
+      );
 
-    // Device B posts occurrence first
-    server.pushRaw(DEVICE_B, [
-      {
-        actionId: '018f7c40-0050-7000-8000-000000000050',
+      const occDay = 1796342400000;
+      const jrnCloud = asJournalId('jrn-occ-cloud');
+      const jrnLocal = asJournalId('jrn-occ-local');
+
+      // Device B posts occurrence first
+      server.pushRaw(DEVICE_B, [
+        {
+          actionId: '018f7c40-0050-7000-8000-000000000050',
+          kind: 'planned_payment.occurrence_settle',
+          clientEditedAt: NOW,
+          baseRevisions: {},
+          dependencies: [],
+          payload: {
+            plannedPaymentId: PLAN_1,
+            occurrenceDay: occDay,
+            journal: makeJournalPayload(jrnCloud, 'Rent Cloud', 10000, {
+              plannedPaymentId: PLAN_1,
+            }),
+            retiredPlannedJournal: null,
+            transactions: makeTxPair(jrnCloud, 10000, 'tx-oc-c'),
+            journalMetadata: null,
+            openItems: [],
+            settlementAllocations: [],
+            inboxRecords: [],
+            plannedPayment: null,
+          },
+          auditEvents: [],
+        },
+      ]);
+
+      // Device A queues competing POSTED occurrence -> triggers planned_occurrence_diverged conflict
+      const localOccActionId = parseSyncActionId('018f7c40-0051-7000-8000-000000000051');
+      await syncOutboxRepository.enqueue({
+        workplaceId: WP_ID,
+        actionId: localOccActionId,
         kind: 'planned_payment.occurrence_settle',
-        clientEditedAt: NOW,
+        primaryAggregateKey: formatSyncAggregateKey('journal', jrnLocal),
         baseRevisions: {},
-        dependencies: [],
         payload: {
           plannedPaymentId: PLAN_1,
           occurrenceDay: occDay,
-          journal: makeJournalPayload(jrnCloud, 'Rent Cloud', 10000, { plannedPaymentId: PLAN_1 }),
+          journal: makeJournalPayload(jrnLocal, 'Rent Local', 10500, { plannedPaymentId: PLAN_1 }),
           retiredPlannedJournal: null,
-          transactions: makeTxPair(jrnCloud, 10000, 'tx-oc-c'),
+          transactions: makeTxPair(jrnLocal, 10500, 'tx-oc-l'),
           journalMetadata: null,
           openItems: [],
           settlementAllocations: [],
           inboxRecords: [],
           plannedPayment: null,
         },
-        auditEvents: [],
-      },
-    ]);
+      });
 
-    // Device A queues competing POSTED occurrence -> triggers planned_occurrence_diverged conflict
-    const localOccActionId = parseSyncActionId('018f7c40-0051-7000-8000-000000000051');
-    await syncOutboxRepository.enqueue({
-      workplaceId: WP_ID,
-      actionId: localOccActionId,
-      kind: 'planned_payment.occurrence_settle',
-      primaryAggregateKey: formatSyncAggregateKey('journal', jrnLocal),
-      baseRevisions: {},
-      payload: {
-        plannedPaymentId: PLAN_1,
-        occurrenceDay: occDay,
-        journal: makeJournalPayload(jrnLocal, 'Rent Local', 10500, { plannedPaymentId: PLAN_1 }),
-        retiredPlannedJournal: null,
-        transactions: makeTxPair(jrnLocal, 10500, 'tx-oc-l'),
-        journalMetadata: null,
-        openItems: [],
-        settlementAllocations: [],
-        inboxRecords: [],
-        plannedPayment: null,
-      },
-    });
+      await syncService.syncWorkplace(WP_ID, {
+        enrollment: ENROLLMENT_A,
+        allowGatedUpload: true,
+      });
+      const [occConflict] = await resolutionService.listOpenConflicts(WP_ID);
+      expect(occConflict.conflictReason).toBe('planned_occurrence_diverged');
+      expect(occConflict.entityId).toBe(jrnCloud);
 
-    await syncService.syncWorkplace(WP_ID, {
-      enrollment: ENROLLMENT_A,
-      allowGatedUpload: true,
-    });
-    const [occConflict] = await resolutionService.listOpenConflicts(WP_ID);
-    expect(occConflict.conflictReason).toBe('planned_occurrence_diverged');
-    expect(occConflict.entityId).toBe(jrnCloud);
-
-    // Keep cloud resolves cleanly and leaves single active POSTED journal
-    const res = await resolutionService.keepCloud(WP_ID, occConflict.conflictId);
-    expect(res.removedActionIds).toEqual([localOccActionId]);
-    expect(await resolutionService.countOpenConflicts(WP_ID)).toBe(0);
-    expect(server.postedOccurrences.get(`${PLAN_1}:${occDay}`)).toBe(jrnCloud);
-  });
+      if (resolution === 'discard') {
+        await database.write(async () => {
+          const existingRevision = await database
+            .get<SyncEntityRevision>('sync_entity_revisions')
+            .query(Q.where('workplace_id', WP_ID), Q.where('aggregate_key', `journal:${jrnCloud}`))
+            .fetch();
+          const ops: Model[] = [
+            database.get<Journal>('journals').prepareCreate(row => {
+              row._raw.id = jrnLocal;
+              row.workplaceId = WP_ID;
+              row.journalDate = NOW;
+              row.currencyCode = 'INR';
+              row.status = JournalStatus.POSTED;
+              row.totalAmount = 10500;
+              row.transactionCount = 1;
+              row.displayType = JournalDisplayType.EXPENSE;
+            }),
+            database.get<Transaction>('transactions').prepareCreate(row => {
+              row._raw.id = 'tx-discard-duplicate';
+              row.workplaceId = WP_ID;
+              row.journalId = jrnLocal;
+              row.accountId = ACC_BANK;
+              row.amount = 10500;
+              row.transactionType = TransactionType.CREDIT;
+              row.currencyCode = 'INR';
+              row.transactionDate = NOW;
+            }),
+          ];
+          if (existingRevision.length) {
+            ops.push(
+              existingRevision[0].prepareUpdate(row => {
+                row.revision = occConflict.acceptedRevision;
+              }),
+            );
+          } else {
+            ops.push(
+              database.get<SyncEntityRevision>('sync_entity_revisions').prepareCreate(row => {
+                row._raw.id = `${WP_ID}:journal:${jrnCloud}`;
+                row.workplaceId = WP_ID;
+                row.aggregateKey = `journal:${jrnCloud}`;
+                row.entityType = 'journal';
+                row.entityId = jrnCloud;
+                row.revision = occConflict.acceptedRevision;
+                row.serverSeq = occConflict.acceptedSeq;
+              }),
+            );
+          }
+          await database.batch(...ops);
+        });
+        await syncConflictRepository.applyDiscardAllConflicts(WP_ID);
+        const [duplicate] = await database
+          .get<Journal>('journals')
+          .query(Q.where('id', jrnLocal))
+          .fetch();
+        const [transaction] = await database
+          .get<Transaction>('transactions')
+          .query(Q.where('id', 'tx-discard-duplicate'))
+          .fetch();
+        expect((duplicate._raw as Record<string, unknown>).deleted_at).toBeTruthy();
+        expect((transaction._raw as Record<string, unknown>).deleted_at).toBeTruthy();
+        const intents = await database
+          .get<BalanceRebuildIntent>('balance_rebuild_intents')
+          .query()
+          .fetch();
+        expect(intents.map(intent => intent.accountId)).toContain(ACC_BANK);
+      } else {
+        const res = await resolutionService.keepCloud(WP_ID, occConflict.conflictId);
+        expect(res.removedActionIds).toEqual([localOccActionId]);
+      }
+      expect(await resolutionService.countOpenConflicts(WP_ID)).toBe(0);
+      expect(server.postedOccurrences.get(`${PLAN_1}:${occDay}`)).toBe(jrnCloud);
+    },
+  );
 
   it('handles conflict detection and resolution within the 500 ms budget on a 10,000-record Workplace', async () => {
     await seedBaseWorkplace();

@@ -5,7 +5,12 @@ import WorkplaceSyncState from '@/src/data/models/WorkplaceSyncState';
 import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
 import { asAccountId, asWorkplaceId } from '@/src/types/ids';
-import { SYNC_CONTRACT_VERSION, type CloudUserId, type DeviceEnrollment, type DeviceEnrollmentId } from '../contracts';
+import {
+  SYNC_CONTRACT_VERSION,
+  type CloudUserId,
+  type DeviceEnrollment,
+  type DeviceEnrollmentId,
+} from '../contracts';
 import { formatSyncAggregateKey, parseSyncActionId } from '../outboxContracts';
 import {
   WorkplaceIncrementalSyncService,
@@ -110,6 +115,15 @@ describe('WorkplaceSyncWorker', () => {
     await Promise.resolve();
     expect(syncWorkplace).toHaveBeenCalledTimes(1);
     expect(mockClient.channel).toHaveBeenCalledWith(`workplace-sync:${WP_ID}`);
+
+    expect(mockChannel.on).toHaveBeenCalledWith(
+      'postgres_changes',
+      expect.objectContaining({
+        table: 'workplace_sync_hints',
+        filter: `workplace_id=eq.${WP_ID}`,
+      }),
+      expect.any(Function),
+    );
 
     // Burst / out-of-order Realtime hints coalesce into ONE debounced cursor-based pull
     realtimeInsertCallback?.();

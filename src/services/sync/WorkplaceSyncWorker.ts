@@ -288,7 +288,7 @@ export class WorkplaceSyncWorker {
     return results;
   }
 
-  /** Subscribes to Realtime INSERT hints on workplace_sync_events for one Workplace. */
+  /** Subscribes to Realtime INSERT hints on workplace_sync_hints for one Workplace. */
   ensureRealtimeSubscription(workplaceId: WorkplaceId): void {
     if (this.channelsByWorkplace.has(workplaceId)) return;
     const client = this.client;
@@ -302,7 +302,7 @@ export class WorkplaceSyncWorker {
         {
           event: 'INSERT',
           schema: 'public',
-          table: 'workplace_sync_events',
+          table: 'workplace_sync_hints',
           filter: `workplace_id=eq.${workplaceId}`,
         },
         () => {

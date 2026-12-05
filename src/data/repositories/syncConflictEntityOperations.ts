@@ -4,6 +4,8 @@ import {
   validateSyncAccountPayload,
   validateSyncBudgetPayload,
   validateSyncInboxRecordPayload,
+  validatePartialSyncInboxRecord,
+  validatePartialSyncJournal,
   validateSyncJournalMetadataPayload,
   validateSyncJournalPayload,
   validateSyncPersonAccountPayload,
@@ -2052,27 +2054,28 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
     prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
       const fx = emptySideEffects();
       const accepted = conflict.acceptedState;
-      const journal = isObject(accepted.journal)
-        ? validateSyncJournalPayload(accepted.journal)
+      const rawJournal = isObject(accepted.journal)
+        ? accepted.journal
         : Array.isArray(accepted.journals)
-          ? accepted.journals
-              .map(item => validateSyncJournalPayload(item))
-              .find(j => j.id === conflict.entityId)
+          ? accepted.journals.find(item => isObject(item) && item.id === conflict.entityId)
           : undefined;
-      if (journal) {
-        // Only apply full journal payload if it contains required core fields (from pull/server)
-        if (typeof journal.currencyCode === 'string' && typeof journal.status === 'string') {
-          stageJournalPayload(workplaceId, journal, loaded, fx);
-        } else if (journal.deletedAt !== null && journal.deletedAt !== undefined) {
+      if (rawJournal) {
+        if ('currencyCode' in rawJournal) {
+          stageJournalPayload(workplaceId, validateSyncJournalPayload(rawJournal), loaded, fx);
+        } else {
+          const journal = validatePartialSyncJournal(rawJournal);
+          if (journal.id !== conflict.entityId)
+            throw new SyncConflictInvariantError('Journal id mismatch');
           const existing = loaded.journalsById.get(conflict.entityId);
           if (existing) {
             fx.ops.push(
               existing.prepareUpdate(row => {
-                setTimestamps(row, { deletedAt: journal.deletedAt });
+                if (journal.status !== undefined) row.status = journal.status;
+                setTimestamps(row, { deletedAt: journal.deletedAt, updatedAt: journal.updatedAt });
               }),
             );
           }
-          fx.stagedActiveOverrides.set(conflict.aggregateKey, false);
+          if (journal.deletedAt != null) fx.stagedActiveOverrides.set(conflict.aggregateKey, false);
         }
       }
       if (Array.isArray(accepted.transactions)) {
@@ -2293,27 +2296,23 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
     prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
       const fx = emptySideEffects();
       const accepted = conflict.acceptedState;
-      const inbox = isObject(accepted.inboxRecord)
-        ? validateSyncInboxRecordPayload(accepted.inboxRecord)
+      const rawInbox = isObject(accepted.inboxRecord)
+        ? accepted.inboxRecord
         : Array.isArray(accepted.inboxRecords)
-          ? accepted.inboxRecords
-              .map(item => validateSyncInboxRecordPayload(item))
-              .find(r => r.id === conflict.entityId)
+          ? accepted.inboxRecords.find(item => isObject(item) && item.id === conflict.entityId)
           : undefined;
-      if (inbox && typeof inbox.deviceSourceId === 'string') {
-        stageInboxRecordPayload(workplaceId, inbox, loaded, fx);
-      } else if (inbox) {
-        // Partial acceptedState from push RPC (only status/linkedJournalId/updatedAt)
+      if (rawInbox && 'deviceSourceId' in rawInbox) {
+        stageInboxRecordPayload(workplaceId, validateSyncInboxRecordPayload(rawInbox), loaded, fx);
+      } else if (rawInbox) {
+        const inbox = validatePartialSyncInboxRecord(rawInbox);
+        if (inbox.id !== conflict.entityId)
+          throw new SyncConflictInvariantError('Inbox id mismatch');
         const existing = loaded.inboxById.get(conflict.entityId);
         if (existing) {
           fx.ops.push(
             existing.prepareUpdate(row => {
-              if (inbox.processingStatus) {
-                row.processingStatus = inbox.processingStatus as InboxProcessingStatus;
-              }
-              if ('linkedJournalId' in inbox) {
-                row.linkedJournalId = inbox.linkedJournalId ?? undefined;
-              }
+              row.processingStatus = inbox.processingStatus;
+              row.linkedJournalId = inbox.linkedJournalId ?? undefined;
               setTimestamps(row, { updatedAt: inbox.updatedAt });
             }),
           );

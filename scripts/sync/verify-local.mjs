@@ -294,7 +294,13 @@ for (const [fn, payload] of [
     `anon ${fn} returned ${anonResult.status}`,
   );
 }
-const anonTable = await table(null, `workplaces?id=eq.${workplaceId}`, 'GET', undefined, d1.deviceId);
+const anonTable = await table(
+  null,
+  `workplaces?id=eq.${workplaceId}`,
+  'GET',
+  undefined,
+  d1.deviceId,
+);
 assert.ok(anonTable.status === 401 || anonTable.status === 403);
 
 const unsupportedList = await rpc(
@@ -409,19 +415,35 @@ assert.equal(beginRes.value.status, 'staging');
 const sessionId = beginRes.value.sessionId;
 
 // Incomplete upload must stay invisible to list and download, and finalize must fail
-const beforeFinalizeList = await rpc(a.session, 'list_owned_workplaces', listArgs(d1.deviceId), d1.deviceId);
-assert.equal(beforeFinalizeList.value.workplaces.some(w => w.workplaceId === pubWpId), false);
+const beforeFinalizeList = await rpc(
+  a.session,
+  'list_owned_workplaces',
+  listArgs(d1.deviceId),
+  d1.deviceId,
+);
+assert.equal(
+  beforeFinalizeList.value.workplaces.some(w => w.workplaceId === pubWpId),
+  false,
+);
 const earlyDownload = await rpc(
   a.session,
   'get_workplace_snapshot',
-  { p_contract_version: 'workplace-sync.v1', p_workplace_id: pubWpId, p_origin_device_id: d1.deviceId },
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_workplace_id: pubWpId,
+    p_origin_device_id: d1.deviceId,
+  },
   d1.deviceId,
 );
 assert.equal(earlyDownload.status, 403);
 const earlyFinalize = await rpc(
   a.session,
   'finalize_workplace_publish',
-  { p_contract_version: 'workplace-sync.v1', p_origin_device_id: d1.deviceId, p_session_id: sessionId },
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_origin_device_id: d1.deviceId,
+    p_session_id: sessionId,
+  },
   d1.deviceId,
 );
 assert.equal(earlyFinalize.status, 400);
@@ -618,7 +640,11 @@ const validChunks = [
         entityType: 'person',
         entityId: personId,
         action: 'CREATE',
-        changes: JSON.stringify({ schemaVersion: 2, actor: { type: 'unknown' }, after: { name: 'Alice', email: 'alice@example.com' } }),
+        changes: JSON.stringify({
+          schemaVersion: 2,
+          actor: { type: 'unknown' },
+          after: { name: 'Alice', email: 'alice@example.com' },
+        }),
         timestamp: now - 2500,
         createdAt: now - 2500,
         source: 'app',
@@ -651,7 +677,11 @@ for (let i = 0; i < validChunks.length; i++) {
 const finalRes = await rpc(
   a.session,
   'finalize_workplace_publish',
-  { p_contract_version: 'workplace-sync.v1', p_origin_device_id: d1.deviceId, p_session_id: sessionId },
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_origin_device_id: d1.deviceId,
+    p_session_id: sessionId,
+  },
   d1.deviceId,
 );
 assert.equal(finalRes.status, 200);
@@ -662,7 +692,11 @@ assert.equal(finalRes.value.checkpoint, 1);
 const retryFinal = await rpc(
   a.session,
   'finalize_workplace_publish',
-  { p_contract_version: 'workplace-sync.v1', p_origin_device_id: d1.deviceId, p_session_id: sessionId },
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_origin_device_id: d1.deviceId,
+    p_session_id: sessionId,
+  },
   d1.deviceId,
 );
 assert.equal(retryFinal.status, 200);
@@ -709,7 +743,11 @@ assert.equal(dupPublish.value.message, 'WORKPLACE_ALREADY_PUBLISHED');
 const downloadRes = await rpc(
   a.session,
   'get_workplace_snapshot',
-  { p_contract_version: 'workplace-sync.v1', p_workplace_id: pubWpId, p_origin_device_id: d1.deviceId },
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_workplace_id: pubWpId,
+    p_origin_device_id: d1.deviceId,
+  },
   d1.deviceId,
 );
 assert.equal(downloadRes.status, 200);
@@ -721,7 +759,11 @@ assert.equal(downloadRes.value.snapshot.auditLogs[0].id, auditId);
 const bDownload = await rpc(
   b.session,
   'get_workplace_snapshot',
-  { p_contract_version: 'workplace-sync.v1', p_workplace_id: pubWpId, p_origin_device_id: db.deviceId },
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_workplace_id: pubWpId,
+    p_origin_device_id: db.deviceId,
+  },
   db.deviceId,
 );
 assert.equal(bDownload.status, 403);
@@ -730,12 +772,18 @@ assert.equal(bDownload.value.message, 'WORKPLACE_ACCESS_DENIED');
 const revokedDownload = await rpc(
   a.session,
   'get_workplace_snapshot',
-  { p_contract_version: 'workplace-sync.v1', p_workplace_id: pubWpId, p_origin_device_id: d2.deviceId },
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_workplace_id: pubWpId,
+    p_origin_device_id: d2.deviceId,
+  },
   d2.deviceId,
 );
 assert.equal(revokedDownload.status, 403);
 
-console.log('PR 4 live publish/download, idempotency, staging invisibility, and access-control checks passed.');
+console.log(
+  'PR 4 live publish/download, idempotency, staging invisibility, and access-control checks passed.',
+);
 
 // 12. PR 5: Incremental push/pull, idempotent lost-response retry, concurrent conflict + independent progress,
 //     tombstones, access/validation/version rejection, and Planned Payment occurrence guard.
@@ -858,7 +906,14 @@ const pushD1Retry = await rpc(
         clientEditedAt: now + 100,
         baseRevisions: { [`journal:${jrnDev1}`]: null },
         dependencies: [`account:${accBankId}`, `account:${accFoodId}`],
-        payload: { journal: { id: jrnDev1 }, transactions: [], journalMetadata: null, openItems: [], settlementAllocations: [], inboxRecords: [] },
+        payload: {
+          journal: { id: jrnDev1 },
+          transactions: [],
+          journalMetadata: null,
+          openItems: [],
+          settlementAllocations: [],
+          inboxRecords: [],
+        },
         auditEvents: [],
       },
     ],
@@ -1017,7 +1072,17 @@ const wrongUserPush = await rpc(
     p_workplace_id: pubWpId,
     p_origin_device_id: db.deviceId,
     p_client_schema_version: 43,
-    p_actions: [{ actionId: randomUUID(), kind: 'audit.append', clientEditedAt: now, baseRevisions: {}, dependencies: [], payload: {}, auditEvents: [] }],
+    p_actions: [
+      {
+        actionId: randomUUID(),
+        kind: 'audit.append',
+        clientEditedAt: now,
+        baseRevisions: {},
+        dependencies: [],
+        payload: {},
+        auditEvents: [],
+      },
+    ],
   },
   db.deviceId,
 );
@@ -1045,7 +1110,17 @@ const unsupportedPush = await rpc(
     p_workplace_id: pubWpId,
     p_origin_device_id: d1.deviceId,
     p_client_schema_version: 43,
-    p_actions: [{ actionId: randomUUID(), kind: 'audit.append', clientEditedAt: now, baseRevisions: {}, dependencies: [], payload: {}, auditEvents: [] }],
+    p_actions: [
+      {
+        actionId: randomUUID(),
+        kind: 'audit.append',
+        clientEditedAt: now,
+        baseRevisions: {},
+        dependencies: [],
+        payload: {},
+        auditEvents: [],
+      },
+    ],
   },
   d1.deviceId,
 );
@@ -1307,7 +1382,9 @@ assert.equal(dupOccPush.value.results[0].status, 'conflict');
 assert.equal(dupOccPush.value.results[0].conflict.conflictReason, 'planned_occurrence_diverged');
 assert.equal(dupOccPush.value.results[0].conflict.entityId, occJrn1);
 
-console.log('PR 5 live incremental push/pull, idempotency, conflicts, access/validation denial, and Planned Payment occurrence guard checks passed.');
+console.log(
+  'PR 5 live incremental push/pull, idempotency, conflicts, access/validation denial, and Planned Payment occurrence guard checks passed.',
+);
 
 // 13. PR 6: Conflict resolution engine live server checks (new actionId Keep mine, stale Keep mine re-conflict,
 //     accepted_deletion journal reinstatement with audit event, budget tombstone monotonic reinstatement, and audit replay dedupe).
@@ -1328,7 +1405,14 @@ const reuseConflictedId = await rpc(
         clientEditedAt: now + 500,
         baseRevisions: { [`journal:${jrnId}`]: 1 },
         dependencies: [],
-        payload: { journal: { id: jrnId }, transactions: [], journalMetadata: null, openItems: [], settlementAllocations: [], inboxRecords: [] },
+        payload: {
+          journal: { id: jrnId },
+          transactions: [],
+          journalMetadata: null,
+          openItems: [],
+          settlementAllocations: [],
+          inboxRecords: [],
+        },
         auditEvents: [],
       },
     ],
@@ -1456,7 +1540,14 @@ const staleAfterDel = await rpc(
         clientEditedAt: now + 525,
         baseRevisions: { [`journal:${jrnId}`]: 2 },
         dependencies: [],
-        payload: { journal: { id: jrnId }, transactions: [], journalMetadata: null, openItems: [], settlementAllocations: [], inboxRecords: [] },
+        payload: {
+          journal: { id: jrnId },
+          transactions: [],
+          journalMetadata: null,
+          openItems: [],
+          settlementAllocations: [],
+          inboxRecords: [],
+        },
         auditEvents: [],
       },
     ],
@@ -1516,7 +1607,11 @@ const reinstatePush = await rpc(
             entityType: 'journal',
             entityId: jrnId,
             action: 'UPDATE',
-            changes: JSON.stringify({ schemaVersion: 2, action: 'UPDATE', eventType: 'journal.reinstated' }),
+            changes: JSON.stringify({
+              schemaVersion: 2,
+              action: 'UPDATE',
+              eventType: 'journal.reinstated',
+            }),
             timestamp: now + 530,
             createdAt: now + 530,
             source: 'sync',
@@ -1557,7 +1652,11 @@ const replayAuditPush = await rpc(
             entityType: 'journal',
             entityId: jrnId,
             action: 'UPDATE',
-            changes: JSON.stringify({ schemaVersion: 2, action: 'UPDATE', eventType: 'journal.reinstated' }),
+            changes: JSON.stringify({
+              schemaVersion: 2,
+              action: 'UPDATE',
+              eventType: 'journal.reinstated',
+            }),
             timestamp: now + 530,
             createdAt: now + 530,
             source: 'sync',
@@ -1675,15 +1774,17 @@ assert.equal(bdgLifecycle.value.results[1].newRevisions[`budget:${bdgId}`], 2);
 assert.equal(bdgLifecycle.value.results[2].status, 'applied');
 assert.equal(bdgLifecycle.value.results[2].newRevisions[`budget:${bdgId}`], 3);
 
-console.log('PR 6 live conflict resolution, accepted_deletion journal reinstatement, tombstone monotonic revision, and audit dedupe checks passed.');
+console.log(
+  'PR 6 live conflict resolution, accepted_deletion journal reinstatement, tombstone monotonic revision, and audit dedupe checks passed.',
+);
 
 // 14. PR 8: Automatic Workplace Planned Payment occurrence convergence live server checks
 const pr8PlanA = `pp-pr8-a-${randomUUID()}`;
 const pr8PlanB = `pp-pr8-b-${randomUUID()}`;
 const pr8Day1 = Date.UTC(2026, 11, 1); // 2026-12-01 UTC start of day
-const pr8Day2 = Date.UTC(2027, 0, 1);  // 2027-01-01 UTC start of day
-const pr8Day3 = Date.UTC(2027, 1, 1);  // 2027-02-01 UTC start of day
-const pr8Day4 = Date.UTC(2027, 2, 1);  // 2027-03-01 UTC start of day
+const pr8Day2 = Date.UTC(2027, 0, 1); // 2027-01-01 UTC start of day
+const pr8Day3 = Date.UTC(2027, 1, 1); // 2027-02-01 UTC start of day
+const pr8Day4 = Date.UTC(2027, 2, 1); // 2027-03-01 UTC start of day
 
 // Helper to build a balanced planned_payment.occurrence_settle action
 function makeOccSettleAction({
@@ -1928,7 +2029,11 @@ const genPlanned1 = await rpc(
   d1.deviceId,
 );
 assert.equal(genPlanned1.status, 200);
-assert.equal(genPlanned1.value.results[0].status, 'applied', JSON.stringify(genPlanned1.value.results[0]));
+assert.equal(
+  genPlanned1.value.results[0].status,
+  'applied',
+  JSON.stringify(genPlanned1.value.results[0]),
+);
 
 // Device 3 generates duplicate PLANNED for same (workplaceId, pr8PlanA, pr8Day1) with stale nextOccurrence
 const dupPlannedPush = await rpc(
@@ -2116,10 +2221,7 @@ const { data: mergedAuditRows } = await admin
   .eq('workplace_id', pubWpId)
   .in('id', [auditCanonD2, auditMergeD2]);
 assert.equal(mergedAuditRows.length, 2);
-assert.equal(
-  mergedAuditRows.find(r => r.id === auditMergeD2).entity_id,
-  jrnPostedD2Canon,
-);
+assert.equal(mergedAuditRows.find(r => r.id === auditMergeD2).entity_id, jrnPostedD2Canon);
 
 // 14c. Rule 5: Diverging POSTED on Day 2 (amount 5500 != 5000) -> planned_occurrence_diverged conflict
 const jrnDivergeD2 = `jrn-pr8-d2-div-${randomUUID()}`;
@@ -2220,7 +2322,9 @@ const distinctPlanPush = await rpc(
 assert.equal(distinctPlanPush.status, 200);
 assert.equal(distinctPlanPush.value.results[0].status, 'applied');
 
-console.log('PR 8 live Planned Payment occurrence convergence, evidence/audit merge, idempotent retry, cursor completion, and distinct-plan checks passed.');
+console.log(
+  'PR 8 live Planned Payment occurrence convergence, evidence/audit merge, idempotent retry, cursor completion, and distinct-plan checks passed.',
+);
 
 // 15. PR 9b: Cloud Workplace deletion lifecycle, 30-day retention lock, Owner restore before deadline,
 //     post-deadline restore rejection, scheduled pg_cron job, and idempotent permanent purge.
@@ -2229,7 +2333,11 @@ console.log('PR 8 live Planned Payment occurrence convergence, evidence/audit me
 const bReqDel = await rpc(
   b.session,
   'request_workplace_deletion',
-  { p_contract_version: 'workplace-sync.v1', p_workplace_id: pubWpId, p_origin_device_id: db.deviceId },
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_workplace_id: pubWpId,
+    p_origin_device_id: db.deviceId,
+  },
   db.deviceId,
 );
 assert.equal(bReqDel.status, 403);
@@ -2238,7 +2346,11 @@ assert.equal(bReqDel.value.message, 'WORKPLACE_ACCESS_DENIED');
 const revokedReqDel = await rpc(
   a.session,
   'request_workplace_deletion',
-  { p_contract_version: 'workplace-sync.v1', p_workplace_id: pubWpId, p_origin_device_id: d2.deviceId },
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_workplace_id: pubWpId,
+    p_origin_device_id: d2.deviceId,
+  },
   d2.deviceId,
 );
 assert.equal(revokedReqDel.status, 403);
@@ -2247,7 +2359,11 @@ assert.equal(revokedReqDel.status, 403);
 const delReq1 = await rpc(
   a.session,
   'request_workplace_deletion',
-  { p_contract_version: 'workplace-sync.v1', p_workplace_id: pubWpId, p_origin_device_id: d1.deviceId },
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_workplace_id: pubWpId,
+    p_origin_device_id: d1.deviceId,
+  },
   d1.deviceId,
 );
 assert.equal(delReq1.status, 200);
@@ -2255,12 +2371,19 @@ assert.equal(delReq1.value.lifecycleStatus, 'deletion_pending');
 assert.equal(delReq1.value.alreadyPending, false);
 assert.ok(delReq1.value.deletionExpiresAt > delReq1.value.deletionRequestedAt);
 const retentionMs = delReq1.value.deletionExpiresAt - delReq1.value.deletionRequestedAt;
-assert.ok(Math.abs(retentionMs - 30 * 24 * 60 * 60 * 1000) < 5000, `Unexpected retention window: ${retentionMs}`);
+assert.ok(
+  Math.abs(retentionMs - 30 * 24 * 60 * 60 * 1000) < 5000,
+  `Unexpected retention window: ${retentionMs}`,
+);
 
 const delReq2 = await rpc(
   a.session,
   'request_workplace_deletion',
-  { p_contract_version: 'workplace-sync.v1', p_workplace_id: pubWpId, p_origin_device_id: d3.deviceId },
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_workplace_id: pubWpId,
+    p_origin_device_id: d3.deviceId,
+  },
   d3.deviceId,
 );
 assert.equal(delReq2.status, 200);
@@ -2270,9 +2393,17 @@ assert.equal(delReq2.value.deletionExpiresAt, delReq1.value.deletionExpiresAt);
 
 // 15c. Hidden from normal new-device selection, visible in Owner pending-deletion listing,
 //      and locked across RLS + authorize + snapshot + push + pull + publish
-const listWhilePending = await rpc(a.session, 'list_owned_workplaces', listArgs(d1.deviceId), d1.deviceId);
+const listWhilePending = await rpc(
+  a.session,
+  'list_owned_workplaces',
+  listArgs(d1.deviceId),
+  d1.deviceId,
+);
 assert.equal(listWhilePending.status, 200);
-assert.equal(listWhilePending.value.workplaces.some(w => w.workplaceId === pubWpId), false);
+assert.equal(
+  listWhilePending.value.workplaces.some(w => w.workplaceId === pubWpId),
+  false,
+);
 
 const pendingList = await rpc(
   a.session,
@@ -2290,7 +2421,11 @@ assert.equal(pendingItem.deletionExpiresAt, delReq1.value.deletionExpiresAt);
 const bLifecycleStatus = await rpc(
   b.session,
   'get_workplace_lifecycle_status',
-  { p_contract_version: 'workplace-sync.v1', p_workplace_id: pubWpId, p_origin_device_id: db.deviceId },
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_workplace_id: pubWpId,
+    p_origin_device_id: db.deviceId,
+  },
   db.deviceId,
 );
 assert.equal(bLifecycleStatus.status, 200);
@@ -2298,11 +2433,20 @@ assert.equal(bLifecycleStatus.value.lifecycleStatus, 'not_found');
 
 // Direct RLS reads blocked while pending deletion
 assert.equal(
-  (await table(a.session, `workplaces?id=eq.${pubWpId}`, 'GET', undefined, d1.deviceId)).value.length,
+  (await table(a.session, `workplaces?id=eq.${pubWpId}`, 'GET', undefined, d1.deviceId)).value
+    .length,
   0,
 );
 assert.equal(
-  (await table(a.session, `workplace_journals?workplace_id=eq.${pubWpId}`, 'GET', undefined, d1.deviceId)).value.length,
+  (
+    await table(
+      a.session,
+      `workplace_journals?workplace_id=eq.${pubWpId}`,
+      'GET',
+      undefined,
+      d1.deviceId,
+    )
+  ).value.length,
   0,
 );
 
@@ -2310,7 +2454,11 @@ assert.equal(
 const authLocked = await rpc(
   a.session,
   'authorize_workplace_access',
-  { p_contract_version: 'workplace-sync.v1', p_workplace_id: pubWpId, p_origin_device_id: d3.deviceId },
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_workplace_id: pubWpId,
+    p_origin_device_id: d3.deviceId,
+  },
   d3.deviceId,
 );
 assert.equal(authLocked.status, 400);
@@ -2319,7 +2467,11 @@ assert.ok(authLocked.value.message.startsWith('WORKPLACE_DELETION_PENDING:'));
 const snapLocked = await rpc(
   a.session,
   'get_workplace_snapshot',
-  { p_contract_version: 'workplace-sync.v1', p_workplace_id: pubWpId, p_origin_device_id: d3.deviceId },
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_workplace_id: pubWpId,
+    p_origin_device_id: d3.deviceId,
+  },
   d3.deviceId,
 );
 assert.equal(snapLocked.status, 400);
@@ -2333,7 +2485,17 @@ const pushLocked = await rpc(
     p_workplace_id: pubWpId,
     p_origin_device_id: d3.deviceId,
     p_client_schema_version: 44,
-    p_actions: [{ actionId: randomUUID(), kind: 'audit.append', clientEditedAt: now + 700, baseRevisions: {}, dependencies: [], payload: { auditEvents: [] }, auditEvents: [] }],
+    p_actions: [
+      {
+        actionId: randomUUID(),
+        kind: 'audit.append',
+        clientEditedAt: now + 700,
+        baseRevisions: {},
+        dependencies: [],
+        payload: { auditEvents: [] },
+        auditEvents: [],
+      },
+    ],
   },
   d3.deviceId,
 );
@@ -2343,7 +2505,13 @@ assert.ok(pushLocked.value.message.startsWith('WORKPLACE_DELETION_PENDING:'));
 const pullLocked = await rpc(
   a.session,
   'pull_workplace_changes',
-  { p_contract_version: 'workplace-sync.v1', p_workplace_id: pubWpId, p_origin_device_id: d3.deviceId, p_after_seq: 0, p_limit: 10 },
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_workplace_id: pubWpId,
+    p_origin_device_id: d3.deviceId,
+    p_after_seq: 0,
+    p_limit: 10,
+  },
   d3.deviceId,
 );
 assert.equal(pullLocked.status, 400);
@@ -2359,7 +2527,14 @@ const pubLocked = await rpc(
     p_client_schema_version: 44,
     p_client_app_version: '1.0.1',
     p_client_published_at_ms: now + 700,
-    p_workplace: { id: pubWpId, name: 'Locked', icon: 'briefcase', defaultCurrencyCode: 'INR', createdAt: now, updatedAt: now },
+    p_workplace: {
+      id: pubWpId,
+      name: 'Locked',
+      icon: 'briefcase',
+      defaultCurrencyCode: 'INR',
+      createdAt: now,
+      updatedAt: now,
+    },
     p_workplace_settings: {
       workplaceId: pubWpId,
       autoSettlePeopleBalances: false,
@@ -2382,7 +2557,11 @@ assert.ok(pubLocked.value.message.startsWith('WORKPLACE_DELETION_PENDING:'));
 const bRestore = await rpc(
   b.session,
   'restore_workplace',
-  { p_contract_version: 'workplace-sync.v1', p_workplace_id: pubWpId, p_origin_device_id: db.deviceId },
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_workplace_id: pubWpId,
+    p_origin_device_id: db.deviceId,
+  },
   db.deviceId,
 );
 assert.equal(bRestore.status, 403);
@@ -2390,20 +2569,38 @@ assert.equal(bRestore.status, 403);
 const ownerRestore = await rpc(
   a.session,
   'restore_workplace',
-  { p_contract_version: 'workplace-sync.v1', p_workplace_id: pubWpId, p_origin_device_id: d3.deviceId },
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_workplace_id: pubWpId,
+    p_origin_device_id: d3.deviceId,
+  },
   d3.deviceId,
 );
 assert.equal(ownerRestore.status, 200);
 assert.equal(ownerRestore.value.lifecycleStatus, 'active');
 assert.equal(ownerRestore.value.restored, true);
 
-const listAfterRestore = await rpc(a.session, 'list_owned_workplaces', listArgs(d3.deviceId), d3.deviceId);
-assert.equal(listAfterRestore.value.workplaces.some(w => w.workplaceId === pubWpId), true);
+const listAfterRestore = await rpc(
+  a.session,
+  'list_owned_workplaces',
+  listArgs(d3.deviceId),
+  d3.deviceId,
+);
+assert.equal(
+  listAfterRestore.value.workplaces.some(w => w.workplaceId === pubWpId),
+  true,
+);
 
 const pullAfterRestore = await rpc(
   a.session,
   'pull_workplace_changes',
-  { p_contract_version: 'workplace-sync.v1', p_workplace_id: pubWpId, p_origin_device_id: d3.deviceId, p_after_seq: 0, p_limit: 5 },
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_workplace_id: pubWpId,
+    p_origin_device_id: d3.deviceId,
+    p_after_seq: 0,
+    p_limit: 5,
+  },
   d3.deviceId,
 );
 assert.equal(pullAfterRestore.status, 200);
@@ -2412,7 +2609,11 @@ assert.equal(pullAfterRestore.status, 200);
 const delReqAgain = await rpc(
   a.session,
   'request_workplace_deletion',
-  { p_contract_version: 'workplace-sync.v1', p_workplace_id: pubWpId, p_origin_device_id: d1.deviceId },
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_workplace_id: pubWpId,
+    p_origin_device_id: d1.deviceId,
+  },
   d1.deviceId,
 );
 assert.equal(delReqAgain.status, 200);
@@ -2432,7 +2633,11 @@ assert.ifError(
 const restoreExpired = await rpc(
   a.session,
   'restore_workplace',
-  { p_contract_version: 'workplace-sync.v1', p_workplace_id: pubWpId, p_origin_device_id: d3.deviceId },
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_workplace_id: pubWpId,
+    p_origin_device_id: d3.deviceId,
+  },
   d3.deviceId,
 );
 assert.equal(restoreExpired.status, 400);
@@ -2441,14 +2646,25 @@ assert.ok(restoreExpired.value.message.startsWith('WORKPLACE_DELETION_EXPIRED:')
 const pullExpired = await rpc(
   a.session,
   'pull_workplace_changes',
-  { p_contract_version: 'workplace-sync.v1', p_workplace_id: pubWpId, p_origin_device_id: d3.deviceId, p_after_seq: 0, p_limit: 5 },
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_workplace_id: pubWpId,
+    p_origin_device_id: d3.deviceId,
+    p_after_seq: 0,
+    p_limit: 5,
+  },
   d3.deviceId,
 );
 assert.equal(pullExpired.status, 400);
 assert.ok(pullExpired.value.message.startsWith('WORKPLACE_DELETION_EXPIRED:'));
 
 // 15f. Authenticated users cannot call purge_expired_workplaces; service_role purge removes ALL cloud data and is idempotent
-const authPurgeAttempt = await rpc(a.session, 'purge_expired_workplaces', { p_batch_limit: 10 }, d1.deviceId);
+const authPurgeAttempt = await rpc(
+  a.session,
+  'purge_expired_workplaces',
+  { p_batch_limit: 10 },
+  d1.deviceId,
+);
 assert.ok(authPurgeAttempt.status === 401 || authPurgeAttempt.status === 403);
 
 const purgeRes1 = await admin.rpc('purge_expired_workplaces', { p_batch_limit: 10 });
@@ -2482,7 +2698,11 @@ assert.equal(purgeRes2.data.purgedCount, 0);
 const statusAfterPurge = await rpc(
   a.session,
   'get_workplace_lifecycle_status',
-  { p_contract_version: 'workplace-sync.v1', p_workplace_id: pubWpId, p_origin_device_id: d3.deviceId },
+  {
+    p_contract_version: 'workplace-sync.v1',
+    p_workplace_id: pubWpId,
+    p_origin_device_id: d3.deviceId,
+  },
   d3.deviceId,
 );
 assert.equal(statusAfterPurge.status, 200);
@@ -2498,7 +2718,9 @@ assert.equal(scheduleStatus.data.schedule, '15 * * * *');
 assert.equal(scheduleStatus.data.retentionDays, 30);
 assert.equal(scheduleStatus.data.maxPurgeDelayMinutes, 60);
 
-console.log('PR 9b live cloud Workplace deletion, idempotent lock, Owner restore, deadline enforcement, scheduled pg_cron job (<=60m bounded purge delay), and permanent purge checks passed.');
+console.log(
+  'PR 9b live cloud Workplace deletion, idempotent lock, Owner restore, deadline enforcement, scheduled pg_cron job (<=60m bounded purge delay), and permanent purge checks passed.',
+);
 
 // 16. PR 10: Compatibility matrix, supported older clients (v42-v44) syncing after additive migrations,
 //     and unsupported client schema/protocol rejection without mutating server data.
@@ -2524,7 +2746,10 @@ const v42List = await rpc(
   d1.deviceId,
 );
 assert.equal(v42List.status, 200);
-assert.equal(v42List.value.workplaces.some(w => w.workplaceId === workplaceId), true);
+assert.equal(
+  v42List.value.workplaces.some(w => w.workplaceId === workplaceId),
+  true,
+);
 
 const v42AuditId = `aud-compat-v42-${randomUUID()}`;
 const v42Push = await rpc(
@@ -2635,5 +2860,144 @@ const v2Pull = await rpc(
 assert.equal(v2Pull.status, 400);
 assert.equal(v2Pull.value.message, 'CONTRACT_VERSION_UNSUPPORTED');
 
-console.log('PR 10 live compatibility matrix, older-client v42 additive sync, and unsupported schema/protocol rejection checks passed.');
+console.log(
+  'PR 10 live compatibility matrix, older-client v42 additive sync, and unsupported schema/protocol rejection checks passed.',
+);
 
+// 17. Realtime uses a data-free hint table; the full event feed still requires the enrolled Device header.
+let nonOwnerReceivedHint = false;
+let resolveOwnerHint;
+let ownerHintTimeout;
+let expectedHintSeq = null;
+const ownerHintReceived = new Promise(resolve => {
+  resolveOwnerHint = resolve;
+});
+
+async function subscribeToHints(client, channelName, onInsert) {
+  let channel;
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(
+      () => reject(new Error('Realtime hint subscription timed out')),
+      10_000,
+    );
+    channel = client
+      .channel(channelName)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'workplace_sync_hints',
+          filter: `workplace_id=eq.${workplaceId}`,
+        },
+        onInsert,
+      )
+      .subscribe(status => {
+        if (status === 'SUBSCRIBED') {
+          clearTimeout(timeout);
+          resolve();
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          clearTimeout(timeout);
+          reject(new Error(`Realtime hint subscription failed: ${status}`));
+        }
+      });
+  });
+  return channel;
+}
+
+const ownerHintChannel = await subscribeToHints(
+  a.client,
+  `sync-hints-owner:${workplaceId}`,
+  payload => {
+    if (expectedHintSeq !== null && Number(payload.new.server_seq) === expectedHintSeq) {
+      resolveOwnerHint(payload);
+    }
+  },
+);
+const nonOwnerHintChannel = await subscribeToHints(
+  b.client,
+  `sync-hints-non-owner:${workplaceId}`,
+  () => {
+    nonOwnerReceivedHint = true;
+  },
+);
+
+try {
+  const { data: latestEvent, error: latestEventError } = await admin
+    .from('workplace_sync_events')
+    .select('server_seq')
+    .eq('workplace_id', workplaceId)
+    .order('server_seq', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  assert.ifError(latestEventError);
+  const hintSeq = Number(latestEvent?.server_seq ?? 0) + 1;
+  expectedHintSeq = hintSeq;
+  const hintActionId = randomUUID();
+  const insertHintEvent = await admin.from('workplace_sync_events').insert({
+    workplace_id: workplaceId,
+    server_seq: hintSeq,
+    action_id: hintActionId,
+    kind: 'audit.append',
+    acting_user_id: d1.userId,
+    origin_device_id: d1.deviceId,
+    client_edited_at_ms: now + 2_000,
+    server_accepted_at_ms: now + 2_000,
+    revisions_json: {},
+    entities_json: { privateMarker: 'must-not-appear-in-hint' },
+    tombstones_json: [],
+    audit_logs_json: [],
+  });
+  assert.ifError(insertHintEvent.error);
+
+  const ownerPayload = await Promise.race([
+    ownerHintReceived,
+    new Promise((_, reject) => {
+      ownerHintTimeout = setTimeout(
+        () => reject(new Error('Owner did not receive a Realtime hint')),
+        10_000,
+      );
+    }),
+  ]);
+  clearTimeout(ownerHintTimeout);
+  assert.equal(ownerPayload.new.workplace_id, workplaceId);
+  assert.equal(Number(ownerPayload.new.server_seq), hintSeq);
+  assert.deepEqual(Object.keys(ownerPayload.new).sort(), [
+    'created_at',
+    'server_seq',
+    'workplace_id',
+  ]);
+  assert.equal(JSON.stringify(ownerPayload).includes('must-not-appear-in-hint'), false);
+
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(nonOwnerReceivedHint, false);
+
+  const ownerFeedWithoutDevice = await table(
+    a.session,
+    `workplace_sync_events?workplace_id=eq.${workplaceId}&server_seq=eq.${hintSeq}`,
+  );
+  assert.equal(ownerFeedWithoutDevice.value.length, 0);
+  const ownerFeedWithDevice = await table(
+    a.session,
+    `workplace_sync_events?workplace_id=eq.${workplaceId}&server_seq=eq.${hintSeq}`,
+    'GET',
+    undefined,
+    d1.deviceId,
+  );
+  assert.equal(ownerFeedWithDevice.value.length, 1);
+  const nonOwnerHints = await table(
+    b.session,
+    `workplace_sync_hints?workplace_id=eq.${workplaceId}&server_seq=eq.${hintSeq}`,
+  );
+  assert.equal(nonOwnerHints.value.length, 0);
+} finally {
+  clearTimeout(ownerHintTimeout);
+  await Promise.all([
+    a.client.removeChannel(ownerHintChannel),
+    b.client.removeChannel(nonOwnerHintChannel),
+  ]);
+}
+
+console.log(
+  'Realtime hint delivery, hint-only payload, owner isolation, and device-gated full-feed checks passed.',
+);

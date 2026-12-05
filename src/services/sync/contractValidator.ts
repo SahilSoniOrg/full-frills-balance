@@ -919,6 +919,64 @@ export function validateSyncPlannedPaymentCursorPayload(
   };
 }
 
+export function validatePartialSyncJournal(value: unknown): {
+  id: string;
+  status?: SyncJournalPayload['status'];
+  deletedAt?: number | null;
+  updatedAt?: number;
+} {
+  const record = asRecord(value, 'journal', [
+    'id',
+    'workplaceId',
+    'status',
+    'deletedAt',
+    'updatedAt',
+  ]);
+  const id = reqString(record.id, 'journal.id');
+  if (record.workplaceId !== undefined) reqString(record.workplaceId, 'journal.workplaceId');
+  if (record.status !== undefined)
+    reqEnum(record.status, SYNCED_JOURNAL_STATUSES, 'journal.status');
+  if (record.updatedAt !== undefined) reqNonNegativeInt(record.updatedAt, 'journal.updatedAt');
+  return {
+    id,
+    status: record.status as SyncJournalPayload['status'] | undefined,
+    deletedAt:
+      record.deletedAt === undefined
+        ? undefined
+        : optNullNonNegativeInt(record.deletedAt, 'journal.deletedAt'),
+    updatedAt: record.updatedAt as number | undefined,
+  };
+}
+
+export function validatePartialSyncInboxRecord(value: unknown): {
+  id: string;
+  processingStatus: InboxProcessingStatus;
+  linkedJournalId: SyncInboxRecordPayload['linkedJournalId'];
+  updatedAt: number;
+} {
+  const record = asRecord(value, 'inboxRecord', [
+    'id',
+    'workplaceId',
+    'channel',
+    'processingStatus',
+    'linkedJournalId',
+    'updatedAt',
+  ]);
+  const id = reqString(record.id, 'inboxRecord.id');
+  reqString(record.workplaceId, 'inboxRecord.workplaceId');
+  if (record.channel !== 'sms' && record.channel !== 'voice')
+    fail('Excluded or invalid inbox channel');
+  reqEnum(record.processingStatus, INBOX_PROCESSING_STATUSES, 'inboxRecord.processingStatus');
+  const linkedJournalId = optNullString(record.linkedJournalId, 'inboxRecord.linkedJournalId');
+  const updatedAt = reqNonNegativeInt(record.updatedAt, 'inboxRecord.updatedAt');
+  return {
+    id,
+    processingStatus: record.processingStatus as InboxProcessingStatus,
+    linkedJournalId: linkedJournalId as SyncInboxRecordPayload['linkedJournalId'],
+    updatedAt,
+  };
+}
+
 export function validateSyncJournalPayload(value: unknown, label = 'journal'): SyncJournalPayload {
   const record = asRecord(value, label, [
     'id',

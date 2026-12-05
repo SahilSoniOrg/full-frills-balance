@@ -68,7 +68,12 @@ const ENROLLMENT_A: DeviceEnrollment = {
   isNew: false,
 };
 
-function makeJournalPayload(id: string, description: string, amount: number, plannedPaymentId: string | null = null) {
+function makeJournalPayload(
+  id: string,
+  description: string,
+  amount: number,
+  plannedPaymentId: string | null = null,
+) {
   return {
     id,
     workplaceId: WP_ID,
@@ -160,6 +165,7 @@ class MockIncrementalSyncServer {
   postedOccurrences = new Map<string, string>(); // `${planId}:${occDay}` -> journalId
   dropNextPushResponse = false;
   unsupportedContract = false;
+  missingSeqStatus: 'applied' | 'duplicate_idempotent' | null = null;
 
   pushCalls = 0;
   pullCalls = 0;
@@ -334,10 +340,10 @@ class MockIncrementalSyncServer {
         }
         if (name === 'push_workplace_actions') {
           this.pushCalls++;
-          const results = this.pushRaw(
-            args.p_origin_device_id as DeviceEnrollmentId,
-            args.p_actions as Parameters<MockIncrementalSyncServer['pushRaw']>[1],
-          );
+          const actions = args.p_actions as Parameters<MockIncrementalSyncServer['pushRaw']>[1];
+          const results = this.missingSeqStatus
+            ? actions.map(action => ({ actionId: action.actionId, status: this.missingSeqStatus }))
+            : this.pushRaw(args.p_origin_device_id as DeviceEnrollmentId, actions);
           if (this.dropNextPushResponse) {
             this.dropNextPushResponse = false;
             return { data: null, error: { message: 'Network timeout after server commit' } };
@@ -511,7 +517,10 @@ describe('WorkplaceIncrementalSyncService (PR 5)', () => {
     expect(txs.map(t => t.id)).toEqual(expect.arrayContaining(['tx-b-1', 'tx-b-2']));
     const audits = await database.get<AuditLog>('audit_logs').query().fetch();
     expect(audits.map(a => a.id)).toContain('aud-b-1');
-    const intents = await database.get<BalanceRebuildIntent>('balance_rebuild_intents').query().fetch();
+    const intents = await database
+      .get<BalanceRebuildIntent>('balance_rebuild_intents')
+      .query()
+      .fetch();
     expect(intents.map(i => i.accountId)).toEqual(expect.arrayContaining([ACC_BANK, ACC_FOOD]));
 
     const state = await workplaceSyncStateRepository.findState(WP_ID);
@@ -519,6 +528,50 @@ describe('WorkplaceIncrementalSyncService (PR 5)', () => {
     // Applied outbox action pruned up to checkpoint
     expect(await syncOutboxRepository.listActions(WP_ID)).toHaveLength(0);
   });
+
+  it.each(['applied', 'duplicate_idempotent'] as const)(
+    'requeues a %s result missing its server sequence',
+    async status => {
+      await seedSyncedLocalWorkplace(1);
+      const server = new MockIncrementalSyncServer();
+      server.missingSeqStatus = status;
+      const actionId = parseSyncActionId('018f7c30-0003-7000-8000-000000000003');
+      await syncOutboxRepository.enqueue({
+        workplaceId: WP_ID,
+        actionId,
+        kind: 'journal.upsert',
+        primaryAggregateKey: formatSyncAggregateKey('journal', JRN_A),
+        baseRevisions: { [formatSyncAggregateKey('journal', JRN_A)]: null },
+        dependencies: [
+          formatSyncAggregateKey('account', ACC_BANK),
+          formatSyncAggregateKey('account', ACC_FOOD),
+        ],
+        payload: {
+          journal: makeJournalPayload(JRN_A, 'Coffee', 150),
+          transactions: makeTxPair(JRN_A, 150, 'tx-missing'),
+          journalMetadata: null,
+          openItems: [],
+          settlementAllocations: [],
+          inboxRecords: [],
+        },
+        auditEvents: [],
+      });
+      const client = server.createClient();
+      const service = new WorkplaceIncrementalSyncService(client, new CloudAuthService(client));
+      const result = await service.syncWorkplace(WP_ID, {
+        enrollment: ENROLLMENT_A,
+        allowGatedUpload: true,
+        nowMs: NOW,
+      });
+      expect(result.pushedAppliedCount).toBe(0);
+      expect(result.pushedDuplicateCount).toBe(0);
+      const actions = await syncOutboxRepository.listActions(WP_ID);
+      expect(actions).toHaveLength(1);
+      expect(actions[0].status).toBe('pending');
+      expect(actions[0].lastErrorCode).toBe('MISSING_SERVER_SEQ');
+      expect(actions[0].nextRetryAt).toBeGreaterThan(NOW);
+    },
+  );
 
   it('retries after a lost push response without creating a duplicate server action', async () => {
     await seedSyncedLocalWorkplace(1);
@@ -741,7 +794,14 @@ describe('WorkplaceIncrementalSyncService (PR 5)', () => {
       kind: 'journal.upsert',
       primaryAggregateKey: formatSyncAggregateKey('journal', JRN_EXISTING),
       baseRevisions: { [formatSyncAggregateKey('journal', JRN_EXISTING)]: 1 },
-      payload: { journal: makeJournalPayload(JRN_EXISTING, 'Older Applied Edit', 120), transactions: [], journalMetadata: null, openItems: [], settlementAllocations: [], inboxRecords: [] },
+      payload: {
+        journal: makeJournalPayload(JRN_EXISTING, 'Older Applied Edit', 120),
+        transactions: [],
+        journalMetadata: null,
+        openItems: [],
+        settlementAllocations: [],
+        inboxRecords: [],
+      },
     });
     await syncOutboxRepository.acknowledgeApplied(WP_ID, {
       actionId: ownEarlierActionId,

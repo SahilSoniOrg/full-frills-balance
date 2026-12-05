@@ -46,6 +46,53 @@ import { generator } from '@/src/utils/idGenerator';
 import { Model, Q } from '@nozbe/watermelondb';
 import { type Observable } from 'rxjs';
 
+function retireDuplicateOccurrence(
+  workplaceId: WorkplaceId,
+  snapshot: ConflictResolutionContextSnapshot,
+  loaded: Awaited<ReturnType<typeof loadTargetedConflictEntities>>,
+  ops: Model[],
+  rebuildRequests: BalanceRebuildRequest[],
+  nowMs: number,
+): void {
+  if (snapshot.conflictReason === 'planned_occurrence_diverged') {
+    const proposedJrn = snapshot.proposedAction.payload.journal as { id?: string } | undefined;
+    const dupId = typeof proposedJrn?.id === 'string' ? proposedJrn.id : null;
+    if (dupId && dupId !== snapshot.entityId) {
+      const dupJrn = loaded.journalsById.get(dupId);
+      const dupRaw = dupJrn?._raw as { deleted_at?: number | null } | undefined;
+      if (dupJrn && (dupRaw?.deleted_at === null || dupRaw?.deleted_at === undefined)) {
+        const retiredAt = nowMs;
+        ops.push(
+          dupJrn.prepareUpdate(row => {
+            const raw = row._raw as Record<string, unknown>;
+            raw.deleted_at = retiredAt;
+            raw.updated_at = retiredAt;
+            raw._status = 'synced';
+          }),
+        );
+      }
+      for (const tx of loaded.txByJournalId.get(dupId) ?? []) {
+        const txRaw = tx._raw as { deleted_at?: number | null };
+        if (txRaw.deleted_at === null || txRaw.deleted_at === undefined) {
+          rebuildRequests.push({
+            workplaceId,
+            accountId: tx.accountId,
+            fromDate: tx.transactionDate,
+          });
+          ops.push(
+            tx.prepareUpdate(row => {
+              const raw = row._raw as Record<string, unknown>;
+              raw.deleted_at = nowMs;
+              raw.updated_at = nowMs;
+              raw._status = 'synced';
+            }),
+          );
+        }
+      }
+    }
+  }
+}
+
 export type SyncConflictStatus = 'open' | 'resolved_cloud' | 'resolved_mine' | 'discarded';
 
 export interface SyncConflictRecord {
@@ -443,45 +490,7 @@ export class SyncConflictRepository {
         }
       }
 
-      // For planned_occurrence_diverged, ensure any local duplicate journal is retired so
-      // two active POSTED journals never remain for one occurrence.
-      if (snapshot.conflictReason === 'planned_occurrence_diverged') {
-        const proposedJrn = snapshot.proposedAction.payload.journal as { id?: string } | undefined;
-        const dupId = typeof proposedJrn?.id === 'string' ? proposedJrn.id : null;
-        if (dupId && dupId !== snapshot.entityId) {
-          const dupJrn = loaded.journalsById.get(dupId);
-          const dupRaw = dupJrn?._raw as { deleted_at?: number | null } | undefined;
-          if (dupJrn && (dupRaw?.deleted_at === null || dupRaw?.deleted_at === undefined)) {
-            const retiredAt = Date.now();
-            ops.push(
-              dupJrn.prepareUpdate(row => {
-                const raw = row._raw as Record<string, unknown>;
-                raw.deleted_at = retiredAt;
-                raw.updated_at = retiredAt;
-                raw._status = 'synced';
-              }),
-            );
-            for (const tx of loaded.txByJournalId.get(dupId) ?? []) {
-              const txRaw = tx._raw as { deleted_at?: number | null };
-              if (txRaw.deleted_at === null || txRaw.deleted_at === undefined) {
-                rebuildRequests.push({
-                  workplaceId,
-                  accountId: tx.accountId,
-                  fromDate: tx.transactionDate,
-                });
-                ops.push(
-                  tx.prepareUpdate(row => {
-                    const raw = row._raw as Record<string, unknown>;
-                    raw.deleted_at = retiredAt;
-                    raw.updated_at = retiredAt;
-                    raw._status = 'synced';
-                  }),
-                );
-              }
-            }
-          }
-        }
-      }
+      retireDuplicateOccurrence(workplaceId, snapshot, loaded, ops, rebuildRequests, Date.now());
 
       // Close conflict
       ops.push(
@@ -704,44 +713,7 @@ export class SyncConflictRepository {
       const fx = entityOp.prepareLocalApplyForProposal(workplaceId, prepared, loaded);
       const ops: Model[] = [...fx.ops];
 
-      // For planned_occurrence_diverged Keep mine, retire any local duplicate journal ID so
-      // only the single canonical occurrence journal remains active.
-      if (snapshot.conflictReason === 'planned_occurrence_diverged') {
-        const proposedJrn = snapshot.proposedAction.payload.journal as { id?: string } | undefined;
-        const dupId = typeof proposedJrn?.id === 'string' ? proposedJrn.id : null;
-        if (dupId && dupId !== snapshot.entityId) {
-          const dupJrn = loaded.journalsById.get(dupId);
-          const dupRaw = dupJrn?._raw as { deleted_at?: number | null } | undefined;
-          if (dupJrn && (dupRaw?.deleted_at === null || dupRaw?.deleted_at === undefined)) {
-            ops.push(
-              dupJrn.prepareUpdate(row => {
-                const raw = row._raw as Record<string, unknown>;
-                raw.deleted_at = nowMs;
-                raw.updated_at = nowMs;
-                raw._status = 'synced';
-              }),
-            );
-            for (const tx of loaded.txByJournalId.get(dupId) ?? []) {
-              const txRaw = tx._raw as { deleted_at?: number | null };
-              if (txRaw.deleted_at === null || txRaw.deleted_at === undefined) {
-                fx.rebuildRequests.push({
-                  workplaceId,
-                  accountId: tx.accountId,
-                  fromDate: tx.transactionDate,
-                });
-                ops.push(
-                  tx.prepareUpdate(row => {
-                    const raw = row._raw as Record<string, unknown>;
-                    raw.deleted_at = nowMs;
-                    raw.updated_at = nowMs;
-                    raw._status = 'synced';
-                  }),
-                );
-              }
-            }
-          }
-        }
-      }
+      retireDuplicateOccurrence(workplaceId, snapshot, loaded, ops, fx.rebuildRequests, nowMs);
 
       // Persist any new reinstatement audit events idempotently (deduplicated by ID)
       const createdAuditIds: string[] = [];
@@ -1017,7 +989,23 @@ export class SyncConflictRepository {
       const discardedActionIds = new Set<string>();
       const revUpdatesByKey = new Map<string, { revision: number; serverSeq: number }>();
 
+      const retiredDuplicateIds = new Set<string>();
       for (const { row, snapshot } of snapshots) {
+        const proposedJournal = snapshot.proposedAction.payload.journal as
+          { id?: string } | undefined;
+        if (proposedJournal?.id && !retiredDuplicateIds.has(proposedJournal.id)) {
+          retireDuplicateOccurrence(
+            workplaceId,
+            snapshot,
+            loaded,
+            ops,
+            rebuildRequests,
+            Date.now(),
+          );
+          if (snapshot.conflictReason === 'planned_occurrence_diverged') {
+            retiredDuplicateIds.add(proposedJournal.id);
+          }
+        }
         discardedConflictIds.push(row.conflictId);
         discardedActionIds.add(row.actionId);
         ops.push(

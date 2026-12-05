@@ -651,14 +651,20 @@ export class WorkplaceIncrementalSyncService {
         }
 
         if (outcome.status === 'applied' || outcome.status === 'duplicate_idempotent') {
-          if (outcome.serverSeq !== undefined) {
-            await syncOutboxRepository.acknowledgeApplied(workplaceId, {
-              actionId: action.actionId,
-              serverSeq: outcome.serverSeq,
-              serverAcceptedAt: outcome.serverAcceptedAt,
-              newRevisions: outcome.newRevisions,
+          if (outcome.serverSeq === undefined) {
+            await syncOutboxRepository.markRetryableFailure(workplaceId, action.actionId, {
+              code: 'MISSING_SERVER_SEQ',
+              message: 'Successful push result omitted serverSeq',
+              nextRetryAt: nowMs + computeRetryBackoffMs(action.attemptCount),
             });
+            continue;
           }
+          await syncOutboxRepository.acknowledgeApplied(workplaceId, {
+            actionId: action.actionId,
+            serverSeq: outcome.serverSeq,
+            serverAcceptedAt: outcome.serverAcceptedAt,
+            newRevisions: outcome.newRevisions,
+          });
           if (outcome.status === 'applied') result.pushedAppliedCount++;
           else result.pushedDuplicateCount++;
           madeProgress = true;

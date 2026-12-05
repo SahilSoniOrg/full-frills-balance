@@ -13,6 +13,8 @@ import {
   SyncContractVersionUnsupportedError,
 } from '../contracts';
 import {
+  validatePartialSyncInboxRecord,
+  validatePartialSyncJournal,
   validateSyncActionEnvelope,
   validateSyncActionPayload,
   validateSyncAuditEventPayload,
@@ -412,6 +414,28 @@ function buildValidSnapshot() {
 }
 
 describe('Phase 1 sync contract serializers and validator', () => {
+  it('validates partial accepted records and rejects excluded fields', () => {
+    expect(validatePartialSyncJournal({ id: 'journal-1', status: 'POSTED' })).toMatchObject({
+      id: 'journal-1',
+      status: 'POSTED',
+    });
+    const inbox = {
+      id: 'inbox-1',
+      workplaceId: 'workplace-1',
+      channel: 'sms',
+      processingStatus: 'imported',
+      linkedJournalId: null,
+      updatedAt: 10,
+    };
+    expect(validatePartialSyncInboxRecord(inbox)).toMatchObject({
+      id: 'inbox-1',
+      processingStatus: 'imported',
+    });
+    expect(() => validatePartialSyncJournal({ id: 'journal-1', unexpected: 1 })).toThrow();
+    expect(() => validatePartialSyncInboxRecord({ ...inbox, channel: 'email' })).toThrow();
+    expect(() => validatePartialSyncInboxRecord({ ...inbox, rawBody: 'private' })).toThrow();
+  });
+
   it('accepts a complete allowlisted publish snapshot and preserves Person.email', () => {
     const snapshot = buildValidSnapshot();
     const request = {
@@ -653,9 +677,9 @@ describe('Phase 1 sync contract serializers and validator', () => {
       }),
     ).toThrow(SyncContractValidationError);
 
-    expect(() =>
-      validateSyncPersonPayload({ ...snapshot.people[0], _changed: 'email' }),
-    ).toThrow(SyncContractValidationError);
+    expect(() => validateSyncPersonPayload({ ...snapshot.people[0], _changed: 'email' })).toThrow(
+      SyncContractValidationError,
+    );
   });
 
   it('rejects excluded email and raw SMS audit events while allowing Person.email audits', () => {
