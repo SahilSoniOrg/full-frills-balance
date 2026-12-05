@@ -10,6 +10,7 @@ import {
   appendToMapArray,
   dedupeById,
   excludeSelfKeys,
+  getOrCreateMapValue,
   prepareOutboxBatchesByWorkplaceSync,
 } from '@/src/data/repositories/syncOutboxBatch';
 import {
@@ -65,8 +66,6 @@ function emptyWorkplaceModels(): WorkplaceStagedBudgetModels {
   };
 }
 
-
-
 function resolveScopeBudgetId(scope: BudgetScope): BudgetId {
   return scope.budgetId || (scope.budget.id as BudgetId);
 }
@@ -75,14 +74,8 @@ function collectModelsByWorkplace(
   operations: readonly Model[],
 ): Map<WorkplaceId, WorkplaceStagedBudgetModels> {
   const byWorkplace = new Map<WorkplaceId, WorkplaceStagedBudgetModels>();
-  const ensure = (workplaceId: WorkplaceId): WorkplaceStagedBudgetModels => {
-    let bucket = byWorkplace.get(workplaceId);
-    if (!bucket) {
-      bucket = emptyWorkplaceModels();
-      byWorkplace.set(workplaceId, bucket);
-    }
-    return bucket;
-  };
+  const ensure = (workplaceId: WorkplaceId) =>
+    getOrCreateMapValue(byWorkplace, workplaceId, emptyWorkplaceModels);
 
   for (const model of operations) {
     if (model instanceof Budget) {

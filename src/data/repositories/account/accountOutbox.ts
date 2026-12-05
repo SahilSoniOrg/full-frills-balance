@@ -22,6 +22,7 @@ import {
   appendToMapArray,
   dedupeById,
   excludeSelfKeys,
+  getOrCreateMapValue,
   prepareOutboxBatchesByWorkplaceSync,
   unappliedActionsFromContext,
 } from '@/src/data/repositories/syncOutboxBatch';
@@ -153,14 +154,8 @@ function collectModelsByWorkplace(
   operations: readonly Model[],
 ): Map<WorkplaceId, WorkplaceStagedAccountModels> {
   const byWorkplace = new Map<WorkplaceId, WorkplaceStagedAccountModels>();
-  const ensure = (workplaceId: WorkplaceId): WorkplaceStagedAccountModels => {
-    let bucket = byWorkplace.get(workplaceId);
-    if (!bucket) {
-      bucket = emptyWorkplaceModels();
-      byWorkplace.set(workplaceId, bucket);
-    }
-    return bucket;
-  };
+  const ensure = (workplaceId: WorkplaceId) =>
+    getOrCreateMapValue(byWorkplace, workplaceId, emptyWorkplaceModels);
 
   for (const model of operations) {
     if (model instanceof Account) {

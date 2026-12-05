@@ -7,6 +7,7 @@ import {
 import {
   appendToMapArray,
   dedupeById,
+  getOrCreateMapValue,
   prepareOutboxBatchesByWorkplaceSync,
 } from '@/src/data/repositories/syncOutboxBatch';
 import type { SyncInboxRecordUpsertPayload } from '@/src/services/sync/contractValidator';
@@ -35,20 +36,12 @@ function emptyWorkplaceModels(): WorkplaceStagedInboxModels {
   };
 }
 
-
-
 function collectModelsByWorkplace(
   operations: readonly Model[],
 ): Map<WorkplaceId, WorkplaceStagedInboxModels> {
   const byWorkplace = new Map<WorkplaceId, WorkplaceStagedInboxModels>();
-  const ensure = (workplaceId: WorkplaceId): WorkplaceStagedInboxModels => {
-    let bucket = byWorkplace.get(workplaceId);
-    if (!bucket) {
-      bucket = emptyWorkplaceModels();
-      byWorkplace.set(workplaceId, bucket);
-    }
-    return bucket;
-  };
+  const ensure = (workplaceId: WorkplaceId) =>
+    getOrCreateMapValue(byWorkplace, workplaceId, emptyWorkplaceModels);
 
   for (const model of operations) {
     if (model instanceof TransactionInboxRecord) {

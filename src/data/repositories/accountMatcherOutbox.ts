@@ -7,6 +7,7 @@ import {
 import {
   appendToMapArray,
   dedupeById,
+  getOrCreateMapValue,
   prepareOutboxBatchesByWorkplaceSync,
 } from '@/src/data/repositories/syncOutboxBatch';
 import {
@@ -49,20 +50,12 @@ function emptyWorkplaceModels(): WorkplaceStagedAccountMatcherModels {
   };
 }
 
-
-
 function collectModelsByWorkplace(
   operations: readonly Model[],
 ): Map<WorkplaceId, WorkplaceStagedAccountMatcherModels> {
   const byWorkplace = new Map<WorkplaceId, WorkplaceStagedAccountMatcherModels>();
-  const ensure = (workplaceId: WorkplaceId): WorkplaceStagedAccountMatcherModels => {
-    let bucket = byWorkplace.get(workplaceId);
-    if (!bucket) {
-      bucket = emptyWorkplaceModels();
-      byWorkplace.set(workplaceId, bucket);
-    }
-    return bucket;
-  };
+  const ensure = (workplaceId: WorkplaceId) =>
+    getOrCreateMapValue(byWorkplace, workplaceId, emptyWorkplaceModels);
 
   for (const model of operations) {
     if (model instanceof AccountMatcher) {

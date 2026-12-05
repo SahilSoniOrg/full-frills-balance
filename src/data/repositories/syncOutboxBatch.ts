@@ -10,6 +10,7 @@ import {
   type SyncOutboxActionRecord,
   type SyncOutboxActionStatus,
 } from '@/src/services/sync/outboxContracts';
+import { isRecord } from '@/src/services/sync/payloadUtils';
 import type { WorkplaceId } from '@/src/types/ids';
 import { generator } from '@/src/utils/idGenerator';
 import type { Model } from '@nozbe/watermelondb';
@@ -21,6 +22,17 @@ export const UNAPPLIED_SYNC_ACTION_STATUSES: readonly SyncOutboxActionStatus[] =
   'conflicted',
   'failed_validation',
 ];
+
+export { isRecord };
+
+export function getOrCreateMapValue<K, V>(map: Map<K, V>, key: K, create: () => V): V {
+  let existing = map.get(key);
+  if (existing === undefined) {
+    existing = create();
+    map.set(key, existing);
+  }
+  return existing;
+}
 
 export function appendToMapArray<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   const existing = map.get(key);
@@ -38,10 +50,6 @@ export function excludeSelfKeys(
 ): SyncAggregateKey[] {
   const own = new Set(ownKeys);
   return [...new Set(dependencies)].filter(key => !own.has(key));
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**
