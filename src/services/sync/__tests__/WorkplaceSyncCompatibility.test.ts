@@ -175,23 +175,28 @@ describe('PR 10: Sync compatibility matrix and rollout safety', () => {
 
   it('defines the compatibility matrix across supported additive schemas and unsupported versions, plus bounded purge delay', () => {
     expect(SYNC_MIN_SUPPORTED_CLIENT_SCHEMA_VERSION).toBe(42);
-    expect(SYNC_CLIENT_SCHEMA_VERSION).toBe(44);
+    expect(SYNC_CLIENT_SCHEMA_VERSION).toBe(45);
     expect(CLOUD_WORKPLACE_DELETION_RETENTION_DAYS).toBe(30);
     expect(CLOUD_WORKPLACE_PURGE_MAX_DELAY_MINUTES).toBe(60);
     expect(SERVER_COMPATIBILITY_METADATA).toEqual({
       currentContractVersion: 'workplace-sync.v1',
       supportedContractVersions: ['workplace-sync.v1'],
       minSupportedClientSchemaVersion: 42,
-      currentClientSchemaVersion: 44,
+      currentClientSchemaVersion: 45,
       retentionDays: 30,
       maxPurgeDelayMinutes: 60,
     });
     expect(SYNC_COMPATIBILITY_MATRIX.length).toBeGreaterThanOrEqual(5);
 
-    // Supported current (v44) and additive older clients (v42, v43)
-    expect(evaluateSyncCompatibility('workplace-sync.v1', 44)).toMatchObject({
+    // Supported current (v45) and additive older clients (v42-v44)
+    expect(evaluateSyncCompatibility('workplace-sync.v1', 45)).toMatchObject({
       compatible: true,
       status: 'supported_current',
+      reason: null,
+    });
+    expect(evaluateSyncCompatibility('workplace-sync.v1', 44)).toMatchObject({
+      compatible: true,
+      status: 'supported_additive',
       reason: null,
     });
     expect(evaluateSyncCompatibility('workplace-sync.v1', 43)).toMatchObject({
@@ -213,12 +218,12 @@ describe('PR 10: Sync compatibility matrix and rollout safety', () => {
     });
 
     // Unsupported protocol versions
-    expect(evaluateSyncCompatibility('workplace-sync.v0', 44)).toMatchObject({
+    expect(evaluateSyncCompatibility('workplace-sync.v0', 45)).toMatchObject({
       compatible: false,
       status: 'unsupported_protocol',
       reason: 'CONTRACT_VERSION_UNSUPPORTED',
     });
-    expect(evaluateSyncCompatibility('workplace-sync.v2', 44)).toMatchObject({
+    expect(evaluateSyncCompatibility('workplace-sync.v2', 45)).toMatchObject({
       compatible: false,
       status: 'unsupported_protocol',
       reason: 'CONTRACT_VERSION_UNSUPPORTED',
@@ -453,7 +458,7 @@ describe('PR 10: Sync compatibility matrix and rollout safety', () => {
     await worker.catchUpAll('reconnect', { enrollment: ENROLLMENT_A, allowGatedUpload: true });
     expect(rpc).not.toHaveBeenCalled();
 
-    // 3. After upgrading to a compatible build (schema v44) and clearing the update_required pause,
+    // 3. After upgrading to a compatible build (schema v45) and clearing the update_required pause,
     //    sync resumes from checkpoint 12 and drains the preserved outbox action!
     await workplaceSyncStateRepository.upsertState(WP_ID, {
       syncPausedReason: null,

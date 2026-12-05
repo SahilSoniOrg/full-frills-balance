@@ -1302,5 +1302,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS open_items_active_wp_journal_account ON open_i
         }),
       ],
     },
+    {
+      toVersion: 45,
+      steps: [
+        unsafeExecuteSql(`
+          UPDATE budgets
+          SET interval_type = 'MONTHLY'
+          WHERE interval_type IS NULL OR TRIM(interval_type) = '';
+
+          UPDATE budgets
+          SET interval_n = 1
+          WHERE interval_n IS NULL OR interval_n <= 0;
+        `),
+      ],
+    },
   ],
 });

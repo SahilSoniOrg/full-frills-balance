@@ -9,6 +9,10 @@ import {
   parseFundingAccountIds,
   persistFundingAccountIds,
 } from '@/src/domain/budget/fundingAccountIds';
+import {
+  normalizeBudgetIntervalN,
+  normalizeBudgetIntervalType,
+} from '@/src/domain/budget/budgetInterval';
 import { AuditAction } from '@/src/types/enums';
 import { AccountId, BudgetId, WorkplaceId } from '@/src/types/ids';
 import { Model, Q } from '@nozbe/watermelondb';
@@ -40,6 +44,12 @@ export function auditBudgetFieldMatches(
   actual: unknown,
   expected: unknown,
 ): boolean {
+  if (field === 'intervalType') {
+    return normalizeBudgetIntervalType(actual) === normalizeBudgetIntervalType(expected);
+  }
+  if (field === 'intervalN') {
+    return normalizeBudgetIntervalN(actual) === normalizeBudgetIntervalN(expected);
+  }
   if (BUDGET_REFERENCE_FIELDS.has(field) && Array.isArray(actual) && Array.isArray(expected)) {
     const normalize = (ids: unknown[]) =>
       ids.filter((id): id is string => typeof id === 'string').sort();
@@ -49,11 +59,10 @@ export function auditBudgetFieldMatches(
 }
 
 export function readBudgetSnapshot(value: Record<string, unknown>): BudgetAuditSnapshot {
-  const requiredStrings = ['name', 'currencyCode', 'startMonth', 'intervalType'] as const;
+  const requiredStrings = ['name', 'currencyCode', 'startMonth'] as const;
   if (
     requiredStrings.some(field => typeof value[field] !== 'string') ||
     typeof value.amount !== 'number' ||
-    typeof value.intervalN !== 'number' ||
     typeof value.active !== 'boolean' ||
     !Array.isArray(value.assetAccountIds) ||
     !value.assetAccountIds.every(id => typeof id === 'string') ||
@@ -77,8 +86,8 @@ export function readBudgetSnapshot(value: Record<string, unknown>): BudgetAuditS
     amount: value.amount,
     currencyCode: value.currencyCode as string,
     startMonth: value.startMonth as string,
-    intervalType: value.intervalType as string,
-    intervalN: value.intervalN,
+    intervalType: normalizeBudgetIntervalType(value.intervalType),
+    intervalN: normalizeBudgetIntervalN(value.intervalN),
     startDate: optionalNumber('startDate'),
     recurrenceDay: optionalNumber('recurrenceDay'),
     recurrenceMonth: optionalNumber('recurrenceMonth'),
@@ -113,8 +122,8 @@ export function assignBudgetSnapshot(record: Budget, snapshot: BudgetAuditSnapsh
   record.amount = snapshot.amount;
   record.currencyCode = snapshot.currencyCode;
   record.startMonth = snapshot.startMonth;
-  record.intervalType = snapshot.intervalType;
-  record.intervalN = snapshot.intervalN;
+  record.intervalType = normalizeBudgetIntervalType(snapshot.intervalType);
+  record.intervalN = normalizeBudgetIntervalN(snapshot.intervalN);
   record.startDate = snapshot.startDate ?? undefined;
   record.recurrenceDay = snapshot.recurrenceDay ?? undefined;
   record.recurrenceMonth = snapshot.recurrenceMonth ?? undefined;

@@ -15,7 +15,7 @@ It implements the settled product decisions in [the Workplace sync spec](spec.md
 ## 1. Contract invariants and compatibility
 
 1. **Explicit allowlist.** Only entities and fields explicitly listed as **Synced** in §2 may leave the Device or be accepted by the server. Unknown entities, unknown fields, excluded local fields, Gmail/email message data, or raw SMS content MUST be rejected by schema validation on both publish and incremental push. The explicitly allowlisted `Person.email` contact field is not email message data.
-2. **Protocol versioning & compatibility matrix.** Every request and response carries `contractVersion: "workplace-sync.v1"`. Clients also send `clientSchemaVersion` (integer, currently `44`, minimum supported `42`) and `clientAppVersion` for diagnostics and minimum-version enforcement. Authoritative server metadata is exposed via `public.get_sync_compatibility_matrix()` and mirrored in `src/services/sync/compatibilityMatrix.ts`.
+2. **Protocol versioning & compatibility matrix.** Every request and response carries `contractVersion: "workplace-sync.v1"`. Clients also send `clientSchemaVersion` (integer, currently `45`, minimum supported `42`) and `clientAppVersion` for diagnostics and minimum-version enforcement. Authoritative server metadata is exposed via `public.get_sync_compatibility_matrix()` and mirrored in `src/services/sync/compatibilityMatrix.ts`.
    - When the server does not accept a client's `contractVersion` or `clientSchemaVersion`, it rejects requests with `CONTRACT_VERSION_UNSUPPORTED` or `CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=42`, without modifying cloud books.
    - On either error, the client pauses sync for that Workplace (`syncPausedReason = 'update_required'`), shows **Update required to sync**, preserves `lastAcceptedCheckpoint`, all local outbox/conflict rows, and local books, and allows continued offline editing until upgraded.
 
@@ -23,7 +23,8 @@ It implements the settled product decisions in [the Workplace sync spec](spec.md
 
 | Server Contract | Client Contract | Client Schema Version | Status | Behavior |
 | --- | --- | --- | --- | --- |
-| `workplace-sync.v1` | `workplace-sync.v1` | `44` (current) | **Supported** | Full Phase 1 sync including 30-day cloud deletion metadata. |
+| `workplace-sync.v1` | `workplace-sync.v1` | `45` (current) | **Supported** | Full Phase 1 sync, including legacy budget interval repair and 30-day cloud deletion metadata. |
+| `workplace-sync.v1` | `workplace-sync.v1` | `44` | **Supported** | Full Phase 1 sync including 30-day cloud deletion metadata. |
 | `workplace-sync.v1` | `workplace-sync.v1` | `43` (PR 5–9a) | **Supported (additive)** | Full incremental sync, conflicts, and Planned Payment convergence across additive migrations. |
 | `workplace-sync.v1` | `workplace-sync.v1` | `42` (PR 1–4 baseline) | **Supported (oldest)** | Publish/download and baseline v1 RPCs remain compatible across additive migrations. |
 | `workplace-sync.v1` | `workplace-sync.v1` | `<= 41` | **Unsupported** | Server rejects with `CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=42`; client pauses sync (`update_required`) and retains checkpoint, outbox, and local data. |

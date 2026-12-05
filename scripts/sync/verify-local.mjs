@@ -2500,14 +2500,14 @@ assert.equal(scheduleStatus.data.maxPurgeDelayMinutes, 60);
 
 console.log('PR 9b live cloud Workplace deletion, idempotent lock, Owner restore, deadline enforcement, scheduled pg_cron job (<=60m bounded purge delay), and permanent purge checks passed.');
 
-// 16. PR 10: Compatibility matrix, supported older clients (v42/v43) syncing after additive migrations,
+// 16. PR 10: Compatibility matrix, supported older clients (v42-v44) syncing after additive migrations,
 //     and unsupported client schema/protocol rejection without mutating server data.
 const compatMatrix = await rpc(a.session, 'get_sync_compatibility_matrix', {}, d1.deviceId);
 assert.equal(compatMatrix.status, 200);
 assert.equal(compatMatrix.value.currentContractVersion, 'workplace-sync.v1');
 assert.deepEqual(compatMatrix.value.supportedContractVersions, ['workplace-sync.v1']);
 assert.equal(compatMatrix.value.minSupportedClientSchemaVersion, 42);
-assert.equal(compatMatrix.value.currentClientSchemaVersion, 44);
+assert.equal(compatMatrix.value.currentClientSchemaVersion, 45);
 assert.equal(compatMatrix.value.retentionDays, 30);
 assert.equal(compatMatrix.value.maxPurgeDelayMinutes, 60);
 

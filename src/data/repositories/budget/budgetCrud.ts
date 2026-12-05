@@ -12,6 +12,10 @@ import {
   parseFundingAccountIds,
   persistFundingAccountIds,
 } from '@/src/domain/budget/fundingAccountIds';
+import {
+  normalizeBudgetIntervalN,
+  normalizeBudgetIntervalType,
+} from '@/src/domain/budget/budgetInterval';
 import { AuditAction } from '@/src/types/enums';
 import { AccountId, BudgetId, WorkplaceId } from '@/src/types/ids';
 import { Model, Q } from '@nozbe/watermelondb';
@@ -97,8 +101,8 @@ export async function createBudget(
       record.amount = data.amount;
       record.currencyCode = data.currencyCode;
       record.startMonth = data.startMonth;
-      record.intervalType = data.intervalType || 'MONTHLY';
-      record.intervalN = data.intervalN || 1;
+      record.intervalType = normalizeBudgetIntervalType(data.intervalType);
+      record.intervalN = normalizeBudgetIntervalN(data.intervalN);
       record.startDate = data.startDate;
       record.recurrenceDay = data.recurrenceDay;
       record.recurrenceMonth = data.recurrenceMonth;
@@ -163,8 +167,8 @@ export async function createBudgetInSession(
     record.amount = data.amount;
     record.currencyCode = data.currencyCode;
     record.startMonth = data.startMonth;
-    record.intervalType = data.intervalType || 'MONTHLY';
-    record.intervalN = data.intervalN || 1;
+    record.intervalType = normalizeBudgetIntervalType(data.intervalType);
+    record.intervalN = normalizeBudgetIntervalN(data.intervalN);
     record.startDate = data.startDate;
     record.recurrenceDay = data.recurrenceDay;
     record.recurrenceMonth = data.recurrenceMonth;
@@ -240,8 +244,12 @@ export async function updateBudget(
       if (updates.amount !== undefined) record.amount = updates.amount;
       if (updates.currencyCode !== undefined) record.currencyCode = updates.currencyCode;
       if (updates.startMonth !== undefined) record.startMonth = updates.startMonth;
-      if (updates.intervalType !== undefined) record.intervalType = updates.intervalType;
-      if (updates.intervalN !== undefined) record.intervalN = updates.intervalN;
+      if (updates.intervalType !== undefined)
+        record.intervalType = normalizeBudgetIntervalType(updates.intervalType);
+      if (updates.intervalN !== undefined)
+        record.intervalN = normalizeBudgetIntervalN(updates.intervalN);
+      record.intervalType = normalizeBudgetIntervalType(record.intervalType);
+      record.intervalN = normalizeBudgetIntervalN(record.intervalN);
       if (updates.startDate !== undefined) record.startDate = updates.startDate;
       if (updates.recurrenceDay !== undefined) record.recurrenceDay = updates.recurrenceDay;
       if (updates.recurrenceMonth !== undefined) record.recurrenceMonth = updates.recurrenceMonth;

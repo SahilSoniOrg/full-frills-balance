@@ -43,13 +43,24 @@ export const SYNC_COMPATIBILITY_MATRIX: readonly SyncCompatibilityMatrixEntry[] 
   {
     serverContractVersion: SYNC_CONTRACT_VERSION,
     clientContractVersion: SYNC_CONTRACT_VERSION,
-    clientSchemaVersionRange: '44',
-    minClientSchemaVersion: 44,
-    maxClientSchemaVersion: 44,
+    clientSchemaVersionRange: '45',
+    minClientSchemaVersion: 45,
+    maxClientSchemaVersion: 45,
     status: 'supported_current',
     compatible: true,
     notes:
-      'Current build: full publish/download, incremental sync, conflict review, Planned Payment convergence, and 30-day cloud deletion/restore metadata.',
+      'Current build: full Phase 1 sync with legacy budget interval repair and 30-day cloud deletion/restore metadata.',
+  },
+  {
+    serverContractVersion: SYNC_CONTRACT_VERSION,
+    clientContractVersion: SYNC_CONTRACT_VERSION,
+    clientSchemaVersionRange: '44',
+    minClientSchemaVersion: 44,
+    maxClientSchemaVersion: 44,
+    status: 'supported_additive',
+    compatible: true,
+    notes:
+      'Supported older build (PR 9b/10): full Phase 1 sync and 30-day cloud deletion/restore metadata.',
   },
   {
     serverContractVersion: SYNC_CONTRACT_VERSION,

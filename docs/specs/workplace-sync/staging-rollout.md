@@ -45,7 +45,7 @@ Always promote **additive backend migrations first**, verify server compatibilit
    supabase db push
    ```
 3. Verify server-side readiness on staging (via service-role SQL/RPC inspection, never via client bundle):
-   - `select public.get_sync_compatibility_matrix();` returns `currentContractVersion: "workplace-sync.v1"`, `minSupportedClientSchemaVersion: 42`, `currentClientSchemaVersion: 44`, `retentionDays: 30`, `maxPurgeDelayMinutes: 60`.
+   - `select public.get_sync_compatibility_matrix();` returns `currentContractVersion: "workplace-sync.v1"`, `minSupportedClientSchemaVersion: 42`, `currentClientSchemaVersion: 45`, `retentionDays: 30`, `maxPurgeDelayMinutes: 60`.
    - `select public.get_workplace_purge_schedule_status();` returns `scheduled: true`, `active: true`, `jobName: "purge-expired-cloud-workplaces"`, `schedule: "15 * * * *"`, `maxPurgeDelayMinutes: 60`.
    - Confirm `workplace_sync_events` is in the `supabase_realtime` publication.
 
