@@ -435,6 +435,69 @@ export class WorkplaceIncrementalSyncService {
     return false;
   }
 
+  private async handleSyncRpcError(
+    workplaceId: WorkplaceId,
+    enrollment: DeviceEnrollment,
+    rawError: { message?: string; code?: string; details?: string | null; hint?: string | null },
+    result: IncrementalSyncRunResult,
+    options?: { requeueInFlightOnAuth?: boolean },
+  ): Promise<{ paused: boolean; error: Error }> {
+    const err = classifyRpcError(rawError);
+    if (err instanceof SyncContractVersionUnsupportedError) {
+      await this.pauseForUnsupportedContract(workplaceId, err.message, result);
+      return { paused: true, error: err };
+    }
+    if (err instanceof SyncAuthRequiredError || err instanceof SyncDeviceNotEnrolledError) {
+      if (options?.requeueInFlightOnAuth) {
+        await syncOutboxRepository.requeueInFlight(workplaceId);
+      }
+      await workplaceSyncStateRepository.upsertState(workplaceId, {
+        syncPausedReason: 'auth_required',
+        lastSyncError: err.message,
+      });
+      result.skippedReason = 'auth_required';
+      return { paused: true, error: err };
+    }
+    if (await this.handleDeletionOrAccessError(workplaceId, enrollment, err, result)) {
+      return { paused: true, error: err };
+    }
+    return { paused: false, error: err };
+  }
+
+  private async parseWithCompatibilityGuard<T>(
+    workplaceId: WorkplaceId,
+    parse: () => T,
+    result: IncrementalSyncRunResult,
+  ): Promise<{ ok: true; value: T } | { ok: false; errorMessage: string }> {
+    try {
+      return { ok: true, value: parse() };
+    } catch (error) {
+      if (error instanceof SyncContractVersionUnsupportedError) {
+        await this.pauseForUnsupportedContract(workplaceId, error.message, result);
+        return { ok: false, errorMessage: error.message };
+      }
+      throw error;
+    }
+  }
+
+  private finalizeLocalEffects(
+    workplaceId: WorkplaceId,
+    options: { clearCache: boolean; flushRebuilds: boolean; label: string },
+  ): void {
+    if (options.clearCache) {
+      reactiveDataService.clearCache(workplaceId);
+      snapshotService.clearSnapshotsForWorkplace(workplaceId);
+    }
+    if (options.flushRebuilds) {
+      void rebuildQueueService.flush().catch(error => {
+        logger.warn(`[IncrementalSync] ${options.label} balance rebuild flush failed`, {
+          workplaceId,
+          error,
+        });
+      });
+    }
+  }
+
   private async drainOutbox(
     workplaceId: WorkplaceId,
     enrollment: DeviceEnrollment,
@@ -515,22 +578,19 @@ export class WorkplaceIncrementalSyncService {
       });
 
       if (rpcRes.error) {
-        const err = classifyRpcError(rpcRes.error);
-        if (err instanceof SyncContractVersionUnsupportedError) {
-          await this.pauseForUnsupportedContract(workplaceId, err.message, result);
-          return { paused: true, errorMessage: err.message };
-        }
-        if (err instanceof SyncAuthRequiredError || err instanceof SyncDeviceNotEnrolledError) {
-          await syncOutboxRepository.requeueInFlight(workplaceId);
-          await workplaceSyncStateRepository.upsertState(workplaceId, {
-            syncPausedReason: 'auth_required',
-            lastSyncError: err.message,
-          });
-          result.skippedReason = 'auth_required';
-          return { paused: true, errorMessage: err.message };
-        }
-        if (await this.handleDeletionOrAccessError(workplaceId, enrollment, err, result)) {
-          return { paused: true, errorMessage: null };
+        const handled = await this.handleSyncRpcError(
+          workplaceId,
+          enrollment,
+          rpcRes.error,
+          result,
+          {
+            requeueInFlightOnAuth: true,
+          },
+        );
+        if (handled.paused) {
+          const isDeletionPause =
+            result.skippedReason === 'deletion_pending' || result.skippedReason === 'cloud_expired';
+          return { paused: true, errorMessage: isDeletionPause ? null : handled.error.message };
         }
         await syncOutboxRepository.applyBatchTransitions(
           workplaceId,
@@ -538,28 +598,26 @@ export class WorkplaceIncrementalSyncService {
             kind: 'retryable_failure' as const,
             actionId: action.actionId,
             code: 'PUSH_FAILED',
-            message: err.message,
+            message: handled.error.message,
             nextRetryAt: nowMs + computeRetryBackoffMs(action.attemptCount),
           })),
         );
         await workplaceSyncStateRepository.upsertState(workplaceId, {
-          lastSyncError: err.message,
+          lastSyncError: handled.error.message,
         });
-        return { paused: false, errorMessage: err.message };
+        return { paused: false, errorMessage: handled.error.message };
       }
 
-      let parsed;
-      try {
-        parsed = parsePushActionsResponse(rpcRes.data);
-      } catch (error) {
-        if (error instanceof SyncContractVersionUnsupportedError) {
-          await this.pauseForUnsupportedContract(workplaceId, error.message, result);
-          return { paused: true, errorMessage: error.message };
-        }
-        throw error;
+      const parsedRes = await this.parseWithCompatibilityGuard(
+        workplaceId,
+        () => parsePushActionsResponse(rpcRes.data),
+        result,
+      );
+      if (!parsedRes.ok) {
+        return { paused: true, errorMessage: parsedRes.errorMessage };
       }
+      const parsed = parsedRes.value;
 
-      const claimedById = new Map(claimed.map(a => [a.actionId as string, a]));
       const resultById = new Map<string, SyncPushActionResult>(
         parsed.results.map(r => [r.actionId, r]),
       );
@@ -667,22 +725,14 @@ export class WorkplaceIncrementalSyncService {
             newRevisions: outcome.newRevisions,
             syncedAt: nowMs,
           });
-          if (convergedRes.retiredDuplicateJournal) {
-            reactiveDataService.clearCache(workplaceId);
-            snapshotService.clearSnapshotsForWorkplace(workplaceId);
-          }
-          if (convergedRes.rebuildAccountIds.length > 0) {
-            void rebuildQueueService.flush().catch(error => {
-              logger.warn('[IncrementalSync] Post-convergence balance rebuild flush failed', {
-                workplaceId,
-                error,
-              });
-            });
-          }
+          this.finalizeLocalEffects(workplaceId, {
+            clearCache: convergedRes.retiredDuplicateJournal,
+            flushRebuilds: convergedRes.rebuildAccountIds.length > 0,
+            label: 'Post-convergence',
+          });
           result.pushedConvergedCount++;
         } else if (outcome.status === 'conflict' && outcome.conflict) {
-          const proposed = claimedById.get(action.actionId) ?? action;
-          await syncConflictRepository.recordPushConflict(workplaceId, outcome.conflict, proposed);
+          await syncConflictRepository.recordPushConflict(workplaceId, outcome.conflict, action);
           result.pushedConflictCount++;
         }
       }
@@ -716,38 +766,26 @@ export class WorkplaceIncrementalSyncService {
       });
 
       if (rpcRes.error) {
-        const err = classifyRpcError(rpcRes.error);
-        if (err instanceof SyncContractVersionUnsupportedError) {
-          await this.pauseForUnsupportedContract(workplaceId, err.message, result);
-          return true;
-        }
-        if (err instanceof SyncAuthRequiredError || err instanceof SyncDeviceNotEnrolledError) {
-          await workplaceSyncStateRepository.upsertState(workplaceId, {
-            syncPausedReason: 'auth_required',
-            lastSyncError: err.message,
-          });
-          result.skippedReason = 'auth_required';
-          return true;
-        }
-        if (await this.handleDeletionOrAccessError(workplaceId, enrollment, err, result)) {
-          return true;
-        }
+        const handled = await this.handleSyncRpcError(
+          workplaceId,
+          enrollment,
+          rpcRes.error,
+          result,
+        );
+        if (handled.paused) return true;
         await workplaceSyncStateRepository.upsertState(workplaceId, {
-          lastSyncError: err.message,
+          lastSyncError: handled.error.message,
         });
         return false;
       }
 
-      let parsed;
-      try {
-        parsed = parsePullChangesResponse(rpcRes.data);
-      } catch (error) {
-        if (error instanceof SyncContractVersionUnsupportedError) {
-          await this.pauseForUnsupportedContract(workplaceId, error.message, result);
-          return true;
-        }
-        throw error;
-      }
+      const parsedRes = await this.parseWithCompatibilityGuard(
+        workplaceId,
+        () => parsePullChangesResponse(rpcRes.data),
+        result,
+      );
+      if (!parsedRes.ok) return true;
+      const parsed = parsedRes.value;
 
       if (parsed.workplaceId !== workplaceId) {
         throw new SyncContractValidationError('Pull response workplaceId mismatch');
@@ -788,18 +826,11 @@ export class WorkplaceIncrementalSyncService {
       afterSeq = parsed.nextSeq;
     }
 
-    if (anyEntriesApplied) {
-      reactiveDataService.clearCache(workplaceId);
-      snapshotService.clearSnapshotsForWorkplace(workplaceId);
-    }
-    if (needsRebuildFlush) {
-      void rebuildQueueService.flush().catch(error => {
-        logger.warn('[IncrementalSync] Post-pull balance rebuild flush failed', {
-          workplaceId,
-          error,
-        });
-      });
-    }
+    this.finalizeLocalEffects(workplaceId, {
+      clearCache: anyEntriesApplied,
+      flushRebuilds: needsRebuildFlush,
+      label: 'Post-pull',
+    });
 
     return false;
   }
