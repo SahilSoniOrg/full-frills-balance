@@ -859,7 +859,10 @@ describe('WorkplaceSnapshotSyncService (PR 4)', () => {
     ).rejects.toThrow(SyncWorkplaceAlreadyLocalError);
   });
 
-  it('rejects integrity-broken downloaded snapshots before writing any local database rows', async () => {
+  it.each([
+    ['invalid transaction amount', { amount: 'invalid-amount' }],
+    ['missing transaction account', { accountId: 'missing-account-id' }],
+  ])('rejects a downloaded snapshot with %s before writing local rows', async (_case, change) => {
     await seedLocalWorkplace(WP_ID);
     const backend = new MockCloudSyncBackend();
     const client = backend.createClient();
@@ -876,10 +879,9 @@ describe('WorkplaceSnapshotSyncService (PR 4)', () => {
       await database.unsafeResetDatabase();
     });
 
-    // Corrupt downloaded snapshot with a broken foreign key (integrity check)
     backend.corruptNextDownload = res => {
       const snap = res.snapshot as { transactions: Record<string, unknown>[] };
-      snap.transactions[0] = { ...snap.transactions[0], accountId: 'missing-account-id' };
+      snap.transactions[0] = { ...snap.transactions[0], ...change };
       return res;
     };
 

@@ -1,20 +1,3 @@
-import {
-  validatePartialSyncInboxRecord,
-  validateSyncAccountMatcherPayload,
-  validateSyncAccountMetadataPayload,
-  validateSyncAccountPayload,
-  validateSyncBudgetPayload,
-  validateSyncBudgetScopePayload,
-  validateSyncInboxRecordPayload,
-  validateSyncJournalMetadataPayload,
-  validateSyncJournalPayload,
-  validateSyncPersonAccountPayload,
-  validateSyncPersonPayload,
-  validateSyncPlannedPaymentPayload,
-  validateSyncTransactionPayload,
-  validateSyncWorkplacePayload,
-  validateSyncWorkplaceSettingsPayload,
-} from '@/src/services/sync/contractValidator';
 import type { BalanceRebuildRequest } from '@/src/data/repositories/BalanceRebuildIntentRepository';
 import {
   isRowSoftDeleted,
@@ -45,8 +28,6 @@ import {
 import { createJournalConflictOperation } from '@/src/data/repositories/syncConflictJournalOperations';
 import { isRecord as isObject } from '@/src/services/sync/payloadUtils';
 import type {
-  SyncAccountMatcherPayload,
-  SyncAccountMetadataPayload,
   SyncAccountPayload,
   SyncBudgetPayload,
   SyncBudgetScopePayload,
@@ -59,7 +40,6 @@ import {
 } from '@/src/services/sync/conflictEntityTypes';
 import type { SyncConflictReason } from '@/src/services/sync/contracts';
 import type {
-  SyncInboxRecordPayload,
   SyncJournalPayload,
   SyncTransactionPayload,
 } from '@/src/services/sync/journalSyncPayload';
@@ -76,6 +56,23 @@ import type {
   SyncPersonAccountPayload,
   SyncPersonPayload,
 } from '@/src/services/sync/personSyncPayload';
+import {
+  decodeSyncAccount,
+  decodeSyncAccountMatcher,
+  decodeSyncAccountMetadata,
+  decodeSyncBudget,
+  decodeSyncBudgetScope,
+  decodeSyncInboxPatch,
+  decodeSyncInboxRecord,
+  decodeSyncJournalMetadata,
+  decodeSyncPerson,
+  decodeSyncPersonAccount,
+  decodeSyncPlannedPayment,
+  decodeSyncWorkplaceSettings,
+  decodeSyncJournal,
+  decodeSyncTransaction,
+  decodeSyncWorkplace,
+} from '@/src/services/sync/syncRowDecoders';
 import type { SyncWorkplaceSettingsPayload } from '@/src/services/sync/workplaceSettingsSyncPayload';
 import type { WorkplaceId } from '@/src/types/ids';
 import type { Model } from '@nozbe/watermelondb';
@@ -235,15 +232,15 @@ function findAcceptedPayload<T extends { id: string }>(
   singularKey: string,
   pluralKey: string,
   entityId: string,
-  validate: (raw: unknown) => T,
+  decode: (value: unknown) => T,
 ): T | undefined {
-  if (isObject(accepted[singularKey])) {
-    return validate(accepted[singularKey]);
-  }
-  if (Array.isArray(accepted[pluralKey])) {
-    return accepted[pluralKey].map(validate).find(item => item.id === entityId);
-  }
-  return undefined;
+  const singular = accepted[singularKey];
+  if (isObject(singular)) return decode(singular);
+  const plural = accepted[pluralKey];
+  const match = Array.isArray(plural)
+    ? plural.find(item => isObject(item) && item.id === entityId)
+    : undefined;
+  return match === undefined ? undefined : decode(match);
 }
 
 function applyAcceptedSoftDeletable<T extends { id: string }, M extends Model>(params: {
@@ -251,18 +248,18 @@ function applyAcceptedSoftDeletable<T extends { id: string }, M extends Model>(p
   conflict: ConflictResolutionContextSnapshot;
   singularKey: string;
   pluralKey: string;
-  validate: (raw: unknown) => T;
+  decode: (value: unknown) => T;
   existingById: ReadonlyMap<string, M>;
   stage: (workplaceId: WorkplaceId, item: T, fx: LocalApplySideEffects) => void;
   deletedAtOverride?: number | null;
 }): LocalApplySideEffects {
   const fx = emptySideEffects();
-  const item = findAcceptedPayload(
+  const item = findAcceptedPayload<T>(
     params.conflict.acceptedState,
     params.singularKey,
     params.pluralKey,
     params.conflict.entityId,
-    params.validate,
+    params.decode,
   );
   if (item) {
     params.stage(params.workplaceId, item, fx);
@@ -290,7 +287,7 @@ function stageWorkplaceFromObject(
   loaded: LoadedSyncEntities,
 ): LocalApplySideEffects {
   const fx = emptySideEffects();
-  const wp = source.workplace ? validateSyncWorkplacePayload(source.workplace) : undefined;
+  const wp = source.workplace ? decodeSyncWorkplace(source.workplace) : undefined;
   if (wp && loaded.workplace) {
     fx.ops.push(prepareSyncedWorkplaceUpdate(loaded.workplace, wp));
     fx.stagedActiveOverrides.set(formatSyncAggregateKey('workplace', workplaceId), true);
@@ -305,7 +302,7 @@ function stageWorkplaceSettingsFromObject(
 ): LocalApplySideEffects {
   const fx = emptySideEffects();
   const ws = source.workplaceSettings
-    ? validateSyncWorkplaceSettingsPayload(source.workplaceSettings)
+    ? decodeSyncWorkplaceSettings(source.workplaceSettings)
     : undefined;
   if (ws) {
     fx.updatedSettings = ws;
@@ -441,10 +438,10 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       const fx = emptySideEffects();
       const p = proposal.payload;
       if (isObject(p.account)) {
-        const acc = validateSyncAccountPayload(p.account);
+        const acc = decodeSyncAccount(p.account);
         stageAccountPayload(workplaceId, acc, loaded, fx);
         if (isObject(p.metadata)) {
-          const meta: SyncAccountMetadataPayload = validateSyncAccountMetadataPayload(p.metadata);
+          const meta = decodeSyncAccountMetadata(p.metadata);
           fx.ops.push(
             prepareSyncedAccountMetadata(loaded.accountMetaById.get(meta.id), workplaceId, meta),
           );
@@ -455,23 +452,18 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
         }
       }
       if (Array.isArray(p.accounts)) {
-        for (const acc of p.accounts.map(validateSyncAccountPayload)) {
+        for (const acc of p.accounts.map(decodeSyncAccount)) {
           stageAccountPayload(workplaceId, acc, loaded, fx);
         }
       }
       if (isObject(p.openingBalancesAccount)) {
-        stageAccountPayload(
-          workplaceId,
-          validateSyncAccountPayload(p.openingBalancesAccount),
-          loaded,
-          fx,
-        );
+        stageAccountPayload(workplaceId, decodeSyncAccount(p.openingBalancesAccount), loaded, fx);
       }
       if (isObject(p.openingJournal)) {
-        stageJournalPayload(workplaceId, validateSyncJournalPayload(p.openingJournal), loaded, fx);
+        stageJournalPayload(workplaceId, decodeSyncJournal(p.openingJournal), loaded, fx);
       }
       if (Array.isArray(p.openingTransactions)) {
-        for (const tx of p.openingTransactions.map(validateSyncTransactionPayload)) {
+        for (const tx of p.openingTransactions.map(decodeSyncTransaction)) {
           stageTransactionPayload(workplaceId, tx, loaded, fx);
         }
       }
@@ -482,10 +474,10 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
         workplaceId,
         conflict,
         singularKey: 'account',
+        decode: decodeSyncAccount,
         pluralKey: 'accounts',
-        validate: validateSyncAccountPayload,
         existingById: loaded.accountsById,
-        stage: (wpId, acc, fx) => stageAccountPayload(wpId, acc, loaded, fx),
+        stage: (wpId, acc: SyncAccountPayload, fx) => stageAccountPayload(wpId, acc, loaded, fx),
         deletedAtOverride: conflict.acceptedRevision > 0 ? Date.now() : null,
       });
     },
@@ -528,9 +520,7 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
           fx.stagedActiveOverrides.set(formatSyncAggregateKey('account_matcher', id), false);
         }
       } else if (isObject(p.accountMatcher)) {
-        const matcher: SyncAccountMatcherPayload = validateSyncAccountMatcherPayload(
-          p.accountMatcher,
-        );
+        const matcher = decodeSyncAccountMatcher(p.accountMatcher);
         fx.ops.push(
           prepareSyncedAccountMatcher(loaded.matchersById.get(matcher.id), workplaceId, matcher),
         );
@@ -551,7 +541,7 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
         'accountMatcher',
         'accountMatchers',
         conflict.entityId,
-        validateSyncAccountMatcherPayload,
+        decodeSyncAccountMatcher,
       );
       if (matcher) {
         fx.ops.push(
@@ -603,8 +593,8 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       } else if (isObject(p.budget)) {
         stageBudgetAndScopes(
           workplaceId,
-          validateSyncBudgetPayload(p.budget),
-          (Array.isArray(p.budgetScopes) ? p.budgetScopes : []).map(validateSyncBudgetScopePayload),
+          decodeSyncBudget(p.budget),
+          Array.isArray(p.budgetScopes) ? p.budgetScopes.map(decodeSyncBudgetScope) : [],
           loaded,
           fx,
         );
@@ -628,11 +618,11 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
         'budget',
         'budgets',
         conflict.entityId,
-        validateSyncBudgetPayload,
+        decodeSyncBudget,
       );
       if (budget) {
         const scopes = Array.isArray(accepted.budgetScopes)
-          ? accepted.budgetScopes.map(validateSyncBudgetScopePayload)
+          ? accepted.budgetScopes.map(decodeSyncBudgetScope)
           : [];
         stageBudgetAndScopes(workplaceId, budget, scopes, loaded, fx);
       }
@@ -660,9 +650,7 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
     prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
       const fx = emptySideEffects();
       if (isObject(proposal.payload.plannedPayment)) {
-        const plan: SyncPlannedPaymentPayload = validateSyncPlannedPaymentPayload(
-          proposal.payload.plannedPayment,
-        );
+        const plan = decodeSyncPlannedPayment(proposal.payload.plannedPayment);
         fx.ops.push(prepareSyncedPlannedPayment(loaded.plansById.get(plan.id), workplaceId, plan));
         fx.stagedActiveOverrides.set(
           formatSyncAggregateKey('planned_payment', plan.id),
@@ -676,10 +664,10 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
         workplaceId,
         conflict,
         singularKey: 'plannedPayment',
+        decode: decodeSyncPlannedPayment,
         pluralKey: 'plannedPayments',
-        validate: validateSyncPlannedPaymentPayload,
         existingById: loaded.plansById,
-        stage: (wpId, plan, fx) => {
+        stage: (wpId, plan: SyncPlannedPaymentPayload, fx) => {
           fx.ops.push(prepareSyncedPlannedPayment(loaded.plansById.get(plan.id), wpId, plan));
           fx.stagedActiveOverrides.set(
             formatSyncAggregateKey('planned_payment', plan.id),
@@ -715,10 +703,10 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       const fx = emptySideEffects();
       const p = proposal.payload;
       if (isObject(p.account)) {
-        stageAccountPayload(workplaceId, validateSyncAccountPayload(p.account), loaded, fx);
+        stageAccountPayload(workplaceId, decodeSyncAccount(p.account), loaded, fx);
       }
       if (isObject(p.person)) {
-        const person: SyncPersonPayload = validateSyncPersonPayload(p.person);
+        const person = decodeSyncPerson(p.person);
         fx.ops.push(prepareSyncedPerson(loaded.peopleById.get(person.id), workplaceId, person));
         fx.stagedActiveOverrides.set(
           formatSyncAggregateKey('person', person.id),
@@ -726,7 +714,7 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
         );
       }
       if (isObject(p.personAccount)) {
-        const link: SyncPersonAccountPayload = validateSyncPersonAccountPayload(p.personAccount);
+        const link = decodeSyncPersonAccount(p.personAccount);
         fx.ops.push(
           prepareSyncedPersonAccount(loaded.personAccountsById.get(link.id), workplaceId, link),
         );
@@ -742,10 +730,10 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
         workplaceId,
         conflict,
         singularKey: 'person',
+        decode: decodeSyncPerson,
         pluralKey: 'people',
-        validate: validateSyncPersonPayload,
         existingById: loaded.peopleById,
-        stage: (wpId, person, fx) => {
+        stage: (wpId, person: SyncPersonPayload, fx) => {
           fx.ops.push(prepareSyncedPerson(loaded.peopleById.get(person.id), wpId, person));
           fx.stagedActiveOverrides.set(
             formatSyncAggregateKey('person', person.id),
@@ -776,7 +764,7 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
     prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
       const fx = emptySideEffects();
       if (isObject(proposal.payload.personAccount)) {
-        const link = validateSyncPersonAccountPayload(proposal.payload.personAccount);
+        const link = decodeSyncPersonAccount(proposal.payload.personAccount);
         fx.ops.push(
           prepareSyncedPersonAccount(loaded.personAccountsById.get(link.id), workplaceId, link),
         );
@@ -792,10 +780,10 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
         workplaceId,
         conflict,
         singularKey: 'personAccount',
+        decode: decodeSyncPersonAccount,
         pluralKey: 'personAccounts',
-        validate: validateSyncPersonAccountPayload,
         existingById: loaded.personAccountsById,
-        stage: (wpId, link, fx) => {
+        stage: (wpId, link: SyncPersonAccountPayload, fx) => {
           fx.ops.push(
             prepareSyncedPersonAccount(loaded.personAccountsById.get(link.id), wpId, link),
           );
@@ -824,12 +812,12 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       const fx = emptySideEffects();
       const p = proposal.payload;
       if (isObject(p.inboxRecord)) {
-        const inbox: SyncInboxRecordPayload = validateSyncInboxRecordPayload(p.inboxRecord);
+        const inbox = decodeSyncInboxRecord(p.inboxRecord);
         fx.ops.push(prepareSyncedInboxRecord(loaded.inboxById.get(inbox.id), workplaceId, inbox));
         fx.stagedActiveOverrides.set(formatSyncAggregateKey('inbox_record', inbox.id), true);
       }
       if (isObject(p.journalMetadata)) {
-        const meta = validateSyncJournalMetadataPayload(p.journalMetadata);
+        const meta = decodeSyncJournalMetadata(p.journalMetadata);
         fx.ops.push(
           prepareSyncedJournalMetadata(loaded.journalMetaById.get(meta.id), workplaceId, meta),
         );
@@ -845,11 +833,11 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
           ? accepted.inboxRecords.find(item => isObject(item) && item.id === conflict.entityId)
           : undefined;
       if (rawInbox && 'deviceSourceId' in rawInbox) {
-        const inbox = validateSyncInboxRecordPayload(rawInbox);
+        const inbox = decodeSyncInboxRecord(rawInbox);
         fx.ops.push(prepareSyncedInboxRecord(loaded.inboxById.get(inbox.id), workplaceId, inbox));
         fx.stagedActiveOverrides.set(formatSyncAggregateKey('inbox_record', inbox.id), true);
       } else if (rawInbox) {
-        const inbox = validatePartialSyncInboxRecord(rawInbox);
+        const inbox = decodeSyncInboxPatch(rawInbox);
         if (inbox.id !== conflict.entityId) {
           throw new SyncConflictInvariantError('Inbox id mismatch');
         }

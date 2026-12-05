@@ -30,17 +30,14 @@ import {
   type DeviceEnrollment,
   type SyncPublishWorkplaceResponse,
 } from './contracts';
-import {
-  validateSyncPublishRequest,
-  validateSyncWorkplaceSnapshot,
-  type SyncWorkplaceSnapshotPayload,
-} from './contractValidator';
+import { validateSyncContractVersion, type SyncPublishRequestPayload } from './contractValidator';
 import {
   clearPendingPublishIntent,
   getOrCreatePendingPublishIntent,
   hasAcceptedPlaintextUploadDisclosure,
   recordPlaintextUploadDisclosureAccepted,
 } from './pendingPublishStore';
+import { decodeSyncAuditEvent, decodeSyncSnapshot } from './syncRowDecoders';
 import { getSupabaseClient } from './supabaseClient';
 import {
   chunkSyncWorkplaceSnapshot,
@@ -136,7 +133,7 @@ export class WorkplaceSnapshotSyncService {
     const { snapshot, maxOutboxSequenceNum } =
       await workplaceSnapshotRepository.readLocalWorkplaceSnapshot(workplaceId);
 
-    const publishRequest = validateSyncPublishRequest({
+    const publishRequest: SyncPublishRequestPayload = {
       contractVersion: SYNC_CONTRACT_VERSION,
       clientSchemaVersion: SYNC_CLIENT_SCHEMA_VERSION,
       clientAppVersion: AppConfig.appVersion,
@@ -144,7 +141,8 @@ export class WorkplaceSnapshotSyncService {
       originDeviceId: enrollment.deviceId,
       clientPublishedAt: pendingIntent.clientPublishedAt,
       snapshot,
-    });
+    };
+    validateSyncContractVersion(publishRequest.contractVersion);
     validateSyncSnapshotIntegrity(publishRequest.snapshot);
 
     const chunks = chunkSyncWorkplaceSnapshot(
@@ -246,17 +244,10 @@ export class WorkplaceSnapshotSyncService {
       throw new SyncContractValidationError('Server returned mismatched workplaceId on download');
     }
 
-    if (
-      typeof parsed.snapshot !== 'object' ||
-      parsed.snapshot === null ||
-      Array.isArray(parsed.snapshot)
-    ) {
-      throw new SyncContractValidationError('Invalid snapshot payload in download response');
+    const snapshot = decodeSyncSnapshot(parsed.snapshot);
+    if (snapshot.workplace.id !== workplaceId) {
+      throw new SyncContractValidationError('Downloaded snapshot workplace.id mismatch');
     }
-    const rawSnapshot = parsed.snapshot as Record<string, unknown>;
-    const assembledAuditLogs: unknown[] = Array.isArray(rawSnapshot.auditLogs)
-      ? [...rawSnapshot.auditLogs]
-      : [];
 
     let hasMore = parsed.hasMoreAuditLogs;
     let cursor = parsed.nextAuditCursor;
@@ -279,22 +270,15 @@ export class WorkplaceSnapshotSyncService {
       if (page.workplaceId !== workplaceId || page.checkpoint !== parsed.checkpoint) {
         throw new SyncContractValidationError('Downloaded audit page checkpoint mismatch');
       }
-      assembledAuditLogs.push(...page.auditLogs);
+      snapshot.auditLogs.push(...page.auditLogs.map(decodeSyncAuditEvent));
       hasMore = page.hasMoreAuditLogs;
       cursor = page.nextAuditCursor;
     }
 
-    const validatedSnapshot: SyncWorkplaceSnapshotPayload = validateSyncWorkplaceSnapshot({
-      ...rawSnapshot,
-      auditLogs: assembledAuditLogs,
-    });
-    if (validatedSnapshot.workplace.id !== workplaceId) {
-      throw new SyncContractValidationError('Downloaded snapshot workplace.id mismatch');
-    }
-    validateSyncSnapshotIntegrity(validatedSnapshot);
+    validateSyncSnapshotIntegrity(snapshot);
 
     const committed = await workplaceSnapshotRepository.commitDownloadedWorkplaceSnapshot(
-      validatedSnapshot,
+      snapshot,
       {
         checkpoint: parsed.checkpoint,
         serverSnapshotAt: parsed.serverSnapshotAt,
@@ -306,9 +290,9 @@ export class WorkplaceSnapshotSyncService {
     preferences.workplace.projectSyncedSettings(
       workplaceId,
       normalizeSyncedWorkplaceSettings({
-        ...validatedSnapshot.workplaceSettings,
+        ...snapshot.workplaceSettings,
         automaticTransactionCapture:
-          validatedSnapshot.workplaceSettings.automaticTransactionCapture ?? undefined,
+          snapshot.workplaceSettings.automaticTransactionCapture ?? undefined,
       }),
     );
     await currencyInitService.initialize();

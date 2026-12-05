@@ -1,13 +1,4 @@
 import {
-  validatePartialSyncJournal,
-  validateSyncInboxRecordPayload,
-  validateSyncJournalMetadataPayload,
-  validateSyncJournalPayload,
-  validateSyncOpenItemPayload,
-  validateSyncSettlementAllocationPayload,
-  validateSyncTransactionPayload,
-} from '@/src/services/sync/contractValidator';
-import {
   isRowSoftDeleted,
   prepareSyncedInboxRecord,
   prepareSyncedJournalMetadata,
@@ -19,7 +10,6 @@ import type { LoadedSyncEntities } from '@/src/data/repositories/syncEntityStore
 import { SyncConflictInvariantError } from '@/src/services/sync/conflictEntityTypes';
 import {
   sanitizeSyncAuditChanges,
-  type SyncJournalMetadataPayload,
   type SyncJournalPayload,
   type SyncOpenItemPayload,
   type SyncSettlementAllocationPayload,
@@ -32,7 +22,16 @@ import {
 } from '@/src/services/sync/outboxContracts';
 import { isRecord as isObject } from '@/src/services/sync/payloadUtils';
 import { AuditAction, JournalStatus, TransactionType } from '@/src/types/enums';
-import type { WorkplaceId } from '@/src/types/ids';
+import {
+  decodeSyncInboxRecord,
+  decodeSyncJournal,
+  decodeSyncJournalMetadata,
+  decodeSyncJournalPatch,
+  decodeSyncOpenItem,
+  decodeSyncSettlementAllocation,
+  decodeSyncTransaction,
+} from '@/src/services/sync/syncRowDecoders';
+import { asJournalId, type WorkplaceId } from '@/src/types/ids';
 import { generator } from '@/src/utils/idGenerator';
 import {
   cloneJson,
@@ -88,11 +87,9 @@ function assertNoReversalCreationOrUndo(
   }
   const existingLocal = loaded.journalsById.get(proposedJournal.id);
   const acceptedJournalRaw = isObject(conflict.acceptedState.journal)
-    ? (conflict.acceptedState.journal as Partial<SyncJournalPayload>)
+    ? conflict.acceptedState.journal
     : Array.isArray(conflict.acceptedState.journals)
-      ? (conflict.acceptedState.journals as Partial<SyncJournalPayload>[]).find(
-          j => j.id === proposedJournal.id,
-        )
+      ? conflict.acceptedState.journals.filter(isObject).find(j => j.id === proposedJournal.id)
       : undefined;
 
   const baselineOrig =
@@ -180,7 +177,7 @@ function buildDivergedOccurrenceKeepMineProposal(params: {
     nowMs,
   } = params;
   const duplicateJournalId = journal.id;
-  const canonicalJournalId = conflict.entityId as SyncJournalPayload['id'];
+  const canonicalJournalId = asJournalId(conflict.entityId);
   journal.id = canonicalJournalId;
   journal.deletedAt = null;
   journal.updatedAt = nowMs;
@@ -199,7 +196,7 @@ function buildDivergedOccurrenceKeepMineProposal(params: {
 
   const retiredCanonicalTxIds = new Set<string>();
   const acceptedTxs = Array.isArray(conflict.acceptedState.transactions)
-    ? conflict.acceptedState.transactions.map(item => validateSyncTransactionPayload(item))
+    ? conflict.acceptedState.transactions.map(decodeSyncTransaction)
     : [];
   for (const oldTx of acceptedTxs) {
     if (
@@ -238,7 +235,7 @@ function buildDivergedOccurrenceKeepMineProposal(params: {
   }
 
   const rawMeta = isObject(payload.journalMetadata)
-    ? validateSyncJournalMetadataPayload(payload.journalMetadata)
+    ? decodeSyncJournalMetadata(payload.journalMetadata)
     : null;
   const nextMeta = rawMeta
     ? {
@@ -260,9 +257,9 @@ function buildDivergedOccurrenceKeepMineProposal(params: {
       sa.updatedAt = nowMs;
     }
   }
-  const inboxRecords = (Array.isArray(payload.inboxRecords) ? payload.inboxRecords : []).map(item =>
-    validateSyncInboxRecordPayload(item),
-  );
+  const inboxRecords = Array.isArray(payload.inboxRecords)
+    ? payload.inboxRecords.map(decodeSyncInboxRecord)
+    : [];
   for (const inb of inboxRecords) {
     if (inb.linkedJournalId === duplicateJournalId) {
       inb.linkedJournalId = canonicalJournalId;
@@ -475,19 +472,19 @@ export function createJournalConflictOperation(deps: {
       const extraAudits: SyncAuditEventPayload[] = [];
 
       if (isObject(payload.journal)) {
-        const journal = validateSyncJournalPayload(payload.journal);
+        const journal = decodeSyncJournal(payload.journal);
         payload.journal = journal;
         assertNoReversalCreationOrUndo(conflict, journal, loaded);
 
-        const transactions = (Array.isArray(payload.transactions) ? payload.transactions : []).map(
-          validateSyncTransactionPayload,
-        );
-        const openItems = (Array.isArray(payload.openItems) ? payload.openItems : []).map(
-          validateSyncOpenItemPayload,
-        );
-        const settlementAllocations = (
-          Array.isArray(payload.settlementAllocations) ? payload.settlementAllocations : []
-        ).map(validateSyncSettlementAllocationPayload);
+        const transactions = Array.isArray(payload.transactions)
+          ? payload.transactions.map(decodeSyncTransaction)
+          : [];
+        const openItems = Array.isArray(payload.openItems)
+          ? payload.openItems.map(decodeSyncOpenItem)
+          : [];
+        const settlementAllocations = Array.isArray(payload.settlementAllocations)
+          ? payload.settlementAllocations.map(decodeSyncSettlementAllocation)
+          : [];
 
         if (Array.isArray(payload.transactions)) payload.transactions = transactions;
         if (Array.isArray(payload.openItems)) payload.openItems = openItems;
@@ -534,28 +531,26 @@ export function createJournalConflictOperation(deps: {
       const fx = emptySideEffects();
       const p = proposal.payload;
       if (isObject(p.journal)) {
-        stageJournalPayload(workplaceId, validateSyncJournalPayload(p.journal), loaded, fx);
+        stageJournalPayload(workplaceId, decodeSyncJournal(p.journal), loaded, fx);
       }
       if (Array.isArray(p.journals)) {
-        for (const j of p.journals.map(validateSyncJournalPayload)) {
+        for (const j of p.journals.map(decodeSyncJournal)) {
           stageJournalPayload(workplaceId, j, loaded, fx);
         }
       }
       if (Array.isArray(p.transactions)) {
-        for (const tx of p.transactions.map(validateSyncTransactionPayload)) {
+        for (const tx of p.transactions.map(decodeSyncTransaction)) {
           stageTransactionPayload(workplaceId, tx, loaded, fx);
         }
       }
       if (isObject(p.journalMetadata)) {
-        const meta: SyncJournalMetadataPayload = validateSyncJournalMetadataPayload(
-          p.journalMetadata,
-        );
+        const meta = decodeSyncJournalMetadata(p.journalMetadata);
         fx.ops.push(
           prepareSyncedJournalMetadata(loaded.journalMetaById.get(meta.id), workplaceId, meta),
         );
       }
       if (Array.isArray(p.openItems)) {
-        for (const oi of p.openItems.map(validateSyncOpenItemPayload)) {
+        for (const oi of p.openItems.map(decodeSyncOpenItem)) {
           fx.ops.push(prepareSyncedOpenItem(loaded.openItemsById.get(oi.id), workplaceId, oi));
           fx.stagedActiveOverrides.set(
             formatSyncAggregateKey('open_item', oi.id),
@@ -564,7 +559,7 @@ export function createJournalConflictOperation(deps: {
         }
       }
       if (Array.isArray(p.settlementAllocations)) {
-        for (const sa of p.settlementAllocations.map(validateSyncSettlementAllocationPayload)) {
+        for (const sa of p.settlementAllocations.map(decodeSyncSettlementAllocation)) {
           fx.ops.push(
             prepareSyncedSettlementAllocation(loaded.settlementsById.get(sa.id), workplaceId, sa),
           );
@@ -575,7 +570,7 @@ export function createJournalConflictOperation(deps: {
         }
       }
       if (Array.isArray(p.inboxRecords)) {
-        for (const inb of p.inboxRecords.map(validateSyncInboxRecordPayload)) {
+        for (const inb of p.inboxRecords.map(decodeSyncInboxRecord)) {
           fx.ops.push(prepareSyncedInboxRecord(loaded.inboxById.get(inb.id), workplaceId, inb));
           fx.stagedActiveOverrides.set(formatSyncAggregateKey('inbox_record', inb.id), true);
         }
@@ -592,9 +587,9 @@ export function createJournalConflictOperation(deps: {
           : undefined;
       if (rawJournal) {
         if ('currencyCode' in rawJournal) {
-          stageJournalPayload(workplaceId, validateSyncJournalPayload(rawJournal), loaded, fx);
+          stageJournalPayload(workplaceId, decodeSyncJournal(rawJournal), loaded, fx);
         } else {
-          const journal = validatePartialSyncJournal(rawJournal);
+          const journal = decodeSyncJournalPatch(rawJournal);
           if (journal.id !== conflict.entityId) {
             throw new SyncConflictInvariantError('Journal id mismatch');
           }
@@ -611,7 +606,7 @@ export function createJournalConflictOperation(deps: {
         }
       }
       if (Array.isArray(accepted.transactions)) {
-        for (const tx of accepted.transactions.map(validateSyncTransactionPayload)) {
+        for (const tx of accepted.transactions.map(decodeSyncTransaction)) {
           stageTransactionPayload(workplaceId, tx, loaded, fx);
         }
       } else if (accepted.deleted === true) {

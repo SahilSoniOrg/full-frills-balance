@@ -6,7 +6,6 @@ import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxReposito
 import { transactionInboxRepository } from '@/src/data/repositories/TransactionInboxRepository';
 import { workplaceRepository } from '@/src/data/repositories/WorkplaceRepository';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
-import { validateSyncActionPayload } from '@/src/services/sync/contractValidator';
 import { formatSyncAggregateKey } from '@/src/services/sync/outboxContracts';
 import { resetDatabase } from '@/src/testing/resetDatabase';
 import { InboxParseStatus, InboxProcessingStatus, TransactionDirection } from '@/src/types/enums';
@@ -42,7 +41,6 @@ describe('WorkplaceRepository and TransactionInboxRepository atomic outbox stagi
     expect(actions[0].dependencies).toEqual([]);
     expect(actions[0].auditEvents).toHaveLength(1);
     expect(actions[0].auditEvents[0].eventType).toBe('workplace.updated');
-    expect(() => validateSyncActionPayload('workplace.update', actions[0].payload)).not.toThrow();
     expect((actions[0].payload as { workplace: { name: string; icon: string } }).workplace).toEqual(
       expect.objectContaining({ id: WP, name: 'Household', icon: 'home' }),
     );
@@ -100,9 +98,6 @@ describe('WorkplaceRepository and TransactionInboxRepository atomic outbox stagi
     expect(actions).toHaveLength(1);
     expect(actions[0].kind).toBe('inbox_record.upsert');
     expect(actions[0].dependencies).toEqual([]);
-    expect(() =>
-      validateSyncActionPayload('inbox_record.upsert', actions[0].payload),
-    ).not.toThrow();
     const payload = actions[0].payload as { inboxRecord: Record<string, unknown> };
     expect(payload.inboxRecord.channel).toBe('sms');
     expect(payload.inboxRecord.processingStatus).toBe(InboxProcessingStatus.DISMISSED);
@@ -163,9 +158,15 @@ describe('WorkplaceRepository and TransactionInboxRepository atomic outbox stagi
     expect(actions).toHaveLength(1);
     expect(actions[0].kind).toBe('inbox_record.upsert');
     expect(actions[0].primaryAggregateKey).toBe(formatSyncAggregateKey('inbox_record', voiceId));
-    expect(() =>
-      validateSyncActionPayload('inbox_record.upsert', actions[0].payload),
-    ).not.toThrow();
+    expect(actions[0].payload).toEqual(
+      expect.objectContaining({
+        inboxRecord: expect.objectContaining({
+          id: voiceId,
+          channel: 'voice',
+          processingStatus: InboxProcessingStatus.DISMISSED,
+        }),
+      }),
+    );
   });
 
   it('stages inbox_record.upsert with journal dependency on repairParsedSmsMerchants', async () => {
@@ -211,8 +212,14 @@ describe('WorkplaceRepository and TransactionInboxRepository atomic outbox stagi
       formatSyncAggregateKey('inbox_record', smsRecordId),
     );
     expect(actions[0].dependencies).toEqual([formatSyncAggregateKey('journal', JOURNAL_ID)]);
-    expect(() =>
-      validateSyncActionPayload('inbox_record.upsert', actions[0].payload),
-    ).not.toThrow();
+    expect(actions[0].payload).toEqual(
+      expect.objectContaining({
+        inboxRecord: expect.objectContaining({
+          id: smsRecordId,
+          parsedMerchant: 'Blue Tokai',
+          linkedJournalId: JOURNAL_ID,
+        }),
+      }),
+    );
   });
 });
