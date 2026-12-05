@@ -125,51 +125,53 @@ export function useWorkplaceSyncSettings(params: {
     };
   }, [activeWorkplaceId]);
 
-  const onChangeSyncMode = useCallback(
-    async (mode: SyncMode) => {
-      setIsSyncing(true);
+  const runSyncAction = useCallback(
+    async (setBusy: (busy: boolean) => void, task: () => Promise<void>) => {
+      setBusy(true);
       try {
+        await task();
+      } catch (cause) {
+        toast.error(cause instanceof Error ? cause.message : CLOUD_ACCOUNT_STRINGS.error);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [],
+  );
+
+  const onChangeSyncMode = useCallback(
+    (mode: SyncMode) =>
+      runSyncAction(setIsSyncing, async () => {
         const result = await workplaceSyncWorker.setSyncMode(activeWorkplaceId, mode);
         if (mode === 'off') {
           toast.info(CLOUD_ACCOUNT_STRINGS.syncPausedNotice);
         } else {
           toastForSyncOutcome(result, CLOUD_ACCOUNT_STRINGS.syncResumedNotice);
         }
-      } catch (cause) {
-        toast.error(cause instanceof Error ? cause.message : CLOUD_ACCOUNT_STRINGS.error);
-      } finally {
-        setIsSyncing(false);
-      }
-    },
-    [activeWorkplaceId],
+      }),
+    [activeWorkplaceId, runSyncAction],
   );
 
-  const onRetrySync = useCallback(async () => {
-    setIsSyncing(true);
-    try {
-      const result = await workplaceSyncWorker.syncNow(activeWorkplaceId);
-      toastForSyncOutcome(result, CLOUD_ACCOUNT_STRINGS.syncSuccess, {
-        handleSyncOff: true,
-        handleAuthRequired: true,
-      });
-    } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : CLOUD_ACCOUNT_STRINGS.error);
-    } finally {
-      setIsSyncing(false);
-    }
-  }, [activeWorkplaceId]);
+  const onRetrySync = useCallback(
+    () =>
+      runSyncAction(setIsSyncing, async () => {
+        const result = await workplaceSyncWorker.syncNow(activeWorkplaceId);
+        toastForSyncOutcome(result, CLOUD_ACCOUNT_STRINGS.syncSuccess, {
+          handleSyncOff: true,
+          handleAuthRequired: true,
+        });
+      }),
+    [activeWorkplaceId, runSyncAction],
+  );
 
-  const onRestoreCloudWorkplace = useCallback(async () => {
-    setIsRestoringCloud(true);
-    try {
-      await workplaceCloudDeletionService.restoreCloudWorkplace(activeWorkplaceId);
-      toast.success(CLOUD_ACCOUNT_STRINGS.restoreCloudSuccess);
-    } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : CLOUD_ACCOUNT_STRINGS.error);
-    } finally {
-      setIsRestoringCloud(false);
-    }
-  }, [activeWorkplaceId]);
+  const onRestoreCloudWorkplace = useCallback(
+    () =>
+      runSyncAction(setIsRestoringCloud, async () => {
+        await workplaceCloudDeletionService.restoreCloudWorkplace(activeWorkplaceId);
+        toast.success(CLOUD_ACCOUNT_STRINGS.restoreCloudSuccess);
+      }),
+    [activeWorkplaceId, runSyncAction],
+  );
 
   const onReviewSyncConflicts = useCallback(() => {
     AppNavigation.toSyncConflicts();
