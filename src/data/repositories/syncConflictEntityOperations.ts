@@ -1,42 +1,23 @@
 import {
+  validatePartialSyncInboxRecord,
   validateSyncAccountMatcherPayload,
   validateSyncAccountMetadataPayload,
   validateSyncAccountPayload,
   validateSyncBudgetPayload,
+  validateSyncBudgetScopePayload,
   validateSyncInboxRecordPayload,
-  validatePartialSyncInboxRecord,
-  validatePartialSyncJournal,
   validateSyncJournalMetadataPayload,
   validateSyncJournalPayload,
   validateSyncPersonAccountPayload,
   validateSyncPersonPayload,
   validateSyncPlannedPaymentPayload,
-  validateSyncBudgetScopePayload,
-  validateSyncOpenItemPayload,
-  validateSyncSettlementAllocationPayload,
   validateSyncTransactionPayload,
   validateSyncWorkplacePayload,
   validateSyncWorkplaceSettingsPayload,
 } from '@/src/services/sync/contractValidator';
-import { database } from '@/src/data/database/Database';
-import Account from '@/src/data/models/Account';
-import AccountMatcher from '@/src/data/models/AccountMatcher';
-import AccountMetadata from '@/src/data/models/AccountMetadata';
-import Budget from '@/src/data/models/Budget';
-import BudgetScope from '@/src/data/models/BudgetScope';
-import Journal from '@/src/data/models/Journal';
-import JournalMetadata from '@/src/data/models/JournalMetadata';
-import OpenItem from '@/src/data/models/OpenItem';
-import Person from '@/src/data/models/Person';
-import PersonAccount from '@/src/data/models/PersonAccount';
-import PlannedPayment from '@/src/data/models/PlannedPayment';
-import SettlementAllocation from '@/src/data/models/SettlementAllocation';
-import Transaction from '@/src/data/models/Transaction';
-import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
-import Workplace from '@/src/data/models/Workplace';
-import WorkplaceSettings from '@/src/data/models/WorkplaceSettings';
 import type { BalanceRebuildRequest } from '@/src/data/repositories/BalanceRebuildIntentRepository';
 import {
+  isRowSoftDeleted,
   prepareSyncedAccount,
   prepareSyncedAccountMatcher,
   prepareSyncedAccountMetadata,
@@ -45,15 +26,21 @@ import {
   prepareSyncedInboxRecord,
   prepareSyncedJournal,
   prepareSyncedJournalMetadata,
-  prepareSyncedOpenItem,
   prepareSyncedPerson,
   prepareSyncedPersonAccount,
   prepareSyncedPlannedPayment,
-  prepareSyncedSettlementAllocation,
   prepareSyncedTransaction,
-  rawOf,
   setTimestamps,
 } from '@/src/data/repositories/syncEntityRowPrep';
+import {
+  addAggregateKeyToIdCollection,
+  checkAggregateExistsActive,
+  createEmptyEntityIdCollection,
+  loadTargetedSyncEntities,
+  type LoadedSyncEntities,
+  type SyncEntityIdCollection,
+} from '@/src/data/repositories/syncEntityStore';
+import { createJournalConflictOperation } from '@/src/data/repositories/syncConflictJournalOperations';
 import { workplaceSettingsRepository } from '@/src/data/repositories/WorkplaceSettingsRepository';
 import type {
   SyncAccountMatcherPayload,
@@ -63,20 +50,20 @@ import type {
   SyncBudgetScopePayload,
   SyncPlannedPaymentPayload,
 } from '@/src/services/sync/accountSyncPayload';
-import type { SyncConflictReason } from '@/src/services/sync/contracts';
 import {
-  sanitizeSyncAuditChanges,
-  type SyncInboxRecordPayload,
-  type SyncJournalMetadataPayload,
-  type SyncJournalPayload,
-  type SyncOpenItemPayload,
-  type SyncSettlementAllocationPayload,
-  type SyncTransactionPayload,
+  assertConflictEligible,
+  SyncConflictInvariantError,
+  type SyncConflictEntityType,
+} from '@/src/services/sync/conflictEntityTypes';
+import type { SyncConflictReason } from '@/src/services/sync/contracts';
+import type {
+  SyncInboxRecordPayload,
+  SyncJournalPayload,
+  SyncTransactionPayload,
 } from '@/src/services/sync/journalSyncPayload';
 import {
   formatSyncAggregateKey,
   parseSyncAggregateKey,
-  splitSyncAggregateKey,
   type SyncActionKind,
   type SyncAggregateKey,
   type SyncAuditEventPayload,
@@ -91,15 +78,17 @@ import {
   normalizeSyncedWorkplaceSettings,
   type SyncWorkplaceSettingsPayload,
 } from '@/src/services/sync/workplaceSettingsSyncPayload';
-import { AuditAction, JournalStatus, TransactionType } from '@/src/types/enums';
 import type { WorkplaceId } from '@/src/types/ids';
-import {
-  assertConflictEligible,
-  SyncConflictInvariantError,
-  type SyncConflictEntityType,
-} from '@/src/services/sync/conflictEntityTypes';
-import { generator } from '@/src/utils/idGenerator';
-import { Model, Q } from '@nozbe/watermelondb';
+import type { Model } from '@nozbe/watermelondb';
+
+export {
+  addAggregateKeyToIdCollection,
+  checkAggregateExistsActive,
+  createEmptyEntityIdCollection as createEmptyIdCollection,
+  loadTargetedSyncEntities as loadTargetedConflictEntities,
+  type LoadedSyncEntities as LoadedConflictEntities,
+  type SyncEntityIdCollection as EntityIdCollection,
+};
 
 export interface StoredProposedActionEnvelope {
   actionId?: string;
@@ -126,259 +115,6 @@ export interface ConflictResolutionContextSnapshot {
   proposedAction: StoredProposedActionEnvelope;
 }
 
-export interface LoadedConflictEntities {
-  workplace: Workplace | null;
-  workplaceSettings: WorkplaceSettings | null;
-  accountsById: Map<string, Account>;
-  accountMetaById: Map<string, AccountMetadata>;
-  accountMetaByAccountId: Map<string, AccountMetadata[]>;
-  matchersById: Map<string, AccountMatcher>;
-  budgetsById: Map<string, Budget>;
-  budgetScopesById: Map<string, BudgetScope>;
-  budgetScopesByBudgetId: Map<string, BudgetScope[]>;
-  plansById: Map<string, PlannedPayment>;
-  journalsById: Map<string, Journal>;
-  txById: Map<string, Transaction>;
-  txByJournalId: Map<string, Transaction[]>;
-  journalMetaById: Map<string, JournalMetadata>;
-  peopleById: Map<string, Person>;
-  personAccountsById: Map<string, PersonAccount>;
-  openItemsById: Map<string, OpenItem>;
-  openItemsByJournalId: Map<string, OpenItem[]>;
-  settlementsById: Map<string, SettlementAllocation>;
-  settlementsByJournalId: Map<string, SettlementAllocation[]>;
-  inboxById: Map<string, TransactionInboxRecord>;
-}
-
-export interface EntityIdCollection {
-  needWorkplace: boolean;
-  needSettings: boolean;
-  accountIds: Set<string>;
-  accountMetaAccountIds: Set<string>;
-  matcherIds: Set<string>;
-  budgetIds: Set<string>;
-  planIds: Set<string>;
-  journalIds: Set<string>;
-  personIds: Set<string>;
-  personAccountIds: Set<string>;
-  openItemIds: Set<string>;
-  settlementIds: Set<string>;
-  inboxIds: Set<string>;
-}
-
-export function createEmptyIdCollection(): EntityIdCollection {
-  return {
-    needWorkplace: false,
-    needSettings: false,
-    accountIds: new Set(),
-    accountMetaAccountIds: new Set(),
-    matcherIds: new Set(),
-    budgetIds: new Set(),
-    planIds: new Set(),
-    journalIds: new Set(),
-    personIds: new Set(),
-    personAccountIds: new Set(),
-    openItemIds: new Set(),
-    settlementIds: new Set(),
-    inboxIds: new Set(),
-  };
-}
-
-export function addAggregateKeyToIdCollection(
-  ids: EntityIdCollection,
-  key: SyncAggregateKey,
-): void {
-  const { entityType, entityId } = splitSyncAggregateKey(key);
-  switch (entityType) {
-    case 'workplace':
-      ids.needWorkplace = true;
-      break;
-    case 'workplace_settings':
-      ids.needSettings = true;
-      break;
-    case 'account':
-      ids.accountIds.add(entityId);
-      ids.accountMetaAccountIds.add(entityId);
-      break;
-    case 'account_matcher':
-      ids.matcherIds.add(entityId);
-      break;
-    case 'budget':
-      ids.budgetIds.add(entityId);
-      break;
-    case 'planned_payment':
-      ids.planIds.add(entityId);
-      break;
-    case 'journal':
-      ids.journalIds.add(entityId);
-      break;
-    case 'person':
-      ids.personIds.add(entityId);
-      break;
-    case 'person_account':
-      ids.personAccountIds.add(entityId);
-      break;
-    case 'open_item':
-      ids.openItemIds.add(entityId);
-      break;
-    case 'settlement_allocation':
-      ids.settlementIds.add(entityId);
-      break;
-    case 'inbox_record':
-      ids.inboxIds.add(entityId);
-      break;
-    default:
-      break;
-  }
-}
-
-export async function loadTargetedConflictEntities(
-  workplaceId: WorkplaceId,
-  ids: EntityIdCollection,
-): Promise<LoadedConflictEntities> {
-  const fetchByIds = async <T extends Model>(table: string, idSet: Set<string>): Promise<T[]> => {
-    if (idSet.size === 0) return [];
-    return database
-      .get<T>(table)
-      .query(Q.where('workplace_id', workplaceId), Q.where('id', Q.oneOf([...idSet])))
-      .fetch();
-  };
-
-  const fetchByColumn = async <T extends Model>(
-    table: string,
-    column: string,
-    values: Set<string>,
-  ): Promise<T[]> => {
-    if (values.size === 0) return [];
-    return database
-      .get<T>(table)
-      .query(Q.where('workplace_id', workplaceId), Q.where(column, Q.oneOf([...values])))
-      .fetch();
-  };
-
-  const [
-    workplaceRows,
-    settingsRows,
-    accountRows,
-    accountMetaRows,
-    matcherRows,
-    budgetRows,
-    budgetScopeRows,
-    planRows,
-    journalRows,
-    txRows,
-    journalMetaRows,
-    personRows,
-    personAccountRows,
-    openItemsByIdRows,
-    openItemsByJrnRows,
-    settlementsByIdRows,
-    settlementsByJrnRows,
-    inboxRows,
-  ] = await Promise.all([
-    ids.needWorkplace
-      ? database.get<Workplace>('workplaces').query(Q.where('id', workplaceId)).fetch()
-      : Promise.resolve([]),
-    ids.needSettings
-      ? database
-          .get<WorkplaceSettings>('workplace_settings')
-          .query(Q.where('workplace_id', workplaceId))
-          .fetch()
-      : Promise.resolve([]),
-    fetchByIds<Account>('accounts', ids.accountIds),
-    fetchByColumn<AccountMetadata>('account_metadata', 'account_id', ids.accountMetaAccountIds),
-    fetchByIds<AccountMatcher>('account_matchers', ids.matcherIds),
-    fetchByIds<Budget>('budgets', ids.budgetIds),
-    fetchByColumn<BudgetScope>('budget_scopes', 'budget_id', ids.budgetIds),
-    fetchByIds<PlannedPayment>('planned_payments', ids.planIds),
-    fetchByIds<Journal>('journals', ids.journalIds),
-    fetchByColumn<Transaction>('transactions', 'journal_id', ids.journalIds),
-    fetchByColumn<JournalMetadata>('journal_metadata', 'journal_id', ids.journalIds),
-    fetchByIds<Person>('people', ids.personIds),
-    fetchByIds<PersonAccount>('person_accounts', ids.personAccountIds),
-    fetchByIds<OpenItem>('open_items', ids.openItemIds),
-    fetchByColumn<OpenItem>('open_items', 'originating_journal_id', ids.journalIds),
-    fetchByIds<SettlementAllocation>('settlement_allocations', ids.settlementIds),
-    fetchByColumn<SettlementAllocation>(
-      'settlement_allocations',
-      'settlement_journal_id',
-      ids.journalIds,
-    ),
-    fetchByIds<TransactionInboxRecord>('transaction_inbox_records', ids.inboxIds),
-  ]);
-
-  const accountMetaByAccountId = new Map<string, AccountMetadata[]>();
-  for (const row of accountMetaRows) {
-    const accId = (row._raw as Record<string, unknown>).account_id as string;
-    const list = accountMetaByAccountId.get(accId) ?? [];
-    list.push(row);
-    accountMetaByAccountId.set(accId, list);
-  }
-
-  const budgetScopesByBudgetId = new Map<string, BudgetScope[]>();
-  for (const row of budgetScopeRows) {
-    const bId = (row._raw as Record<string, unknown>).budget_id as string;
-    const list = budgetScopesByBudgetId.get(bId) ?? [];
-    list.push(row);
-    budgetScopesByBudgetId.set(bId, list);
-  }
-
-  const txByJournalId = new Map<string, Transaction[]>();
-  for (const row of txRows) {
-    const list = txByJournalId.get(row.journalId) ?? [];
-    list.push(row);
-    txByJournalId.set(row.journalId, list);
-  }
-
-  const openItemsById = new Map<string, OpenItem>();
-  const openItemsByJournalId = new Map<string, OpenItem[]>();
-  for (const row of [...openItemsByIdRows, ...openItemsByJrnRows]) {
-    if (!openItemsById.has(row.id)) {
-      openItemsById.set(row.id, row);
-      const jId = (row._raw as Record<string, unknown>).originating_journal_id as string;
-      const list = openItemsByJournalId.get(jId) ?? [];
-      list.push(row);
-      openItemsByJournalId.set(jId, list);
-    }
-  }
-
-  const settlementsById = new Map<string, SettlementAllocation>();
-  const settlementsByJournalId = new Map<string, SettlementAllocation[]>();
-  for (const row of [...settlementsByIdRows, ...settlementsByJrnRows]) {
-    if (!settlementsById.has(row.id)) {
-      settlementsById.set(row.id, row);
-      const jId = (row._raw as Record<string, unknown>).settlement_journal_id as string;
-      const list = settlementsByJournalId.get(jId) ?? [];
-      list.push(row);
-      settlementsByJournalId.set(jId, list);
-    }
-  }
-
-  return {
-    workplace: workplaceRows[0] ?? null,
-    workplaceSettings: settingsRows[0] ?? null,
-    accountsById: new Map(accountRows.map(r => [r.id as string, r])),
-    accountMetaById: new Map(accountMetaRows.map(r => [r.id, r])),
-    accountMetaByAccountId,
-    matchersById: new Map(matcherRows.map(r => [r.id, r])),
-    budgetsById: new Map(budgetRows.map(r => [r.id as string, r])),
-    budgetScopesById: new Map(budgetScopeRows.map(r => [r.id, r])),
-    budgetScopesByBudgetId,
-    plansById: new Map(planRows.map(r => [r.id as string, r])),
-    journalsById: new Map(journalRows.map(r => [r.id as string, r])),
-    txById: new Map(txRows.map(r => [r.id as string, r])),
-    txByJournalId,
-    journalMetaById: new Map(journalMetaRows.map(r => [r.id, r])),
-    peopleById: new Map(personRows.map(r => [r.id as string, r])),
-    personAccountsById: new Map(personAccountRows.map(r => [r.id as string, r])),
-    openItemsById,
-    openItemsByJournalId,
-    settlementsById,
-    settlementsByJournalId,
-    inboxById: new Map(inboxRows.map(r => [r.id, r])),
-  };
-}
-
 export interface PreparedKeepMineProposal {
   kind: SyncActionKind;
   primaryAggregateKey: SyncAggregateKey;
@@ -400,22 +136,22 @@ export interface LocalApplySideEffects {
 
 export interface SyncConflictEntityOperation {
   readonly entityType: SyncConflictEntityType;
-  collectTargetIds(conflict: ConflictResolutionContextSnapshot, ids: EntityIdCollection): void;
+  collectTargetIds(conflict: ConflictResolutionContextSnapshot, ids: SyncEntityIdCollection): void;
   prepareKeepMineProposal(
     conflict: ConflictResolutionContextSnapshot,
-    loaded: LoadedConflictEntities,
+    loaded: LoadedSyncEntities,
     knownRevisions: Readonly<Record<SyncAggregateKey, number>>,
     nowMs: number,
   ): PreparedKeepMineProposal;
   prepareLocalApplyForProposal(
     workplaceId: WorkplaceId,
     proposal: PreparedKeepMineProposal,
-    loaded: LoadedConflictEntities,
+    loaded: LoadedSyncEntities,
   ): LocalApplySideEffects;
   prepareLocalApplyForAcceptedState(
     workplaceId: WorkplaceId,
     conflict: ConflictResolutionContextSnapshot,
-    loaded: LoadedConflictEntities,
+    loaded: LoadedSyncEntities,
   ): LocalApplySideEffects;
 }
 
@@ -440,16 +176,12 @@ function buildRebasedBaseRevisions(
   conflict: ConflictResolutionContextSnapshot,
   knownRevisions: Readonly<Record<SyncAggregateKey, number>>,
 ): SyncBaseRevisions {
-  const rawBase = conflict.proposedAction.baseRevisions ?? {};
   const next: SyncBaseRevisions = {};
-  for (const [key, rev] of Object.entries(rawBase)) {
-    const aggKey = parseSyncAggregateKey(key);
-    next[aggKey] = rev;
+  for (const [key, rev] of Object.entries(conflict.proposedAction.baseRevisions ?? {})) {
+    next[parseSyncAggregateKey(key)] = rev;
   }
   // Always rebase the conflicted aggregate to the conflict's acceptedRevision (the revision the user reviewed).
-  // Never silently jump to a newer unreviewed revision so the server can detect if cloud advanced again.
   next[conflict.aggregateKey] = conflict.acceptedRevision;
-  // For other secondary aggregate keys in this action (if any), preserve their known revision if not set.
   for (const key of conflict.proposedAction.aggregateKeys ?? []) {
     if (key !== conflict.aggregateKey && !(key in next)) {
       next[key] = knownRevisions[key] ?? null;
@@ -488,99 +220,150 @@ function baseProposalFields(
   };
 }
 
-function isRowDeleted(row: Model | undefined): boolean {
-  if (!row) return true;
-  const raw = rawOf(row);
-  return raw.deleted_at !== null && raw.deleted_at !== undefined;
-}
-
-export function checkAggregateExistsActive(
-  key: SyncAggregateKey,
-  loaded: LoadedConflictEntities,
-  stagedActiveOverrides: ReadonlyMap<SyncAggregateKey, boolean>,
-): boolean {
-  const override = stagedActiveOverrides.get(key);
-  if (override !== undefined) return override;
-  const { entityType, entityId } = splitSyncAggregateKey(key);
-  switch (entityType) {
-    case 'workplace':
-      return loaded.workplace !== null;
-    case 'workplace_settings':
-      return loaded.workplaceSettings !== null;
-    case 'account':
-      return !isRowDeleted(loaded.accountsById.get(entityId));
-    case 'account_matcher':
-      return loaded.matchersById.has(entityId);
-    case 'budget':
-      return loaded.budgetsById.has(entityId);
-    case 'planned_payment':
-      return !isRowDeleted(loaded.plansById.get(entityId));
-    case 'journal':
-      return !isRowDeleted(loaded.journalsById.get(entityId));
-    case 'person':
-      return !isRowDeleted(loaded.peopleById.get(entityId));
-    case 'person_account':
-      return !isRowDeleted(loaded.personAccountsById.get(entityId));
-    case 'open_item':
-      return !isRowDeleted(loaded.openItemsById.get(entityId));
-    case 'settlement_allocation': {
-      const row = loaded.settlementsById.get(entityId);
-      return row !== undefined && !isRowDeleted(row) && row.isActive;
-    }
-    case 'inbox_record':
-      return loaded.inboxById.has(entityId);
-    case 'transaction':
-      return !isRowDeleted(loaded.txById.get(entityId));
-    case 'audit':
-      return true;
+function prepareSoftDeleteReinstateProposal(
+  conflict: ConflictResolutionContextSnapshot,
+  knownRevisions: Readonly<Record<SyncAggregateKey, number>>,
+  nowMs: number,
+  payloadKey: string,
+): PreparedKeepMineProposal {
+  const payload = cloneJson(conflict.proposedAction.payload);
+  const entity = payload[payloadKey];
+  if (conflict.conflictReason === 'accepted_deletion' && isObject(entity)) {
+    entity.deletedAt = null;
+    entity.updatedAt = nowMs;
   }
+  return baseProposalFields(conflict, knownRevisions, nowMs, payload);
 }
 
-// --- Entity-specific local apply helpers ---
+function findAcceptedPayload<T extends { id: string }>(
+  accepted: Record<string, unknown>,
+  singularKey: string,
+  pluralKey: string,
+  entityId: string,
+  validate: (raw: unknown) => T,
+): T | undefined {
+  if (isObject(accepted[singularKey])) {
+    return validate(accepted[singularKey]);
+  }
+  if (Array.isArray(accepted[pluralKey])) {
+    return accepted[pluralKey].map(validate).find(item => item.id === entityId);
+  }
+  return undefined;
+}
+
+function applyAcceptedSoftDeletable<T extends { id: string }, M extends Model>(params: {
+  workplaceId: WorkplaceId;
+  conflict: ConflictResolutionContextSnapshot;
+  singularKey: string;
+  pluralKey: string;
+  validate: (raw: unknown) => T;
+  existingById: ReadonlyMap<string, M>;
+  stage: (workplaceId: WorkplaceId, item: T, fx: LocalApplySideEffects) => void;
+  deletedAtOverride?: number | null;
+}): LocalApplySideEffects {
+  const fx = emptySideEffects();
+  const item = findAcceptedPayload(
+    params.conflict.acceptedState,
+    params.singularKey,
+    params.pluralKey,
+    params.conflict.entityId,
+    params.validate,
+  );
+  if (item) {
+    params.stage(params.workplaceId, item, fx);
+  } else if (params.conflict.acceptedState.deleted === true) {
+    const existing = params.existingById.get(params.conflict.entityId);
+    if (existing) {
+      const deletedAt =
+        params.deletedAtOverride !== undefined ? params.deletedAtOverride : Date.now();
+      fx.ops.push(
+        existing.prepareUpdate(row => {
+          setTimestamps(row, { deletedAt });
+        }),
+      );
+    }
+    fx.stagedActiveOverrides.set(params.conflict.aggregateKey, false);
+  }
+  return fx;
+}
+
+// --- Entity staging helpers ---
+
+function stageWorkplaceFromObject(
+  workplaceId: WorkplaceId,
+  source: Record<string, unknown>,
+  loaded: LoadedSyncEntities,
+): LocalApplySideEffects {
+  const fx = emptySideEffects();
+  const wp = source.workplace ? validateSyncWorkplacePayload(source.workplace) : undefined;
+  if (wp && loaded.workplace) {
+    fx.ops.push(
+      loaded.workplace.prepareUpdate(row => {
+        row.name = wp.name;
+        row.icon = wp.icon;
+        row.defaultCurrencyCode = wp.defaultCurrencyCode;
+        setTimestamps(row, { updatedAt: wp.updatedAt });
+      }),
+    );
+    fx.stagedActiveOverrides.set(formatSyncAggregateKey('workplace', workplaceId), true);
+  }
+  return fx;
+}
+
+function stageWorkplaceSettingsFromObject(
+  workplaceId: WorkplaceId,
+  source: Record<string, unknown>,
+  loaded: LoadedSyncEntities,
+): LocalApplySideEffects {
+  const fx = emptySideEffects();
+  const ws = source.workplaceSettings
+    ? validateSyncWorkplaceSettingsPayload(source.workplaceSettings)
+    : undefined;
+  if (ws) {
+    fx.updatedSettings = ws;
+    fx.ops.push(
+      workplaceSettingsRepository.prepareUpsertSync(
+        workplaceId,
+        loaded.workplaceSettings,
+        normalizeSyncedWorkplaceSettings({
+          ...ws,
+          automaticTransactionCapture: ws.automaticTransactionCapture ?? undefined,
+        }),
+      ),
+    );
+    fx.stagedActiveOverrides.set(formatSyncAggregateKey('workplace_settings', workplaceId), true);
+  }
+  return fx;
+}
 
 function stageAccountPayload(
   workplaceId: WorkplaceId,
   acc: SyncAccountPayload,
-  loaded: LoadedConflictEntities,
+  loaded: LoadedSyncEntities,
   fx: LocalApplySideEffects,
 ): void {
-  const op = prepareSyncedAccount(loaded.accountsById.get(acc.id), workplaceId, acc);
-  fx.ops.push(op);
+  fx.ops.push(prepareSyncedAccount(loaded.accountsById.get(acc.id), workplaceId, acc));
   fx.stagedActiveOverrides.set(formatSyncAggregateKey('account', acc.id), acc.deletedAt === null);
-}
-
-function stageAccountMetadataPayload(
-  workplaceId: WorkplaceId,
-  meta: SyncAccountMetadataPayload,
-  loaded: LoadedConflictEntities,
-  fx: LocalApplySideEffects,
-): void {
-  fx.ops.push(prepareSyncedAccountMetadata(loaded.accountMetaById.get(meta.id), workplaceId, meta));
 }
 
 function stageJournalPayload(
   workplaceId: WorkplaceId,
   jrn: SyncJournalPayload,
-  loaded: LoadedConflictEntities,
+  loaded: LoadedSyncEntities,
   fx: LocalApplySideEffects,
 ): void {
-  const op = prepareSyncedJournal(loaded.journalsById.get(jrn.id), workplaceId, jrn);
-  fx.ops.push(op);
+  fx.ops.push(prepareSyncedJournal(loaded.journalsById.get(jrn.id), workplaceId, jrn));
   fx.stagedActiveOverrides.set(formatSyncAggregateKey('journal', jrn.id), jrn.deletedAt === null);
 }
 
 function stageTransactionPayload(
   workplaceId: WorkplaceId,
   tx: SyncTransactionPayload,
-  loaded: LoadedConflictEntities,
+  loaded: LoadedSyncEntities,
   fx: LocalApplySideEffects,
 ): void {
   const existing = loaded.txById.get(tx.id);
-  fx.rebuildRequests.push({
-    workplaceId,
-    accountId: tx.accountId,
-    fromDate: tx.transactionDate,
-  });
+  fx.rebuildRequests.push({ workplaceId, accountId: tx.accountId, fromDate: tx.transactionDate });
   if (existing && existing.accountId !== tx.accountId) {
     fx.rebuildRequests.push({
       workplaceId,
@@ -591,67 +374,14 @@ function stageTransactionPayload(
   fx.ops.push(prepareSyncedTransaction(existing, workplaceId, tx));
 }
 
-function stageJournalMetadataPayload(
-  workplaceId: WorkplaceId,
-  meta: SyncJournalMetadataPayload,
-  loaded: LoadedConflictEntities,
-  fx: LocalApplySideEffects,
-): void {
-  fx.ops.push(prepareSyncedJournalMetadata(loaded.journalMetaById.get(meta.id), workplaceId, meta));
-}
-
-function stageOpenItemPayload(
-  workplaceId: WorkplaceId,
-  item: SyncOpenItemPayload,
-  loaded: LoadedConflictEntities,
-  fx: LocalApplySideEffects,
-): void {
-  const op = prepareSyncedOpenItem(loaded.openItemsById.get(item.id), workplaceId, item);
-  fx.ops.push(op);
-  fx.stagedActiveOverrides.set(
-    formatSyncAggregateKey('open_item', item.id),
-    item.deletedAt === null,
-  );
-}
-
-function stageSettlementAllocationPayload(
-  workplaceId: WorkplaceId,
-  alloc: SyncSettlementAllocationPayload,
-  loaded: LoadedConflictEntities,
-  fx: LocalApplySideEffects,
-): void {
-  const op = prepareSyncedSettlementAllocation(
-    loaded.settlementsById.get(alloc.id),
-    workplaceId,
-    alloc,
-  );
-  fx.ops.push(op);
-  fx.stagedActiveOverrides.set(
-    formatSyncAggregateKey('settlement_allocation', alloc.id),
-    alloc.deletedAt === null && alloc.isActive,
-  );
-}
-
-function stageInboxRecordPayload(
-  workplaceId: WorkplaceId,
-  inbox: SyncInboxRecordPayload,
-  loaded: LoadedConflictEntities,
-  fx: LocalApplySideEffects,
-): void {
-  const op = prepareSyncedInboxRecord(loaded.inboxById.get(inbox.id), workplaceId, inbox);
-  fx.ops.push(op);
-  fx.stagedActiveOverrides.set(formatSyncAggregateKey('inbox_record', inbox.id), true);
-}
-
 function stageBudgetAndScopes(
   workplaceId: WorkplaceId,
   budget: SyncBudgetPayload,
   scopes: readonly SyncBudgetScopePayload[],
-  loaded: LoadedConflictEntities,
+  loaded: LoadedSyncEntities,
   fx: LocalApplySideEffects,
 ): void {
-  const op = prepareSyncedBudget(loaded.budgetsById.get(budget.id), workplaceId, budget);
-  fx.ops.push(op);
+  fx.ops.push(prepareSyncedBudget(loaded.budgetsById.get(budget.id), workplaceId, budget));
   fx.stagedActiveOverrides.set(formatSyncAggregateKey('budget', budget.id), true);
 
   const incomingScopeIds = new Set(scopes.map(s => s.id));
@@ -665,181 +395,6 @@ function stageBudgetAndScopes(
       prepareSyncedBudgetScope(loaded.budgetScopesById.get(scope.id), workplaceId, scope),
     );
   }
-}
-
-function stageAccountMatcherPayload(
-  workplaceId: WorkplaceId,
-  matcher: SyncAccountMatcherPayload,
-  loaded: LoadedConflictEntities,
-  fx: LocalApplySideEffects,
-): void {
-  const op = prepareSyncedAccountMatcher(loaded.matchersById.get(matcher.id), workplaceId, matcher);
-  fx.ops.push(op);
-  fx.stagedActiveOverrides.set(formatSyncAggregateKey('account_matcher', matcher.id), true);
-}
-
-function stagePlannedPaymentPayload(
-  workplaceId: WorkplaceId,
-  plan: SyncPlannedPaymentPayload,
-  loaded: LoadedConflictEntities,
-  fx: LocalApplySideEffects,
-): void {
-  const op = prepareSyncedPlannedPayment(loaded.plansById.get(plan.id), workplaceId, plan);
-  fx.ops.push(op);
-  fx.stagedActiveOverrides.set(
-    formatSyncAggregateKey('planned_payment', plan.id),
-    plan.deletedAt === null,
-  );
-}
-
-function stagePersonPayload(
-  workplaceId: WorkplaceId,
-  person: SyncPersonPayload,
-  loaded: LoadedConflictEntities,
-  fx: LocalApplySideEffects,
-): void {
-  const op = prepareSyncedPerson(loaded.peopleById.get(person.id), workplaceId, person);
-  fx.ops.push(op);
-  fx.stagedActiveOverrides.set(
-    formatSyncAggregateKey('person', person.id),
-    person.deletedAt === null,
-  );
-}
-
-function stagePersonAccountPayload(
-  workplaceId: WorkplaceId,
-  link: SyncPersonAccountPayload,
-  loaded: LoadedConflictEntities,
-  fx: LocalApplySideEffects,
-): void {
-  const op = prepareSyncedPersonAccount(loaded.personAccountsById.get(link.id), workplaceId, link);
-  fx.ops.push(op);
-  fx.stagedActiveOverrides.set(
-    formatSyncAggregateKey('person_account', link.id),
-    link.deletedAt === null,
-  );
-}
-
-// --- Journal accounting invariant & reinstatement validation ---
-
-function assertPostedJournalBalanced(
-  journal: SyncJournalPayload,
-  transactions: readonly SyncTransactionPayload[],
-  loaded: LoadedConflictEntities,
-): void {
-  if (journal.deletedAt !== null || journal.status !== JournalStatus.POSTED) return;
-  const activeLines = transactions.filter(t => t.journalId === journal.id && t.deletedAt === null);
-  if (activeLines.length < 2) {
-    throw new SyncConflictInvariantError(
-      `Cannot reinstate or apply POSTED journal ${journal.id} with fewer than 2 active transactions`,
-    );
-  }
-  let balanceDiff = 0;
-  for (const line of activeLines) {
-    if (line.amount <= 0 || !Number.isFinite(line.amount)) {
-      throw new SyncConflictInvariantError(`Invalid transaction amount on journal ${journal.id}`);
-    }
-    const account = loaded.accountsById.get(line.accountId);
-    if (!account || isRowDeleted(account)) {
-      throw new SyncConflictInvariantError(
-        `Referenced account ${line.accountId} is missing or deleted for journal ${journal.id}`,
-      );
-    }
-    const weighted = line.amount * (line.exchangeRate ?? 1);
-    balanceDiff += line.transactionType === TransactionType.DEBIT ? weighted : -weighted;
-  }
-  if (Math.abs(balanceDiff) > 0.01) {
-    throw new SyncConflictInvariantError(
-      `POSTED journal ${journal.id} is unbalanced (diff=${balanceDiff.toFixed(4)})`,
-    );
-  }
-}
-
-function assertNoReversalCreationOrUndo(
-  conflict: ConflictResolutionContextSnapshot,
-  proposedJournal: SyncJournalPayload,
-  loaded: LoadedConflictEntities,
-): void {
-  if (conflict.proposedAction.kind === 'journal.reverse') {
-    throw new SyncConflictInvariantError(
-      'Creating or undoing a reversal through sync conflict resolution is not supported in Phase 1',
-    );
-  }
-  const existingLocal = loaded.journalsById.get(proposedJournal.id);
-  const acceptedJournalRaw = isObject(conflict.acceptedState.journal)
-    ? (conflict.acceptedState.journal as Partial<SyncJournalPayload>)
-    : Array.isArray(conflict.acceptedState.journals)
-      ? (conflict.acceptedState.journals as Partial<SyncJournalPayload>[]).find(
-          j => j.id === proposedJournal.id,
-        )
-      : undefined;
-
-  const baselineOrig =
-    acceptedJournalRaw?.originalJournalId ?? existingLocal?.originalJournalId ?? null;
-  const baselineRev =
-    acceptedJournalRaw?.reversingJournalId ?? existingLocal?.reversingJournalId ?? null;
-  if (
-    (proposedJournal.originalJournalId ?? null) !== (baselineOrig ?? null) ||
-    (proposedJournal.reversingJournalId ?? null) !== (baselineRev ?? null)
-  ) {
-    throw new SyncConflictInvariantError(
-      'Reversal links cannot be created or undone through sync conflict resolution',
-    );
-  }
-}
-
-function buildJournalReinstatementAuditEvent(
-  workplaceId: WorkplaceId,
-  journal: SyncJournalPayload,
-  conflict: ConflictResolutionContextSnapshot,
-  nowMs: number,
-  restoredCounts: {
-    transactions: number;
-    openItems: number;
-    settlementAllocations: number;
-  },
-): SyncAuditEventPayload {
-  const changes = sanitizeSyncAuditChanges(
-    JSON.stringify({
-      schemaVersion: 2,
-      action: AuditAction.UPDATE,
-      eventType: 'journal.reinstated',
-      source: 'sync',
-      undoable: false,
-      details: {
-        conflictId: conflict.conflictId,
-        acceptedRevision: conflict.acceptedRevision,
-        reinstatedFromDeletion: true,
-        restoredTransactions: restoredCounts.transactions,
-        restoredOpenItems: restoredCounts.openItems,
-        restoredSettlementAllocations: restoredCounts.settlementAllocations,
-      },
-      after: {
-        journalDate: journal.journalDate,
-        description: journal.description,
-        currencyCode: journal.currencyCode,
-        status: journal.status,
-        totalAmount: journal.totalAmount,
-        transactionCount: journal.transactionCount,
-        originalJournalId: journal.originalJournalId,
-        reversingJournalId: journal.reversingJournalId,
-        deletedAt: null,
-      },
-    }),
-  );
-  return {
-    id: `aud-reinstate-${generator()}`,
-    workplaceId,
-    entityType: 'journal',
-    entityId: journal.id,
-    action: AuditAction.UPDATE,
-    changes,
-    timestamp: nowMs,
-    createdAt: nowMs,
-    source: 'sync',
-    eventType: 'journal.reinstated',
-    correlationId: conflict.conflictId,
-  };
 }
 
 // --- Typed Operation Map covering every synced entity aggregate ---
@@ -857,40 +412,10 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       return baseProposalFields(conflict, knownRevisions, nowMs);
     },
     prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
-      const fx = emptySideEffects();
-      const wp = proposal.payload.workplace
-        ? validateSyncWorkplacePayload(proposal.payload.workplace)
-        : undefined;
-      if (wp && loaded.workplace) {
-        fx.ops.push(
-          loaded.workplace.prepareUpdate(row => {
-            row.name = wp.name;
-            row.icon = wp.icon;
-            row.defaultCurrencyCode = wp.defaultCurrencyCode;
-            setTimestamps(row, { updatedAt: wp.updatedAt });
-          }),
-        );
-        fx.stagedActiveOverrides.set(formatSyncAggregateKey('workplace', workplaceId), true);
-      }
-      return fx;
+      return stageWorkplaceFromObject(workplaceId, proposal.payload, loaded);
     },
     prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
-      const fx = emptySideEffects();
-      const wp = conflict.acceptedState.workplace
-        ? validateSyncWorkplacePayload(conflict.acceptedState.workplace)
-        : undefined;
-      if (wp && loaded.workplace) {
-        fx.ops.push(
-          loaded.workplace.prepareUpdate(row => {
-            row.name = wp.name;
-            row.icon = wp.icon;
-            row.defaultCurrencyCode = wp.defaultCurrencyCode;
-            setTimestamps(row, { updatedAt: wp.updatedAt });
-          }),
-        );
-        fx.stagedActiveOverrides.set(formatSyncAggregateKey('workplace', workplaceId), true);
-      }
-      return fx;
+      return stageWorkplaceFromObject(workplaceId, conflict.acceptedState, loaded);
     },
   },
 
@@ -903,52 +428,10 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       return baseProposalFields(conflict, knownRevisions, nowMs);
     },
     prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
-      const fx = emptySideEffects();
-      const ws = proposal.payload.workplaceSettings
-        ? validateSyncWorkplaceSettingsPayload(proposal.payload.workplaceSettings)
-        : undefined;
-      if (ws) {
-        fx.updatedSettings = ws;
-        fx.ops.push(
-          workplaceSettingsRepository.prepareUpsertSync(
-            workplaceId,
-            loaded.workplaceSettings,
-            normalizeSyncedWorkplaceSettings({
-              ...ws,
-              automaticTransactionCapture: ws.automaticTransactionCapture ?? undefined,
-            }),
-          ),
-        );
-        fx.stagedActiveOverrides.set(
-          formatSyncAggregateKey('workplace_settings', workplaceId),
-          true,
-        );
-      }
-      return fx;
+      return stageWorkplaceSettingsFromObject(workplaceId, proposal.payload, loaded);
     },
     prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
-      const fx = emptySideEffects();
-      const ws = conflict.acceptedState.workplaceSettings
-        ? validateSyncWorkplaceSettingsPayload(conflict.acceptedState.workplaceSettings)
-        : undefined;
-      if (ws) {
-        fx.updatedSettings = ws;
-        fx.ops.push(
-          workplaceSettingsRepository.prepareUpsertSync(
-            workplaceId,
-            loaded.workplaceSettings,
-            normalizeSyncedWorkplaceSettings({
-              ...ws,
-              automaticTransactionCapture: ws.automaticTransactionCapture ?? undefined,
-            }),
-          ),
-        );
-        fx.stagedActiveOverrides.set(
-          formatSyncAggregateKey('workplace_settings', workplaceId),
-          true,
-        );
-      }
-      return fx;
+      return stageWorkplaceSettingsFromObject(workplaceId, conflict.acceptedState, loaded);
     },
   },
 
@@ -969,15 +452,11 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       }
       if (isObject(payload.openingJournal) && typeof payload.openingJournal.id === 'string') {
         ids.journalIds.add(payload.openingJournal.id);
+        ids.journalChildrenJournalIds.add(payload.openingJournal.id);
       }
     },
     prepareKeepMineProposal(conflict, _loaded, knownRevisions, nowMs) {
-      const payload = cloneJson(conflict.proposedAction.payload);
-      if (conflict.conflictReason === 'accepted_deletion' && isObject(payload.account)) {
-        payload.account.deletedAt = null;
-        payload.account.updatedAt = nowMs;
-      }
-      return baseProposalFields(conflict, knownRevisions, nowMs, payload);
+      return prepareSoftDeleteReinstateProposal(conflict, knownRevisions, nowMs, 'account');
     },
     prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
       const fx = emptySideEffects();
@@ -986,11 +465,9 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
         const acc = validateSyncAccountPayload(p.account);
         stageAccountPayload(workplaceId, acc, loaded, fx);
         if (isObject(p.metadata)) {
-          stageAccountMetadataPayload(
-            workplaceId,
-            validateSyncAccountMetadataPayload(p.metadata),
-            loaded,
-            fx,
+          const meta: SyncAccountMetadataPayload = validateSyncAccountMetadataPayload(p.metadata);
+          fx.ops.push(
+            prepareSyncedAccountMetadata(loaded.accountMetaById.get(meta.id), workplaceId, meta),
           );
         } else if ('metadata' in p && p.metadata === null) {
           for (const meta of loaded.accountMetaByAccountId.get(acc.id) ?? []) {
@@ -999,7 +476,7 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
         }
       }
       if (Array.isArray(p.accounts)) {
-        for (const acc of p.accounts.map(item => validateSyncAccountPayload(item))) {
+        for (const acc of p.accounts.map(validateSyncAccountPayload)) {
           stageAccountPayload(workplaceId, acc, loaded, fx);
         }
       }
@@ -1015,36 +492,23 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
         stageJournalPayload(workplaceId, validateSyncJournalPayload(p.openingJournal), loaded, fx);
       }
       if (Array.isArray(p.openingTransactions)) {
-        for (const tx of p.openingTransactions.map(item => validateSyncTransactionPayload(item))) {
+        for (const tx of p.openingTransactions.map(validateSyncTransactionPayload)) {
           stageTransactionPayload(workplaceId, tx, loaded, fx);
         }
       }
       return fx;
     },
     prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
-      const fx = emptySideEffects();
-      const accepted = conflict.acceptedState;
-      const acc = isObject(accepted.account)
-        ? validateSyncAccountPayload(accepted.account)
-        : Array.isArray(accepted.accounts)
-          ? accepted.accounts
-              .map(item => validateSyncAccountPayload(item))
-              .find(a => a.id === conflict.entityId)
-          : undefined;
-      if (acc) {
-        stageAccountPayload(workplaceId, acc, loaded, fx);
-      } else if (accepted.deleted === true) {
-        const existing = loaded.accountsById.get(conflict.entityId);
-        if (existing) {
-          fx.ops.push(
-            existing.prepareUpdate(row => {
-              setTimestamps(row, { deletedAt: conflict.acceptedRevision > 0 ? Date.now() : null });
-            }),
-          );
-        }
-        fx.stagedActiveOverrides.set(conflict.aggregateKey, false);
-      }
-      return fx;
+      return applyAcceptedSoftDeletable({
+        workplaceId,
+        conflict,
+        singularKey: 'account',
+        pluralKey: 'accounts',
+        validate: validateSyncAccountPayload,
+        existingById: loaded.accountsById,
+        stage: (wpId, acc, fx) => stageAccountPayload(wpId, acc, loaded, fx),
+        deletedAtOverride: conflict.acceptedRevision > 0 ? Date.now() : null,
+      });
     },
   },
 
@@ -1065,7 +529,7 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       if (isObject(payload.accountMatcher)) {
         const accountId = payload.accountMatcher.accountId as string;
         const account = loaded.accountsById.get(accountId);
-        if (!account || isRowDeleted(account)) {
+        if (!account || isRowSoftDeleted(account)) {
           throw new SyncConflictInvariantError(
             `Cannot reinstate or apply account matcher ${conflict.entityId}: account ${accountId} is missing or deleted`,
           );
@@ -1078,41 +542,43 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       const fx = emptySideEffects();
       const p = proposal.payload;
       if (proposal.kind === 'account_matcher.delete') {
-        const tomb = p.tombstone as { entityId?: string } | undefined;
-        const id = tomb?.entityId;
+        const id = (p.tombstone as { entityId?: string } | undefined)?.entityId;
         if (id) {
           const existing = loaded.matchersById.get(id);
           if (existing) fx.ops.push(existing.prepareDestroyPermanently());
           fx.stagedActiveOverrides.set(formatSyncAggregateKey('account_matcher', id), false);
         }
       } else if (isObject(p.accountMatcher)) {
-        stageAccountMatcherPayload(
-          workplaceId,
-          validateSyncAccountMatcherPayload(p.accountMatcher),
-          loaded,
-          fx,
+        const matcher: SyncAccountMatcherPayload = validateSyncAccountMatcherPayload(
+          p.accountMatcher,
         );
+        fx.ops.push(
+          prepareSyncedAccountMatcher(loaded.matchersById.get(matcher.id), workplaceId, matcher),
+        );
+        fx.stagedActiveOverrides.set(formatSyncAggregateKey('account_matcher', matcher.id), true);
       }
       return fx;
     },
     prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
       const fx = emptySideEffects();
-      const accepted = conflict.acceptedState;
-      if (accepted.deleted === true) {
+      if (conflict.acceptedState.deleted === true) {
         const existing = loaded.matchersById.get(conflict.entityId);
         if (existing) fx.ops.push(existing.prepareDestroyPermanently());
         fx.stagedActiveOverrides.set(conflict.aggregateKey, false);
         return fx;
       }
-      const matcher = isObject(accepted.accountMatcher)
-        ? validateSyncAccountMatcherPayload(accepted.accountMatcher)
-        : Array.isArray(accepted.accountMatchers)
-          ? accepted.accountMatchers
-              .map(item => validateSyncAccountMatcherPayload(item))
-              .find(m => m.id === conflict.entityId)
-          : undefined;
+      const matcher = findAcceptedPayload(
+        conflict.acceptedState,
+        'accountMatcher',
+        'accountMatchers',
+        conflict.entityId,
+        validateSyncAccountMatcherPayload,
+      );
       if (matcher) {
-        stageAccountMatcherPayload(workplaceId, matcher, loaded, fx);
+        fx.ops.push(
+          prepareSyncedAccountMatcher(loaded.matchersById.get(matcher.id), workplaceId, matcher),
+        );
+        fx.stagedActiveOverrides.set(formatSyncAggregateKey('account_matcher', matcher.id), true);
       }
       return fx;
     },
@@ -1122,6 +588,7 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
     entityType: 'budget',
     collectTargetIds(conflict, ids) {
       ids.budgetIds.add(conflict.entityId);
+      ids.budgetScopeBudgetIds.add(conflict.entityId);
       const payload = conflict.proposedAction.payload;
       if (isObject(payload.budget) && Array.isArray(payload.budget.assetAccountIds)) {
         for (const id of payload.budget.assetAccountIds) {
@@ -1145,8 +612,7 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       const fx = emptySideEffects();
       const p = proposal.payload;
       if (proposal.kind === 'budget.delete') {
-        const tomb = p.tombstone as { entityId?: string } | undefined;
-        const id = tomb?.entityId;
+        const id = (p.tombstone as { entityId?: string } | undefined)?.entityId;
         if (id) {
           const existing = loaded.budgetsById.get(id);
           if (existing) fx.ops.push(existing.prepareDestroyPermanently());
@@ -1159,9 +625,7 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
         stageBudgetAndScopes(
           workplaceId,
           validateSyncBudgetPayload(p.budget),
-          (Array.isArray(p.budgetScopes) ? p.budgetScopes : []).map(item =>
-            validateSyncBudgetScopePayload(item),
-          ),
+          (Array.isArray(p.budgetScopes) ? p.budgetScopes : []).map(validateSyncBudgetScopePayload),
           loaded,
           fx,
         );
@@ -1180,16 +644,16 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
         fx.stagedActiveOverrides.set(conflict.aggregateKey, false);
         return fx;
       }
-      const budget = isObject(accepted.budget)
-        ? validateSyncBudgetPayload(accepted.budget)
-        : Array.isArray(accepted.budgets)
-          ? accepted.budgets
-              .map(item => validateSyncBudgetPayload(item))
-              .find(b => b.id === conflict.entityId)
-          : undefined;
+      const budget = findAcceptedPayload(
+        accepted,
+        'budget',
+        'budgets',
+        conflict.entityId,
+        validateSyncBudgetPayload,
+      );
       if (budget) {
         const scopes = Array.isArray(accepted.budgetScopes)
-          ? accepted.budgetScopes.map(item => validateSyncBudgetScopePayload(item))
+          ? accepted.budgetScopes.map(validateSyncBudgetScopePayload)
           : [];
         stageBudgetAndScopes(workplaceId, budget, scopes, loaded, fx);
       }
@@ -1212,483 +676,46 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       }
     },
     prepareKeepMineProposal(conflict, _loaded, knownRevisions, nowMs) {
-      const payload = cloneJson(conflict.proposedAction.payload);
-      if (conflict.conflictReason === 'accepted_deletion' && isObject(payload.plannedPayment)) {
-        payload.plannedPayment.deletedAt = null;
-        payload.plannedPayment.updatedAt = nowMs;
-      }
-      return baseProposalFields(conflict, knownRevisions, nowMs, payload);
+      return prepareSoftDeleteReinstateProposal(conflict, knownRevisions, nowMs, 'plannedPayment');
     },
     prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
       const fx = emptySideEffects();
-      const p = proposal.payload;
-      if (isObject(p.plannedPayment)) {
-        stagePlannedPaymentPayload(
-          workplaceId,
-          validateSyncPlannedPaymentPayload(p.plannedPayment),
-          loaded,
-          fx,
+      if (isObject(proposal.payload.plannedPayment)) {
+        const plan: SyncPlannedPaymentPayload = validateSyncPlannedPaymentPayload(
+          proposal.payload.plannedPayment,
+        );
+        fx.ops.push(prepareSyncedPlannedPayment(loaded.plansById.get(plan.id), workplaceId, plan));
+        fx.stagedActiveOverrides.set(
+          formatSyncAggregateKey('planned_payment', plan.id),
+          plan.deletedAt === null,
         );
       }
       return fx;
     },
     prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
-      const fx = emptySideEffects();
-      const accepted = conflict.acceptedState;
-      const plan = isObject(accepted.plannedPayment)
-        ? validateSyncPlannedPaymentPayload(accepted.plannedPayment)
-        : Array.isArray(accepted.plannedPayments)
-          ? accepted.plannedPayments
-              .map(item => validateSyncPlannedPaymentPayload(item))
-              .find(p => p.id === conflict.entityId)
-          : undefined;
-      if (plan) {
-        stagePlannedPaymentPayload(workplaceId, plan, loaded, fx);
-      } else if (accepted.deleted === true) {
-        const existing = loaded.plansById.get(conflict.entityId);
-        if (existing) {
-          fx.ops.push(
-            existing.prepareUpdate(row => {
-              setTimestamps(row, { deletedAt: Date.now() });
-            }),
-          );
-        }
-        fx.stagedActiveOverrides.set(conflict.aggregateKey, false);
-      }
-      return fx;
-    },
-  },
-
-  journal: {
-    entityType: 'journal',
-    collectTargetIds(conflict, ids) {
-      ids.journalIds.add(conflict.entityId);
-      const payload = conflict.proposedAction.payload;
-      if (isObject(payload.journal) && typeof payload.journal.id === 'string') {
-        ids.journalIds.add(payload.journal.id);
-      }
-      if (Array.isArray(payload.journals)) {
-        for (const j of payload.journals) {
-          if (isObject(j) && typeof j.id === 'string') ids.journalIds.add(j.id);
-        }
-      }
-      if (Array.isArray(payload.transactions)) {
-        for (const t of payload.transactions) {
-          if (isObject(t) && typeof t.accountId === 'string') ids.accountIds.add(t.accountId);
-        }
-      }
-      if (Array.isArray(payload.openItems)) {
-        for (const oi of payload.openItems) {
-          if (isObject(oi) && typeof oi.id === 'string') ids.openItemIds.add(oi.id);
-          if (isObject(oi) && typeof oi.personId === 'string') ids.personIds.add(oi.personId);
-        }
-      }
-      if (Array.isArray(payload.settlementAllocations)) {
-        for (const sa of payload.settlementAllocations) {
-          if (isObject(sa) && typeof sa.id === 'string') ids.settlementIds.add(sa.id);
-          if (isObject(sa) && typeof sa.openItemId === 'string') ids.openItemIds.add(sa.openItemId);
-          if (isObject(sa) && typeof sa.personId === 'string') ids.personIds.add(sa.personId);
-        }
-      }
-      if (Array.isArray(payload.inboxRecords)) {
-        for (const inb of payload.inboxRecords) {
-          if (isObject(inb) && typeof inb.id === 'string') ids.inboxIds.add(inb.id);
-        }
-      }
-    },
-    prepareKeepMineProposal(conflict, loaded, knownRevisions, nowMs) {
-      if (conflict.proposedAction.kind === 'journal.reverse') {
-        throw new SyncConflictInvariantError(
-          'Creating or undoing a reversal through sync conflict resolution is not supported in Phase 1',
-        );
-      }
-      const payload = cloneJson(conflict.proposedAction.payload);
-      const extraAudits: SyncAuditEventPayload[] = [];
-
-      if (isObject(payload.journal)) {
-        const journal = validateSyncJournalPayload(payload.journal);
-        payload.journal = journal;
-        assertNoReversalCreationOrUndo(conflict, journal, loaded);
-
-        const transactions = (Array.isArray(payload.transactions) ? payload.transactions : []).map(
-          item => validateSyncTransactionPayload(item),
-        );
-        const openItems = (Array.isArray(payload.openItems) ? payload.openItems : []).map(item =>
-          validateSyncOpenItemPayload(item),
-        );
-        const settlementAllocations = (
-          Array.isArray(payload.settlementAllocations) ? payload.settlementAllocations : []
-        ).map(item => validateSyncSettlementAllocationPayload(item));
-
-        if (Array.isArray(payload.transactions)) payload.transactions = transactions;
-        if (Array.isArray(payload.openItems)) payload.openItems = openItems;
-        if (Array.isArray(payload.settlementAllocations))
-          payload.settlementAllocations = settlementAllocations;
-
-        if (
-          conflict.conflictReason === 'planned_occurrence_diverged' &&
-          journal.id !== conflict.entityId
-        ) {
-          const duplicateJournalId = journal.id;
-          const canonicalJournalId = conflict.entityId as SyncJournalPayload['id'];
-          journal.id = canonicalJournalId;
-          journal.deletedAt = null;
-          journal.updatedAt = nowMs;
-
-          const retargetedTxs: SyncTransactionPayload[] = [];
-          const incomingTxIds = new Set<string>();
-          for (const tx of transactions) {
-            const nextTx: SyncTransactionPayload = {
-              ...tx,
-              journalId: tx.journalId === duplicateJournalId ? canonicalJournalId : tx.journalId,
-              updatedAt: nowMs,
-            };
-            retargetedTxs.push(nextTx);
-            incomingTxIds.add(nextTx.id);
-          }
-
-          // Soft-delete existing active lines on the canonical journal so line replacement is balanced.
-          const retiredCanonicalTxIds = new Set<string>();
-          const acceptedTxs = Array.isArray(conflict.acceptedState.transactions)
-            ? conflict.acceptedState.transactions.map(item => validateSyncTransactionPayload(item))
-            : [];
-          for (const oldTx of acceptedTxs) {
-            if (
-              oldTx.journalId === canonicalJournalId &&
-              oldTx.deletedAt === null &&
-              !incomingTxIds.has(oldTx.id) &&
-              !retiredCanonicalTxIds.has(oldTx.id)
-            ) {
-              retiredCanonicalTxIds.add(oldTx.id);
-              retargetedTxs.push({
-                ...oldTx,
-                deletedAt: nowMs,
-                updatedAt: nowMs,
-              });
-            }
-          }
-          for (const localTx of loaded.txByJournalId.get(canonicalJournalId) ?? []) {
-            if (
-              !isRowDeleted(localTx) &&
-              !incomingTxIds.has(localTx.id) &&
-              !retiredCanonicalTxIds.has(localTx.id)
-            ) {
-              retiredCanonicalTxIds.add(localTx.id);
-              retargetedTxs.push({
-                id: localTx.id,
-                workplaceId: conflict.workplaceId,
-                journalId: canonicalJournalId,
-                accountId: localTx.accountId,
-                amount: localTx.amount,
-                transactionType: localTx.transactionType,
-                currencyCode: localTx.currencyCode,
-                transactionDate: localTx.transactionDate,
-                notes: localTx.notes ?? null,
-                exchangeRate: localTx.exchangeRate ?? null,
-                createdAt: localTx.createdAt.getTime(),
-                updatedAt: nowMs,
-                deletedAt: nowMs,
-              });
-            }
-          }
-
-          const rawMeta = isObject(payload.journalMetadata)
-            ? validateSyncJournalMetadataPayload(payload.journalMetadata)
-            : null;
-          const nextMeta = rawMeta
-            ? {
-                ...rawMeta,
-                journalId:
-                  rawMeta.journalId === duplicateJournalId ? canonicalJournalId : rawMeta.journalId,
-                updatedAt: nowMs,
-              }
-            : null;
-          for (const oi of openItems) {
-            if (oi.originatingJournalId === duplicateJournalId) {
-              oi.originatingJournalId = canonicalJournalId;
-              oi.updatedAt = nowMs;
-            }
-          }
-          for (const sa of settlementAllocations) {
-            if (sa.settlementJournalId === duplicateJournalId) {
-              sa.settlementJournalId = canonicalJournalId;
-              sa.updatedAt = nowMs;
-            }
-          }
-          const inboxRecords = (
-            Array.isArray(payload.inboxRecords) ? payload.inboxRecords : []
-          ).map(item => validateSyncInboxRecordPayload(item));
-          for (const inb of inboxRecords) {
-            if (inb.linkedJournalId === duplicateJournalId) {
-              inb.linkedJournalId = canonicalJournalId;
-              inb.updatedAt = nowMs;
-            }
-            if (inb.duplicateJournalId === duplicateJournalId) {
-              inb.duplicateJournalId = canonicalJournalId;
-              inb.updatedAt = nowMs;
-            }
-          }
-
-          assertPostedJournalBalanced(journal, retargetedTxs, loaded);
-
-          const canonicalKey = formatSyncAggregateKey('journal', canonicalJournalId);
-          const nextAggregateKeys: SyncAggregateKey[] = [
-            canonicalKey,
-            ...openItems.map(oi => formatSyncAggregateKey('open_item', oi.id)),
-            ...inboxRecords.map(inb => formatSyncAggregateKey('inbox_record', inb.id)),
-          ];
-          const existingAudits = Array.isArray(conflict.proposedAction.auditEvents)
-            ? conflict.proposedAction.auditEvents.map(ev =>
-                ev.entityType === 'journal' && ev.entityId === duplicateJournalId
-                  ? { ...ev, entityId: canonicalJournalId }
-                  : ev,
-              )
-            : [];
-          return {
-            kind: 'journal.upsert',
-            primaryAggregateKey: canonicalKey,
-            aggregateKeys: [...new Set(nextAggregateKeys)],
-            baseRevisions: { [canonicalKey]: conflict.acceptedRevision },
-            dependencies: [...new Set(conflict.proposedAction.dependencies ?? [])].filter(
-              dep =>
-                dep !== formatSyncAggregateKey('journal', duplicateJournalId) &&
-                dep !== canonicalKey,
-            ),
-            payload: {
-              journal,
-              transactions: retargetedTxs,
-              journalMetadata: nextMeta,
-              openItems,
-              settlementAllocations,
-              inboxRecords,
-            },
-            auditEvents: existingAudits,
-            localAuditEventsToCreate: [],
-            clientEditedAt: nowMs,
-          };
-        }
-
-        if (conflict.conflictReason === 'accepted_deletion') {
-          // Reinstate the edited journal and its valid related rows.
-          journal.deletedAt = null;
-          journal.updatedAt = nowMs;
-
-          // If all proposed transactions are soft-deleted, restore them; if active lines already exist
-          // (e.g., an edit that replaced old lines with new lines), keep retired lines soft-deleted
-          // and restore/preserve active lines.
-          const hasActiveLines = transactions.some(
-            t => t.journalId === journal.id && t.deletedAt === null,
-          );
-          let restoredTxCount = 0;
-          for (const tx of transactions) {
-            if (tx.journalId === journal.id && (!hasActiveLines || tx.deletedAt === null)) {
-              tx.deletedAt = null;
-              tx.updatedAt = nowMs;
-              restoredTxCount++;
-            }
-          }
-
-          // Restore valid open items belonging to this journal
-          const restoredOpenItemIds = new Map<string, SyncOpenItemPayload>();
-          for (const oi of openItems) {
-            if (oi.originatingJournalId === journal.id) {
-              const person = loaded.peopleById.get(oi.personId);
-              const account = loaded.accountsById.get(oi.accountId);
-              if (person && isRowDeleted(person)) {
-                throw new SyncConflictInvariantError(
-                  `Cannot reinstate open item ${oi.id}: person ${oi.personId} is deleted`,
-                );
-              }
-              if (account && isRowDeleted(account)) {
-                throw new SyncConflictInvariantError(
-                  `Cannot reinstate open item ${oi.id}: account ${oi.accountId} is deleted`,
-                );
-              }
-              oi.deletedAt = null;
-              oi.updatedAt = nowMs;
-              restoredOpenItemIds.set(oi.id, oi);
-            }
-          }
-
-          // Restore valid settlement allocations belonging to this journal
-          const allocTotalsByOpenItem = new Map<string, number>();
-          let restoredSettlementCount = 0;
-          for (const sa of settlementAllocations) {
-            if (sa.settlementJournalId === journal.id) {
-              if (sa.amount <= 0 || !Number.isFinite(sa.amount)) {
-                throw new SyncConflictInvariantError(
-                  `Invalid settlement allocation amount on ${sa.id}`,
-                );
-              }
-              const restoredOi = restoredOpenItemIds.get(sa.openItemId);
-              const localOi = loaded.openItemsById.get(sa.openItemId);
-              const maxAmount = restoredOi
-                ? restoredOi.originalAmount
-                : localOi && !isRowDeleted(localOi)
-                  ? localOi.originalAmount
-                  : null;
-              if (maxAmount === null) {
-                throw new SyncConflictInvariantError(
-                  `Cannot reinstate settlement allocation ${sa.id}: open item ${sa.openItemId} is missing or deleted`,
-                );
-              }
-              const nextTotal = (allocTotalsByOpenItem.get(sa.openItemId) ?? 0) + sa.amount;
-              if (nextTotal > maxAmount + 0.01) {
-                throw new SyncConflictInvariantError(
-                  `Settlement allocations exceed open item ${sa.openItemId} original amount`,
-                );
-              }
-              allocTotalsByOpenItem.set(sa.openItemId, nextTotal);
-              sa.deletedAt = null;
-              sa.isActive = true;
-              sa.updatedAt = nowMs;
-              restoredSettlementCount++;
-            }
-          }
-
-          // Validate POSTED journal accounting invariants before reinstating
-          assertPostedJournalBalanced(journal, transactions, loaded);
-
-          // Append the required reinstatement audit event (preserving prior audit history)
-          extraAudits.push(
-            buildJournalReinstatementAuditEvent(conflict.workplaceId, journal, conflict, nowMs, {
-              transactions: restoredTxCount,
-              openItems: restoredOpenItemIds.size,
-              settlementAllocations: restoredSettlementCount,
-            }),
-          );
-        } else {
-          // Standard Keep mine (e.g. update/update): still validate posted balance invariants
-          assertPostedJournalBalanced(journal, transactions, loaded);
-        }
-      }
-
-      return baseProposalFields(conflict, knownRevisions, nowMs, payload, extraAudits);
-    },
-    prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
-      const fx = emptySideEffects();
-      const p = proposal.payload;
-      if (isObject(p.journal)) {
-        stageJournalPayload(workplaceId, validateSyncJournalPayload(p.journal), loaded, fx);
-      }
-      if (Array.isArray(p.journals)) {
-        for (const j of p.journals.map(item => validateSyncJournalPayload(item))) {
-          stageJournalPayload(workplaceId, j, loaded, fx);
-        }
-      }
-      if (Array.isArray(p.transactions)) {
-        for (const tx of p.transactions.map(item => validateSyncTransactionPayload(item))) {
-          stageTransactionPayload(workplaceId, tx, loaded, fx);
-        }
-      }
-      if (isObject(p.journalMetadata)) {
-        stageJournalMetadataPayload(
-          workplaceId,
-          validateSyncJournalMetadataPayload(p.journalMetadata),
-          loaded,
-          fx,
-        );
-      }
-      if (Array.isArray(p.openItems)) {
-        for (const oi of p.openItems.map(item => validateSyncOpenItemPayload(item))) {
-          stageOpenItemPayload(workplaceId, oi, loaded, fx);
-        }
-      }
-      if (Array.isArray(p.settlementAllocations)) {
-        for (const sa of p.settlementAllocations.map(item =>
-          validateSyncSettlementAllocationPayload(item),
-        )) {
-          stageSettlementAllocationPayload(workplaceId, sa, loaded, fx);
-        }
-      }
-      if (Array.isArray(p.inboxRecords)) {
-        for (const inb of p.inboxRecords.map(item => validateSyncInboxRecordPayload(item))) {
-          stageInboxRecordPayload(workplaceId, inb, loaded, fx);
-        }
-      }
-      return fx;
-    },
-    prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
-      const fx = emptySideEffects();
-      const accepted = conflict.acceptedState;
-      const rawJournal = isObject(accepted.journal)
-        ? accepted.journal
-        : Array.isArray(accepted.journals)
-          ? accepted.journals.find(item => isObject(item) && item.id === conflict.entityId)
-          : undefined;
-      if (rawJournal) {
-        if ('currencyCode' in rawJournal) {
-          stageJournalPayload(workplaceId, validateSyncJournalPayload(rawJournal), loaded, fx);
-        } else {
-          const journal = validatePartialSyncJournal(rawJournal);
-          if (journal.id !== conflict.entityId)
-            throw new SyncConflictInvariantError('Journal id mismatch');
-          const existing = loaded.journalsById.get(conflict.entityId);
-          if (existing) {
-            fx.ops.push(
-              existing.prepareUpdate(row => {
-                if (journal.status !== undefined) row.status = journal.status;
-                setTimestamps(row, { deletedAt: journal.deletedAt, updatedAt: journal.updatedAt });
-              }),
-            );
-          }
-          if (journal.deletedAt != null) fx.stagedActiveOverrides.set(conflict.aggregateKey, false);
-        }
-      }
-      if (Array.isArray(accepted.transactions)) {
-        for (const tx of accepted.transactions.map(item => validateSyncTransactionPayload(item))) {
-          stageTransactionPayload(workplaceId, tx, loaded, fx);
-        }
-      } else if (accepted.deleted === true) {
-        const deletedAt =
-          (isObject(accepted.journal) && typeof accepted.journal.deletedAt === 'number'
-            ? accepted.journal.deletedAt
-            : null) ?? Date.now();
-        const existing = loaded.journalsById.get(conflict.entityId);
-        if (existing) {
-          fx.ops.push(
-            existing.prepareUpdate(row => {
-              setTimestamps(row, { deletedAt });
-            }),
-          );
-        }
-        for (const tx of loaded.txByJournalId.get(conflict.entityId) ?? []) {
-          fx.rebuildRequests.push({
-            workplaceId,
-            accountId: tx.accountId,
-            fromDate: tx.transactionDate,
-          });
-          fx.ops.push(
-            tx.prepareUpdate(row => {
-              setTimestamps(row, { deletedAt });
-            }),
-          );
-        }
-        for (const oi of loaded.openItemsByJournalId.get(conflict.entityId) ?? []) {
-          fx.ops.push(
-            oi.prepareUpdate(row => {
-              setTimestamps(row, { deletedAt });
-            }),
-          );
-          fx.stagedActiveOverrides.set(formatSyncAggregateKey('open_item', oi.id), false);
-        }
-        for (const sa of loaded.settlementsByJournalId.get(conflict.entityId) ?? []) {
-          fx.ops.push(
-            sa.prepareUpdate(row => {
-              row.isActive = false;
-              setTimestamps(row, { deletedAt });
-            }),
-          );
+      return applyAcceptedSoftDeletable({
+        workplaceId,
+        conflict,
+        singularKey: 'plannedPayment',
+        pluralKey: 'plannedPayments',
+        validate: validateSyncPlannedPaymentPayload,
+        existingById: loaded.plansById,
+        stage: (wpId, plan, fx) => {
+          fx.ops.push(prepareSyncedPlannedPayment(loaded.plansById.get(plan.id), wpId, plan));
           fx.stagedActiveOverrides.set(
-            formatSyncAggregateKey('settlement_allocation', sa.id),
-            false,
+            formatSyncAggregateKey('planned_payment', plan.id),
+            plan.deletedAt === null,
           );
-        }
-        fx.stagedActiveOverrides.set(conflict.aggregateKey, false);
-      }
-      return fx;
+        },
+      });
     },
   },
+
+  journal: createJournalConflictOperation({
+    baseProposalFields,
+    stageJournalPayload,
+    stageTransactionPayload,
+  }),
 
   person: {
     entityType: 'person',
@@ -1703,12 +730,7 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       }
     },
     prepareKeepMineProposal(conflict, _loaded, knownRevisions, nowMs) {
-      const payload = cloneJson(conflict.proposedAction.payload);
-      if (conflict.conflictReason === 'accepted_deletion' && isObject(payload.person)) {
-        payload.person.deletedAt = null;
-        payload.person.updatedAt = nowMs;
-      }
-      return baseProposalFields(conflict, knownRevisions, nowMs, payload);
+      return prepareSoftDeleteReinstateProposal(conflict, knownRevisions, nowMs, 'person');
     },
     prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
       const fx = emptySideEffects();
@@ -1717,42 +739,41 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
         stageAccountPayload(workplaceId, validateSyncAccountPayload(p.account), loaded, fx);
       }
       if (isObject(p.person)) {
-        stagePersonPayload(workplaceId, validateSyncPersonPayload(p.person), loaded, fx);
+        const person: SyncPersonPayload = validateSyncPersonPayload(p.person);
+        fx.ops.push(prepareSyncedPerson(loaded.peopleById.get(person.id), workplaceId, person));
+        fx.stagedActiveOverrides.set(
+          formatSyncAggregateKey('person', person.id),
+          person.deletedAt === null,
+        );
       }
       if (isObject(p.personAccount)) {
-        stagePersonAccountPayload(
-          workplaceId,
-          validateSyncPersonAccountPayload(p.personAccount),
-          loaded,
-          fx,
+        const link: SyncPersonAccountPayload = validateSyncPersonAccountPayload(p.personAccount);
+        fx.ops.push(
+          prepareSyncedPersonAccount(loaded.personAccountsById.get(link.id), workplaceId, link),
+        );
+        fx.stagedActiveOverrides.set(
+          formatSyncAggregateKey('person_account', link.id),
+          link.deletedAt === null,
         );
       }
       return fx;
     },
     prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
-      const fx = emptySideEffects();
-      const accepted = conflict.acceptedState;
-      const person = isObject(accepted.person)
-        ? validateSyncPersonPayload(accepted.person)
-        : Array.isArray(accepted.people)
-          ? accepted.people
-              .map(item => validateSyncPersonPayload(item))
-              .find(p => p.id === conflict.entityId)
-          : undefined;
-      if (person) {
-        stagePersonPayload(workplaceId, person, loaded, fx);
-      } else if (accepted.deleted === true) {
-        const existing = loaded.peopleById.get(conflict.entityId);
-        if (existing) {
-          fx.ops.push(
-            existing.prepareUpdate(row => {
-              setTimestamps(row, { deletedAt: Date.now() });
-            }),
+      return applyAcceptedSoftDeletable({
+        workplaceId,
+        conflict,
+        singularKey: 'person',
+        pluralKey: 'people',
+        validate: validateSyncPersonPayload,
+        existingById: loaded.peopleById,
+        stage: (wpId, person, fx) => {
+          fx.ops.push(prepareSyncedPerson(loaded.peopleById.get(person.id), wpId, person));
+          fx.stagedActiveOverrides.set(
+            formatSyncAggregateKey('person', person.id),
+            person.deletedAt === null,
           );
-        }
-        fx.stagedActiveOverrides.set(conflict.aggregateKey, false);
-      }
-      return fx;
+        },
+      });
     },
   },
 
@@ -1762,58 +783,49 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       ids.personAccountIds.add(conflict.entityId);
       const p = conflict.proposedAction.payload;
       if (isObject(p.personAccount)) {
-        if (typeof p.personAccount.personId === 'string')
+        if (typeof p.personAccount.personId === 'string') {
           ids.personIds.add(p.personAccount.personId);
+        }
         if (typeof p.personAccount.accountId === 'string') {
           ids.accountIds.add(p.personAccount.accountId);
         }
       }
     },
     prepareKeepMineProposal(conflict, _loaded, knownRevisions, nowMs) {
-      const payload = cloneJson(conflict.proposedAction.payload);
-      if (conflict.conflictReason === 'accepted_deletion' && isObject(payload.personAccount)) {
-        payload.personAccount.deletedAt = null;
-        payload.personAccount.updatedAt = nowMs;
-      }
-      return baseProposalFields(conflict, knownRevisions, nowMs, payload);
+      return prepareSoftDeleteReinstateProposal(conflict, knownRevisions, nowMs, 'personAccount');
     },
     prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
       const fx = emptySideEffects();
-      const p = proposal.payload;
-      if (isObject(p.personAccount)) {
-        stagePersonAccountPayload(
-          workplaceId,
-          validateSyncPersonAccountPayload(p.personAccount),
-          loaded,
-          fx,
+      if (isObject(proposal.payload.personAccount)) {
+        const link = validateSyncPersonAccountPayload(proposal.payload.personAccount);
+        fx.ops.push(
+          prepareSyncedPersonAccount(loaded.personAccountsById.get(link.id), workplaceId, link),
+        );
+        fx.stagedActiveOverrides.set(
+          formatSyncAggregateKey('person_account', link.id),
+          link.deletedAt === null,
         );
       }
       return fx;
     },
     prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
-      const fx = emptySideEffects();
-      const accepted = conflict.acceptedState;
-      const link = isObject(accepted.personAccount)
-        ? validateSyncPersonAccountPayload(accepted.personAccount)
-        : Array.isArray(accepted.personAccounts)
-          ? accepted.personAccounts
-              .map(item => validateSyncPersonAccountPayload(item))
-              .find(pa => pa.id === conflict.entityId)
-          : undefined;
-      if (link) {
-        stagePersonAccountPayload(workplaceId, link, loaded, fx);
-      } else if (accepted.deleted === true) {
-        const existing = loaded.personAccountsById.get(conflict.entityId);
-        if (existing) {
+      return applyAcceptedSoftDeletable({
+        workplaceId,
+        conflict,
+        singularKey: 'personAccount',
+        pluralKey: 'personAccounts',
+        validate: validateSyncPersonAccountPayload,
+        existingById: loaded.personAccountsById,
+        stage: (wpId, link, fx) => {
           fx.ops.push(
-            existing.prepareUpdate(row => {
-              setTimestamps(row, { deletedAt: Date.now() });
-            }),
+            prepareSyncedPersonAccount(loaded.personAccountsById.get(link.id), wpId, link),
           );
-        }
-        fx.stagedActiveOverrides.set(conflict.aggregateKey, false);
-      }
-      return fx;
+          fx.stagedActiveOverrides.set(
+            formatSyncAggregateKey('person_account', link.id),
+            link.deletedAt === null,
+          );
+        },
+      });
     },
   },
 
@@ -1833,19 +845,14 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
       const fx = emptySideEffects();
       const p = proposal.payload;
       if (isObject(p.inboxRecord)) {
-        stageInboxRecordPayload(
-          workplaceId,
-          validateSyncInboxRecordPayload(p.inboxRecord),
-          loaded,
-          fx,
-        );
+        const inbox: SyncInboxRecordPayload = validateSyncInboxRecordPayload(p.inboxRecord);
+        fx.ops.push(prepareSyncedInboxRecord(loaded.inboxById.get(inbox.id), workplaceId, inbox));
+        fx.stagedActiveOverrides.set(formatSyncAggregateKey('inbox_record', inbox.id), true);
       }
       if (isObject(p.journalMetadata)) {
-        stageJournalMetadataPayload(
-          workplaceId,
-          validateSyncJournalMetadataPayload(p.journalMetadata),
-          loaded,
-          fx,
+        const meta = validateSyncJournalMetadataPayload(p.journalMetadata);
+        fx.ops.push(
+          prepareSyncedJournalMetadata(loaded.journalMetaById.get(meta.id), workplaceId, meta),
         );
       }
       return fx;
@@ -1859,11 +866,14 @@ export const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
           ? accepted.inboxRecords.find(item => isObject(item) && item.id === conflict.entityId)
           : undefined;
       if (rawInbox && 'deviceSourceId' in rawInbox) {
-        stageInboxRecordPayload(workplaceId, validateSyncInboxRecordPayload(rawInbox), loaded, fx);
+        const inbox = validateSyncInboxRecordPayload(rawInbox);
+        fx.ops.push(prepareSyncedInboxRecord(loaded.inboxById.get(inbox.id), workplaceId, inbox));
+        fx.stagedActiveOverrides.set(formatSyncAggregateKey('inbox_record', inbox.id), true);
       } else if (rawInbox) {
         const inbox = validatePartialSyncInboxRecord(rawInbox);
-        if (inbox.id !== conflict.entityId)
+        if (inbox.id !== conflict.entityId) {
           throw new SyncConflictInvariantError('Inbox id mismatch');
+        }
         const existing = loaded.inboxById.get(conflict.entityId);
         if (existing) {
           fx.ops.push(

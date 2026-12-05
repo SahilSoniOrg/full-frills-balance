@@ -1,4 +1,3 @@
-import { database } from '@/src/data/database/Database';
 import Account from '@/src/data/models/Account';
 import AccountMatcher from '@/src/data/models/AccountMatcher';
 import AccountMetadata from '@/src/data/models/AccountMetadata';
@@ -14,11 +13,15 @@ import {
   type EnqueueSyncOutboxActionInput,
   type SyncOutboxWorkplaceContext,
 } from '@/src/data/repositories/SyncOutboxRepository';
+import { preloadAccountOutboxData } from '@/src/data/repositories/account/accountOutboxPreload';
+import {
+  findAccountReferencePrerequisiteActionIds,
+  findMergePrerequisiteActionIds,
+} from '@/src/data/repositories/account/accountOutboxPrerequisites';
 import {
   appendToMapArray,
   dedupeById,
   excludeSelfKeys,
-  isRecord,
   prepareOutboxBatchesByWorkplaceSync,
   unappliedActionsFromContext,
 } from '@/src/data/repositories/syncOutboxBatch';
@@ -44,7 +47,6 @@ import {
 } from '@/src/services/sync/journalSyncPayload';
 import {
   formatSyncAggregateKey,
-  type SyncActionId,
   type SyncAggregateKey,
   type SyncAuditEventPayload,
   type SyncHardDeleteTombstone,
@@ -57,7 +59,9 @@ import type {
   PlannedPaymentId,
   WorkplaceId,
 } from '@/src/types/ids';
-import { Model, Q } from '@nozbe/watermelondb';
+import type { Model } from '@nozbe/watermelondb';
+
+export { preloadAccountOutboxData };
 
 export type AccountSyncIntent =
   | {
@@ -377,276 +381,6 @@ function collectAccountAuditEvents(
   return dedupeById(rawLogs)
     .sort((left, right) => left.timestamp - right.timestamp || left.id.localeCompare(right.id))
     .map(log => serializeSyncAuditEvent(log, now));
-}
-
-function captureMetadataReferencesAnyAccount(
-  metadataJson: unknown,
-  targetAccountIds: ReadonlySet<string>,
-): boolean {
-  if (typeof metadataJson !== 'string' || !metadataJson) return false;
-  const capture = readCaptureMetadata(metadataJson);
-  if (!capture) return false;
-  if (capture.allocations.some(allocation => targetAccountIds.has(allocation.accountId))) {
-    return true;
-  }
-  return (capture.uncategorizedAccountIds ?? []).some(accountId => targetAccountIds.has(accountId));
-}
-
-function transactionsReferenceAnyAccount(
-  transactions: unknown,
-  targetAccountIds: ReadonlySet<string>,
-): boolean {
-  if (!Array.isArray(transactions)) return false;
-  return transactions.some(
-    tx => isRecord(tx) && typeof tx.accountId === 'string' && targetAccountIds.has(tx.accountId),
-  );
-}
-
-function accountArrayReferencesParent(
-  accounts: unknown,
-  targetAccountIds: ReadonlySet<string>,
-): boolean {
-  if (!Array.isArray(accounts)) return false;
-  return accounts.some(
-    acc =>
-      isRecord(acc) &&
-      typeof acc.parentAccountId === 'string' &&
-      targetAccountIds.has(acc.parentAccountId),
-  );
-}
-
-function plannedPaymentReferencesAnyAccount(
-  payment: unknown,
-  targetAccountIds: ReadonlySet<string>,
-): boolean {
-  if (!isRecord(payment)) return false;
-  return (
-    (typeof payment.fromAccountId === 'string' && targetAccountIds.has(payment.fromAccountId)) ||
-    (typeof payment.toAccountId === 'string' && targetAccountIds.has(payment.toAccountId))
-  );
-}
-
-function budgetReferencesAnyAccount(
-  budget: unknown,
-  targetAccountIds: ReadonlySet<string>,
-): boolean {
-  if (!isRecord(budget) || !Array.isArray(budget.assetAccountIds)) return false;
-  return budget.assetAccountIds.some(id => typeof id === 'string' && targetAccountIds.has(id));
-}
-
-function payloadReferencesAnyAccount(
-  payload: unknown,
-  targetAccountIds: ReadonlySet<string>,
-): boolean {
-  if (!isRecord(payload)) return false;
-
-  if (
-    transactionsReferenceAnyAccount(payload.transactions, targetAccountIds) ||
-    transactionsReferenceAnyAccount(payload.retargetedTransactions, targetAccountIds) ||
-    transactionsReferenceAnyAccount(payload.openingTransactions, targetAccountIds) ||
-    transactionsReferenceAnyAccount(payload.deletedTransactions, targetAccountIds)
-  ) {
-    return true;
-  }
-  if (isRecord(payload.account) && typeof payload.account.parentAccountId === 'string') {
-    if (targetAccountIds.has(payload.account.parentAccountId)) return true;
-  }
-  if (
-    accountArrayReferencesParent(payload.accounts, targetAccountIds) ||
-    accountArrayReferencesParent(payload.movedChildren, targetAccountIds) ||
-    accountArrayReferencesParent(payload.sourceAccounts, targetAccountIds)
-  ) {
-    return true;
-  }
-  if (isRecord(payload.metadata) && typeof payload.metadata.payFromAccountId === 'string') {
-    if (targetAccountIds.has(payload.metadata.payFromAccountId)) return true;
-  }
-  if (Array.isArray(payload.retargetedAccountMetadata)) {
-    for (const meta of payload.retargetedAccountMetadata) {
-      if (
-        isRecord(meta) &&
-        typeof meta.payFromAccountId === 'string' &&
-        targetAccountIds.has(meta.payFromAccountId)
-      ) {
-        return true;
-      }
-    }
-  }
-  if (
-    isRecord(payload.journalMetadata) &&
-    captureMetadataReferencesAnyAccount(payload.journalMetadata.metadataJson, targetAccountIds)
-  ) {
-    return true;
-  }
-  for (const field of ['retargetedMetadata', 'retargetedJournalMetadata'] as const) {
-    const rows = payload[field];
-    if (
-      Array.isArray(rows) &&
-      rows.some(
-        row =>
-          isRecord(row) && captureMetadataReferencesAnyAccount(row.metadataJson, targetAccountIds),
-      )
-    ) {
-      return true;
-    }
-  }
-  if (plannedPaymentReferencesAnyAccount(payload.plannedPayment, targetAccountIds)) return true;
-  if (
-    Array.isArray(payload.plannedPayments) &&
-    payload.plannedPayments.some(payment =>
-      plannedPaymentReferencesAnyAccount(payment, targetAccountIds),
-    )
-  ) {
-    return true;
-  }
-  if (budgetReferencesAnyAccount(payload.budget, targetAccountIds)) return true;
-  if (
-    Array.isArray(payload.budgets) &&
-    payload.budgets.some(budget => budgetReferencesAnyAccount(budget, targetAccountIds))
-  ) {
-    return true;
-  }
-  if (
-    Array.isArray(payload.budgetScopes) &&
-    payload.budgetScopes.some(
-      scope =>
-        isRecord(scope) &&
-        typeof scope.accountId === 'string' &&
-        targetAccountIds.has(scope.accountId),
-    )
-  ) {
-    return true;
-  }
-  if (
-    isRecord(payload.accountMatcher) &&
-    typeof payload.accountMatcher.accountId === 'string' &&
-    targetAccountIds.has(payload.accountMatcher.accountId)
-  ) {
-    return true;
-  }
-  if (
-    Array.isArray(payload.accountMatchers) &&
-    payload.accountMatchers.some(
-      matcher =>
-        isRecord(matcher) &&
-        typeof matcher.accountId === 'string' &&
-        targetAccountIds.has(matcher.accountId),
-    )
-  ) {
-    return true;
-  }
-  return false;
-}
-
-function recordReferencesAnyAccount(
-  candidate: unknown,
-  targetAccountIds: ReadonlySet<string>,
-): boolean {
-  if (!isRecord(candidate)) return false;
-  if (
-    typeof candidate.parentAccountId === 'string' &&
-    targetAccountIds.has(candidate.parentAccountId)
-  ) {
-    return true;
-  }
-  if (typeof candidate.accountId === 'string' && targetAccountIds.has(candidate.accountId)) {
-    return true;
-  }
-  if (
-    typeof candidate.fromAccountId === 'string' &&
-    targetAccountIds.has(candidate.fromAccountId)
-  ) {
-    return true;
-  }
-  if (typeof candidate.toAccountId === 'string' && targetAccountIds.has(candidate.toAccountId)) {
-    return true;
-  }
-  if (
-    isRecord(candidate.metadata) &&
-    typeof candidate.metadata.payFromAccountId === 'string' &&
-    targetAccountIds.has(candidate.metadata.payFromAccountId)
-  ) {
-    return true;
-  }
-  if (transactionsReferenceAnyAccount(candidate.transactions, targetAccountIds)) return true;
-  for (const field of ['assetAccountIds', 'scopedAccountIds'] as const) {
-    const ids = candidate[field];
-    if (Array.isArray(ids) && ids.some(id => typeof id === 'string' && targetAccountIds.has(id))) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function auditEventsReferenceAnyAccount(
-  auditEvents: readonly SyncAuditEventPayload[],
-  targetAccountIds: ReadonlySet<string>,
-): boolean {
-  for (const event of auditEvents) {
-    try {
-      const parsed: unknown = JSON.parse(event.changes);
-      if (!isRecord(parsed)) continue;
-      if (recordReferencesAnyAccount(parsed.before, targetAccountIds)) return true;
-      if (!isRecord(parsed.before)) continue;
-      if (
-        Array.isArray(parsed.before.allocations) &&
-        parsed.before.allocations.some(
-          allocation =>
-            isRecord(allocation) &&
-            typeof allocation.accountId === 'string' &&
-            targetAccountIds.has(allocation.accountId),
-        )
-      ) {
-        return true;
-      }
-      if (
-        Array.isArray(parsed.before.uncategorizedAccountIds) &&
-        parsed.before.uncategorizedAccountIds.some(
-          accountId => typeof accountId === 'string' && targetAccountIds.has(accountId),
-        )
-      ) {
-        return true;
-      }
-    } catch {
-      continue;
-    }
-  }
-  return false;
-}
-
-function findAccountReferencePrerequisiteActionIds(
-  existingActions: readonly SyncOutboxActionRecord[],
-  accountId: AccountId,
-): SyncActionId[] {
-  const accountKey = formatSyncAggregateKey('account', accountId);
-  const accountIdSet = new Set<string>([accountId]);
-  return existingActions
-    .filter(
-      action =>
-        action.aggregateKeys.includes(accountKey) ||
-        action.dependencies.includes(accountKey) ||
-        payloadReferencesAnyAccount(action.payload, accountIdSet) ||
-        auditEventsReferenceAnyAccount(action.auditEvents, accountIdSet),
-    )
-    .map(action => action.actionId);
-}
-
-function findMergePrerequisiteActionIds(
-  existingActions: readonly SyncOutboxActionRecord[],
-  aggregateKeys: readonly SyncAggregateKey[],
-  sourceAccountIds: readonly AccountId[],
-): SyncActionId[] {
-  const ownedKeys = new Set<SyncAggregateKey>(aggregateKeys);
-  const sourceIdSet = new Set<string>(sourceAccountIds);
-  return existingActions
-    .filter(
-      action =>
-        action.aggregateKeys.some(key => ownedKeys.has(key)) ||
-        action.dependencies.some(key => ownedKeys.has(key)) ||
-        payloadReferencesAnyAccount(action.payload, sourceIdSet) ||
-        auditEventsReferenceAnyAccount(action.auditEvents, sourceIdSet),
-    )
-    .map(action => action.actionId);
 }
 
 function resolveCurrentMetadataForAccount(
@@ -1023,153 +757,6 @@ function buildActionForIntent(params: {
       };
     }
   }
-}
-
-export async function preloadAccountOutboxData(params: {
-  intents: readonly AccountSyncIntent[];
-  eagerOperations?: readonly Model[];
-}): Promise<Map<WorkplaceId, AccountOutboxPreloadWorkplace>> {
-  const { intents, eagerOperations = [] } = params;
-  const accountIdsByWorkplace = new Map<WorkplaceId, Set<AccountId>>();
-  const metadataAccountIdsByWorkplace = new Map<WorkplaceId, Set<AccountId>>();
-  const journalIdsByWorkplace = new Map<WorkplaceId, Set<JournalId>>();
-  const mergeWorkplaces = new Set<WorkplaceId>();
-
-  const addId = <K, V>(map: Map<K, Set<V>>, key: K, value: V) => {
-    let set = map.get(key);
-    if (!set) {
-      set = new Set();
-      map.set(key, set);
-    }
-    set.add(value);
-  };
-
-  for (const intent of intents) {
-    switch (intent.kind) {
-      case 'account.upsert':
-        addId(accountIdsByWorkplace, intent.workplaceId, intent.accountId);
-        addId(metadataAccountIdsByWorkplace, intent.workplaceId, intent.accountId);
-        if (intent.openingBalancesAccountId) {
-          addId(accountIdsByWorkplace, intent.workplaceId, intent.openingBalancesAccountId);
-        }
-        if (intent.openingJournalId) {
-          addId(journalIdsByWorkplace, intent.workplaceId, intent.openingJournalId);
-        }
-        break;
-      case 'account.tree_update':
-        for (const id of intent.accountIds) addId(accountIdsByWorkplace, intent.workplaceId, id);
-        break;
-      case 'account.delete':
-        addId(accountIdsByWorkplace, intent.workplaceId, intent.accountId);
-        break;
-      case 'account.recover':
-        addId(accountIdsByWorkplace, intent.workplaceId, intent.accountId);
-        addId(metadataAccountIdsByWorkplace, intent.workplaceId, intent.accountId);
-        break;
-      case 'account.merge':
-        mergeWorkplaces.add(intent.workplaceId);
-        addId(accountIdsByWorkplace, intent.workplaceId, intent.targetAccountId);
-        addId(metadataAccountIdsByWorkplace, intent.workplaceId, intent.targetAccountId);
-        for (const id of intent.sourceAccountIds) {
-          addId(accountIdsByWorkplace, intent.workplaceId, id);
-        }
-        break;
-    }
-  }
-
-  for (const model of eagerOperations) {
-    if (model instanceof Account) {
-      addId(accountIdsByWorkplace, model.workplaceId, model.id);
-    } else if (model instanceof AccountMetadata) {
-      addId(accountIdsByWorkplace, model.workplaceId, model.accountId);
-      addId(metadataAccountIdsByWorkplace, model.workplaceId, model.accountId);
-    }
-  }
-
-  const allWorkplaces = new Set<WorkplaceId>([
-    ...accountIdsByWorkplace.keys(),
-    ...metadataAccountIdsByWorkplace.keys(),
-    ...journalIdsByWorkplace.keys(),
-    ...mergeWorkplaces,
-  ]);
-  const result = new Map<WorkplaceId, AccountOutboxPreloadWorkplace>();
-
-  await Promise.all(
-    [...allWorkplaces].map(async workplaceId => {
-      if (mergeWorkplaces.has(workplaceId)) {
-        const [accounts, metadata, journals, budgets, scopes] = await Promise.all([
-          database.collections
-            .get<Account>('accounts')
-            .query(Q.where('workplace_id', workplaceId))
-            .fetch(),
-          database.collections
-            .get<AccountMetadata>('account_metadata')
-            .query(Q.where('workplace_id', workplaceId))
-            .fetch(),
-          database.collections
-            .get<Journal>('journals')
-            .query(Q.where('workplace_id', workplaceId))
-            .fetch(),
-          database.collections
-            .get<Budget>('budgets')
-            .query(Q.where('workplace_id', workplaceId))
-            .fetch(),
-          database.collections
-            .get<BudgetScope>('budget_scopes')
-            .query(Q.where('workplace_id', workplaceId))
-            .fetch(),
-        ]);
-        const budgetScopesByBudgetId = new Map<BudgetId, BudgetScope[]>();
-        for (const scope of scopes) {
-          appendToMapArray(budgetScopesByBudgetId, scope.budgetId, scope);
-        }
-        result.set(workplaceId, {
-          accountsById: new Map(accounts.map(account => [account.id, account])),
-          metadataByAccountId: new Map(metadata.map(row => [row.accountId, row])),
-          journalsById: new Map(journals.map(journal => [journal.id, journal])),
-          budgetsById: new Map(budgets.map(budget => [budget.id, budget])),
-          budgetScopesByBudgetId,
-        });
-        return;
-      }
-
-      const accountIds = [...(accountIdsByWorkplace.get(workplaceId) ?? [])];
-      const metadataAccountIds = [...(metadataAccountIdsByWorkplace.get(workplaceId) ?? [])];
-      const journalIds = [...(journalIdsByWorkplace.get(workplaceId) ?? [])];
-      const [accounts, metadata, journals] = await Promise.all([
-        accountIds.length > 0
-          ? database.collections
-              .get<Account>('accounts')
-              .query(Q.where('workplace_id', workplaceId), Q.where('id', Q.oneOf(accountIds)))
-              .fetch()
-          : Promise.resolve([] as Account[]),
-        metadataAccountIds.length > 0
-          ? database.collections
-              .get<AccountMetadata>('account_metadata')
-              .query(
-                Q.where('workplace_id', workplaceId),
-                Q.where('account_id', Q.oneOf(metadataAccountIds)),
-              )
-              .fetch()
-          : Promise.resolve([] as AccountMetadata[]),
-        journalIds.length > 0
-          ? database.collections
-              .get<Journal>('journals')
-              .query(Q.where('workplace_id', workplaceId), Q.where('id', Q.oneOf(journalIds)))
-              .fetch()
-          : Promise.resolve([] as Journal[]),
-      ]);
-      result.set(workplaceId, {
-        accountsById: new Map(accounts.map(account => [account.id, account])),
-        metadataByAccountId: new Map(metadata.map(row => [row.accountId, row])),
-        journalsById: new Map(journals.map(journal => [journal.id, journal])),
-        budgetsById: new Map(),
-        budgetScopesByBudgetId: new Map(),
-      });
-    }),
-  );
-
-  return result;
 }
 
 export function buildAccountOutboxInputsByWorkplaceSync(params: {

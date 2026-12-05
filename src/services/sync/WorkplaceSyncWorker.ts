@@ -146,6 +146,47 @@ export class WorkplaceSyncWorker {
     }
   }
 
+  private canSubscribeRealtime(
+    state: {
+      cloudWorkplaceId?: string | null;
+      syncMode: SyncMode;
+      syncPausedReason: string | null;
+    } | null,
+  ): boolean {
+    return Boolean(
+      state?.cloudWorkplaceId &&
+      state.syncMode === 'automatic' &&
+      state.syncPausedReason !== 'update_required' &&
+      state.syncPausedReason !== 'deletion_pending' &&
+      state.syncPausedReason !== 'cloud_expired',
+    );
+  }
+
+  private reconcileRealtimeAfterRun(
+    workplaceId: WorkplaceId,
+    state: {
+      cloudWorkplaceId?: string | null;
+      syncMode: SyncMode;
+      syncPausedReason: string | null;
+    } | null,
+    runRes: IncrementalSyncRunResult,
+  ): void {
+    if (
+      runRes.pausedForUnsupportedContract ||
+      runRes.skippedReason === 'deletion_pending' ||
+      runRes.skippedReason === 'cloud_expired' ||
+      runRes.skippedReason === 'update_required'
+    ) {
+      this.pauseWorkplace(workplaceId);
+    } else if (
+      state?.cloudWorkplaceId &&
+      state.syncMode === 'automatic' &&
+      runRes.skippedReason === null
+    ) {
+      this.ensureRealtimeSubscription(workplaceId);
+    }
+  }
+
   /**
    * Switches a synced Workplace between per-Device 'automatic' and 'off' modes.
    * - 'off' pauses uploads and downloads while preserving offline edits, checkpoint, and outbox.
@@ -196,11 +237,7 @@ export class WorkplaceSyncWorker {
       };
     }
 
-    if (
-      updated.syncPausedReason !== 'update_required' &&
-      updated.syncPausedReason !== 'deletion_pending' &&
-      updated.syncPausedReason !== 'cloud_expired'
-    ) {
+    if (this.canSubscribeRealtime(updated)) {
       this.ensureRealtimeSubscription(workplaceId);
     } else {
       this.pauseWorkplace(workplaceId);
@@ -209,9 +246,7 @@ export class WorkplaceSyncWorker {
       ...options,
       forceRetry: true,
     });
-    if (runRes.skippedReason === 'deletion_pending' || runRes.skippedReason === 'cloud_expired') {
-      this.pauseWorkplace(workplaceId);
-    }
+    this.reconcileRealtimeAfterRun(workplaceId, updated, runRes);
     return runRes;
   }
 
@@ -221,29 +256,14 @@ export class WorkplaceSyncWorker {
     options: IncrementalSyncOptions = {},
   ): Promise<IncrementalSyncRunResult> {
     const state = await workplaceSyncStateRepository.findState(workplaceId);
-    if (
-      state?.cloudWorkplaceId &&
-      state.syncMode === 'automatic' &&
-      state.syncPausedReason !== 'update_required' &&
-      state.syncPausedReason !== 'deletion_pending' &&
-      state.syncPausedReason !== 'cloud_expired'
-    ) {
+    if (this.canSubscribeRealtime(state)) {
       this.ensureRealtimeSubscription(workplaceId);
     }
     const runRes = await this.syncService.syncWorkplace(workplaceId, {
       ...options,
       forceRetry: true,
     });
-    if (runRes.skippedReason === 'deletion_pending' || runRes.skippedReason === 'cloud_expired') {
-      this.pauseWorkplace(workplaceId);
-    } else if (
-      state?.cloudWorkplaceId &&
-      state.syncMode === 'automatic' &&
-      !runRes.pausedForUnsupportedContract &&
-      runRes.skippedReason === null
-    ) {
-      this.ensureRealtimeSubscription(workplaceId);
-    }
+    this.reconcileRealtimeAfterRun(workplaceId, state, runRes);
     return runRes;
   }
 
@@ -264,18 +284,14 @@ export class WorkplaceSyncWorker {
         this.pauseWorkplace(state.workplaceId);
         continue;
       }
-      if (state.syncPausedReason === 'deletion_pending') {
-        this.pauseWorkplace(state.workplaceId);
-      } else {
+      if (this.canSubscribeRealtime(state)) {
         this.ensureRealtimeSubscription(state.workplaceId);
+      } else {
+        this.pauseWorkplace(state.workplaceId);
       }
       try {
         const res = await this.syncService.syncWorkplace(state.workplaceId, options);
-        if (res.skippedReason === 'deletion_pending' || res.skippedReason === 'cloud_expired') {
-          this.pauseWorkplace(state.workplaceId);
-        } else if (res.skippedReason === null && !res.pausedForUnsupportedContract) {
-          this.ensureRealtimeSubscription(state.workplaceId);
-        }
+        this.reconcileRealtimeAfterRun(state.workplaceId, state, res);
         results.push(res);
       } catch (error) {
         logger.warn('[WorkplaceSyncWorker] Catch-up failed', {

@@ -1,7 +1,14 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { snapshotService } from '@/src/data/cache/SnapshotService';
 import { syncConflictRepository } from '@/src/data/repositories/SyncConflictRepository';
-import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
+import {
+  findReleasableHeldActionIds,
+  selectEligibleOutboxBatch,
+} from '@/src/data/repositories/syncOutboxDependencyGraph';
+import {
+  syncOutboxRepository,
+  type SyncOutboxBatchTransition,
+} from '@/src/data/repositories/SyncOutboxRepository';
 import { syncPullApplyRepository } from '@/src/data/repositories/SyncPullApplyRepository';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
 import { logger } from '@/src/services/observability/logger';
@@ -81,66 +88,6 @@ const classifyRpcError = classifySyncRpcError;
 function computeRetryBackoffMs(attemptCount: number): number {
   const exponent = Math.max(0, Math.min(attemptCount, 6));
   return Math.min(MAX_RETRY_BACKOFF_MS, BASE_RETRY_BACKOFF_MS * Math.pow(2, exponent));
-}
-
-/**
- * Selects eligible pending actions in sequence order while ensuring conflicted,
- * failed_validation, or held actions only block their own dependents and never
- * block unrelated independent actions.
- */
-function selectEligibleBatch(
-  allActions: readonly SyncOutboxActionRecord[],
-  nowMs: number,
-  forceRetry: boolean,
-  maxBatchSize: number,
-): SyncOutboxActionRecord[] {
-  const blockedActionIds = new Set<string>();
-  const blockedAggregateKeys = new Set<string>();
-  const pendingPrerequisiteIds = new Set<string>();
-  const eligible: SyncOutboxActionRecord[] = [];
-
-  for (const action of allActions) {
-    if (
-      action.status === 'conflicted' ||
-      action.status === 'failed_validation' ||
-      action.status === 'held'
-    ) {
-      blockedActionIds.add(action.actionId);
-      for (const key of action.aggregateKeys) blockedAggregateKeys.add(key);
-      continue;
-    }
-    if (action.status !== 'pending') continue;
-
-    const dependsOnBlocked =
-      action.prerequisiteActionIds.some(id => blockedActionIds.has(id)) ||
-      action.dependencies.some(key => blockedAggregateKeys.has(key)) ||
-      action.aggregateKeys.some(key => blockedAggregateKeys.has(key));
-
-    if (dependsOnBlocked) {
-      blockedActionIds.add(action.actionId);
-      for (const key of action.aggregateKeys) blockedAggregateKeys.add(key);
-      continue;
-    }
-
-    if (action.prerequisiteActionIds.some(id => pendingPrerequisiteIds.has(id))) {
-      // Wait for the prerequisite action in this batch to finish before sending its dependent.
-      pendingPrerequisiteIds.add(action.actionId);
-      continue;
-    }
-
-    if (!forceRetry && action.nextRetryAt !== null && action.nextRetryAt > nowMs) {
-      // Backed-off action blocks later actions on the same aggregate, not unrelated ones.
-      blockedActionIds.add(action.actionId);
-      for (const key of action.aggregateKeys) blockedAggregateKeys.add(key);
-      continue;
-    }
-
-    eligible.push(action);
-    pendingPrerequisiteIds.add(action.actionId);
-    if (eligible.length >= maxBatchSize) break;
-  }
-
-  return eligible;
 }
 
 export class WorkplaceIncrementalSyncService {
@@ -504,44 +451,44 @@ export class WorkplaceIncrementalSyncService {
 
     while (true) {
       const allActions = await syncOutboxRepository.listActions(workplaceId);
-      const batch = selectEligibleBatch(allActions, nowMs, forceRetry, batchSize);
+      const batch = selectEligibleOutboxBatch(allActions, nowMs, forceRetry, batchSize);
       if (batch.length === 0) break;
 
-      // Validate envelopes locally first so one malformed action is quarantined without
-      // blocking valid independent actions in the same batch.
       const validActions: SyncOutboxActionRecord[] = [];
-      const envelopes = [];
+      const invalidTransitions: SyncOutboxBatchTransition[] = [];
       for (const action of batch) {
-        const envelope = {
-          actionId: action.actionId,
-          kind: action.kind,
-          clientEditedAt: action.clientEditedAt,
-          baseRevisions: action.baseRevisions,
-          dependencies: action.dependencies,
-          payload: action.payload,
-          auditEvents: action.auditEvents,
-        };
         try {
-          envelopes.push(validateSyncActionEnvelope(envelope));
+          validateSyncActionEnvelope({
+            actionId: action.actionId,
+            kind: action.kind,
+            clientEditedAt: action.clientEditedAt,
+            baseRevisions: action.baseRevisions,
+            dependencies: action.dependencies,
+            payload: action.payload,
+            auditEvents: action.auditEvents,
+          });
           validActions.push(action);
         } catch (error) {
-          await syncOutboxRepository.acknowledgeValidationFailure(workplaceId, action.actionId, {
+          invalidTransitions.push({
+            kind: 'validation_failure',
+            actionId: action.actionId,
             code: 'INVALID_ACTION_PAYLOAD',
             message: error instanceof Error ? error.message : 'Invalid sync action payload',
           });
           result.pushedValidationFailureCount++;
         }
       }
+      if (invalidTransitions.length > 0) {
+        await syncOutboxRepository.applyBatchTransitions(workplaceId, invalidTransitions);
+      }
 
       if (validActions.length === 0) continue;
 
-      const claimed: SyncOutboxActionRecord[] = [];
-      for (const action of validActions) {
-        const claim = await syncOutboxRepository.markInFlight(workplaceId, action.actionId, nowMs);
-        if (claim.claimed && claim.action) {
-          claimed.push(claim.action);
-        }
-      }
+      const claimed = await syncOutboxRepository.markBatchInFlight(
+        workplaceId,
+        validActions.map(action => action.actionId),
+        nowMs,
+      );
       if (claimed.length === 0) break;
 
       const pushPayload = validateSyncPushRequest({
@@ -585,15 +532,16 @@ export class WorkplaceIncrementalSyncService {
         if (await this.handleDeletionOrAccessError(workplaceId, enrollment, err, result)) {
           return { paused: true, errorMessage: null };
         }
-        // Retryable network/server error: requeue claimed actions with exponential backoff.
-        for (const action of claimed) {
-          const nextRetryAt = nowMs + computeRetryBackoffMs(action.attemptCount);
-          await syncOutboxRepository.markRetryableFailure(workplaceId, action.actionId, {
+        await syncOutboxRepository.applyBatchTransitions(
+          workplaceId,
+          claimed.map(action => ({
+            kind: 'retryable_failure' as const,
+            actionId: action.actionId,
             code: 'PUSH_FAILED',
             message: err.message,
-            nextRetryAt,
-          });
-        }
+            nextRetryAt: nowMs + computeRetryBackoffMs(action.attemptCount),
+          })),
+        );
         await workplaceSyncStateRepository.upsertState(workplaceId, {
           lastSyncError: err.message,
         });
@@ -617,10 +565,16 @@ export class WorkplaceIncrementalSyncService {
       );
 
       let madeProgress = false;
+      const batchTransitions: SyncOutboxBatchTransition[] = [];
+      const complexOutcomes: { action: SyncOutboxActionRecord; outcome: SyncPushActionResult }[] =
+        [];
+
       for (const action of claimed) {
         const outcome = resultById.get(action.actionId);
         if (!outcome) {
-          await syncOutboxRepository.markRetryableFailure(workplaceId, action.actionId, {
+          batchTransitions.push({
+            kind: 'retryable_failure',
+            actionId: action.actionId,
             code: 'MISSING_PUSH_RESULT',
             message: 'Server response omitted action result',
             nextRetryAt: nowMs + computeRetryBackoffMs(action.attemptCount),
@@ -630,14 +584,17 @@ export class WorkplaceIncrementalSyncService {
 
         if (outcome.status === 'applied' || outcome.status === 'duplicate_idempotent') {
           if (outcome.serverSeq === undefined) {
-            await syncOutboxRepository.markRetryableFailure(workplaceId, action.actionId, {
+            batchTransitions.push({
+              kind: 'retryable_failure',
+              actionId: action.actionId,
               code: 'MISSING_SERVER_SEQ',
               message: 'Successful push result omitted serverSeq',
               nextRetryAt: nowMs + computeRetryBackoffMs(action.attemptCount),
             });
             continue;
           }
-          await syncOutboxRepository.acknowledgeApplied(workplaceId, {
+          batchTransitions.push({
+            kind: 'applied',
             actionId: action.actionId,
             serverSeq: outcome.serverSeq,
             serverAcceptedAt: outcome.serverAcceptedAt,
@@ -646,7 +603,40 @@ export class WorkplaceIncrementalSyncService {
           if (outcome.status === 'applied') result.pushedAppliedCount++;
           else result.pushedDuplicateCount++;
           madeProgress = true;
-        } else if (outcome.status === 'planned_occurrence_converged') {
+        } else if (
+          outcome.status === 'planned_occurrence_converged' ||
+          (outcome.status === 'conflict' && outcome.conflict)
+        ) {
+          complexOutcomes.push({ action, outcome });
+          madeProgress = true;
+        } else if (outcome.status === 'rejected_dependency') {
+          batchTransitions.push({
+            kind: 'held',
+            actionId: action.actionId,
+            code: outcome.errorCode ?? 'MISSING_DEPENDENCY',
+            message:
+              outcome.errorMessage ?? `Missing dependency ${outcome.missingDependency ?? ''}`,
+          });
+          result.pushedHeldCount++;
+          madeProgress = true;
+        } else if (outcome.status === 'rejected_validation') {
+          batchTransitions.push({
+            kind: 'validation_failure',
+            actionId: action.actionId,
+            code: outcome.errorCode ?? 'INVALID_ACTION_PAYLOAD',
+            message: outcome.errorMessage ?? 'Action rejected by server validation',
+          });
+          result.pushedValidationFailureCount++;
+          madeProgress = true;
+        }
+      }
+
+      if (batchTransitions.length > 0) {
+        await syncOutboxRepository.applyBatchTransitions(workplaceId, batchTransitions);
+      }
+
+      for (const { action, outcome } of complexOutcomes) {
+        if (outcome.status === 'planned_occurrence_converged') {
           const payloadObj =
             action.payload && typeof action.payload === 'object'
               ? (action.payload as Record<string, unknown>)
@@ -690,27 +680,10 @@ export class WorkplaceIncrementalSyncService {
             });
           }
           result.pushedConvergedCount++;
-          madeProgress = true;
         } else if (outcome.status === 'conflict' && outcome.conflict) {
           const proposed = claimedById.get(action.actionId) ?? action;
           await syncConflictRepository.recordPushConflict(workplaceId, outcome.conflict, proposed);
           result.pushedConflictCount++;
-          madeProgress = true;
-        } else if (outcome.status === 'rejected_dependency') {
-          await syncOutboxRepository.markHeld(workplaceId, action.actionId, {
-            code: outcome.errorCode ?? 'MISSING_DEPENDENCY',
-            message:
-              outcome.errorMessage ?? `Missing dependency ${outcome.missingDependency ?? ''}`,
-          });
-          result.pushedHeldCount++;
-          madeProgress = true;
-        } else if (outcome.status === 'rejected_validation') {
-          await syncOutboxRepository.acknowledgeValidationFailure(workplaceId, action.actionId, {
-            code: outcome.errorCode ?? 'INVALID_ACTION_PAYLOAD',
-            message: outcome.errorMessage ?? 'Action rejected by server validation',
-          });
-          result.pushedValidationFailureCount++;
-          madeProgress = true;
         }
       }
 
@@ -833,27 +806,9 @@ export class WorkplaceIncrementalSyncService {
 
   private async releaseUnblockedHeldActions(workplaceId: WorkplaceId): Promise<number> {
     const allActions = await syncOutboxRepository.listActions(workplaceId);
-    const blockedActionIds = new Set<string>();
-    const blockedKeys = new Set<string>();
-    for (const action of allActions) {
-      if (action.status === 'conflicted' || action.status === 'failed_validation') {
-        blockedActionIds.add(action.actionId);
-        for (const k of action.aggregateKeys) blockedKeys.add(k);
-      }
-    }
-    const releasable = allActions.filter(action => {
-      if (action.status !== 'held') return false;
-      const blocked =
-        action.prerequisiteActionIds.some(id => blockedActionIds.has(id)) ||
-        action.dependencies.some(k => blockedKeys.has(k)) ||
-        action.aggregateKeys.some(k => blockedKeys.has(k));
-      return !blocked;
-    });
-    if (releasable.length === 0) return 0;
-    const released = await syncOutboxRepository.releaseHeld(
-      workplaceId,
-      releasable.map(a => a.actionId),
-    );
+    const releasableIds = findReleasableHeldActionIds(allActions);
+    if (releasableIds.length === 0) return 0;
+    const released = await syncOutboxRepository.releaseHeld(workplaceId, releasableIds);
     return released.length;
   }
 }

@@ -7,19 +7,23 @@ import PlannedPayment from '@/src/data/models/PlannedPayment';
 import SettlementAllocation from '@/src/data/models/SettlementAllocation';
 import Transaction from '@/src/data/models/Transaction';
 import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
+import { type EnqueueSyncOutboxActionInput } from '@/src/data/repositories/SyncOutboxRepository';
 import {
-  type EnqueueSyncOutboxActionInput,
-  type SyncOutboxWorkplaceContext,
-} from '@/src/data/repositories/SyncOutboxRepository';
+  collectMetadataAccountDependencies,
+  prepareHistoricalMetadataOutboxOperations,
+  prepareHistoricalMetadataOutboxOperationsSync,
+} from '@/src/data/repositories/journal/journalHistoricalOutbox';
+import {
+  collectJournalIdsFromIntents,
+  normalizeJournalSyncIntents,
+} from '@/src/data/repositories/journal/journalOutboxNormalization';
 import {
   appendToMapArray,
   dedupeById,
   excludeSelfKeys,
   prepareOutboxBatchesByWorkplace,
-  prepareWorkplaceOutboxBatch,
-  prepareWorkplaceOutboxBatchSync,
 } from '@/src/data/repositories/syncOutboxBatch';
-import { readCaptureMetadata } from '@/src/domain/transaction-intelligence/captureMetadata';
+
 import {
   isEmailAuditChanges,
   serializeSyncAuditEvent,
@@ -48,6 +52,8 @@ import {
 } from '@/src/services/sync/outboxContracts';
 import type { JournalId, PlannedPaymentId, WorkplaceId } from '@/src/types/ids';
 import { Model, Q } from '@nozbe/watermelondb';
+
+export { prepareHistoricalMetadataOutboxOperations, prepareHistoricalMetadataOutboxOperationsSync };
 
 export type JournalSyncIntent =
   | {
@@ -112,7 +118,7 @@ export type JournalSyncIntent =
       correlationId?: string;
     };
 
-interface WorkplaceStagedModels {
+export interface WorkplaceStagedJournalModels {
   journalsById: Map<JournalId, Journal>;
   plannedPaymentsById: Map<PlannedPaymentId, PlannedPayment>;
   transactionsByJournal: Map<JournalId, Transaction[]>;
@@ -143,8 +149,6 @@ function emptyWorkplaceModels(): WorkplaceStagedModels {
     auditLogsByPlannedPaymentId: new Map(),
   };
 }
-
-
 
 function collectModelsByWorkplace(
   operations: readonly Model[],
@@ -228,210 +232,11 @@ function hasJournalRelevantModels(
   return false;
 }
 
-function collectClaimedJournalIds(intents: readonly JournalSyncIntent[]): Set<JournalId> {
-  const claimed = new Set<JournalId>();
-  for (const intent of intents) {
-    switch (intent.kind) {
-      case 'journal.upsert':
-        claimed.add(intent.journalId);
-        break;
-      case 'journal.reverse':
-        claimed.add(intent.originalJournalId);
-        claimed.add(intent.reversingJournalId);
-        break;
-      case 'journal.merge':
-        claimed.add(intent.mergedJournalId);
-        for (const id of intent.sourceJournalIds) claimed.add(id);
-        break;
-      case 'journal.plan_attach':
-        claimed.add(intent.captureJournalId);
-        claimed.add(intent.retiredPlannedJournalId);
-        break;
-      case 'journal.undo_plan_attach':
-        claimed.add(intent.captureJournalId);
-        claimed.add(intent.restoredPlannedJournalId);
-        break;
-      case 'journal.delete':
-      case 'journal.recover':
-      case 'journal.status_update':
-        for (const id of intent.journalIds) claimed.add(id);
-        break;
-      case 'planned_payment.occurrence_settle':
-        if (intent.journalId) claimed.add(intent.journalId);
-        if (intent.retiredPlannedJournalId) claimed.add(intent.retiredPlannedJournalId);
-        for (const id of intent.skippedJournalIds ?? []) claimed.add(id);
-        break;
-    }
-  }
-  return claimed;
-}
-
-function normalizeIntents(
-  intents: readonly JournalSyncIntent[],
-  bucket: WorkplaceStagedModels,
-  emailOnlyCaptureJournalIds: ReadonlySet<JournalId>,
-  claimedJournalIds: ReadonlySet<JournalId> = new Set(),
-): JournalSyncIntent[] {
-  const absorbedTwinIds = new Set<JournalId>(claimedJournalIds);
-  const occurrenceSettleByJournal = new Map<
-    JournalId,
-    Extract<JournalSyncIntent, { kind: 'planned_payment.occurrence_settle' }>
-  >();
-  const settledPlanAttaches = new Set<string>();
-  const settledSkippedIds = new Set<JournalId>();
-
-  for (const intent of intents) {
-    if (intent.kind === 'journal.plan_attach' && intent.mintedPlannedTwinInSession) {
-      absorbedTwinIds.add(intent.retiredPlannedJournalId);
-    } else if (intent.kind === 'planned_payment.occurrence_settle') {
-      const cloned: Extract<JournalSyncIntent, { kind: 'planned_payment.occurrence_settle' }> = {
-        ...intent,
-        ...(intent.inboxRecordIds ? { inboxRecordIds: [...intent.inboxRecordIds] } : {}),
-      };
-      if (cloned.retiredPlannedJournalId) {
-        absorbedTwinIds.add(cloned.retiredPlannedJournalId);
-      }
-      if (cloned.journalId) {
-        occurrenceSettleByJournal.set(cloned.journalId, cloned);
-        if (cloned.retiredPlannedJournalId) {
-          settledPlanAttaches.add(`${cloned.journalId}:${cloned.retiredPlannedJournalId}`);
-        }
-      }
-      for (const skippedId of cloned.skippedJournalIds ?? []) {
-        settledSkippedIds.add(skippedId);
-      }
-    }
-  }
-
-  const normalized: JournalSyncIntent[] = [];
-  const upsertsByJournal = new Map<
-    JournalId,
-    Extract<JournalSyncIntent, { kind: 'journal.upsert' }>
-  >();
-
-  for (const intent of intents) {
-    if (intent.kind === 'journal.upsert') {
-      if (absorbedTwinIds.has(intent.journalId)) continue;
-      const settled = occurrenceSettleByJournal.get(intent.journalId);
-      if (settled) {
-        const mergedInboxIds = [
-          ...new Set([...(settled.inboxRecordIds ?? []), ...(intent.inboxRecordIds ?? [])]),
-        ];
-        if (mergedInboxIds.length) settled.inboxRecordIds = mergedInboxIds;
-        continue;
-      }
-      const existing = upsertsByJournal.get(intent.journalId);
-      if (existing) {
-        const mergedInboxIds = [
-          ...new Set([...(existing.inboxRecordIds ?? []), ...(intent.inboxRecordIds ?? [])]),
-        ];
-        upsertsByJournal.set(intent.journalId, {
-          ...existing,
-          ...(mergedInboxIds.length ? { inboxRecordIds: mergedInboxIds } : {}),
-        });
-      } else {
-        upsertsByJournal.set(intent.journalId, intent);
-      }
-      continue;
-    }
-    if (
-      intent.kind === 'journal.plan_attach' &&
-      settledPlanAttaches.has(`${intent.captureJournalId}:${intent.retiredPlannedJournalId}`)
-    ) {
-      continue;
-    }
-    if (intent.kind === 'journal.delete' && claimedJournalIds.size > 0) {
-      const remainingIds = intent.journalIds.filter(id => !claimedJournalIds.has(id));
-      if (remainingIds.length === 0) continue;
-      normalized.push({ ...intent, journalIds: remainingIds });
-      continue;
-    }
-    if (intent.kind === 'journal.status_update' && settledSkippedIds.size > 0) {
-      const remainingIds = intent.journalIds.filter(id => !settledSkippedIds.has(id));
-      if (remainingIds.length === 0) continue;
-      normalized.push({ ...intent, journalIds: remainingIds });
-      continue;
-    }
-    if (intent.kind === 'planned_payment.occurrence_settle') {
-      normalized.push(
-        (intent.journalId ? occurrenceSettleByJournal.get(intent.journalId) : undefined) ?? intent,
-      );
-      continue;
-    }
-    normalized.push(intent);
-  }
-
-  const ordered: JournalSyncIntent[] = [...upsertsByJournal.values(), ...normalized];
-  const claimed = collectClaimedJournalIds(ordered);
-  for (const id of claimedJournalIds) claimed.add(id);
-
-  const implicitJournalIds = new Set<JournalId>([
-    ...bucket.journalsById.keys(),
-    ...bucket.transactionsByJournal.keys(),
-    ...bucket.openItemsByOriginJournal.keys(),
-    ...bucket.allocationsBySettlementJournal.keys(),
-    ...bucket.eligibleInboxByLinkedJournal.keys(),
-  ]);
-  for (const journalId of bucket.metadataByJournal.keys()) {
-    if (!emailOnlyCaptureJournalIds.has(journalId)) {
-      implicitJournalIds.add(journalId);
-    }
-  }
-
-  for (const journalId of implicitJournalIds) {
-    if (claimed.has(journalId)) continue;
-    const workplaceId =
-      bucket.journalsById.get(journalId)?.workplaceId ??
-      bucket.transactionsByJournal.get(journalId)?.[0]?.workplaceId ??
-      bucket.metadataByJournal.get(journalId)?.[0]?.workplaceId ??
-      bucket.openItemsByOriginJournal.get(journalId)?.[0]?.workplaceId ??
-      bucket.allocationsBySettlementJournal.get(journalId)?.[0]?.workplaceId ??
-      bucket.eligibleInboxByLinkedJournal.get(journalId)?.[0]?.workplaceId;
-    if (!workplaceId) continue;
-    ordered.push({ kind: 'journal.upsert', workplaceId, journalId });
-    claimed.add(journalId);
-  }
-
-  return ordered;
-}
-
-function collectReferencedJournalIds(intents: readonly JournalSyncIntent[]): JournalId[] {
-  const ids = new Set<JournalId>();
-  for (const intent of intents) {
-    switch (intent.kind) {
-      case 'journal.upsert':
-        ids.add(intent.journalId);
-        break;
-      case 'journal.reverse':
-        ids.add(intent.originalJournalId);
-        ids.add(intent.reversingJournalId);
-        break;
-      case 'journal.merge':
-        ids.add(intent.mergedJournalId);
-        for (const id of intent.sourceJournalIds) ids.add(id);
-        break;
-      case 'journal.plan_attach':
-        ids.add(intent.captureJournalId);
-        ids.add(intent.retiredPlannedJournalId);
-        break;
-      case 'journal.undo_plan_attach':
-        ids.add(intent.captureJournalId);
-        ids.add(intent.restoredPlannedJournalId);
-        break;
-      case 'journal.delete':
-      case 'journal.recover':
-      case 'journal.status_update':
-        for (const id of intent.journalIds) ids.add(id);
-        break;
-      case 'planned_payment.occurrence_settle':
-        if (intent.journalId) ids.add(intent.journalId);
-        if (intent.retiredPlannedJournalId) ids.add(intent.retiredPlannedJournalId);
-        for (const id of intent.skippedJournalIds ?? []) ids.add(id);
-        break;
-    }
-  }
-  return [...ids];
-}
+type WorkplaceStagedModels = WorkplaceStagedJournalModels;
+const normalizeIntents = normalizeJournalSyncIntents;
+const collectReferencedJournalIds = (intents: readonly JournalSyncIntent[]): JournalId[] => [
+  ...collectJournalIdsFromIntents(intents),
+];
 
 function requireJournal(journals: ReadonlyMap<JournalId, Journal>, journalId: JournalId): Journal {
   const journal = journals.get(journalId);
@@ -494,23 +299,6 @@ function collectInboxRecords(
   return { models, payloads };
 }
 
-function collectMetadataAccountDependencies(
-  metadataRows: readonly JournalMetadata[],
-): SyncAggregateKey[] {
-  const deps: SyncAggregateKey[] = [];
-  for (const row of metadataRows) {
-    const capture = readCaptureMetadata(row.metadataJson);
-    if (!capture) continue;
-    for (const allocation of capture.allocations) {
-      deps.push(formatSyncAggregateKey('account', allocation.accountId));
-    }
-    for (const accountId of capture.uncategorizedAccountIds ?? []) {
-      deps.push(formatSyncAggregateKey('account', accountId));
-    }
-  }
-  return deps;
-}
-
 function collectPeopleDependencies(
   openItems: readonly OpenItem[],
   allocations: readonly SettlementAllocation[],
@@ -531,7 +319,41 @@ function collectPeopleDependencies(
   return deps;
 }
 
-
+function collectJournalChildren(
+  bucket: WorkplaceStagedModels,
+  journalIds: readonly JournalId[],
+  now: number,
+  metadataJournalIds?: readonly JournalId[],
+) {
+  const txs = dedupeById(journalIds.flatMap(id => bucket.transactionsByJournal.get(id) ?? []));
+  const metadataRows = metadataJournalIds
+    ? dedupeById(metadataJournalIds.flatMap(id => bucket.metadataByJournal.get(id) ?? []))
+    : [];
+  const openItems = dedupeById(
+    journalIds.flatMap(id => bucket.openItemsByOriginJournal.get(id) ?? []),
+  );
+  const allocations = dedupeById(
+    journalIds.flatMap(id => bucket.allocationsBySettlementJournal.get(id) ?? []),
+  );
+  return {
+    txs,
+    metadataRows,
+    openItems,
+    allocations,
+    serializedTxs: txs.map(tx => serializeSyncTransaction(tx, now)),
+    serializedMetadata: metadataRows.length
+      ? serializeSyncJournalMetadata(metadataRows[metadataRows.length - 1], now)
+      : null,
+    serializedOpenItems: openItems.map(item => serializeSyncOpenItem(item, now)),
+    serializedAllocations: allocations.map(alloc => serializeSyncSettlementAllocation(alloc, now)),
+    openItemAggregateKeys: openItems.map(item => formatSyncAggregateKey('open_item', item.id)),
+    childAccountAndPeopleDeps: [
+      ...txs.map(tx => formatSyncAggregateKey('account', tx.accountId)),
+      ...collectMetadataAccountDependencies(metadataRows),
+      ...collectPeopleDependencies(openItems, allocations),
+    ],
+  };
+}
 
 function buildActionForIntent(params: {
   intent: JournalSyncIntent;
@@ -544,12 +366,7 @@ function buildActionForIntent(params: {
   switch (intent.kind) {
     case 'journal.upsert': {
       const journal = requireJournal(journals, intent.journalId);
-      const txs = dedupeById(bucket.transactionsByJournal.get(intent.journalId) ?? []);
-      const metadataRows = dedupeById(bucket.metadataByJournal.get(intent.journalId) ?? []);
-      const openItems = dedupeById(bucket.openItemsByOriginJournal.get(intent.journalId) ?? []);
-      const allocations = dedupeById(
-        bucket.allocationsBySettlementJournal.get(intent.journalId) ?? [],
-      );
+      const bundle = collectJournalChildren(bucket, [intent.journalId], now, [intent.journalId]);
       const inbox = collectInboxRecords(
         bucket,
         [intent.journalId],
@@ -558,39 +375,32 @@ function buildActionForIntent(params: {
       );
       const payload: SyncJournalUpsertPayload = {
         journal: serializeSyncJournal(journal, now),
-        transactions: txs.map(tx => serializeSyncTransaction(tx, now)),
-        journalMetadata: metadataRows.length
-          ? serializeSyncJournalMetadata(metadataRows[metadataRows.length - 1], now)
-          : null,
-        openItems: openItems.map(item => serializeSyncOpenItem(item, now)),
-        settlementAllocations: allocations.map(alloc =>
-          serializeSyncSettlementAllocation(alloc, now),
-        ),
+        transactions: bundle.serializedTxs,
+        journalMetadata: bundle.serializedMetadata,
+        openItems: bundle.serializedOpenItems,
+        settlementAllocations: bundle.serializedAllocations,
         inboxRecords: inbox.payloads,
       };
       const primaryKey = formatSyncAggregateKey('journal', intent.journalId);
       const aggregateKeys: SyncAggregateKey[] = [
         primaryKey,
-        ...openItems.map(item => formatSyncAggregateKey('open_item', item.id)),
+        ...bundle.openItemAggregateKeys,
         ...inbox.payloads.map(record => formatSyncAggregateKey('inbox_record', record.id)),
       ];
-      const dependencies = excludeSelfKeys(
-        [
-          ...txs.map(tx => formatSyncAggregateKey('account', tx.accountId)),
-          ...collectMetadataAccountDependencies(metadataRows),
-          ...(journal.plannedPaymentId
-            ? [formatSyncAggregateKey('planned_payment', journal.plannedPaymentId)]
-            : []),
-          ...collectPeopleDependencies(openItems, allocations),
-        ],
-        aggregateKeys,
-      );
       return {
         workplaceId: intent.workplaceId,
         kind: 'journal.upsert',
         primaryAggregateKey: primaryKey,
         aggregateKeys,
-        dependencies,
+        dependencies: excludeSelfKeys(
+          [
+            ...bundle.childAccountAndPeopleDeps,
+            ...(journal.plannedPaymentId
+              ? [formatSyncAggregateKey('planned_payment', journal.plannedPaymentId)]
+              : []),
+          ],
+          aggregateKeys,
+        ),
         payload,
         auditEvents: collectAuditEvents(
           bucket,
@@ -605,66 +415,43 @@ function buildActionForIntent(params: {
     case 'journal.reverse': {
       const originalJournal = requireJournal(journals, intent.originalJournalId);
       const reversingJournal = requireJournal(journals, intent.reversingJournalId);
-      const txs = dedupeById([
-        ...(bucket.transactionsByJournal.get(intent.originalJournalId) ?? []),
-        ...(bucket.transactionsByJournal.get(intent.reversingJournalId) ?? []),
-      ]);
-      const metadataRows = dedupeById(
-        bucket.metadataByJournal.get(intent.reversingJournalId) ?? [],
-      );
-      const openItems = dedupeById([
-        ...(bucket.openItemsByOriginJournal.get(intent.originalJournalId) ?? []),
-        ...(bucket.openItemsByOriginJournal.get(intent.reversingJournalId) ?? []),
-      ]);
-      const allocations = dedupeById([
-        ...(bucket.allocationsBySettlementJournal.get(intent.originalJournalId) ?? []),
-        ...(bucket.allocationsBySettlementJournal.get(intent.reversingJournalId) ?? []),
+      const allJournalIds = [intent.originalJournalId, intent.reversingJournalId];
+      const bundle = collectJournalChildren(bucket, allJournalIds, now, [
+        intent.reversingJournalId,
       ]);
       const payload: SyncJournalReversePayload = {
         originalJournal: serializeSyncJournal(originalJournal, now),
         reversingJournal: serializeSyncJournal(reversingJournal, now),
-        transactions: txs.map(tx => serializeSyncTransaction(tx, now)),
-        journalMetadata: metadataRows.length
-          ? serializeSyncJournalMetadata(metadataRows[metadataRows.length - 1], now)
-          : null,
-        openItems: openItems.map(item => serializeSyncOpenItem(item, now)),
-        settlementAllocations: allocations.map(alloc =>
-          serializeSyncSettlementAllocation(alloc, now),
-        ),
+        transactions: bundle.serializedTxs,
+        journalMetadata: bundle.serializedMetadata,
+        openItems: bundle.serializedOpenItems,
+        settlementAllocations: bundle.serializedAllocations,
       };
       const primaryKey = formatSyncAggregateKey('journal', intent.originalJournalId);
       const aggregateKeys: SyncAggregateKey[] = [
         primaryKey,
         formatSyncAggregateKey('journal', intent.reversingJournalId),
-        ...openItems.map(item => formatSyncAggregateKey('open_item', item.id)),
+        ...bundle.openItemAggregateKeys,
       ];
-      const dependencies = excludeSelfKeys(
-        [
-          ...txs.map(tx => formatSyncAggregateKey('account', tx.accountId)),
-          ...collectMetadataAccountDependencies(metadataRows),
-          ...(originalJournal.plannedPaymentId
-            ? [formatSyncAggregateKey('planned_payment', originalJournal.plannedPaymentId)]
-            : []),
-          ...(reversingJournal.plannedPaymentId
-            ? [formatSyncAggregateKey('planned_payment', reversingJournal.plannedPaymentId)]
-            : []),
-          ...collectPeopleDependencies(openItems, allocations),
-        ],
-        aggregateKeys,
-      );
       return {
         workplaceId: intent.workplaceId,
         kind: 'journal.reverse',
         primaryAggregateKey: primaryKey,
         aggregateKeys,
-        dependencies,
-        payload,
-        auditEvents: collectAuditEvents(
-          bucket,
-          [intent.originalJournalId, intent.reversingJournalId],
-          [],
-          now,
+        dependencies: excludeSelfKeys(
+          [
+            ...bundle.childAccountAndPeopleDeps,
+            ...(originalJournal.plannedPaymentId
+              ? [formatSyncAggregateKey('planned_payment', originalJournal.plannedPaymentId)]
+              : []),
+            ...(reversingJournal.plannedPaymentId
+              ? [formatSyncAggregateKey('planned_payment', reversingJournal.plannedPaymentId)]
+              : []),
+          ],
+          aggregateKeys,
         ),
+        payload,
+        auditEvents: collectAuditEvents(bucket, allJournalIds, [], now),
         clientEditedAt: now,
       };
     }
@@ -673,62 +460,46 @@ function buildActionForIntent(params: {
       const mergedJournal = requireJournal(journals, intent.mergedJournalId);
       const sourceJournals = intent.sourceJournalIds.map(id => requireJournal(journals, id));
       const allJournalIds = [intent.mergedJournalId, ...intent.sourceJournalIds];
-      const txs = dedupeById(
-        allJournalIds.flatMap(id => bucket.transactionsByJournal.get(id) ?? []),
-      );
+      const bundle = collectJournalChildren(bucket, allJournalIds, now, allJournalIds);
       const retargetedIdSet = new Set(intent.retargetedMetadataIds ?? []);
-      const allMetadata = dedupeById(
-        allJournalIds.flatMap(id => bucket.metadataByJournal.get(id) ?? []),
-      );
-      const retargetedMetadata = allMetadata.filter(row => retargetedIdSet.has(row.id));
-      const newMergedMetadata = allMetadata.filter(
+      const retargetedMetadata = bundle.metadataRows.filter(row => retargetedIdSet.has(row.id));
+      const newMergedMetadata = bundle.metadataRows.filter(
         row => row.journalId === intent.mergedJournalId && !retargetedIdSet.has(row.id),
       );
       const inbox = collectInboxRecords(bucket, allJournalIds, intent.inboxRecordIds ?? [], now);
-      const openItems = dedupeById(
-        allJournalIds.flatMap(id => bucket.openItemsByOriginJournal.get(id) ?? []),
-      );
-      const allocations = dedupeById(
-        allJournalIds.flatMap(id => bucket.allocationsBySettlementJournal.get(id) ?? []),
-      );
       const payload: SyncJournalMergePayload = {
         journal: serializeSyncJournal(mergedJournal, now),
-        transactions: txs.map(tx => serializeSyncTransaction(tx, now)),
+        transactions: bundle.serializedTxs,
         journalMetadata: newMergedMetadata.length
           ? serializeSyncJournalMetadata(newMergedMetadata[newMergedMetadata.length - 1], now)
           : null,
         sourceJournals: sourceJournals.map(journal => serializeSyncJournal(journal, now)),
         retargetedMetadata: retargetedMetadata.map(row => serializeSyncJournalMetadata(row, now)),
         inboxRecords: inbox.payloads,
-        openItems: openItems.map(item => serializeSyncOpenItem(item, now)),
-        settlementAllocations: allocations.map(alloc =>
-          serializeSyncSettlementAllocation(alloc, now),
-        ),
+        openItems: bundle.serializedOpenItems,
+        settlementAllocations: bundle.serializedAllocations,
       };
       const primaryKey = formatSyncAggregateKey('journal', intent.mergedJournalId);
       const aggregateKeys: SyncAggregateKey[] = [
         primaryKey,
         ...intent.sourceJournalIds.map(id => formatSyncAggregateKey('journal', id)),
-        ...openItems.map(item => formatSyncAggregateKey('open_item', item.id)),
+        ...bundle.openItemAggregateKeys,
         ...inbox.payloads.map(record => formatSyncAggregateKey('inbox_record', record.id)),
       ];
-      const dependencies = excludeSelfKeys(
-        [
-          ...txs.map(tx => formatSyncAggregateKey('account', tx.accountId)),
-          ...collectMetadataAccountDependencies([...retargetedMetadata, ...newMergedMetadata]),
-          ...(mergedJournal.plannedPaymentId
-            ? [formatSyncAggregateKey('planned_payment', mergedJournal.plannedPaymentId)]
-            : []),
-          ...collectPeopleDependencies(openItems, allocations),
-        ],
-        aggregateKeys,
-      );
       return {
         workplaceId: intent.workplaceId,
         kind: 'journal.merge',
         primaryAggregateKey: primaryKey,
         aggregateKeys,
-        dependencies,
+        dependencies: excludeSelfKeys(
+          [
+            ...bundle.childAccountAndPeopleDeps,
+            ...(mergedJournal.plannedPaymentId
+              ? [formatSyncAggregateKey('planned_payment', mergedJournal.plannedPaymentId)]
+              : []),
+          ],
+          aggregateKeys,
+        ),
         payload,
         auditEvents: collectAuditEvents(
           bucket,
@@ -744,49 +515,33 @@ function buildActionForIntent(params: {
       const captureJournal = requireJournal(journals, intent.captureJournalId);
       const retiredPlannedJournal = requireJournal(journals, intent.retiredPlannedJournalId);
       const allJournalIds = [intent.captureJournalId, intent.retiredPlannedJournalId];
-      const txs = dedupeById(
-        allJournalIds.flatMap(id => bucket.transactionsByJournal.get(id) ?? []),
-      );
-      const metadataRows = dedupeById(bucket.metadataByJournal.get(intent.captureJournalId) ?? []);
-      const openItems = dedupeById(
-        allJournalIds.flatMap(id => bucket.openItemsByOriginJournal.get(id) ?? []),
-      );
-      const allocations = dedupeById(
-        allJournalIds.flatMap(id => bucket.allocationsBySettlementJournal.get(id) ?? []),
-      );
+      const bundle = collectJournalChildren(bucket, allJournalIds, now, [intent.captureJournalId]);
       const payload: SyncJournalPlanAttachPayload = {
         captureJournal: serializeSyncJournal(captureJournal, now),
-        transactions: txs.map(tx => serializeSyncTransaction(tx, now)),
-        journalMetadata: metadataRows.length
-          ? serializeSyncJournalMetadata(metadataRows[metadataRows.length - 1], now)
-          : null,
+        transactions: bundle.serializedTxs,
+        journalMetadata: bundle.serializedMetadata,
         retiredPlannedJournal: serializeSyncJournal(retiredPlannedJournal, now),
-        openItems: openItems.map(item => serializeSyncOpenItem(item, now)),
-        settlementAllocations: allocations.map(alloc =>
-          serializeSyncSettlementAllocation(alloc, now),
-        ),
+        openItems: bundle.serializedOpenItems,
+        settlementAllocations: bundle.serializedAllocations,
       };
       const primaryKey = formatSyncAggregateKey('journal', intent.captureJournalId);
       const aggregateKeys: SyncAggregateKey[] = [
         primaryKey,
         formatSyncAggregateKey('journal', intent.retiredPlannedJournalId),
-        ...openItems.map(item => formatSyncAggregateKey('open_item', item.id)),
+        ...bundle.openItemAggregateKeys,
       ];
-      const dependencies = excludeSelfKeys(
-        [
-          formatSyncAggregateKey('planned_payment', intent.plannedPaymentId),
-          ...txs.map(tx => formatSyncAggregateKey('account', tx.accountId)),
-          ...collectMetadataAccountDependencies(metadataRows),
-          ...collectPeopleDependencies(openItems, allocations),
-        ],
-        aggregateKeys,
-      );
       return {
         workplaceId: intent.workplaceId,
         kind: 'journal.plan_attach',
         primaryAggregateKey: primaryKey,
         aggregateKeys,
-        dependencies,
+        dependencies: excludeSelfKeys(
+          [
+            formatSyncAggregateKey('planned_payment', intent.plannedPaymentId),
+            ...bundle.childAccountAndPeopleDeps,
+          ],
+          aggregateKeys,
+        ),
         payload,
         auditEvents: collectAuditEvents(bucket, allJournalIds, [], now),
         clientEditedAt: now,
@@ -797,52 +552,36 @@ function buildActionForIntent(params: {
       const captureJournal = requireJournal(journals, intent.captureJournalId);
       const restoredPlannedJournal = requireJournal(journals, intent.restoredPlannedJournalId);
       const allJournalIds = [intent.captureJournalId, intent.restoredPlannedJournalId];
-      const txs = dedupeById(
-        allJournalIds.flatMap(id => bucket.transactionsByJournal.get(id) ?? []),
-      );
-      const metadataRows = dedupeById(bucket.metadataByJournal.get(intent.captureJournalId) ?? []);
-      const openItems = dedupeById(
-        allJournalIds.flatMap(id => bucket.openItemsByOriginJournal.get(id) ?? []),
-      );
-      const allocations = dedupeById(
-        allJournalIds.flatMap(id => bucket.allocationsBySettlementJournal.get(id) ?? []),
-      );
+      const bundle = collectJournalChildren(bucket, allJournalIds, now, [intent.captureJournalId]);
       const payload: SyncJournalUndoPlanAttachPayload = {
         captureJournal: serializeSyncJournal(captureJournal, now),
-        transactions: txs.map(tx => serializeSyncTransaction(tx, now)),
-        journalMetadata: metadataRows.length
-          ? serializeSyncJournalMetadata(metadataRows[metadataRows.length - 1], now)
-          : null,
+        transactions: bundle.serializedTxs,
+        journalMetadata: bundle.serializedMetadata,
         restoredPlannedJournal: serializeSyncJournal(restoredPlannedJournal, now),
-        openItems: openItems.map(item => serializeSyncOpenItem(item, now)),
-        settlementAllocations: allocations.map(alloc =>
-          serializeSyncSettlementAllocation(alloc, now),
-        ),
+        openItems: bundle.serializedOpenItems,
+        settlementAllocations: bundle.serializedAllocations,
       };
       const primaryKey = formatSyncAggregateKey('journal', intent.captureJournalId);
       const aggregateKeys: SyncAggregateKey[] = [
         primaryKey,
         formatSyncAggregateKey('journal', intent.restoredPlannedJournalId),
-        ...openItems.map(item => formatSyncAggregateKey('open_item', item.id)),
+        ...bundle.openItemAggregateKeys,
       ];
       const plannedPaymentId = intent.plannedPaymentId ?? restoredPlannedJournal.plannedPaymentId;
-      const dependencies = excludeSelfKeys(
-        [
-          ...(plannedPaymentId
-            ? [formatSyncAggregateKey('planned_payment', plannedPaymentId)]
-            : []),
-          ...txs.map(tx => formatSyncAggregateKey('account', tx.accountId)),
-          ...collectMetadataAccountDependencies(metadataRows),
-          ...collectPeopleDependencies(openItems, allocations),
-        ],
-        aggregateKeys,
-      );
       return {
         workplaceId: intent.workplaceId,
         kind: 'journal.undo_plan_attach',
         primaryAggregateKey: primaryKey,
         aggregateKeys,
-        dependencies,
+        dependencies: excludeSelfKeys(
+          [
+            ...(plannedPaymentId
+              ? [formatSyncAggregateKey('planned_payment', plannedPaymentId)]
+              : []),
+            ...bundle.childAccountAndPeopleDeps,
+          ],
+          aggregateKeys,
+        ),
         payload,
         auditEvents: collectAuditEvents(bucket, allJournalIds, [], now),
         clientEditedAt: now,
@@ -853,24 +592,16 @@ function buildActionForIntent(params: {
       const targetIds = [...new Set(intent.journalIds)];
       if (targetIds.length === 0) return null;
       const targetJournals = targetIds.map(id => requireJournal(journals, id));
-      const txs = dedupeById(targetIds.flatMap(id => bucket.transactionsByJournal.get(id) ?? []));
-      const openItems = dedupeById(
-        targetIds.flatMap(id => bucket.openItemsByOriginJournal.get(id) ?? []),
-      );
-      const allocations = dedupeById(
-        targetIds.flatMap(id => bucket.allocationsBySettlementJournal.get(id) ?? []),
-      );
+      const bundle = collectJournalChildren(bucket, targetIds, now);
       const payload: SyncJournalDeletePayload = {
         journals: targetJournals.map(journal => serializeSyncJournal(journal, now)),
-        transactions: txs.map(tx => serializeSyncTransaction(tx, now)),
-        openItems: openItems.map(item => serializeSyncOpenItem(item, now)),
-        settlementAllocations: allocations.map(alloc =>
-          serializeSyncSettlementAllocation(alloc, now),
-        ),
+        transactions: bundle.serializedTxs,
+        openItems: bundle.serializedOpenItems,
+        settlementAllocations: bundle.serializedAllocations,
       };
       const aggregateKeys = [
         ...targetIds.map(id => formatSyncAggregateKey('journal', id)),
-        ...openItems.map(item => formatSyncAggregateKey('open_item', item.id)),
+        ...bundle.openItemAggregateKeys,
       ];
       return {
         workplaceId: intent.workplaceId,
@@ -888,43 +619,33 @@ function buildActionForIntent(params: {
       const targetIds = [...new Set(intent.journalIds)];
       if (targetIds.length === 0) return null;
       const targetJournals = targetIds.map(id => requireJournal(journals, id));
-      const txs = dedupeById(targetIds.flatMap(id => bucket.transactionsByJournal.get(id) ?? []));
-      const openItems = dedupeById(
-        targetIds.flatMap(id => bucket.openItemsByOriginJournal.get(id) ?? []),
-      );
-      const allocations = dedupeById(
-        targetIds.flatMap(id => bucket.allocationsBySettlementJournal.get(id) ?? []),
-      );
+      const bundle = collectJournalChildren(bucket, targetIds, now);
       const payload: SyncJournalRecoverPayload = {
         journals: targetJournals.map(journal => serializeSyncJournal(journal, now)),
-        transactions: txs.map(tx => serializeSyncTransaction(tx, now)),
-        openItems: openItems.map(item => serializeSyncOpenItem(item, now)),
-        settlementAllocations: allocations.map(alloc =>
-          serializeSyncSettlementAllocation(alloc, now),
-        ),
+        transactions: bundle.serializedTxs,
+        openItems: bundle.serializedOpenItems,
+        settlementAllocations: bundle.serializedAllocations,
       };
       const aggregateKeys = [
         ...targetIds.map(id => formatSyncAggregateKey('journal', id)),
-        ...openItems.map(item => formatSyncAggregateKey('open_item', item.id)),
+        ...bundle.openItemAggregateKeys,
       ];
-      const dependencies = excludeSelfKeys(
-        [
-          ...txs.map(tx => formatSyncAggregateKey('account', tx.accountId)),
-          ...targetJournals.flatMap(journal =>
-            journal.plannedPaymentId
-              ? [formatSyncAggregateKey('planned_payment', journal.plannedPaymentId)]
-              : [],
-          ),
-          ...collectPeopleDependencies(openItems, allocations),
-        ],
-        aggregateKeys,
-      );
       return {
         workplaceId: intent.workplaceId,
         kind: 'journal.recover',
         primaryAggregateKey: aggregateKeys[0],
         aggregateKeys,
-        dependencies,
+        dependencies: excludeSelfKeys(
+          [
+            ...bundle.childAccountAndPeopleDeps,
+            ...targetJournals.flatMap(journal =>
+              journal.plannedPaymentId
+                ? [formatSyncAggregateKey('planned_payment', journal.plannedPaymentId)]
+                : [],
+            ),
+          ],
+          aggregateKeys,
+        ),
         payload,
         auditEvents: collectAuditEvents(bucket, targetIds, [], now),
         clientEditedAt: now,
@@ -1231,106 +952,4 @@ export async function prepareJournalOutboxOperations(params: {
 }): Promise<() => Model[]> {
   const inputsByWorkplace = await buildJournalOutboxInputsByWorkplace(params);
   return prepareOutboxBatchesByWorkplace(inputsByWorkplace);
-}
-
-function buildHistoricalMetadataInputs(
-  workplaceId: WorkplaceId,
-  metadataModels: readonly JournalMetadata[],
-  journalById: ReadonlyMap<JournalId, Journal>,
-  now: number,
-): EnqueueSyncOutboxActionInput[] {
-  const metadataByJournal = new Map<JournalId, JournalMetadata>();
-  for (const model of metadataModels) {
-    if (model.workplaceId !== workplaceId) continue;
-    const previous = metadataByJournal.get(model.journalId);
-    if (!previous || model.hasHistoricalSmsEvidence) {
-      metadataByJournal.set(model.journalId, model);
-    }
-  }
-  const inputs: EnqueueSyncOutboxActionInput[] = [];
-  for (const [journalId, metadata] of metadataByJournal) {
-    const journal = journalById.get(journalId);
-    if (!journal) continue;
-    const payload: SyncJournalUpsertPayload = {
-      journal: serializeSyncJournal(journal, now),
-      transactions: [],
-      journalMetadata: serializeSyncJournalMetadata(metadata, now),
-      openItems: [],
-      settlementAllocations: [],
-      inboxRecords: [],
-    };
-    inputs.push({
-      workplaceId,
-      kind: 'journal.upsert',
-      primaryAggregateKey: formatSyncAggregateKey('journal', journalId),
-      aggregateKeys: [formatSyncAggregateKey('journal', journalId)],
-      dependencies: excludeSelfKeys(
-        [
-          ...collectMetadataAccountDependencies([metadata]),
-          ...(journal.plannedPaymentId
-            ? [formatSyncAggregateKey('planned_payment', journal.plannedPaymentId)]
-            : []),
-        ],
-        [formatSyncAggregateKey('journal', journalId)],
-      ),
-      payload,
-      auditEvents: [],
-      clientEditedAt: now,
-    });
-  }
-  return inputs;
-}
-
-/**
- * Synchronously prepares `journal.upsert` outbox operations for chunked `JournalMetadata`
- * historical updates using preloaded journals and outbox context.
- */
-export function prepareHistoricalMetadataOutboxOperationsSync(
-  workplaceId: WorkplaceId,
-  metadataModels: readonly JournalMetadata[],
-  journalById: ReadonlyMap<JournalId, Journal>,
-  outboxContext: ReadonlyMap<WorkplaceId, SyncOutboxWorkplaceContext>,
-  clientEditedAt?: number,
-): Model[] {
-  if (metadataModels.length === 0) return [];
-  const inputs = buildHistoricalMetadataInputs(
-    workplaceId,
-    metadataModels,
-    journalById,
-    clientEditedAt ?? Date.now(),
-  );
-  if (inputs.length === 0) return [];
-  return prepareWorkplaceOutboxBatchSync(workplaceId, inputs, outboxContext)();
-}
-
-/**
- * Enqueues `journal.upsert` outbox actions for chunked `JournalMetadata` historical updates
- * inside the caller's active `database.write`.
- */
-export async function prepareHistoricalMetadataOutboxOperations(
-  workplaceId: WorkplaceId,
-  metadataModels: readonly JournalMetadata[],
-  clientEditedAt?: number,
-): Promise<() => Model[]> {
-  if (metadataModels.length === 0) return () => [];
-
-  const now = clientEditedAt ?? Date.now();
-  const journalIds = [
-    ...new Set(
-      metadataModels
-        .filter(model => model.workplaceId === workplaceId)
-        .map(model => model.journalId),
-    ),
-  ];
-  if (journalIds.length === 0) return () => [];
-
-  const journals = await database.collections
-    .get<Journal>('journals')
-    .query(Q.where('workplace_id', workplaceId), Q.where('id', Q.oneOf(journalIds)))
-    .fetch();
-  const journalById = new Map(journals.map(journal => [journal.id, journal]));
-  const inputs = buildHistoricalMetadataInputs(workplaceId, metadataModels, journalById, now);
-
-  if (inputs.length === 0) return () => [];
-  return prepareWorkplaceOutboxBatch(workplaceId, inputs);
 }

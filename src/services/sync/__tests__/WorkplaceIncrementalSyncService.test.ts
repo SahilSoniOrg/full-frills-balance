@@ -12,7 +12,9 @@ import Workplace from '@/src/data/models/Workplace';
 import WorkplaceSyncState from '@/src/data/models/WorkplaceSyncState';
 import { syncConflictRepository } from '@/src/data/repositories/SyncConflictRepository';
 import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
+import { syncPullApplyRepository } from '@/src/data/repositories/SyncPullApplyRepository';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
+import { Q } from '@nozbe/watermelondb';
 import {
   AccountSubtype,
   AccountType,
@@ -963,5 +965,102 @@ describe('WorkplaceIncrementalSyncService (PR 5)', () => {
     expect(openConflicts).toHaveLength(1);
     expect(openConflicts[0].conflictReason).toBe('planned_occurrence_diverged');
     expect(openConflicts[0].entityId).toBe(JRN_B);
+  });
+
+  it('replaces obsolete budget scopes on pull when replaceBudgetScopeBudgetIds is present', async () => {
+    await seedSyncedLocalWorkplace(0);
+    const budgetId = asBudgetId('bgt-pull-replace-1');
+    const oldScopeId = 'bgt-scope-old-1';
+    const newScopeId = 'bgt-scope-new-1';
+
+    await syncPullApplyRepository.applyPulledPage({
+      workplaceId: WP_ID,
+      nextSeq: 1,
+      syncedAt: NOW,
+      entries: [
+        {
+          serverSeq: 1,
+          actionId: parseSyncActionId('018f7c30-0099-7000-8000-000000000001'),
+          actingUserId: USER_A,
+          originDeviceId: DEVICE_B,
+          kind: 'budget.upsert',
+          clientEditedAt: NOW,
+          serverAcceptedAt: NOW,
+          revisions: { [`budget:${budgetId}`]: 1 },
+          entities: {
+            budgets: [
+              {
+                id: budgetId,
+                workplaceId: WP_ID,
+                name: 'Food',
+                amount: 10000,
+                currencyCode: 'INR',
+                startMonth: '2026-12',
+                intervalType: 'MONTH',
+                intervalN: 1,
+                startDate: NOW,
+                recurrenceDay: null,
+                recurrenceMonth: null,
+                active: true,
+                assetAccountIds: [],
+                createdAt: NOW,
+                updatedAt: NOW,
+              },
+            ],
+            budgetScopes: [
+              {
+                id: oldScopeId,
+                workplaceId: WP_ID,
+                budgetId,
+                accountId: ACC_FOOD,
+                createdAt: NOW,
+                updatedAt: NOW,
+              },
+            ],
+          },
+          tombstones: [],
+          auditLogs: [],
+        },
+      ],
+    });
+
+    await syncPullApplyRepository.applyPulledPage({
+      workplaceId: WP_ID,
+      nextSeq: 2,
+      syncedAt: NOW + 1000,
+      entries: [
+        {
+          serverSeq: 2,
+          actionId: parseSyncActionId('018f7c30-0099-7000-8000-000000000002'),
+          actingUserId: USER_A,
+          originDeviceId: DEVICE_B,
+          kind: 'budget.upsert',
+          clientEditedAt: NOW + 1000,
+          serverAcceptedAt: NOW + 1000,
+          revisions: { [`budget:${budgetId}`]: 2 },
+          entities: {
+            replaceBudgetScopeBudgetIds: [budgetId],
+            budgetScopes: [
+              {
+                id: newScopeId,
+                workplaceId: WP_ID,
+                budgetId,
+                accountId: ACC_BANK,
+                createdAt: NOW + 1000,
+                updatedAt: NOW + 1000,
+              },
+            ],
+          },
+          tombstones: [],
+          auditLogs: [],
+        },
+      ],
+    });
+
+    const scopes = await database
+      .get<BudgetScope>('budget_scopes')
+      .query(Q.where('workplace_id', WP_ID), Q.where('budget_id', budgetId))
+      .fetch();
+    expect(scopes.map(s => s.id)).toEqual([newScopeId]);
   });
 });

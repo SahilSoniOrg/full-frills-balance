@@ -94,6 +94,34 @@ function normalized(input: EnqueueSyncOutboxActionInput) {
   return { input, actionId, kind, primary, keys, dependencies, prerequisites, base, payload };
 }
 type Prepared = ReturnType<typeof normalized>;
+export type SyncOutboxBatchTransition =
+  | {
+      kind: 'applied';
+      actionId: SyncActionId;
+      serverSeq: number;
+      serverAcceptedAt?: number;
+      newRevisions?: Readonly<Record<string, number>>;
+    }
+  | {
+      kind: 'retryable_failure';
+      actionId: SyncActionId;
+      code?: string;
+      message?: string;
+      nextRetryAt?: number | null;
+    }
+  | {
+      kind: 'held';
+      actionId: SyncActionId;
+      code?: string;
+      message?: string;
+    }
+  | {
+      kind: 'validation_failure';
+      actionId: SyncActionId;
+      code?: string;
+      message?: string;
+    };
+
 export interface SyncOutboxWorkplaceContext {
   existingActions: readonly SyncOutboxActionRecord[];
   knownRevisions: Readonly<Record<SyncAggregateKey, number>>;
@@ -283,6 +311,38 @@ export class SyncOutboxRepository {
       return { claimed: true, action: record(row) };
     });
   }
+  async markBatchInFlight(
+    id: WorkplaceId,
+    actionIds: readonly SyncActionId[],
+    nowMs = Date.now(),
+  ): Promise<SyncOutboxActionRecord[]> {
+    validateWorkplaceId(id);
+    if (actionIds.length === 0) return [];
+    actionIds.forEach(parseSyncActionId);
+    const idSet = new Set<string>(actionIds);
+    return database.write(async () => {
+      const rows = await actions()
+        .query(
+          Q.where('workplace_id', id),
+          Q.where('status', 'pending'),
+          Q.where('action_id', Q.oneOf([...idSet])),
+          Q.sortBy('sequence_num', Q.asc),
+        )
+        .fetch();
+      if (rows.length === 0) return [];
+      await database.batch(
+        rows.map(row =>
+          row.prepareUpdate(item => {
+            item.status = 'in_flight';
+            item.attemptCount++;
+            item.lastAttemptAt = nowMs;
+            item.nextRetryAt = undefined;
+          }),
+        ),
+      );
+      return rows.map(record);
+    });
+  }
   private async moveMany(
     id: WorkplaceId,
     from: string,
@@ -438,6 +498,126 @@ export class SyncOutboxRepository {
         .fetch();
       await database.batch(rows.map(row => row.prepareDestroyPermanently()));
       return rows.length;
+    });
+  }
+  async applyBatchTransitions(
+    id: WorkplaceId,
+    transitions: readonly (
+      | {
+          kind: 'applied';
+          actionId: SyncActionId;
+          serverSeq: number;
+          serverAcceptedAt?: number;
+          newRevisions?: Readonly<Record<string, number>>;
+        }
+      | {
+          kind: 'retryable_failure';
+          actionId: SyncActionId;
+          code?: string;
+          message?: string;
+          nextRetryAt?: number | null;
+        }
+      | {
+          kind: 'held';
+          actionId: SyncActionId;
+          code?: string;
+          message?: string;
+        }
+      | {
+          kind: 'validation_failure';
+          actionId: SyncActionId;
+          code?: string;
+          message?: string;
+        }
+    )[],
+  ): Promise<void> {
+    validateWorkplaceId(id);
+    if (transitions.length === 0) return;
+    const actionIds = transitions.map(t => parseSyncActionId(t.actionId));
+    await database.write(async () => {
+      const rows = await actions()
+        .query(Q.where('workplace_id', id), Q.where('action_id', Q.oneOf(actionIds)))
+        .fetch();
+      const rowByActionId = new Map(rows.map(row => [row.actionId, row]));
+      const ops: Model[] = [];
+      const mergedRevisions: Record<string, number> = {};
+      let maxServerSeq = 0;
+
+      for (const t of transitions) {
+        const row = rowByActionId.get(t.actionId);
+        if (!row) continue;
+        const currentStatus = parseSyncOutboxActionStatus(row.status);
+        if (t.kind === 'applied') {
+          if (!Number.isSafeInteger(t.serverSeq) || t.serverSeq < 1) {
+            throw new Error('Invalid server sequence');
+          }
+          if (!['pending', 'in_flight', 'held', 'applied'].includes(currentStatus)) {
+            throw new Error('Sync outbox terminal status regression');
+          }
+          maxServerSeq = Math.max(maxServerSeq, t.serverSeq);
+          for (const [k, rev] of Object.entries(t.newRevisions ?? {})) {
+            mergedRevisions[k] = Math.max(mergedRevisions[k] ?? 0, rev);
+          }
+          ops.push(
+            row.prepareUpdate(item => {
+              item.status = 'applied';
+              item.serverSeq = Math.max(item.serverSeq ?? 0, t.serverSeq);
+              item.serverAcceptedAt = t.serverAcceptedAt ?? item.serverAcceptedAt;
+              item.nextRetryAt = undefined;
+              item.lastErrorCode = undefined;
+              item.lastErrorMessage = undefined;
+            }),
+          );
+        } else if (t.kind === 'retryable_failure') {
+          if (!['pending', 'in_flight'].includes(currentStatus)) {
+            throw new Error('Sync outbox terminal status regression');
+          }
+          ops.push(
+            row.prepareUpdate(item => {
+              item.status = 'pending';
+              item.nextRetryAt = t.nextRetryAt ?? undefined;
+              item.lastErrorCode = t.code;
+              item.lastErrorMessage = t.message;
+            }),
+          );
+        } else if (t.kind === 'held') {
+          if (!['pending', 'in_flight', 'held'].includes(currentStatus)) {
+            throw new Error('Sync outbox terminal status regression');
+          }
+          ops.push(
+            row.prepareUpdate(item => {
+              item.status = 'held';
+              item.lastErrorCode = t.code;
+              item.lastErrorMessage = t.message;
+            }),
+          );
+        } else if (t.kind === 'validation_failure') {
+          if (!['pending', 'in_flight', 'held', 'failed_validation'].includes(currentStatus)) {
+            throw new Error('Sync outbox terminal status regression');
+          }
+          ops.push(
+            row.prepareUpdate(item => {
+              item.status = 'failed_validation';
+              item.lastErrorCode = t.code;
+              item.lastErrorMessage = t.message;
+              item.nextRetryAt = undefined;
+            }),
+          );
+        }
+      }
+
+      if (Object.keys(mergedRevisions).length > 0 && maxServerSeq > 0) {
+        const prepareRevs = await workplaceSyncStateRepository.prepareEntityRevisionUpserts(
+          id,
+          mergedRevisions,
+          maxServerSeq,
+        );
+        ops.push(...prepareRevs());
+      }
+
+      if (ops.length > 0) {
+        await database.batch(ops);
+      }
     });
   }
 }

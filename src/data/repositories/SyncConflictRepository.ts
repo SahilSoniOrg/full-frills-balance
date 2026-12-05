@@ -7,16 +7,21 @@ import {
   balanceRebuildIntentRepository,
   type BalanceRebuildRequest,
 } from '@/src/data/repositories/BalanceRebuildIntentRepository';
-import { validateWorkplaceId } from '@/src/data/repositories/WorkplaceSyncStateRepository';
+import { stageIdempotentAuditLogs } from '@/src/data/repositories/syncEntityStore';
 import {
-  addAggregateKeyToIdCollection,
-  checkAggregateExistsActive,
-  createEmptyIdCollection,
-  getConflictEntityOperation,
-  loadTargetedConflictEntities,
-  type ConflictResolutionContextSnapshot,
-  type StoredProposedActionEnvelope,
-} from './syncConflictEntityOperations';
+  dedupeRebuildRequests,
+  retireDivergedOccurrence,
+  revalidateHeldOutboxActions,
+  type InvalidatedDependentAction,
+} from '@/src/data/repositories/syncConflictHeldOutbox';
+import {
+  addBlockedAction,
+  collectBlockedScopeFromRows,
+  createBlockedScope,
+  isActionBlockedByScope,
+  parseJsonStringArray,
+} from '@/src/data/repositories/syncOutboxDependencyGraph';
+import { validateWorkplaceId } from '@/src/data/repositories/WorkplaceSyncStateRepository';
 import {
   assertConflictEligible,
   SyncConflictAlreadyResolvedError,
@@ -40,58 +45,20 @@ import {
   type SyncOutboxActionRecord,
 } from '@/src/services/sync/outboxContracts';
 import type { SyncWorkplaceSettingsPayload } from '@/src/services/sync/workplaceSettingsSyncPayload';
-import type { AuditAction, AuditEntityType } from '@/src/types/enums';
 import type { AccountId, WorkplaceId } from '@/src/types/ids';
 import { generator } from '@/src/utils/idGenerator';
 import { Model, Q } from '@nozbe/watermelondb';
 import { type Observable } from 'rxjs';
+import {
+  addAggregateKeyToIdCollection,
+  createEmptyIdCollection,
+  getConflictEntityOperation,
+  loadTargetedConflictEntities,
+  type ConflictResolutionContextSnapshot,
+  type StoredProposedActionEnvelope,
+} from './syncConflictEntityOperations';
 
-function retireDuplicateOccurrence(
-  workplaceId: WorkplaceId,
-  snapshot: ConflictResolutionContextSnapshot,
-  loaded: Awaited<ReturnType<typeof loadTargetedConflictEntities>>,
-  ops: Model[],
-  rebuildRequests: BalanceRebuildRequest[],
-  nowMs: number,
-): void {
-  if (snapshot.conflictReason === 'planned_occurrence_diverged') {
-    const proposedJrn = snapshot.proposedAction.payload.journal as { id?: string } | undefined;
-    const dupId = typeof proposedJrn?.id === 'string' ? proposedJrn.id : null;
-    if (dupId && dupId !== snapshot.entityId) {
-      const dupJrn = loaded.journalsById.get(dupId);
-      const dupRaw = dupJrn?._raw as { deleted_at?: number | null } | undefined;
-      if (dupJrn && (dupRaw?.deleted_at === null || dupRaw?.deleted_at === undefined)) {
-        const retiredAt = nowMs;
-        ops.push(
-          dupJrn.prepareUpdate(row => {
-            const raw = row._raw as Record<string, unknown>;
-            raw.deleted_at = retiredAt;
-            raw.updated_at = retiredAt;
-            raw._status = 'synced';
-          }),
-        );
-      }
-      for (const tx of loaded.txByJournalId.get(dupId) ?? []) {
-        const txRaw = tx._raw as { deleted_at?: number | null };
-        if (txRaw.deleted_at === null || txRaw.deleted_at === undefined) {
-          rebuildRequests.push({
-            workplaceId,
-            accountId: tx.accountId,
-            fromDate: tx.transactionDate,
-          });
-          ops.push(
-            tx.prepareUpdate(row => {
-              const raw = row._raw as Record<string, unknown>;
-              raw.deleted_at = nowMs;
-              raw.updated_at = nowMs;
-              raw._status = 'synced';
-            }),
-          );
-        }
-      }
-    }
-  }
-}
+export type { InvalidatedDependentAction };
 
 export type SyncConflictStatus = 'open' | 'resolved_cloud' | 'resolved_mine' | 'discarded';
 
@@ -120,13 +87,6 @@ export interface PersistSyncConflictInput {
   workplaceId: WorkplaceId;
   proposal: SyncConflictProposalPayload;
   proposedAction: unknown;
-}
-
-export interface InvalidatedDependentAction {
-  actionId: SyncActionId;
-  missingDependency: SyncAggregateKey;
-  errorCode: string;
-  errorMessage: string;
 }
 
 export interface KeepCloudPersistenceResult {
@@ -167,6 +127,31 @@ const conflicts = () => database.get<SyncConflict>('sync_conflicts');
 const outbox = () => database.get<SyncOutboxAction>('sync_outbox_actions');
 const revisions = () => database.get<SyncEntityRevision>('sync_entity_revisions');
 const audits = () => database.get<AuditLog>('audit_logs');
+
+function prepareRevisionUpsert(
+  workplaceId: WorkplaceId,
+  existing: SyncEntityRevision | undefined,
+  aggregateKey: SyncAggregateKey,
+  revision: number,
+  serverSeq: number,
+): Model {
+  if (existing) {
+    return existing.prepareUpdate(r => {
+      r.revision = Math.max(r.revision, revision);
+      r.serverSeq = Math.max(r.serverSeq ?? 0, serverSeq);
+    });
+  }
+  const { entityType, entityId } = splitSyncAggregateKey(aggregateKey);
+  return revisions().prepareCreate(r => {
+    r._raw.id = `${workplaceId}:${aggregateKey}`;
+    r.workplaceId = workplaceId;
+    r.aggregateKey = aggregateKey;
+    r.entityType = entityType;
+    r.entityId = entityId;
+    r.revision = revision;
+    r.serverSeq = serverSeq;
+  });
+}
 
 function toRecord(row: SyncConflict): SyncConflictRecord {
   return {
@@ -236,135 +221,6 @@ function toSnapshot(row: SyncConflict): ConflictResolutionContextSnapshot {
   };
 }
 
-function parseJsonStringArray(raw: string): string[] {
-  const parsed: unknown = JSON.parse(raw);
-  return Array.isArray(parsed) ? (parsed as string[]) : [];
-}
-
-function dedupeRebuildRequests(
-  requests: readonly BalanceRebuildRequest[],
-): BalanceRebuildRequest[] {
-  const earliestByAccount = new Map<AccountId, BalanceRebuildRequest>();
-  for (const req of requests) {
-    const prev = earliestByAccount.get(req.accountId);
-    if (!prev || req.fromDate < prev.fromDate) {
-      earliestByAccount.set(req.accountId, req);
-    }
-  }
-  return [...earliestByAccount.values()];
-}
-
-function revalidateHeldOutboxActions(params: {
-  heldRows: readonly SyncOutboxAction[];
-  blockedActionIds: Set<string>;
-  blockedAggregateKeys: Set<string>;
-  loaded: Awaited<ReturnType<typeof loadTargetedConflictEntities>>;
-  stagedActiveOverrides: ReadonlyMap<SyncAggregateKey, boolean>;
-  ops: Model[];
-  missingDepReasonSuffix: string;
-  skipActionIds?: ReadonlySet<string>;
-  rewritePrereqs: (oldPrereqs: string[]) => {
-    nextPrereqs: string[];
-    changed: boolean;
-    dependedOnReplaced?: boolean;
-  };
-  reorderForNewAction?: {
-    newActionKeys: ReadonlySet<string>;
-    allocateSeq: () => number;
-  };
-}): {
-  releasedActionIds: SyncActionId[];
-  invalidatedActions: InvalidatedDependentAction[];
-} {
-  const {
-    heldRows,
-    blockedActionIds,
-    blockedAggregateKeys,
-    loaded,
-    stagedActiveOverrides,
-    ops,
-    missingDepReasonSuffix,
-    skipActionIds,
-    rewritePrereqs,
-    reorderForNewAction,
-  } = params;
-  const releasedActionIds: SyncActionId[] = [];
-  const invalidatedActions: InvalidatedDependentAction[] = [];
-
-  for (const held of heldRows) {
-    if (skipActionIds?.has(held.actionId)) continue;
-    const oldPrereqs = parseJsonStringArray(held.prerequisiteActionIdsJson);
-    const { nextPrereqs, changed, dependedOnReplaced } = rewritePrereqs(oldPrereqs);
-    const deps = parseJsonStringArray(held.dependenciesJson).map(parseSyncAggregateKey);
-    const keys = parseJsonStringArray(held.aggregateKeysJson);
-
-    const stillBlocked =
-      nextPrereqs.some(id => blockedActionIds.has(id)) ||
-      deps.some(k => blockedAggregateKeys.has(k)) ||
-      keys.some(k => blockedAggregateKeys.has(k));
-
-    if (stillBlocked) {
-      blockedActionIds.add(held.actionId);
-      for (const k of keys) blockedAggregateKeys.add(k);
-      if (changed) {
-        ops.push(
-          held.prepareUpdate(item => {
-            item.prerequisiteActionIdsJson = JSON.stringify(nextPrereqs);
-          }),
-        );
-      }
-      continue;
-    }
-
-    const missingDep = deps.find(
-      dep => !checkAggregateExistsActive(dep, loaded, stagedActiveOverrides),
-    );
-    if (missingDep) {
-      const errorCode = 'DEPENDENCY_MISSING_AFTER_RESOLUTION';
-      const errorMessage = `Required record ${missingDep} no longer exists ${missingDepReasonSuffix}`;
-      blockedActionIds.add(held.actionId);
-      for (const k of keys) blockedAggregateKeys.add(k);
-      ops.push(
-        held.prepareUpdate(item => {
-          item.status = 'failed_validation';
-          item.prerequisiteActionIdsJson = JSON.stringify(nextPrereqs);
-          item.lastErrorCode = errorCode;
-          item.lastErrorMessage = errorMessage;
-          item.nextRetryAt = undefined;
-        }),
-      );
-      invalidatedActions.push({
-        actionId: parseSyncActionId(held.actionId),
-        missingDependency: missingDep,
-        errorCode,
-        errorMessage,
-      });
-    } else {
-      const dependsOnNewAction =
-        reorderForNewAction !== undefined &&
-        (Boolean(dependedOnReplaced) ||
-          deps.some(k => reorderForNewAction.newActionKeys.has(k)) ||
-          keys.some(k => reorderForNewAction.newActionKeys.has(k)));
-      const updatedSeq = dependsOnNewAction
-        ? reorderForNewAction.allocateSeq()
-        : held.sequenceNum;
-      ops.push(
-        held.prepareUpdate(item => {
-          item.status = 'pending';
-          if (reorderForNewAction !== undefined) item.sequenceNum = updatedSeq;
-          item.prerequisiteActionIdsJson = JSON.stringify(nextPrereqs);
-          item.lastErrorCode = undefined;
-          item.lastErrorMessage = undefined;
-          item.nextRetryAt = undefined;
-        }),
-      );
-      releasedActionIds.push(parseSyncActionId(held.actionId));
-    }
-  }
-
-  return { releasedActionIds, invalidatedActions };
-}
-
 export class SyncConflictRepository {
   prepareUpsertSync(
     existingByActionId: ReadonlyMap<string, SyncConflict>,
@@ -377,29 +233,8 @@ export class SyncConflictRepository {
     const existing = existingByActionId.get(proposal.actionId);
     const acceptedStateJson = JSON.stringify(proposal.acceptedState ?? {});
     const proposedActionJson = JSON.stringify(input.proposedAction ?? {});
-    if (existing) {
-      return existing.prepareUpdate(row => {
-        row.conflictId = proposal.conflictId;
-        row.aggregateKey = proposal.aggregateKey;
-        row.entityType = proposal.entityType;
-        row.entityId = proposal.entityId;
-        row.status = 'open';
-        row.conflictReason = proposal.conflictReason;
-        row.acceptedRevision = proposal.acceptedRevision;
-        row.acceptedSeq = proposal.acceptedSeq;
-        row.acceptedAt = proposal.acceptedAt;
-        row.acceptedByDeviceId = proposal.acceptedByDeviceId ?? undefined;
-        row.acceptedStateJson = acceptedStateJson;
-        row.proposedBaseRevision = proposal.proposedBaseRevision ?? undefined;
-        row.proposedActionKind = proposal.proposedActionKind;
-        row.proposedActionJson = proposedActionJson;
-      });
-    }
-    return conflicts().prepareCreate(row => {
-      row._raw.id = `${input.workplaceId}:${proposal.conflictId}`;
-      row.workplaceId = input.workplaceId;
+    const assign = (row: SyncConflict) => {
       row.conflictId = proposal.conflictId;
-      row.actionId = proposal.actionId;
       row.aggregateKey = proposal.aggregateKey;
       row.entityType = proposal.entityType;
       row.entityId = proposal.entityId;
@@ -413,14 +248,19 @@ export class SyncConflictRepository {
       row.proposedBaseRevision = proposal.proposedBaseRevision ?? undefined;
       row.proposedActionKind = proposal.proposedActionKind;
       row.proposedActionJson = proposedActionJson;
+    };
+
+    if (existing) {
+      return existing.prepareUpdate(assign);
+    }
+    return conflicts().prepareCreate(row => {
+      row._raw.id = `${input.workplaceId}:${proposal.conflictId}`;
+      row.workplaceId = input.workplaceId;
+      row.actionId = proposal.actionId;
+      assign(row);
     });
   }
 
-  /**
-   * Atomically persists a conflict envelope returned from push, marks the offending outbox
-   * action conflicted, and holds any pending outbox actions that depend on it so unrelated
-   * actions continue syncing.
-   */
   async recordPushConflict(
     workplaceId: WorkplaceId,
     proposal: SyncConflictProposalPayload,
@@ -441,18 +281,13 @@ export class SyncConflictRepository {
 
       const existingByActionId = new Map(existingConflicts.map(row => [row.actionId, row]));
       const ops: Model[] = [
-        this.prepareUpsertSync(existingByActionId, {
-          workplaceId,
-          proposal,
-          proposedAction,
-        }),
+        this.prepareUpsertSync(existingByActionId, { workplaceId, proposal, proposedAction }),
       ];
 
-      const blockedActionIds = new Set<string>([proposal.actionId]);
-      const blockedAggregateKeys = new Set<string>([
-        proposal.aggregateKey,
-        ...proposedAction.aggregateKeys,
-      ]);
+      const blocked = createBlockedScope(
+        [proposal.actionId],
+        [proposal.aggregateKey, ...proposedAction.aggregateKeys],
+      );
 
       for (const row of workplaceOutbox) {
         if (row.actionId === proposal.actionId) {
@@ -467,16 +302,15 @@ export class SyncConflictRepository {
           continue;
         }
         if (row.status !== 'pending' && row.status !== 'in_flight') continue;
-        const prereqs = parseJsonStringArray(row.prerequisiteActionIdsJson);
-        const deps = parseJsonStringArray(row.dependenciesJson);
         const keys = parseJsonStringArray(row.aggregateKeysJson);
-        const dependsOnBlocked =
-          prereqs.some(id => blockedActionIds.has(id)) ||
-          deps.some(key => blockedAggregateKeys.has(key)) ||
-          keys.some(key => blockedAggregateKeys.has(key));
-        if (dependsOnBlocked) {
-          blockedActionIds.add(row.actionId);
-          for (const key of keys) blockedAggregateKeys.add(key);
+        if (
+          isActionBlockedByScope(blocked, {
+            prerequisiteActionIds: parseJsonStringArray(row.prerequisiteActionIdsJson),
+            dependencies: parseJsonStringArray(row.dependenciesJson),
+            aggregateKeys: keys,
+          })
+        ) {
+          addBlockedAction(blocked, row.actionId, keys);
           ops.push(
             row.prepareUpdate(item => {
               item.status = 'held';
@@ -491,12 +325,6 @@ export class SyncConflictRepository {
     });
   }
 
-  /**
-   * Atomically resolves one conflict by keeping the newest accepted cloud state:
-   * closes the conflict (`resolved_cloud`), deletes its conflicted proposal action,
-   * never overwrites a newer cloud revision with an older `acceptedState`, and
-   * revalidates dependent held actions in one database write.
-   */
   async applyKeepCloud(
     workplaceId: WorkplaceId,
     conflictId: string,
@@ -516,9 +344,7 @@ export class SyncConflictRepository {
       ]);
 
       const target = targetRows[0];
-      if (!target) {
-        throw new SyncConflictNotFoundError(conflictId);
-      }
+      if (!target) throw new SyncConflictNotFoundError(conflictId);
       if (target.status === 'resolved_cloud') {
         result = {
           conflict: toRecord(target),
@@ -542,7 +368,9 @@ export class SyncConflictRepository {
 
       const idCollection = createEmptyIdCollection();
       entityOp.collectTargetIds(snapshot, idCollection);
-      addAggregateKeyToIdCollection(idCollection, snapshot.aggregateKey);
+      addAggregateKeyToIdCollection(idCollection, snapshot.aggregateKey, {
+        includeJournalChildren: true,
+      });
       for (const held of heldRows) {
         for (const dep of parseJsonStringArray(held.dependenciesJson)) {
           addAggregateKeyToIdCollection(idCollection, parseSyncAggregateKey(dep));
@@ -561,56 +389,36 @@ export class SyncConflictRepository {
 
       const ops: Model[] = [];
       const currentRevRow = revRows[0];
-      const currentLocalRevision = currentRevRow?.revision ?? 0;
-
-      // Never overwrite a newer cloud revision with the conflict's older acceptedState.
       let appliedAcceptedState = false;
       let updatedSettings: SyncWorkplaceSettingsPayload | null = null;
       const stagedActiveOverrides = new Map<SyncAggregateKey, boolean>();
       const rebuildRequests: BalanceRebuildRequest[] = [];
 
-      if (currentLocalRevision < snapshot.acceptedRevision) {
+      if ((currentRevRow?.revision ?? 0) < snapshot.acceptedRevision) {
         const fx = entityOp.prepareLocalApplyForAcceptedState(workplaceId, snapshot, loaded);
         ops.push(...fx.ops);
         for (const [k, v] of fx.stagedActiveOverrides) stagedActiveOverrides.set(k, v);
         updatedSettings = fx.updatedSettings;
         rebuildRequests.push(...fx.rebuildRequests);
         appliedAcceptedState = fx.ops.length > 0;
-
-        // Advance local revision record to acceptedRevision (never regressing).
-        const { entityType, entityId } = splitSyncAggregateKey(snapshot.aggregateKey);
-        if (currentRevRow) {
-          ops.push(
-            currentRevRow.prepareUpdate(r => {
-              r.revision = Math.max(r.revision, snapshot.acceptedRevision);
-              r.serverSeq = Math.max(r.serverSeq ?? 0, target.acceptedSeq);
-            }),
-          );
-        } else {
-          ops.push(
-            revisions().prepareCreate(r => {
-              r._raw.id = `${workplaceId}:${snapshot.aggregateKey}`;
-              r.workplaceId = workplaceId;
-              r.aggregateKey = snapshot.aggregateKey;
-              r.entityType = entityType;
-              r.entityId = entityId;
-              r.revision = snapshot.acceptedRevision;
-              r.serverSeq = target.acceptedSeq;
-            }),
-          );
-        }
+        ops.push(
+          prepareRevisionUpsert(
+            workplaceId,
+            currentRevRow,
+            snapshot.aggregateKey,
+            snapshot.acceptedRevision,
+            target.acceptedSeq,
+          ),
+        );
       }
 
-      retireDuplicateOccurrence(workplaceId, snapshot, loaded, ops, rebuildRequests, Date.now());
-
-      // Close conflict
+      retireDivergedOccurrence(workplaceId, snapshot, loaded, ops, rebuildRequests, Date.now());
       ops.push(
         target.prepareUpdate(row => {
           row.status = 'resolved_cloud';
         }),
       );
 
-      // Remove conflicted proposal action
       const removedActionIds: SyncActionId[] = [];
       for (const row of outboxRows) {
         if (row.actionId === target.actionId) {
@@ -619,26 +427,16 @@ export class SyncConflictRepository {
         }
       }
 
-      // Compute remaining blocked sets from other open conflicts / conflicted / failed_validation actions
-      const blockedActionIds = new Set<string>();
-      const blockedAggregateKeys = new Set<string>();
-      for (const openConflict of openConflictRows) {
-        if (openConflict.conflictId === target.conflictId) continue;
-        blockedActionIds.add(openConflict.actionId);
-        blockedAggregateKeys.add(openConflict.aggregateKey);
-      }
-      for (const row of outboxRows) {
-        if (row.actionId === target.actionId) continue;
-        if (row.status === 'conflicted' || row.status === 'failed_validation') {
-          blockedActionIds.add(row.actionId);
-          for (const k of parseJsonStringArray(row.aggregateKeysJson)) blockedAggregateKeys.add(k);
-        }
-      }
+      const blocked = collectBlockedScopeFromRows({
+        outboxRows,
+        openConflicts: openConflictRows,
+        excludeConflictId: target.conflictId,
+        excludeActionIds: new Set([target.actionId]),
+      });
 
       const { releasedActionIds, invalidatedActions } = revalidateHeldOutboxActions({
         heldRows,
-        blockedActionIds,
-        blockedAggregateKeys,
+        blocked,
         loaded,
         stagedActiveOverrides,
         ops,
@@ -673,13 +471,6 @@ export class SyncConflictRepository {
     return result;
   }
 
-  /**
-   * Atomically resolves one conflict by keeping the user's local proposal:
-   * creates a brand-new `actionId` rebased to `conflict.acceptedRevision`, removes
-   * the old conflicted action, closes the conflict (`resolved_mine`), applies local
-   * entity state and any reinstatement audit event, and revalidates/reorders dependent
-   * held actions in one database write.
-   */
   async applyKeepMine(
     workplaceId: WorkplaceId,
     conflictId: string,
@@ -701,9 +492,7 @@ export class SyncConflictRepository {
       ]);
 
       const target = targetRows[0];
-      if (!target) {
-        throw new SyncConflictNotFoundError(conflictId);
-      }
+      if (!target) throw new SyncConflictNotFoundError(conflictId);
       if (target.status === 'resolved_mine') {
         result = {
           conflict: toRecord(target),
@@ -736,7 +525,9 @@ export class SyncConflictRepository {
 
       const idCollection = createEmptyIdCollection();
       entityOp.collectTargetIds(snapshot, idCollection);
-      addAggregateKeyToIdCollection(idCollection, snapshot.aggregateKey);
+      addAggregateKeyToIdCollection(idCollection, snapshot.aggregateKey, {
+        includeJournalChildren: true,
+      });
       for (const dep of snapshot.proposedAction.dependencies ?? []) {
         addAggregateKeyToIdCollection(idCollection, dep);
       }
@@ -765,63 +556,38 @@ export class SyncConflictRepository {
         knownRevisions[parseSyncAggregateKey(r.aggregateKey)] = r.revision;
       }
 
-      // Build validated, rebased Keep mine proposal (including journal deletion reinstatement + audit event)
       const prepared = entityOp.prepareKeepMineProposal(snapshot, loaded, knownRevisions, nowMs);
-
-      // Apply proposal to local books atomically
       const fx = entityOp.prepareLocalApplyForProposal(workplaceId, prepared, loaded);
       const ops: Model[] = [...fx.ops];
 
-      retireDuplicateOccurrence(workplaceId, snapshot, loaded, ops, fx.rebuildRequests, nowMs);
+      retireDivergedOccurrence(workplaceId, snapshot, loaded, ops, fx.rebuildRequests, nowMs);
 
-      // Persist any new reinstatement audit events idempotently (deduplicated by ID)
-      const createdAuditIds: string[] = [];
+      let createdAuditIds: string[] = [];
       if (prepared.localAuditEventsToCreate.length > 0) {
         const candidateIds = prepared.localAuditEventsToCreate.map(a => a.id);
         const existingAudits = await audits()
           .query(Q.where('workplace_id', workplaceId), Q.where('id', Q.oneOf(candidateIds)))
           .fetch();
-        const existingAuditIds = new Set(existingAudits.map(a => a.id));
-        const auditCol = audits();
-        for (const ev of prepared.localAuditEventsToCreate) {
-          if (existingAuditIds.has(ev.id)) continue;
-          existingAuditIds.add(ev.id);
-          createdAuditIds.push(ev.id);
-          ops.push(
-            auditCol.prepareCreate(row => {
-              row._raw.id = ev.id;
-              row.workplaceId = workplaceId;
-              row.entityType = ev.entityType as AuditEntityType;
-              row.entityId = ev.entityId;
-              row.action = ev.action as AuditAction;
-              row.changes = ev.changes;
-              row.timestamp = ev.timestamp;
-              row.source = ev.source;
-              row.eventType = ev.eventType;
-              row.correlationId = ev.correlationId;
-              const raw = row._raw as Record<string, unknown>;
-              raw.created_at = ev.createdAt;
-              raw._status = 'synced';
-            }),
-          );
-        }
+        createdAuditIds = stageIdempotentAuditLogs(
+          workplaceId,
+          prepared.localAuditEventsToCreate,
+          new Set(existingAudits.map(a => a.id)),
+          (_table, _id, op) => ops.push(op),
+        );
       }
 
-      // Close conflict
       ops.push(
         target.prepareUpdate(row => {
           row.status = 'resolved_mine';
         }),
       );
 
-      // Remove old conflicted outbox action
       for (const row of outboxRows) {
         if (row.actionId === target.actionId) {
           ops.push(row.prepareDestroyPermanently());
         }
       }
 
-      // Enqueue new actionId with strictly higher sequenceNum
       let nextSeq = outboxRows.reduce((max, row) => Math.max(max, row.sequenceNum), 0) + 1;
       const newActionSeq = nextSeq++;
       ops.push(
@@ -844,26 +610,16 @@ export class SyncConflictRepository {
         }),
       );
 
-      // Recompute remaining blocked actions from other open conflicts
-      const blockedActionIds = new Set<string>();
-      const blockedAggregateKeys = new Set<string>();
-      for (const openConflict of openConflictRows) {
-        if (openConflict.conflictId === target.conflictId) continue;
-        blockedActionIds.add(openConflict.actionId);
-        blockedAggregateKeys.add(openConflict.aggregateKey);
-      }
-      for (const row of outboxRows) {
-        if (row.actionId === target.actionId) continue;
-        if (row.status === 'conflicted' || row.status === 'failed_validation') {
-          blockedActionIds.add(row.actionId);
-          for (const k of parseJsonStringArray(row.aggregateKeysJson)) blockedAggregateKeys.add(k);
-        }
-      }
+      const blocked = collectBlockedScopeFromRows({
+        outboxRows,
+        openConflicts: openConflictRows,
+        excludeConflictId: target.conflictId,
+        excludeActionIds: new Set([target.actionId]),
+      });
 
       const { releasedActionIds, invalidatedActions } = revalidateHeldOutboxActions({
         heldRows,
-        blockedActionIds,
-        blockedAggregateKeys,
+        blocked,
         loaded,
         stagedActiveOverrides: fx.stagedActiveOverrides,
         ops,
@@ -907,11 +663,6 @@ export class SyncConflictRepository {
     return result;
   }
 
-  /**
-   * Atomically closes all open conflicts (`discarded`), removes ONLY their conflicted
-   * proposal actions, preserves unrelated conflict-free outbox actions, keeps the
-   * newest accepted cloud state, and revalidates dependent held actions in one write.
-   */
   async applyDiscardAllConflicts(
     workplaceId: WorkplaceId,
   ): Promise<DiscardConflictsPersistenceResult> {
@@ -945,10 +696,7 @@ export class SyncConflictRepository {
         return;
       }
 
-      const snapshots = openConflictRows.map(row => ({
-        row,
-        snapshot: toSnapshot(row),
-      }));
+      const snapshots = openConflictRows.map(row => ({ row, snapshot: toSnapshot(row) }));
       const heldRows = outboxRows.filter(row => row.status === 'held');
 
       const idCollection = createEmptyIdCollection();
@@ -959,7 +707,9 @@ export class SyncConflictRepository {
           snapshot.proposedActionKind,
         );
         entityOp.collectTargetIds(snapshot, idCollection);
-        addAggregateKeyToIdCollection(idCollection, snapshot.aggregateKey);
+        addAggregateKeyToIdCollection(idCollection, snapshot.aggregateKey, {
+          includeJournalChildren: true,
+        });
         conflictAggregateKeys.add(snapshot.aggregateKey);
       }
       for (const held of heldRows) {
@@ -989,24 +739,16 @@ export class SyncConflictRepository {
       const rebuildRequests: BalanceRebuildRequest[] = [];
       let updatedSettings: SyncWorkplaceSettingsPayload | null = null;
 
-      // Close all open conflicts and apply acceptedState only where localRevision < acceptedRevision
       const discardedConflictIds: string[] = [];
       const discardedActionIds = new Set<string>();
-      const revUpdatesByKey = new Map<string, { revision: number; serverSeq: number }>();
-
+      const revUpdatesByKey = new Map<SyncAggregateKey, { revision: number; serverSeq: number }>();
       const retiredDuplicateIds = new Set<string>();
+
       for (const { row, snapshot } of snapshots) {
         const proposedJournal = snapshot.proposedAction.payload.journal as
           { id?: string } | undefined;
         if (proposedJournal?.id && !retiredDuplicateIds.has(proposedJournal.id)) {
-          retireDuplicateOccurrence(
-            workplaceId,
-            snapshot,
-            loaded,
-            ops,
-            rebuildRequests,
-            Date.now(),
-          );
+          retireDivergedOccurrence(workplaceId, snapshot, loaded, ops, rebuildRequests, Date.now());
           if (snapshot.conflictReason === 'planned_occurrence_diverged') {
             retiredDuplicateIds.add(proposedJournal.id);
           }
@@ -1043,55 +785,37 @@ export class SyncConflictRepository {
       }
 
       ops.push(...stagedEntityOps.values());
-
       for (const [key, revInfo] of revUpdatesByKey) {
-        const existingRev = revRowByKey.get(key);
-        if (existingRev) {
-          ops.push(
-            existingRev.prepareUpdate(r => {
-              r.revision = Math.max(r.revision, revInfo.revision);
-              r.serverSeq = Math.max(r.serverSeq ?? 0, revInfo.serverSeq);
-            }),
-          );
-        } else {
-          const { entityType, entityId } = splitSyncAggregateKey(parseSyncAggregateKey(key));
-          ops.push(
-            revisions().prepareCreate(r => {
-              r._raw.id = `${workplaceId}:${key}`;
-              r.workplaceId = workplaceId;
-              r.aggregateKey = key;
-              r.entityType = entityType;
-              r.entityId = entityId;
-              r.revision = revInfo.revision;
-              r.serverSeq = revInfo.serverSeq;
-            }),
-          );
-        }
+        ops.push(
+          prepareRevisionUpsert(
+            workplaceId,
+            revRowByKey.get(key),
+            key,
+            revInfo.revision,
+            revInfo.serverSeq,
+          ),
+        );
       }
 
-      // Discard ONLY conflicted proposal actions; preserve unrelated conflict-free outbox actions
       const removedActionIds: SyncActionId[] = [];
       const preservedActionIds: SyncActionId[] = [];
-      const blockedActionIds = new Set<string>();
-      const blockedAggregateKeys = new Set<string>();
-
       for (const row of outboxRows) {
         if (discardedActionIds.has(row.actionId)) {
           ops.push(row.prepareDestroyPermanently());
           removedActionIds.push(parseSyncActionId(row.actionId));
-          continue;
-        }
-        preservedActionIds.push(parseSyncActionId(row.actionId));
-        if (row.status === 'failed_validation' || row.status === 'conflicted') {
-          blockedActionIds.add(row.actionId);
-          for (const k of parseJsonStringArray(row.aggregateKeysJson)) blockedAggregateKeys.add(k);
+        } else {
+          preservedActionIds.push(parseSyncActionId(row.actionId));
         }
       }
 
+      const blocked = collectBlockedScopeFromRows({
+        outboxRows,
+        excludeActionIds: discardedActionIds,
+      });
+
       const { releasedActionIds, invalidatedActions } = revalidateHeldOutboxActions({
         heldRows,
-        blockedActionIds,
-        blockedAggregateKeys,
+        blocked,
         loaded,
         stagedActiveOverrides,
         ops,

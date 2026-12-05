@@ -1,73 +1,36 @@
 import { database } from '@/src/data/database/Database';
-import Account from '@/src/data/models/Account';
-import AccountMatcher from '@/src/data/models/AccountMatcher';
-import AccountMetadata from '@/src/data/models/AccountMetadata';
-import AuditLog from '@/src/data/models/AuditLog';
-import Budget from '@/src/data/models/Budget';
-import BudgetScope from '@/src/data/models/BudgetScope';
-import Journal from '@/src/data/models/Journal';
-import JournalMetadata from '@/src/data/models/JournalMetadata';
-import OpenItem from '@/src/data/models/OpenItem';
-import Person from '@/src/data/models/Person';
-import PersonAccount from '@/src/data/models/PersonAccount';
 import PlannedPayment from '@/src/data/models/PlannedPayment';
-import SettlementAllocation from '@/src/data/models/SettlementAllocation';
 import SyncConflict from '@/src/data/models/SyncConflict';
 import SyncOutboxAction from '@/src/data/models/SyncOutboxAction';
-import Transaction from '@/src/data/models/Transaction';
-import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
-import Workplace from '@/src/data/models/Workplace';
-import WorkplaceSettings from '@/src/data/models/WorkplaceSettings';
 import WorkplaceSyncState from '@/src/data/models/WorkplaceSyncState';
 import {
   balanceRebuildIntentRepository,
   type BalanceRebuildRequest,
 } from '@/src/data/repositories/BalanceRebuildIntentRepository';
+import { setTimestamps } from '@/src/data/repositories/syncEntityRowPrep';
 import {
-  prepareSyncedAccount,
-  prepareSyncedAccountMatcher,
-  prepareSyncedAccountMetadata,
-  prepareSyncedBudget,
-  prepareSyncedBudgetScope,
-  prepareSyncedInboxRecord,
-  prepareSyncedJournal,
-  prepareSyncedJournalMetadata,
-  prepareSyncedOpenItem,
-  prepareSyncedPerson,
-  prepareSyncedPersonAccount,
-  prepareSyncedPlannedPayment,
-  prepareSyncedSettlementAllocation,
-  prepareSyncedTransaction,
-  rawOf,
-  setTimestamps,
-} from '@/src/data/repositories/syncEntityRowPrep';
+  applyPulledEntryEntities,
+  arrayField,
+  collectIdsFromPulledEntries,
+  createEmptyEntityIdCollection,
+  loadTargetedSyncEntities,
+  stageIdempotentAuditLogs,
+  type LoadedSyncEntities,
+} from '@/src/data/repositories/syncEntityStore';
+import {
+  loadDuplicateOccurrenceRows,
+  stageDuplicateOccurrenceRetirement,
+} from '@/src/data/repositories/syncOccurrenceRetirement';
+import {
+  addBlockedAction,
+  createBlockedScope,
+  isActionBlockedByScope,
+} from '@/src/data/repositories/syncOutboxDependencyGraph';
 import { syncConflictRepository } from '@/src/data/repositories/SyncConflictRepository';
-import { workplaceSettingsRepository } from '@/src/data/repositories/WorkplaceSettingsRepository';
 import {
   validateWorkplaceId,
   workplaceSyncStateRepository,
 } from '@/src/data/repositories/WorkplaceSyncStateRepository';
-import { isConflictEligibleEntityType } from '@/src/services/sync/conflictEntityTypes';
-import type {
-  SyncAccountMatcherPayload,
-  SyncAccountMetadataPayload,
-  SyncAccountPayload,
-  SyncBudgetPayload,
-  SyncBudgetScopePayload,
-  SyncPlannedPaymentPayload,
-} from '@/src/services/sync/accountSyncPayload';
-import type {
-  SyncConflictProposalPayload,
-  SyncPullChangeEntry,
-} from '@/src/services/sync/contracts';
-import type {
-  SyncInboxRecordPayload,
-  SyncJournalMetadataPayload,
-  SyncJournalPayload,
-  SyncOpenItemPayload,
-  SyncSettlementAllocationPayload,
-  SyncTransactionPayload,
-} from '@/src/services/sync/journalSyncPayload';
 import {
   arePostedFinancialEntriesEqual,
   buildOccurrenceIdentityKey,
@@ -75,6 +38,16 @@ import {
   rewriteOutboxActionJournalId,
   type RewrittenOutboxAction,
 } from '@/src/services/planned-payment/plannedOccurrenceConvergence';
+import { isConflictEligibleEntityType } from '@/src/services/sync/conflictEntityTypes';
+import type {
+  SyncConflictProposalPayload,
+  SyncPullChangeEntry,
+} from '@/src/services/sync/contracts';
+import type {
+  SyncJournalMetadataPayload,
+  SyncJournalPayload,
+  SyncTransactionPayload,
+} from '@/src/services/sync/journalSyncPayload';
 import {
   formatSyncAggregateKey,
   parseSyncAggregateKey,
@@ -83,31 +56,12 @@ import {
   type SyncActionId,
   type SyncActionKind,
   type SyncAuditEventPayload,
-  type SyncHardDeleteTombstone,
 } from '@/src/services/sync/outboxContracts';
-import type {
-  SyncPersonAccountPayload,
-  SyncPersonPayload,
-} from '@/src/services/sync/personSyncPayload';
-import {
-  normalizeSyncedWorkplaceSettings,
-  type SyncWorkplaceSettingsPayload,
-} from '@/src/services/sync/workplaceSettingsSyncPayload';
-import type { SyncWorkplacePayload } from '@/src/services/sync/workplaceSyncPayload';
-import {
-  JournalStatus,
-  PlannedPaymentStatus,
-  type AuditAction,
-  type AuditEntityType,
-} from '@/src/types/enums';
+import type { SyncWorkplaceSettingsPayload } from '@/src/services/sync/workplaceSettingsSyncPayload';
+import { JournalStatus, PlannedPaymentStatus } from '@/src/types/enums';
 import type { AccountId, JournalId, WorkplaceId } from '@/src/types/ids';
 import { generator } from '@/src/utils/idGenerator';
 import { Model, Q } from '@nozbe/watermelondb';
-
-function arrayField<T>(obj: Record<string, unknown>, key: string): T[] {
-  const val = obj[key];
-  return Array.isArray(val) ? (val as T[]) : [];
-}
 
 export interface ApplyPulledPageInput {
   workplaceId: WorkplaceId;
@@ -144,6 +98,365 @@ export interface ApplyPushOccurrenceConvergenceResult {
   rebuildAccountIds: AccountId[];
 }
 
+interface OutboxStatusOverride {
+  status: string;
+  serverSeq?: number;
+  serverAcceptedAt?: number;
+  lastErrorCode?: string;
+  lastErrorMessage?: string;
+  rewritten?: RewrittenOutboxAction;
+}
+
+function buildPulledOccurrenceIndex(workplaceId: WorkplaceId, entry: SyncPullChangeEntry) {
+  const pulledJournals = arrayField<SyncJournalPayload>(entry.entities, 'journals');
+  const pulledTransactions = arrayField<SyncTransactionPayload>(entry.entities, 'transactions');
+  const pulledMetaByJournalId = new Map<string, SyncJournalMetadataPayload>();
+  for (const meta of arrayField<SyncJournalMetadataPayload>(entry.entities, 'journalMetadata')) {
+    pulledMetaByJournalId.set(meta.journalId, meta);
+  }
+  const byKey = new Map<
+    string,
+    {
+      journal: SyncJournalPayload;
+      transactions: SyncTransactionPayload[];
+      occurrenceDay: number;
+    }
+  >();
+  for (const jrn of pulledJournals) {
+    if (jrn.plannedPaymentId && jrn.deletedAt === null) {
+      const meta = pulledMetaByJournalId.get(jrn.id);
+      const occDay = extractOccurrenceDay(jrn.journalDate, meta?.metadataJson);
+      byKey.set(buildOccurrenceIdentityKey(workplaceId, jrn.plannedPaymentId, occDay), {
+        journal: jrn,
+        transactions: pulledTransactions.filter(t => t.journalId === jrn.id),
+        occurrenceDay: occDay,
+      });
+    }
+  }
+  return byKey;
+}
+
+function reconcileRemoteEntryWithOutbox(params: {
+  workplaceId: WorkplaceId;
+  entry: SyncPullChangeEntry;
+  syncedAt: number;
+  outboxRows: readonly SyncOutboxAction[];
+  outboxStatusOverrides: Map<string, OutboxStatusOverride>;
+  existingConflictByActionId: ReadonlyMap<string, SyncConflict>;
+  loaded: LoadedSyncEntities;
+  stageOp: (table: string, id: string, op: Model) => void;
+  markAccountRebuild: (accountId: AccountId, dateMs: number) => void;
+  conflictOps: Model[];
+  isUnpushed: (row: SyncOutboxAction) => boolean;
+}): number {
+  const {
+    workplaceId,
+    entry,
+    syncedAt,
+    outboxRows,
+    outboxStatusOverrides,
+    existingConflictByActionId,
+    loaded,
+    stageOp,
+    markAccountRebuild,
+    conflictOps,
+    isUnpushed,
+  } = params;
+
+  let createdConflictCount = 0;
+  const blocked = createBlockedScope();
+  const pulledOccurrenceByKey = buildPulledOccurrenceIndex(workplaceId, entry);
+  const retiredDupToCanonical = new Map<
+    JournalId,
+    { canonicalId: JournalId; actionId: SyncActionId }
+  >();
+
+  for (const row of outboxRows) {
+    if (!isUnpushed(row) || row.kind === 'audit.append') continue;
+
+    if (retiredDupToCanonical.size > 0) {
+      for (const [dupId, { canonicalId, actionId: convergedId }] of retiredDupToCanonical) {
+        const currentOverride = outboxStatusOverrides.get(row.actionId);
+        const rewritten = rewriteOutboxActionJournalId(
+          {
+            actionId: row.actionId as SyncActionId,
+            kind: row.kind as SyncActionKind,
+            primaryAggregateKey: parseSyncAggregateKey(
+              currentOverride?.rewritten?.primaryAggregateKey ?? row.primaryAggregateKey,
+            ),
+            aggregateKeys: (
+              currentOverride?.rewritten?.aggregateKeys ??
+              (JSON.parse(row.aggregateKeysJson) as string[])
+            ).map(parseSyncAggregateKey),
+            dependencies: (
+              currentOverride?.rewritten?.dependencies ??
+              (JSON.parse(row.dependenciesJson) as string[])
+            ).map(parseSyncAggregateKey),
+            baseRevisions:
+              currentOverride?.rewritten?.baseRevisions ?? JSON.parse(row.baseRevisionsJson),
+            prerequisiteActionIds:
+              currentOverride?.rewritten?.prerequisiteActionIds ??
+              JSON.parse(row.prerequisiteActionIdsJson),
+            payload: currentOverride?.rewritten?.payload ?? JSON.parse(row.payloadJson),
+            auditEvents: currentOverride?.rewritten?.auditEvents ?? JSON.parse(row.auditEventsJson),
+          },
+          dupId,
+          canonicalId,
+          {
+            canonicalRevision: entry.revisions[formatSyncAggregateKey('journal', canonicalId)],
+            convergedActionId: convergedId,
+          },
+        );
+        if (rewritten) {
+          outboxStatusOverrides.set(row.actionId, {
+            ...(currentOverride ?? { status: row.status }),
+            rewritten,
+          });
+        }
+      }
+    }
+
+    const currentOverride = outboxStatusOverrides.get(row.actionId);
+    const rowKeys: string[] =
+      currentOverride?.rewritten?.aggregateKeys ?? JSON.parse(row.aggregateKeysJson);
+    const rowBaseRevs: Record<string, number | null> =
+      currentOverride?.rewritten?.baseRevisions ?? JSON.parse(row.baseRevisionsJson);
+    const rowPayload: Record<string, unknown> =
+      currentOverride?.rewritten?.payload ?? JSON.parse(row.payloadJson);
+
+    // Planned payment occurrence convergence on pull before revision_mismatch check.
+    if (row.kind === 'planned_payment.occurrence_settle' && pulledOccurrenceByKey.size > 0) {
+      const localJrn =
+        (rowPayload.journal as SyncJournalPayload | undefined) ??
+        (rowPayload.captureJournal as SyncJournalPayload | undefined);
+      const localPlanId =
+        typeof rowPayload.plannedPaymentId === 'string'
+          ? rowPayload.plannedPaymentId
+          : (localJrn?.plannedPaymentId ?? null);
+
+      if (localJrn && localPlanId && localJrn.deletedAt === null) {
+        const localMeta = rowPayload.journalMetadata as SyncJournalMetadataPayload | undefined;
+        const localOccDay = extractOccurrenceDay(
+          localJrn.journalDate,
+          localMeta?.metadataJson,
+          typeof rowPayload.occurrenceDay === 'number' ? rowPayload.occurrenceDay : undefined,
+        );
+        const occKey = buildOccurrenceIdentityKey(workplaceId, localPlanId, localOccDay);
+        const pulledOcc = pulledOccurrenceByKey.get(occKey);
+        if (pulledOcc && pulledOcc.journal.id !== localJrn.id) {
+          const localTxs = Array.isArray(rowPayload.transactions)
+            ? (rowPayload.transactions as SyncTransactionPayload[])
+            : [];
+          const retireLocalDuplicate = (canonicalId: JournalId) => {
+            stageDuplicateOccurrenceRetirement({
+              duplicateJournalId: localJrn.id,
+              canonicalJournalId: canonicalId,
+              rows: {
+                journal: loaded.journalsById.get(localJrn.id),
+                transactions: loaded.txByJournalId.get(localJrn.id) ?? [],
+                openItems: loaded.openItemsByJournalId.get(localJrn.id) ?? [],
+                settlementAllocations: loaded.settlementsByJournalId.get(localJrn.id) ?? [],
+                inboxRecords: loaded.inboxByJournalId.get(localJrn.id) ?? [],
+              },
+              retiredAt: syncedAt,
+              forceRebuildOnTransactions: localJrn.status === JournalStatus.POSTED,
+              stageOp,
+              onRebuildAccount: markAccountRebuild,
+            });
+          };
+
+          if (localJrn.status === JournalStatus.PLANNED) {
+            retireLocalDuplicate(pulledOcc.journal.id);
+            retiredDupToCanonical.set(localJrn.id, {
+              canonicalId: pulledOcc.journal.id,
+              actionId: row.actionId as SyncActionId,
+            });
+            outboxStatusOverrides.set(row.actionId, {
+              status: 'applied',
+              serverSeq: entry.serverSeq,
+              serverAcceptedAt: entry.serverAcceptedAt,
+            });
+            continue;
+          }
+
+          if (
+            localJrn.status === JournalStatus.POSTED &&
+            pulledOcc.journal.status === JournalStatus.POSTED
+          ) {
+            const entriesMatch = arePostedFinancialEntriesEqual(
+              pulledOcc.journal.currencyCode,
+              pulledOcc.transactions,
+              localJrn.currencyCode,
+              localTxs,
+              { leftJournalId: pulledOcc.journal.id, rightJournalId: localJrn.id },
+            );
+            if (entriesMatch) {
+              retireLocalDuplicate(pulledOcc.journal.id);
+              retiredDupToCanonical.set(localJrn.id, {
+                canonicalId: pulledOcc.journal.id,
+                actionId: row.actionId as SyncActionId,
+              });
+              const localAudits: SyncAuditEventPayload[] = JSON.parse(row.auditEventsJson);
+              const hasExtraEvidence =
+                localAudits.length > 0 ||
+                Boolean(rowPayload.inboxRecord) ||
+                (Array.isArray(rowPayload.inboxRecords) && rowPayload.inboxRecords.length > 0) ||
+                Boolean(localMeta?.originalSmsId) ||
+                Boolean(localMeta?.referenceNumber);
+              if (!hasExtraEvidence) {
+                outboxStatusOverrides.set(row.actionId, {
+                  status: 'applied',
+                  serverSeq: entry.serverSeq,
+                  serverAcceptedAt: entry.serverAcceptedAt,
+                });
+              }
+              continue;
+            }
+
+            // Diverging POSTED: never leave two active POSTED journals.
+            retireLocalDuplicate(pulledOcc.journal.id);
+            const canonKey = formatSyncAggregateKey('journal', pulledOcc.journal.id);
+            const proposal: SyncConflictProposalPayload = {
+              conflictId: generator(),
+              actionId: row.actionId,
+              workplaceId,
+              aggregateKey: canonKey,
+              entityType: 'journal',
+              entityId: pulledOcc.journal.id,
+              conflictReason: 'planned_occurrence_diverged',
+              acceptedRevision: entry.revisions[canonKey] ?? 1,
+              acceptedSeq: entry.serverSeq,
+              acceptedAt: entry.serverAcceptedAt,
+              acceptedByDeviceId: entry.originDeviceId,
+              acceptedState: entry.entities,
+              proposedBaseRevision: rowBaseRevs[canonKey] ?? null,
+              proposedActionKind: row.kind,
+            };
+            conflictOps.push(
+              syncConflictRepository.prepareUpsertSync(existingConflictByActionId, {
+                workplaceId,
+                proposal,
+                proposedAction: {
+                  actionId: row.actionId,
+                  kind: row.kind,
+                  primaryAggregateKey: row.primaryAggregateKey,
+                  aggregateKeys: rowKeys,
+                  baseRevisions: rowBaseRevs,
+                  dependencies: JSON.parse(row.dependenciesJson),
+                  payload: rowPayload,
+                  auditEvents: JSON.parse(row.auditEventsJson),
+                  clientEditedAt: row.clientEditedAt,
+                },
+              }),
+            );
+            createdConflictCount++;
+            outboxStatusOverrides.set(row.actionId, {
+              status: 'conflicted',
+              lastErrorCode: 'planned_occurrence_diverged',
+              lastErrorMessage:
+                'Competing POSTED entries for the same planned payment occurrence differ',
+            });
+            addBlockedAction(blocked, row.actionId, rowKeys);
+            continue;
+          }
+        }
+      }
+    }
+
+    const overlappingKey = rowKeys.find(k => {
+      if (!(k in entry.revisions)) return false;
+      if (
+        row.kind === 'planned_payment.occurrence_settle' &&
+        k.startsWith('planned_payment:') &&
+        !entry.kind.endsWith('.delete') &&
+        entry.tombstones.length === 0
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    if (overlappingKey) {
+      const incomingRev = entry.revisions[overlappingKey];
+      const localBaseRev = rowBaseRevs[overlappingKey] ?? null;
+      if (localBaseRev === null || localBaseRev < incomingRev) {
+        const { entityType, entityId } = splitSyncAggregateKey(
+          parseSyncAggregateKey(overlappingKey),
+        );
+        if (!isConflictEligibleEntityType(entityType)) continue;
+        const isDeleted =
+          entry.tombstones.length > 0 ||
+          entry.kind.endsWith('.delete') ||
+          entry.kind === 'person_account.unlink';
+        const proposal: SyncConflictProposalPayload = {
+          conflictId: generator(),
+          actionId: row.actionId,
+          workplaceId,
+          aggregateKey: overlappingKey,
+          entityType,
+          entityId,
+          conflictReason: isDeleted ? 'accepted_deletion' : 'revision_mismatch',
+          acceptedRevision: incomingRev,
+          acceptedSeq: entry.serverSeq,
+          acceptedAt: entry.serverAcceptedAt,
+          acceptedByDeviceId: entry.originDeviceId,
+          acceptedState: entry.entities,
+          proposedBaseRevision: localBaseRev,
+          proposedActionKind: row.kind,
+        };
+        conflictOps.push(
+          syncConflictRepository.prepareUpsertSync(existingConflictByActionId, {
+            workplaceId,
+            proposal,
+            proposedAction: {
+              actionId: row.actionId,
+              kind: row.kind,
+              primaryAggregateKey: row.primaryAggregateKey,
+              aggregateKeys: rowKeys,
+              baseRevisions: rowBaseRevs,
+              dependencies: JSON.parse(row.dependenciesJson),
+              payload: rowPayload,
+              auditEvents: JSON.parse(row.auditEventsJson),
+              clientEditedAt: row.clientEditedAt,
+            },
+          }),
+        );
+        createdConflictCount++;
+        outboxStatusOverrides.set(row.actionId, {
+          status: 'conflicted',
+          lastErrorCode: proposal.conflictReason,
+          lastErrorMessage: `Pulled newer server revision ${incomingRev} for ${overlappingKey}`,
+        });
+        addBlockedAction(blocked, row.actionId, rowKeys);
+        continue;
+      }
+    }
+
+    const prereqs: string[] =
+      currentOverride?.rewritten?.prerequisiteActionIds ??
+      JSON.parse(row.prerequisiteActionIdsJson);
+    const deps: string[] =
+      currentOverride?.rewritten?.dependencies ?? JSON.parse(row.dependenciesJson);
+    if (
+      isActionBlockedByScope(blocked, {
+        prerequisiteActionIds: prereqs,
+        dependencies: deps,
+        aggregateKeys: rowKeys,
+      })
+    ) {
+      outboxStatusOverrides.set(row.actionId, {
+        ...(currentOverride ?? {}),
+        status: 'held',
+        lastErrorCode: 'HELD_BY_CONFLICT',
+        lastErrorMessage: 'Waiting on conflicted prerequisite action',
+      });
+      addBlockedAction(blocked, row.actionId, rowKeys);
+    }
+  }
+
+  return createdConflictCount;
+}
+
 /**
  * Applies a pulled page of strictly ordered server change entries in ONE durable
  * WatermelonDB transaction: entity upserts/tombstones, entity revisions, idempotent
@@ -161,127 +474,11 @@ export class SyncPullApplyRepository {
     let appliedEntryCount = 0;
     const earliestTxDateByAccount = new Map<AccountId, number>();
 
-    // Collect targeted entity IDs referenced by this pulled page so conflict detection
-    // and pull application stay O(batch_size) even on 10,000+ record Workplaces.
-    let needWorkplace = false;
-    let needSettings = false;
-    const accountIds = new Set<string>();
-    const accountMetaIds = new Set<string>();
-    const clearedMetaAccountIds = new Set<string>();
-    const matcherIds = new Set<string>();
-    const budgetIds = new Set<string>();
-    const budgetScopeIds = new Set<string>();
-    const replaceScopeBudgetIds = new Set<string>();
-    const planIds = new Set<string>();
-    const journalIds = new Set<string>();
-    const txIds = new Set<string>();
-    const journalMetaIds = new Set<string>();
-    const personIds = new Set<string>();
-    const personAccountIds = new Set<string>();
-    const openItemIds = new Set<string>();
-    const settlementIds = new Set<string>();
-    const inboxIds = new Set<string>();
-    const auditIds = new Set<string>();
-
-    for (const entry of entries) {
-      const ent = entry.entities;
-      if (ent.workplace) needWorkplace = true;
-      if (ent.workplaceSettings) needSettings = true;
-      for (const a of arrayField<SyncAccountPayload>(ent, 'accounts')) accountIds.add(a.id);
-      for (const m of arrayField<SyncAccountMetadataPayload>(ent, 'accountMetadata'))
-        accountMetaIds.add(m.id);
-      for (const id of arrayField<string>(ent, 'clearedAccountMetadataAccountIds'))
-        clearedMetaAccountIds.add(id);
-      for (const id of arrayField<string>(ent, 'removedAccountMetadataIds')) accountMetaIds.add(id);
-      for (const m of arrayField<SyncAccountMatcherPayload>(ent, 'accountMatchers'))
-        matcherIds.add(m.id);
-      for (const b of arrayField<SyncBudgetPayload>(ent, 'budgets')) budgetIds.add(b.id);
-      for (const s of arrayField<SyncBudgetScopePayload>(ent, 'budgetScopes'))
-        budgetScopeIds.add(s.id);
-      for (const id of arrayField<string>(ent, 'replaceBudgetScopeBudgetIds'))
-        replaceScopeBudgetIds.add(id);
-      for (const id of arrayField<string>(ent, 'removedBudgetScopeIds')) budgetScopeIds.add(id);
-      for (const p of arrayField<SyncPlannedPaymentPayload>(ent, 'plannedPayments'))
-        planIds.add(p.id);
-      for (const j of arrayField<SyncJournalPayload>(ent, 'journals')) journalIds.add(j.id);
-      for (const t of arrayField<SyncTransactionPayload>(ent, 'transactions')) txIds.add(t.id);
-      for (const m of arrayField<SyncJournalMetadataPayload>(ent, 'journalMetadata'))
-        journalMetaIds.add(m.id);
-      for (const p of arrayField<SyncPersonPayload>(ent, 'people')) personIds.add(p.id);
-      for (const pa of arrayField<SyncPersonAccountPayload>(ent, 'personAccounts'))
-        personAccountIds.add(pa.id);
-      for (const oi of arrayField<SyncOpenItemPayload>(ent, 'openItems')) openItemIds.add(oi.id);
-      for (const sa of arrayField<SyncSettlementAllocationPayload>(ent, 'settlementAllocations'))
-        settlementIds.add(sa.id);
-      for (const inb of arrayField<SyncInboxRecordPayload>(ent, 'inboxRecords'))
-        inboxIds.add(inb.id);
-      for (const tomb of entry.tombstones as SyncHardDeleteTombstone[]) {
-        if (tomb.entityType === 'budget') {
-          budgetIds.add(tomb.entityId);
-          replaceScopeBudgetIds.add(tomb.entityId);
-        } else if (tomb.entityType === 'account_matcher') {
-          matcherIds.add(tomb.entityId);
-        }
-      }
-      for (const aud of entry.auditLogs as SyncAuditEventPayload[]) {
-        if (aud?.id) auditIds.add(aud.id);
-      }
-    }
-
-    const fetchByIds = <T extends Model>(table: string, ids: Set<string>): Promise<T[]> =>
-      ids.size === 0
-        ? Promise.resolve([])
-        : database
-            .get<T>(table)
-            .query(Q.where('workplace_id', workplaceId), Q.where('id', Q.oneOf([...ids])))
-            .fetch();
-
-    const fetchByCol = <T extends Model>(
-      table: string,
-      col: string,
-      ids: Set<string>,
-    ): Promise<T[]> =>
-      ids.size === 0
-        ? Promise.resolve([])
-        : database
-            .get<T>(table)
-            .query(Q.where('workplace_id', workplaceId), Q.where(col, Q.oneOf([...ids])))
-            .fetch();
+    const ids = createEmptyEntityIdCollection();
+    collectIdsFromPulledEntries(entries, ids);
 
     await database.write(async () => {
-      const [
-        workplaceRows,
-        settingsRows,
-        syncStateRows,
-        outboxRows,
-        conflictRows,
-        accountsRows,
-        accountMetaByIdRows,
-        accountMetaByAccRows,
-        matcherRows,
-        budgetRows,
-        budgetScopeByIdRows,
-        budgetScopeByBudgetRows,
-        planRows,
-        journalRows,
-        txRows,
-        journalMetaRows,
-        peopleRows,
-        personAccountRows,
-        openItemRows,
-        settlementRows,
-        inboxRows,
-        auditRows,
-      ] = await Promise.all([
-        needWorkplace
-          ? database.get<Workplace>('workplaces').query(Q.where('id', workplaceId)).fetch()
-          : Promise.resolve([]),
-        needSettings
-          ? database
-              .get<WorkplaceSettings>('workplace_settings')
-              .query(Q.where('workplace_id', workplaceId))
-              .fetch()
-          : Promise.resolve([]),
+      const [syncStateRows, outboxRows, conflictRows] = await Promise.all([
         database
           .get<WorkplaceSyncState>('workplace_sync_states')
           .query(Q.where('workplace_id', workplaceId))
@@ -294,71 +491,41 @@ export class SyncPullApplyRepository {
           .get<SyncConflict>('sync_conflicts')
           .query(Q.where('workplace_id', workplaceId), Q.where('status', 'open'))
           .fetch(),
-        fetchByIds<Account>('accounts', accountIds),
-        fetchByIds<AccountMetadata>('account_metadata', accountMetaIds),
-        fetchByCol<AccountMetadata>('account_metadata', 'account_id', clearedMetaAccountIds),
-        fetchByIds<AccountMatcher>('account_matchers', matcherIds),
-        fetchByIds<Budget>('budgets', budgetIds),
-        fetchByIds<BudgetScope>('budget_scopes', budgetScopeIds),
-        fetchByCol<BudgetScope>('budget_scopes', 'budget_id', replaceScopeBudgetIds),
-        fetchByIds<PlannedPayment>('planned_payments', planIds),
-        fetchByIds<Journal>('journals', journalIds),
-        fetchByIds<Transaction>('transactions', txIds),
-        fetchByIds<JournalMetadata>('journal_metadata', journalMetaIds),
-        fetchByIds<Person>('people', personIds),
-        fetchByIds<PersonAccount>('person_accounts', personAccountIds),
-        fetchByIds<OpenItem>('open_items', openItemIds),
-        fetchByIds<SettlementAllocation>('settlement_allocations', settlementIds),
-        fetchByIds<TransactionInboxRecord>('transaction_inbox_records', inboxIds),
-        fetchByIds<AuditLog>('audit_logs', auditIds),
       ]);
-      const accountMetaRows = [...accountMetaByIdRows, ...accountMetaByAccRows];
-      const budgetScopeRows = [...budgetScopeByIdRows, ...budgetScopeByBudgetRows];
 
+      // Preload candidate local duplicate occurrence journals + child rows up front
+      // so planned-payment convergence never issues N+1 queries inside the entry loop.
+      for (const row of outboxRows) {
+        if (
+          row.kind === 'planned_payment.occurrence_settle' &&
+          (row.status === 'pending' || row.status === 'in_flight' || row.status === 'held')
+        ) {
+          const payload = JSON.parse(row.payloadJson) as Record<string, unknown>;
+          const localJrn =
+            (payload.journal as { id?: string } | undefined) ??
+            (payload.captureJournal as { id?: string } | undefined);
+          if (typeof localJrn?.id === 'string') {
+            ids.journalIds.add(localJrn.id);
+            ids.journalChildrenJournalIds.add(localJrn.id);
+            ids.inboxLinkedJournalIds.add(localJrn.id);
+          }
+        }
+      }
+
+      const loaded = await loadTargetedSyncEntities(workplaceId, ids);
       const currentState = syncStateRows[0];
       const existingOutboxByActionId = new Map(outboxRows.map(row => [row.actionId, row]));
       const existingConflictByActionId = new Map(conflictRows.map(row => [row.actionId, row]));
-      const existingAuditIds = new Set(auditRows.map(row => row.id));
 
-      // Entity maps (id -> Model)
-      const workplaceRow = workplaceRows[0];
-      const settingsRow = settingsRows[0] ?? null;
-      const accountById = new Map(accountsRows.map(r => [r.id as string, r]));
-      const accountMetaById = new Map(accountMetaRows.map(r => [r.id, r]));
-      const matcherById = new Map(matcherRows.map(r => [r.id, r]));
-      const budgetById = new Map(budgetRows.map(r => [r.id as string, r]));
-      const budgetScopeById = new Map(budgetScopeRows.map(r => [r.id, r]));
-      const planById = new Map(planRows.map(r => [r.id as string, r]));
-      const journalById = new Map(journalRows.map(r => [r.id as string, r]));
-      const txById = new Map(txRows.map(r => [r.id as string, r]));
-      const journalMetaById = new Map(journalMetaRows.map(r => [r.id, r]));
-      const personById = new Map(peopleRows.map(r => [r.id as string, r]));
-      const personAccountById = new Map(personAccountRows.map(r => [r.id as string, r]));
-      const openItemById = new Map(openItemRows.map(r => [r.id as string, r]));
-      const settlementById = new Map(settlementRows.map(r => [r.id as string, r]));
-      const inboxById = new Map(inboxRows.map(r => [r.id, r]));
-
-      // Track final per-row staged ops so updating the same record twice in one page only emits one op.
       const stagedByTableAndId = new Map<string, Model>();
       const stageOp = (table: string, id: string, op: Model) => {
         stagedByTableAndId.set(`${table}:${id}`, op);
       };
 
       const mergedRevisions: Record<string, number> = {};
-      const outboxStatusOverrides = new Map<
-        string,
-        {
-          status: string;
-          serverSeq?: number;
-          serverAcceptedAt?: number;
-          lastErrorCode?: string;
-          lastErrorMessage?: string;
-          rewritten?: RewrittenOutboxAction;
-        }
-      >();
+      const outboxStatusOverrides = new Map<string, OutboxStatusOverride>();
       const conflictOps: Model[] = [];
 
-      // Helper to mark an account for balance rebuild
       const markAccountRebuild = (accountId: AccountId, dateMs: number) => {
         const prev = earliestTxDateByAccount.get(accountId);
         if (prev === undefined || dateMs < prev) {
@@ -366,10 +533,8 @@ export class SyncPullApplyRepository {
         }
       };
 
-      // Pre-compute unpushed local actions (pending / in_flight / held)
       const isUnpushed = (row: SyncOutboxAction) => {
-        const override = outboxStatusOverrides.get(row.actionId);
-        const status = override?.status ?? row.status;
+        const status = outboxStatusOverrides.get(row.actionId)?.status ?? row.status;
         return status === 'pending' || status === 'in_flight' || status === 'held';
       };
 
@@ -386,10 +551,7 @@ export class SyncPullApplyRepository {
         }
 
         const localMatchingAction = existingOutboxByActionId.get(entry.actionId);
-        const isOwnAction = localMatchingAction !== undefined;
-
-        if (isOwnAction) {
-          // Mark our own action as applied if we missed the push response.
+        if (localMatchingAction) {
           if (localMatchingAction.status !== 'applied') {
             outboxStatusOverrides.set(entry.actionId, {
               status: 'applied',
@@ -397,8 +559,6 @@ export class SyncPullApplyRepository {
               serverAcceptedAt: entry.serverAcceptedAt,
             });
           }
-          // Check if there are newer unpushed local edits on any aggregate touched by this entry.
-          // If so, do NOT overwrite those newer unpushed local edits!
           const touchedKeys = new Set(Object.keys(entry.revisions));
           const hasNewerUnpushedEdit = outboxRows.some(row => {
             if (row.actionId === entry.actionId) return false;
@@ -407,652 +567,43 @@ export class SyncPullApplyRepository {
             const rowKeys: string[] = JSON.parse(row.aggregateKeysJson);
             return rowKeys.some(k => touchedKeys.has(k));
           });
-          // Always ensure audit logs are idempotently present.
-          for (const rawAudit of entry.auditLogs as SyncAuditEventPayload[]) {
-            if (!existingAuditIds.has(rawAudit.id)) {
-              existingAuditIds.add(rawAudit.id);
-              stageOp(
-                'audit_logs',
-                rawAudit.id,
-                database.get<AuditLog>('audit_logs').prepareCreate(row => {
-                  row._raw.id = rawAudit.id;
-                  row.workplaceId = workplaceId;
-                  row.entityType = rawAudit.entityType as AuditEntityType;
-                  row.entityId = rawAudit.entityId;
-                  row.action = rawAudit.action as AuditAction;
-                  row.changes = rawAudit.changes;
-                  row.timestamp = rawAudit.timestamp;
-                  row.source = rawAudit.source;
-                  row.eventType = rawAudit.eventType;
-                  row.correlationId = rawAudit.correlationId;
-                  setTimestamps(row, { createdAt: rawAudit.createdAt });
-                }),
-              );
-            }
-          }
+          stageIdempotentAuditLogs(
+            workplaceId,
+            entry.auditLogs as SyncAuditEventPayload[],
+            loaded.existingAuditIds,
+            stageOp,
+          );
           if (hasNewerUnpushedEdit || localMatchingAction.status === 'applied') {
-            // Skip overwriting local book rows since our own edit (or a newer one) is already local.
             continue;
           }
-        }
-
-        // For remote entries (not our own actionId), detect competing unpushed local edits.
-        if (!isOwnAction) {
-          const blockedActionIds = new Set<string>();
-          const blockedAggregateKeys = new Set<string>();
-
-          // Pre-index pulled active planned-payment occurrences by canonical
-          // (workplaceId, plannedPaymentId, occurrenceDay) identity.
-          const pulledJournals = arrayField<SyncJournalPayload>(entry.entities, 'journals');
-          const pulledTransactions = arrayField<SyncTransactionPayload>(
-            entry.entities,
-            'transactions',
-          );
-          const pulledMetaByJournalId = new Map<string, SyncJournalMetadataPayload>();
-          for (const meta of arrayField<SyncJournalMetadataPayload>(
-            entry.entities,
-            'journalMetadata',
-          )) {
-            pulledMetaByJournalId.set(meta.journalId, meta);
-          }
-          const pulledOccurrenceByKey = new Map<
-            string,
-            {
-              journal: SyncJournalPayload;
-              transactions: SyncTransactionPayload[];
-              occurrenceDay: number;
-            }
-          >();
-          for (const jrn of pulledJournals) {
-            if (jrn.plannedPaymentId && jrn.deletedAt === null) {
-              const meta = pulledMetaByJournalId.get(jrn.id);
-              const occDay = extractOccurrenceDay(jrn.journalDate, meta?.metadataJson);
-              const occKey = buildOccurrenceIdentityKey(workplaceId, jrn.plannedPaymentId, occDay);
-              pulledOccurrenceByKey.set(occKey, {
-                journal: jrn,
-                transactions: pulledTransactions.filter(t => t.journalId === jrn.id),
-                occurrenceDay: occDay,
-              });
-            }
-          }
-
-          const retiredDupToCanonical = new Map<
-            JournalId,
-            { canonicalId: JournalId; actionId: SyncActionId }
-          >();
-
-          for (const row of outboxRows) {
-            if (!isUnpushed(row)) continue;
-            if (row.kind === 'audit.append') continue;
-
-            // Rewrite queued dependent actions whose prerequisite duplicate journal was converged.
-            if (retiredDupToCanonical.size > 0) {
-              for (const [dupId, { canonicalId, actionId: convergedId }] of retiredDupToCanonical) {
-                const currentOverride = outboxStatusOverrides.get(row.actionId);
-                const rewritten = rewriteOutboxActionJournalId(
-                  {
-                    actionId: row.actionId as SyncActionId,
-                    kind: row.kind as SyncActionKind,
-                    primaryAggregateKey: parseSyncAggregateKey(
-                      currentOverride?.rewritten?.primaryAggregateKey ?? row.primaryAggregateKey,
-                    ),
-                    aggregateKeys: (
-                      currentOverride?.rewritten?.aggregateKeys ??
-                      (JSON.parse(row.aggregateKeysJson) as string[])
-                    ).map(parseSyncAggregateKey),
-                    dependencies: (
-                      currentOverride?.rewritten?.dependencies ??
-                      (JSON.parse(row.dependenciesJson) as string[])
-                    ).map(parseSyncAggregateKey),
-                    baseRevisions:
-                      currentOverride?.rewritten?.baseRevisions ??
-                      JSON.parse(row.baseRevisionsJson),
-                    prerequisiteActionIds:
-                      currentOverride?.rewritten?.prerequisiteActionIds ??
-                      JSON.parse(row.prerequisiteActionIdsJson),
-                    payload: currentOverride?.rewritten?.payload ?? JSON.parse(row.payloadJson),
-                    auditEvents:
-                      currentOverride?.rewritten?.auditEvents ?? JSON.parse(row.auditEventsJson),
-                  },
-                  dupId,
-                  canonicalId,
-                  {
-                    canonicalRevision:
-                      entry.revisions[formatSyncAggregateKey('journal', canonicalId)],
-                    convergedActionId: convergedId,
-                  },
-                );
-                if (rewritten) {
-                  outboxStatusOverrides.set(row.actionId, {
-                    ...(currentOverride ?? { status: row.status }),
-                    rewritten,
-                  });
-                }
-              }
-            }
-
-            const currentOverride = outboxStatusOverrides.get(row.actionId);
-            const rowKeys: string[] =
-              currentOverride?.rewritten?.aggregateKeys ?? JSON.parse(row.aggregateKeysJson);
-            const rowBaseRevs: Record<string, number | null> =
-              currentOverride?.rewritten?.baseRevisions ?? JSON.parse(row.baseRevisionsJson);
-            const rowPayload: Record<string, unknown> =
-              currentOverride?.rewritten?.payload ?? JSON.parse(row.payloadJson);
-
-            // Planned payment occurrence convergence on pull before revision_mismatch check.
-            if (
-              row.kind === 'planned_payment.occurrence_settle' &&
-              pulledOccurrenceByKey.size > 0
-            ) {
-              const localJrn =
-                (rowPayload.journal as SyncJournalPayload | undefined) ??
-                (rowPayload.captureJournal as SyncJournalPayload | undefined);
-              const localPlanId =
-                typeof rowPayload.plannedPaymentId === 'string'
-                  ? rowPayload.plannedPaymentId
-                  : (localJrn?.plannedPaymentId ?? null);
-              if (localJrn && localPlanId && localJrn.deletedAt === null) {
-                const localMeta = rowPayload.journalMetadata as
-                  SyncJournalMetadataPayload | undefined;
-                const localOccDay = extractOccurrenceDay(
-                  localJrn.journalDate,
-                  localMeta?.metadataJson,
-                  typeof rowPayload.occurrenceDay === 'number'
-                    ? rowPayload.occurrenceDay
-                    : undefined,
-                );
-                const occKey = buildOccurrenceIdentityKey(workplaceId, localPlanId, localOccDay);
-                const pulledOcc = pulledOccurrenceByKey.get(occKey);
-                if (pulledOcc && pulledOcc.journal.id !== localJrn.id) {
-                  const localTxs = Array.isArray(rowPayload.transactions)
-                    ? (rowPayload.transactions as SyncTransactionPayload[])
-                    : [];
-                  const retireLocalDuplicate = async (canonicalId: JournalId) => {
-                    const dupJournals = await database
-                      .get<Journal>('journals')
-                      .query(Q.where('workplace_id', workplaceId), Q.where('id', localJrn.id))
-                      .fetch();
-                    for (const dj of dupJournals) {
-                      if (rawOf(dj).deleted_at == null) {
-                        stageOp(
-                          'journals',
-                          dj.id,
-                          dj.prepareUpdate(r => {
-                            setTimestamps(r, { updatedAt: syncedAt, deletedAt: syncedAt });
-                          }),
-                        );
-                      }
-                    }
-                    const dupTxs = await database
-                      .get<Transaction>('transactions')
-                      .query(
-                        Q.where('workplace_id', workplaceId),
-                        Q.where('journal_id', localJrn.id),
-                      )
-                      .fetch();
-                    for (const dt of dupTxs) {
-                      if (rawOf(dt).deleted_at == null) {
-                        if (localJrn.status === JournalStatus.POSTED) {
-                          markAccountRebuild(dt.accountId, dt.transactionDate);
-                        }
-                        stageOp(
-                          'transactions',
-                          dt.id,
-                          dt.prepareUpdate(r => {
-                            setTimestamps(r, { updatedAt: syncedAt, deletedAt: syncedAt });
-                          }),
-                        );
-                      }
-                    }
-                    const dupInbox = await database
-                      .get<TransactionInboxRecord>('transaction_inbox_records')
-                      .query(
-                        Q.where('workplace_id', workplaceId),
-                        Q.or(
-                          Q.where('linked_journal_id', localJrn.id),
-                          Q.where('duplicate_journal_id', localJrn.id),
-                        ),
-                      )
-                      .fetch();
-                    for (const inb of dupInbox) {
-                      stageOp(
-                        'transaction_inbox_records',
-                        inb.id,
-                        inb.prepareUpdate(r => {
-                          if (r.linkedJournalId === localJrn.id) r.linkedJournalId = canonicalId;
-                          if (r.duplicateJournalId === localJrn.id)
-                            r.duplicateJournalId = canonicalId;
-                          setTimestamps(r, { updatedAt: syncedAt });
-                        }),
-                      );
-                    }
-                  };
-
-                  // Rules 1 & 2: local PLANNED duplicate or late PLANNED copy
-                  if (localJrn.status === JournalStatus.PLANNED) {
-                    await retireLocalDuplicate(pulledOcc.journal.id);
-                    retiredDupToCanonical.set(localJrn.id, {
-                      canonicalId: pulledOcc.journal.id,
-                      actionId: row.actionId as SyncActionId,
-                    });
-                    outboxStatusOverrides.set(row.actionId, {
-                      status: 'applied',
-                      serverSeq: entry.serverSeq,
-                      serverAcceptedAt: entry.serverAcceptedAt,
-                    });
-                    continue;
-                  }
-
-                  // Rules 3, 4, 5: competing POSTED vs accepted POSTED
-                  if (
-                    localJrn.status === JournalStatus.POSTED &&
-                    pulledOcc.journal.status === JournalStatus.POSTED
-                  ) {
-                    const entriesMatch = arePostedFinancialEntriesEqual(
-                      pulledOcc.journal.currencyCode,
-                      pulledOcc.transactions,
-                      localJrn.currencyCode,
-                      localTxs,
-                      { leftJournalId: pulledOcc.journal.id, rightJournalId: localJrn.id },
-                    );
-                    if (entriesMatch) {
-                      await retireLocalDuplicate(pulledOcc.journal.id);
-                      retiredDupToCanonical.set(localJrn.id, {
-                        canonicalId: pulledOcc.journal.id,
-                        actionId: row.actionId as SyncActionId,
-                      });
-                      const localAudits: SyncAuditEventPayload[] = JSON.parse(row.auditEventsJson);
-                      const hasExtraEvidence =
-                        localAudits.length > 0 ||
-                        Boolean(rowPayload.inboxRecord) ||
-                        (Array.isArray(rowPayload.inboxRecords) &&
-                          rowPayload.inboxRecords.length > 0) ||
-                        Boolean(localMeta?.originalSmsId) ||
-                        Boolean(localMeta?.referenceNumber);
-                      if (!hasExtraEvidence) {
-                        outboxStatusOverrides.set(row.actionId, {
-                          status: 'applied',
-                          serverSeq: entry.serverSeq,
-                          serverAcceptedAt: entry.serverAcceptedAt,
-                        });
-                      }
-                      continue;
-                    } else {
-                      // Diverging POSTED: never leave two active POSTED journals.
-                      await retireLocalDuplicate(pulledOcc.journal.id);
-                      const canonKey = formatSyncAggregateKey('journal', pulledOcc.journal.id);
-                      const conflictId = generator();
-                      const proposal: SyncConflictProposalPayload = {
-                        conflictId,
-                        actionId: row.actionId,
-                        workplaceId,
-                        aggregateKey: canonKey,
-                        entityType: 'journal',
-                        entityId: pulledOcc.journal.id,
-                        conflictReason: 'planned_occurrence_diverged',
-                        acceptedRevision: entry.revisions[canonKey] ?? 1,
-                        acceptedSeq: entry.serverSeq,
-                        acceptedAt: entry.serverAcceptedAt,
-                        acceptedByDeviceId: entry.originDeviceId,
-                        acceptedState: entry.entities,
-                        proposedBaseRevision: rowBaseRevs[canonKey] ?? null,
-                        proposedActionKind: row.kind,
-                      };
-                      conflictOps.push(
-                        syncConflictRepository.prepareUpsertSync(existingConflictByActionId, {
-                          workplaceId,
-                          proposal,
-                          proposedAction: {
-                            actionId: row.actionId,
-                            kind: row.kind,
-                            primaryAggregateKey: row.primaryAggregateKey,
-                            aggregateKeys: rowKeys,
-                            baseRevisions: rowBaseRevs,
-                            dependencies: JSON.parse(row.dependenciesJson),
-                            payload: rowPayload,
-                            auditEvents: JSON.parse(row.auditEventsJson),
-                            clientEditedAt: row.clientEditedAt,
-                          },
-                        }),
-                      );
-                      createdConflictCount++;
-                      outboxStatusOverrides.set(row.actionId, {
-                        status: 'conflicted',
-                        lastErrorCode: 'planned_occurrence_diverged',
-                        lastErrorMessage:
-                          'Competing POSTED entries for the same planned payment occurrence differ',
-                      });
-                      blockedActionIds.add(row.actionId);
-                      for (const k of rowKeys) blockedAggregateKeys.add(k);
-                      continue;
-                    }
-                  }
-                }
-              }
-            }
-
-            const overlappingKey = rowKeys.find(k => {
-              if (!(k in entry.revisions)) return false;
-              // Two devices settling occurrences of the same planned payment advance
-              // planned_payment:<id> monotonically without creating a revision conflict
-              // unless the planned payment itself was deleted.
-              if (
-                row.kind === 'planned_payment.occurrence_settle' &&
-                k.startsWith('planned_payment:') &&
-                !entry.kind.endsWith('.delete') &&
-                entry.tombstones.length === 0
-              ) {
-                return false;
-              }
-              return true;
-            });
-            if (overlappingKey) {
-              const incomingRev = entry.revisions[overlappingKey];
-              const localBaseRev = rowBaseRevs[overlappingKey] ?? null;
-              if (localBaseRev === null || localBaseRev < incomingRev) {
-                const { entityType, entityId } = splitSyncAggregateKey(
-                  parseSyncAggregateKey(overlappingKey),
-                );
-                if (!isConflictEligibleEntityType(entityType)) continue;
-                const isDeleted =
-                  entry.tombstones.length > 0 ||
-                  entry.kind.endsWith('.delete') ||
-                  entry.kind === 'person_account.unlink';
-                const conflictId = generator();
-                const proposal: SyncConflictProposalPayload = {
-                  conflictId,
-                  actionId: row.actionId,
-                  workplaceId,
-                  aggregateKey: overlappingKey,
-                  entityType,
-                  entityId,
-                  conflictReason: isDeleted ? 'accepted_deletion' : 'revision_mismatch',
-                  acceptedRevision: incomingRev,
-                  acceptedSeq: entry.serverSeq,
-                  acceptedAt: entry.serverAcceptedAt,
-                  acceptedByDeviceId: entry.originDeviceId,
-                  acceptedState: entry.entities,
-                  proposedBaseRevision: localBaseRev,
-                  proposedActionKind: row.kind,
-                };
-                conflictOps.push(
-                  syncConflictRepository.prepareUpsertSync(existingConflictByActionId, {
-                    workplaceId,
-                    proposal,
-                    proposedAction: {
-                      actionId: row.actionId,
-                      kind: row.kind,
-                      primaryAggregateKey: row.primaryAggregateKey,
-                      aggregateKeys: rowKeys,
-                      baseRevisions: rowBaseRevs,
-                      dependencies: JSON.parse(row.dependenciesJson),
-                      payload: rowPayload,
-                      auditEvents: JSON.parse(row.auditEventsJson),
-                      clientEditedAt: row.clientEditedAt,
-                    },
-                  }),
-                );
-                createdConflictCount++;
-                outboxStatusOverrides.set(row.actionId, {
-                  status: 'conflicted',
-                  lastErrorCode: proposal.conflictReason,
-                  lastErrorMessage: `Pulled newer server revision ${incomingRev} for ${overlappingKey}`,
-                });
-                blockedActionIds.add(row.actionId);
-                for (const k of rowKeys) blockedAggregateKeys.add(k);
-                continue;
-              }
-            }
-
-            // Hold dependent actions
-            const prereqs: string[] =
-              currentOverride?.rewritten?.prerequisiteActionIds ??
-              JSON.parse(row.prerequisiteActionIdsJson);
-            const deps: string[] =
-              currentOverride?.rewritten?.dependencies ?? JSON.parse(row.dependenciesJson);
-            if (
-              prereqs.some(id => blockedActionIds.has(id)) ||
-              deps.some(k => blockedAggregateKeys.has(k)) ||
-              rowKeys.some(k => blockedAggregateKeys.has(k))
-            ) {
-              outboxStatusOverrides.set(row.actionId, {
-                ...(currentOverride ?? {}),
-                status: 'held',
-                lastErrorCode: 'HELD_BY_CONFLICT',
-                lastErrorMessage: 'Waiting on conflicted prerequisite action',
-              });
-              blockedActionIds.add(row.actionId);
-              for (const k of rowKeys) blockedAggregateKeys.add(k);
-            }
-          }
-        }
-
-        // Apply entity changes from entry.entities
-        const ent = entry.entities;
-
-        if (ent.workplace && typeof ent.workplace === 'object' && workplaceRow) {
-          const wp = ent.workplace as SyncWorkplacePayload;
-          stageOp(
-            'workplaces',
-            wp.id,
-            workplaceRow.prepareUpdate(row => {
-              row.name = wp.name;
-              row.icon = wp.icon;
-              row.defaultCurrencyCode = wp.defaultCurrencyCode;
-              setTimestamps(row, { updatedAt: wp.updatedAt });
-            }),
-          );
-        }
-
-        if (ent.workplaceSettings && typeof ent.workplaceSettings === 'object') {
-          const ws = ent.workplaceSettings as SyncWorkplaceSettingsPayload;
-          updatedSettings = ws;
-          stageOp(
-            'workplace_settings',
+        } else {
+          createdConflictCount += reconcileRemoteEntryWithOutbox({
             workplaceId,
-            workplaceSettingsRepository.prepareUpsertSync(
-              workplaceId,
-              settingsRow,
-              normalizeSyncedWorkplaceSettings({
-                ...ws,
-                automaticTransactionCapture: ws.automaticTransactionCapture ?? undefined,
-              }),
-            ),
-          );
+            entry,
+            syncedAt,
+            outboxRows,
+            outboxStatusOverrides,
+            existingConflictByActionId,
+            loaded,
+            stageOp,
+            markAccountRebuild,
+            conflictOps,
+            isUnpushed,
+          });
         }
 
-        // Accounts
-        for (const acc of arrayField<SyncAccountPayload>(ent, 'accounts')) {
-          const op = prepareSyncedAccount(accountById.get(acc.id), workplaceId, acc);
-          accountById.set(acc.id, op);
-          stageOp('accounts', acc.id, op);
-        }
-
-        // Cleared / removed account metadata
-        for (const accId of arrayField<string>(ent, 'clearedAccountMetadataAccountIds')) {
-          for (const meta of accountMetaById.values()) {
-            if (rawOf(meta).account_id === accId) {
-              stageOp('account_metadata', meta.id, meta.prepareDestroyPermanently());
-              accountMetaById.delete(meta.id);
-            }
-          }
-        }
-        for (const metaId of arrayField<string>(ent, 'removedAccountMetadataIds')) {
-          const existing = accountMetaById.get(metaId);
-          if (existing) {
-            stageOp('account_metadata', existing.id, existing.prepareDestroyPermanently());
-            accountMetaById.delete(metaId);
-          }
-        }
-        for (const meta of arrayField<SyncAccountMetadataPayload>(ent, 'accountMetadata')) {
-          const op = prepareSyncedAccountMetadata(accountMetaById.get(meta.id), workplaceId, meta);
-          accountMetaById.set(meta.id, op);
-          stageOp('account_metadata', meta.id, op);
-        }
-
-        // Account Matchers
-        for (const matcher of arrayField<SyncAccountMatcherPayload>(ent, 'accountMatchers')) {
-          const op = prepareSyncedAccountMatcher(matcherById.get(matcher.id), workplaceId, matcher);
-          matcherById.set(matcher.id, op);
-          stageOp('account_matchers', matcher.id, op);
-        }
-
-        // Budgets & Budget Scopes
-        for (const budget of arrayField<SyncBudgetPayload>(ent, 'budgets')) {
-          const op = prepareSyncedBudget(budgetById.get(budget.id), workplaceId, budget);
-          budgetById.set(budget.id, op);
-          stageOp('budgets', budget.id, op);
-        }
-
-        for (const budgetId of arrayField<string>(ent, 'replaceBudgetScopeBudgetIds')) {
-          for (const scope of budgetScopeById.values()) {
-            if (rawOf(scope).budget_id === budgetId && !incomingScopeIds.has(scope.id)) {
-              stageOp('budget_scopes', scope.id, scope.prepareDestroyPermanently());
-              budgetScopeById.delete(scope.id);
-            }
-          }
-        }
-        for (const scopeId of arrayField<string>(ent, 'removedBudgetScopeIds')) {
-          const existing = budgetScopeById.get(scopeId);
-          if (existing) {
-            stageOp('budget_scopes', existing.id, existing.prepareDestroyPermanently());
-            budgetScopeById.delete(scopeId);
-          }
-        }
-        for (const scope of arrayField<SyncBudgetScopePayload>(ent, 'budgetScopes')) {
-          const op = prepareSyncedBudgetScope(budgetScopeById.get(scope.id), workplaceId, scope);
-          budgetScopeById.set(scope.id, op);
-          stageOp('budget_scopes', scope.id, op);
-        }
-
-        // Planned Payments
-        for (const plan of arrayField<SyncPlannedPaymentPayload>(ent, 'plannedPayments')) {
-          const op = prepareSyncedPlannedPayment(planById.get(plan.id), workplaceId, plan);
-          planById.set(plan.id, op);
-          stageOp('planned_payments', plan.id, op);
-        }
-
-        // Journals
-        for (const jrn of arrayField<SyncJournalPayload>(ent, 'journals')) {
-          const op = prepareSyncedJournal(journalById.get(jrn.id), workplaceId, jrn);
-          journalById.set(jrn.id, op);
-          stageOp('journals', jrn.id, op);
-        }
-
-        // Transactions (running_balance intentionally excluded; rebuilt locally via intents)
-        for (const tx of arrayField<SyncTransactionPayload>(ent, 'transactions')) {
-          markAccountRebuild(tx.accountId, tx.transactionDate);
-          const existing = txById.get(tx.id);
-          if (existing) {
-            markAccountRebuild(existing.accountId, existing.transactionDate);
-          }
-          const op = prepareSyncedTransaction(existing, workplaceId, tx);
-          txById.set(tx.id, op);
-          stageOp('transactions', tx.id, op);
-        }
-
-        // Journal Metadata
-        for (const meta of arrayField<SyncJournalMetadataPayload>(ent, 'journalMetadata')) {
-          const op = prepareSyncedJournalMetadata(journalMetaById.get(meta.id), workplaceId, meta);
-          journalMetaById.set(meta.id, op);
-          stageOp('journal_metadata', meta.id, op);
-        }
-
-        // People, PersonAccounts, OpenItems, SettlementAllocations
-        for (const person of arrayField<SyncPersonPayload>(ent, 'people')) {
-          const op = prepareSyncedPerson(personById.get(person.id), workplaceId, person);
-          personById.set(person.id, op);
-          stageOp('people', person.id, op);
-        }
-
-        for (const link of arrayField<SyncPersonAccountPayload>(ent, 'personAccounts')) {
-          const op = prepareSyncedPersonAccount(personAccountById.get(link.id), workplaceId, link);
-          personAccountById.set(link.id, op);
-          stageOp('person_accounts', link.id, op);
-        }
-
-        for (const item of arrayField<SyncOpenItemPayload>(ent, 'openItems')) {
-          const op = prepareSyncedOpenItem(openItemById.get(item.id), workplaceId, item);
-          openItemById.set(item.id, op);
-          stageOp('open_items', item.id, op);
-        }
-
-        for (const alloc of arrayField<SyncSettlementAllocationPayload>(
-          ent,
-          'settlementAllocations',
-        )) {
-          const op = prepareSyncedSettlementAllocation(
-            settlementById.get(alloc.id),
-            workplaceId,
-            alloc,
-          );
-          settlementById.set(alloc.id, op);
-          stageOp('settlement_allocations', alloc.id, op);
-        }
-
-        // Inbox Records
-        for (const inbox of arrayField<SyncInboxRecordPayload>(ent, 'inboxRecords')) {
-          const op = prepareSyncedInboxRecord(inboxById.get(inbox.id), workplaceId, inbox);
-          inboxById.set(inbox.id, op);
-          stageOp('transaction_inbox_records', inbox.id, op);
-        }
-
-        // Apply hard-delete tombstones
-        for (const rawTomb of entry.tombstones as SyncHardDeleteTombstone[]) {
-          if (rawTomb.entityType === 'budget') {
-            const existingBudget = budgetById.get(rawTomb.entityId);
-            if (existingBudget) {
-              stageOp('budgets', existingBudget.id, existingBudget.prepareDestroyPermanently());
-              budgetById.delete(rawTomb.entityId);
-            }
-            for (const scope of budgetScopeById.values()) {
-              if (rawOf(scope).budget_id === rawTomb.entityId) {
-                stageOp('budget_scopes', scope.id, scope.prepareDestroyPermanently());
-                budgetScopeById.delete(scope.id);
-              }
-            }
-          } else if (rawTomb.entityType === 'account_matcher') {
-            const existingMatcher = matcherById.get(rawTomb.entityId);
-            if (existingMatcher) {
-              stageOp(
-                'account_matchers',
-                existingMatcher.id,
-                existingMatcher.prepareDestroyPermanently(),
-              );
-              matcherById.delete(rawTomb.entityId);
-            }
-          }
-        }
-
-        // Append audit logs idempotently (never enters Conflicts)
-        const auditCol = database.get<AuditLog>('audit_logs');
-        for (const rawAudit of entry.auditLogs as SyncAuditEventPayload[]) {
-          if (!existingAuditIds.has(rawAudit.id)) {
-            existingAuditIds.add(rawAudit.id);
-            stageOp(
-              'audit_logs',
-              rawAudit.id,
-              auditCol.prepareCreate(row => {
-                row._raw.id = rawAudit.id;
-                row.workplaceId = workplaceId;
-                row.entityType = rawAudit.entityType as AuditEntityType;
-                row.entityId = rawAudit.entityId;
-                row.action = rawAudit.action as AuditAction;
-                row.changes = rawAudit.changes;
-                row.timestamp = rawAudit.timestamp;
-                row.source = rawAudit.source;
-                row.eventType = rawAudit.eventType;
-                row.correlationId = rawAudit.correlationId;
-                setTimestamps(row, { createdAt: rawAudit.createdAt });
-              }),
-            );
-          }
-        }
+        const entrySettings = applyPulledEntryEntities({
+          workplaceId,
+          entry,
+          loaded,
+          stageOp,
+          onRebuildAccount: markAccountRebuild,
+        });
+        if (entrySettings) updatedSettings = entrySettings;
       }
 
       const ops: Model[] = [...stagedByTableAndId.values(), ...conflictOps];
 
-      // Outbox status updates (applied / conflicted / held / rewritten) and pruning applied actions up to nextSeq
       for (const row of outboxRows) {
         const override = outboxStatusOverrides.get(row.actionId);
         const effectiveStatus = override?.status ?? row.status;
@@ -1091,7 +642,6 @@ export class SyncPullApplyRepository {
         }
       }
 
-      // Record updated entity revisions
       if (Object.keys(mergedRevisions).length > 0) {
         const prepareRevisions = await workplaceSyncStateRepository.prepareEntityRevisionUpserts(
           workplaceId,
@@ -1101,12 +651,11 @@ export class SyncPullApplyRepository {
         ops.push(...prepareRevisions());
       }
 
-      // Stage balance rebuild intents for all affected accounts
-      const rebuildRequests: BalanceRebuildRequest[] = [];
-      for (const [accountId, fromDate] of earliestTxDateByAccount) {
-        rebuildRequests.push({ workplaceId, accountId, fromDate });
-      }
-      if (rebuildRequests.length > 0) {
+      if (earliestTxDateByAccount.size > 0) {
+        const rebuildRequests: BalanceRebuildRequest[] = [];
+        for (const [accountId, fromDate] of earliestTxDateByAccount) {
+          rebuildRequests.push({ workplaceId, accountId, fromDate });
+        }
         const prepareRebuilds =
           await balanceRebuildIntentRepository.prepareUpserts(rebuildRequests);
         ops.push(...prepareRebuilds());
@@ -1114,24 +663,25 @@ export class SyncPullApplyRepository {
 
       // Advance checkpoint LAST in this same atomic transaction
       const effectiveCheckpoint = Math.max(currentState?.lastAcceptedCheckpoint ?? 0, nextSeq);
-      const stateOp = currentState
-        ? currentState.prepareUpdate(row => {
-            row.lastAcceptedCheckpoint = effectiveCheckpoint;
-            row.lastSyncedAt = syncedAt;
-            row.lastSyncError = undefined;
-            if (row.syncPausedReason === 'auth_required') {
-              row.syncPausedReason = undefined;
-            }
-          })
-        : database.get<WorkplaceSyncState>('workplace_sync_states').prepareCreate(row => {
-            row._raw.id = workplaceId;
-            row.workplaceId = workplaceId;
-            row.cloudWorkplaceId = workplaceId;
-            row.syncMode = 'automatic';
-            row.lastAcceptedCheckpoint = effectiveCheckpoint;
-            row.lastSyncedAt = syncedAt;
-          });
-      ops.push(stateOp);
+      ops.push(
+        currentState
+          ? currentState.prepareUpdate(row => {
+              row.lastAcceptedCheckpoint = effectiveCheckpoint;
+              row.lastSyncedAt = syncedAt;
+              row.lastSyncError = undefined;
+              if (row.syncPausedReason === 'auth_required') {
+                row.syncPausedReason = undefined;
+              }
+            })
+          : database.get<WorkplaceSyncState>('workplace_sync_states').prepareCreate(row => {
+              row._raw.id = workplaceId;
+              row.workplaceId = workplaceId;
+              row.cloudWorkplaceId = workplaceId;
+              row.syncMode = 'automatic';
+              row.lastAcceptedCheckpoint = effectiveCheckpoint;
+              row.lastSyncedAt = syncedAt;
+            }),
+      );
 
       await database.batch(ops);
     });
@@ -1179,16 +729,7 @@ export class SyncPullApplyRepository {
       duplicateJournalId !== canonicalJournalId;
 
     await database.write(async () => {
-      const [
-        syncStateRows,
-        outboxRows,
-        dupJournalRows,
-        dupTxRows,
-        dupOpenItemRows,
-        dupSettlementRows,
-        dupInboxRows,
-        planRows,
-      ] = await Promise.all([
+      const [syncStateRows, outboxRows, duplicateRows, planRows] = await Promise.all([
         database
           .get<WorkplaceSyncState>('workplace_sync_states')
           .query(Q.where('workplace_id', workplaceId))
@@ -1197,51 +738,9 @@ export class SyncPullApplyRepository {
           .get<SyncOutboxAction>('sync_outbox_actions')
           .query(Q.where('workplace_id', workplaceId), Q.sortBy('sequence_num', Q.asc))
           .fetch(),
-        shouldRetireDup
-          ? database
-              .get<Journal>('journals')
-              .query(Q.where('workplace_id', workplaceId), Q.where('id', duplicateJournalId!))
-              .fetch()
-          : Promise.resolve([]),
-        shouldRetireDup
-          ? database
-              .get<Transaction>('transactions')
-              .query(
-                Q.where('workplace_id', workplaceId),
-                Q.where('journal_id', duplicateJournalId!),
-              )
-              .fetch()
-          : Promise.resolve([]),
-        shouldRetireDup
-          ? database
-              .get<OpenItem>('open_items')
-              .query(
-                Q.where('workplace_id', workplaceId),
-                Q.where('originating_journal_id', duplicateJournalId!),
-              )
-              .fetch()
-          : Promise.resolve([]),
-        shouldRetireDup
-          ? database
-              .get<SettlementAllocation>('settlement_allocations')
-              .query(
-                Q.where('workplace_id', workplaceId),
-                Q.where('settlement_journal_id', duplicateJournalId!),
-              )
-              .fetch()
-          : Promise.resolve([]),
-        shouldRetireDup
-          ? database
-              .get<TransactionInboxRecord>('transaction_inbox_records')
-              .query(
-                Q.where('workplace_id', workplaceId),
-                Q.or(
-                  Q.where('linked_journal_id', duplicateJournalId!),
-                  Q.where('duplicate_journal_id', duplicateJournalId!),
-                ),
-              )
-              .fetch()
-          : Promise.resolve([]),
+        shouldRetireDup && duplicateJournalId
+          ? loadDuplicateOccurrenceRows(workplaceId, duplicateJournalId)
+          : Promise.resolve(null),
         plannedPaymentId
           ? database
               .get<PlannedPayment>('planned_payments')
@@ -1253,66 +752,22 @@ export class SyncPullApplyRepository {
       const currentState = syncStateRows[0];
       const ops: Model[] = [];
 
-      if (shouldRetireDup && canonicalJournalId && duplicateJournalId) {
-        const dupJournal = dupJournalRows[0];
-        const wasPosted = dupJournal?.status === JournalStatus.POSTED;
-        if (dupJournal && rawOf(dupJournal).deleted_at == null) {
-          retiredDuplicateJournal = true;
-          ops.push(
-            dupJournal.prepareUpdate(row => {
-              setTimestamps(row, { updatedAt: syncedAt, deletedAt: syncedAt });
-            }),
-          );
-        }
-        for (const tx of dupTxRows) {
-          if (rawOf(tx).deleted_at == null) {
-            if (wasPosted) {
-              const prev = earliestTxDateByAccount.get(tx.accountId);
-              if (prev === undefined || tx.transactionDate < prev) {
-                earliestTxDateByAccount.set(tx.accountId, tx.transactionDate);
-              }
+      if (shouldRetireDup && canonicalJournalId && duplicateJournalId && duplicateRows) {
+        retiredDuplicateJournal = stageDuplicateOccurrenceRetirement({
+          duplicateJournalId,
+          canonicalJournalId,
+          rows: duplicateRows,
+          retiredAt: syncedAt,
+          stageOp: (_table, _id, op) => ops.push(op),
+          onRebuildAccount: (accountId, transactionDate) => {
+            const prev = earliestTxDateByAccount.get(accountId);
+            if (prev === undefined || transactionDate < prev) {
+              earliestTxDateByAccount.set(accountId, transactionDate);
             }
-            ops.push(
-              tx.prepareUpdate(row => {
-                setTimestamps(row, { updatedAt: syncedAt, deletedAt: syncedAt });
-              }),
-            );
-          }
-        }
-        for (const oi of dupOpenItemRows) {
-          if (rawOf(oi).deleted_at == null) {
-            ops.push(
-              oi.prepareUpdate(row => {
-                setTimestamps(row, { updatedAt: syncedAt, deletedAt: syncedAt });
-              }),
-            );
-          }
-        }
-        for (const sa of dupSettlementRows) {
-          if (rawOf(sa).deleted_at == null) {
-            ops.push(
-              sa.prepareUpdate(row => {
-                setTimestamps(row, { updatedAt: syncedAt, deletedAt: syncedAt });
-              }),
-            );
-          }
-        }
-        for (const inb of dupInboxRows) {
-          ops.push(
-            inb.prepareUpdate(row => {
-              if (row.linkedJournalId === duplicateJournalId) {
-                row.linkedJournalId = canonicalJournalId as JournalId;
-              }
-              if (row.duplicateJournalId === duplicateJournalId) {
-                row.duplicateJournalId = canonicalJournalId as JournalId;
-              }
-              setTimestamps(row, { updatedAt: syncedAt });
-            }),
-          );
-        }
+          },
+        });
       }
 
-      // Monotonic cursor update on the local planned payment.
       const plan = planRows[0];
       if (plan && nextOccurrence !== undefined) {
         const effectiveNext = Math.max(plan.nextOccurrence, nextOccurrence);
@@ -1337,7 +792,6 @@ export class SyncPullApplyRepository {
           ? newRevisions[formatSyncAggregateKey('journal', canonicalJournalId)]
           : undefined;
 
-      // Mark/prune the converged outbox action and rewrite queued dependent actions.
       for (const row of outboxRows) {
         if (row.actionId === actionId) {
           if (
