@@ -438,7 +438,7 @@ export class WorkplaceIncrementalSyncService {
   private async handleSyncRpcError(
     workplaceId: WorkplaceId,
     enrollment: DeviceEnrollment,
-    rawError: { message?: string; code?: string; details?: string | null; hint?: string | null },
+    rawError: { message: string },
     result: IncrementalSyncRunResult,
     options?: { requeueInFlightOnAuth?: boolean },
   ): Promise<{ paused: boolean; error: Error }> {
