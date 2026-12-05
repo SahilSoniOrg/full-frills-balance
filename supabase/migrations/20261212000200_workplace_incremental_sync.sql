@@ -1847,6 +1847,472 @@ begin
   return null;
 end $$;
 
+-- Shared action-application helpers extracted from process_single_workplace_action.
+
+create function sync_internal.record_hard_delete_tombstone(
+  p_workplace_id uuid,
+  p_entity_type text,
+  p_tombstone jsonb,
+  p_server_seq bigint,
+  p_origin_device_id uuid,
+  p_current_rev integer
+) returns integer language plpgsql set search_path = '' as $$
+declare
+  v_rev integer := coalesce(p_current_rev, 0) + 1;
+begin
+  insert into sync_internal.workplace_tombstones (
+    workplace_id, entity_type, entity_id, revision, deleted_at_ms, deleted_at_seq, deleted_by_device_id, last_known_summary
+  ) values (
+    p_workplace_id, p_entity_type, p_tombstone ->> 'entityId', v_rev, (p_tombstone ->> 'deletedAt')::bigint,
+    p_server_seq, p_origin_device_id, p_tombstone ->> 'lastKnownSummary'
+  )
+  on conflict (workplace_id, entity_type, entity_id) do update set
+    revision = excluded.revision,
+    deleted_at_ms = excluded.deleted_at_ms,
+    deleted_at_seq = excluded.deleted_at_seq,
+    deleted_by_device_id = excluded.deleted_by_device_id;
+  return v_rev;
+end $$;
+
+create function sync_internal.upsert_journal_children(
+  p_workplace_id uuid,
+  p_payload jsonb
+) returns jsonb language plpgsql set search_path = '' as $$
+declare
+  v_elem jsonb;
+  v_rev integer;
+  v_inbox_revisions jsonb := '{}'::jsonb;
+begin
+  for v_elem in select * from jsonb_array_elements(coalesce(p_payload -> 'transactions', '[]'::jsonb)) loop
+    perform sync_internal.upsert_transaction_row(p_workplace_id, v_elem);
+  end loop;
+  if p_payload -> 'journalMetadata' is not null and jsonb_typeof(p_payload -> 'journalMetadata') = 'object' then
+    perform sync_internal.upsert_journal_metadata_row(p_workplace_id, p_payload -> 'journalMetadata');
+  end if;
+  for v_elem in select * from jsonb_array_elements(coalesce(p_payload -> 'openItems', '[]'::jsonb)) loop
+    perform sync_internal.upsert_open_item_row(p_workplace_id, v_elem);
+  end loop;
+  for v_elem in select * from jsonb_array_elements(coalesce(p_payload -> 'settlementAllocations', '[]'::jsonb)) loop
+    perform sync_internal.upsert_settlement_allocation_row(p_workplace_id, v_elem);
+  end loop;
+  for v_elem in select * from jsonb_array_elements(coalesce(p_payload -> 'inboxRecords', '[]'::jsonb)) loop
+    v_rev := sync_internal.upsert_inbox_record_row(p_workplace_id, v_elem);
+    v_inbox_revisions := v_inbox_revisions || jsonb_build_object('inbox_record:' || (v_elem ->> 'id'), v_rev);
+  end loop;
+  return v_inbox_revisions;
+end $$;
+
+create function sync_internal.apply_account_merge_action(
+  p_workplace_id uuid,
+  p_origin_device_id uuid,
+  p_server_seq bigint,
+  p_payload jsonb
+) returns jsonb language plpgsql set search_path = '' as $$
+declare
+  v_elem jsonb;
+  v_dep text;
+  v_tomb jsonb;
+  v_rev integer;
+  v_new_revisions jsonb := '{}'::jsonb;
+  v_tombstones jsonb := '[]'::jsonb;
+  v_entities jsonb;
+begin
+  perform sync_internal.assert_allowed_keys(
+    p_payload,
+    array[
+      'targetAccountId','sourceAccounts','movedChildren','retargetedAccountMetadata',
+      'removedSourceMetadataIds','retargetedTransactions','retargetedJournalMetadata',
+      'plannedPayments','budgets','budgetScopes','removedBudgetScopeIds',
+      'accountMatchers','deletedAccountMatcherTombstones'
+    ],
+    'account.merge'
+  );
+  for v_elem in select * from jsonb_array_elements(coalesce(p_payload -> 'sourceAccounts', '[]'::jsonb)) loop
+    v_rev := sync_internal.upsert_account_row(p_workplace_id, v_elem);
+    v_new_revisions := v_new_revisions || jsonb_build_object('account:' || (v_elem ->> 'id'), v_rev);
+  end loop;
+  for v_elem in select * from jsonb_array_elements(coalesce(p_payload -> 'movedChildren', '[]'::jsonb)) loop
+    v_rev := sync_internal.upsert_account_row(p_workplace_id, v_elem);
+    v_new_revisions := v_new_revisions || jsonb_build_object('account:' || (v_elem ->> 'id'), v_rev);
+  end loop;
+  for v_elem in select * from jsonb_array_elements(coalesce(p_payload -> 'retargetedAccountMetadata', '[]'::jsonb)) loop
+    perform sync_internal.upsert_account_metadata_row(p_workplace_id, v_elem);
+  end loop;
+  for v_dep in select jsonb_array_elements_text(coalesce(p_payload -> 'removedSourceMetadataIds', '[]'::jsonb)) loop
+    delete from public.workplace_account_metadata where workplace_id = p_workplace_id and id = v_dep;
+  end loop;
+  for v_elem in select * from jsonb_array_elements(coalesce(p_payload -> 'retargetedTransactions', '[]'::jsonb)) loop
+    perform sync_internal.upsert_transaction_row(p_workplace_id, v_elem);
+  end loop;
+  for v_elem in select * from jsonb_array_elements(coalesce(p_payload -> 'retargetedJournalMetadata', '[]'::jsonb)) loop
+    perform sync_internal.upsert_journal_metadata_row(p_workplace_id, v_elem);
+  end loop;
+  for v_elem in select * from jsonb_array_elements(coalesce(p_payload -> 'plannedPayments', '[]'::jsonb)) loop
+    v_rev := sync_internal.upsert_planned_payment_row(p_workplace_id, v_elem);
+    v_new_revisions := v_new_revisions || jsonb_build_object('planned_payment:' || (v_elem ->> 'id'), v_rev);
+  end loop;
+  for v_elem in select * from jsonb_array_elements(coalesce(p_payload -> 'budgets', '[]'::jsonb)) loop
+    v_rev := sync_internal.upsert_budget_row(p_workplace_id, v_elem);
+    v_new_revisions := v_new_revisions || jsonb_build_object('budget:' || (v_elem ->> 'id'), v_rev);
+  end loop;
+  for v_dep in select jsonb_array_elements_text(coalesce(p_payload -> 'removedBudgetScopeIds', '[]'::jsonb)) loop
+    delete from public.workplace_budget_scopes where workplace_id = p_workplace_id and id = v_dep;
+  end loop;
+  for v_elem in select * from jsonb_array_elements(coalesce(p_payload -> 'budgetScopes', '[]'::jsonb)) loop
+    perform sync_internal.upsert_budget_scope_row(p_workplace_id, v_elem);
+  end loop;
+  for v_elem in select * from jsonb_array_elements(coalesce(p_payload -> 'accountMatchers', '[]'::jsonb)) loop
+    v_rev := sync_internal.upsert_account_matcher_row(p_workplace_id, v_elem);
+    v_new_revisions := v_new_revisions || jsonb_build_object('account_matcher:' || (v_elem ->> 'id'), v_rev);
+  end loop;
+  for v_tomb in select * from jsonb_array_elements(coalesce(p_payload -> 'deletedAccountMatcherTombstones', '[]'::jsonb)) loop
+    select revision into v_rev from public.workplace_account_matchers
+    where workplace_id = p_workplace_id and id = v_tomb ->> 'entityId';
+    delete from public.workplace_account_matchers where workplace_id = p_workplace_id and id = v_tomb ->> 'entityId';
+    v_rev := sync_internal.record_hard_delete_tombstone(
+      p_workplace_id, 'account_matcher', v_tomb, p_server_seq, p_origin_device_id, v_rev
+    );
+    v_new_revisions := v_new_revisions || jsonb_build_object('account_matcher:' || (v_tomb ->> 'entityId'), v_rev);
+    v_tombstones := v_tombstones || jsonb_build_array(v_tomb);
+  end loop;
+  v_entities := jsonb_build_object(
+    'accounts', coalesce(p_payload -> 'sourceAccounts', '[]'::jsonb) || coalesce(p_payload -> 'movedChildren', '[]'::jsonb),
+    'accountMetadata', coalesce(p_payload -> 'retargetedAccountMetadata', '[]'::jsonb),
+    'removedAccountMetadataIds', coalesce(p_payload -> 'removedSourceMetadataIds', '[]'::jsonb),
+    'transactions', coalesce(p_payload -> 'retargetedTransactions', '[]'::jsonb),
+    'journalMetadata', coalesce(p_payload -> 'retargetedJournalMetadata', '[]'::jsonb),
+    'plannedPayments', coalesce(p_payload -> 'plannedPayments', '[]'::jsonb),
+    'budgets', coalesce(p_payload -> 'budgets', '[]'::jsonb),
+    'budgetScopes', coalesce(p_payload -> 'budgetScopes', '[]'::jsonb),
+    'removedBudgetScopeIds', coalesce(p_payload -> 'removedBudgetScopeIds', '[]'::jsonb),
+    'accountMatchers', coalesce(p_payload -> 'accountMatchers', '[]'::jsonb)
+  );
+  return jsonb_build_object(
+    'newRevisions', v_new_revisions,
+    'entities', v_entities,
+    'tombstones', v_tombstones
+  );
+end $$;
+
+create function sync_internal.apply_planned_occurrence_settle_action(
+  p_workplace_id uuid,
+  p_now_ms bigint,
+  p_plan_id text,
+  p_occ_day bigint,
+  p_payload jsonb
+) returns jsonb language plpgsql set search_path = '' as $$
+declare
+  v_stale_planned public.workplace_journals%rowtype;
+  v_stale_tx_rows jsonb;
+  v_elem jsonb;
+  v_rev integer;
+  v_cursor_res jsonb;
+  v_new_revisions jsonb := '{}'::jsonb;
+  v_entities jsonb;
+  v_journal_ids_to_check jsonb := '[]'::jsonb;
+begin
+  -- Safety check: enforce single active POSTED guard before writing.
+  if p_payload -> 'journal' is not null and jsonb_typeof(p_payload -> 'journal') = 'object' then
+    perform sync_internal.assert_planned_occurrence_safe(
+      p_workplace_id, p_payload -> 'journal', p_payload -> 'journalMetadata', p_occ_day
+    );
+  end if;
+
+  v_entities := jsonb_build_object('journals', '[]'::jsonb, 'transactions', coalesce(p_payload -> 'transactions', '[]'::jsonb));
+
+  -- If an incoming POSTED/SKIPPED journal supersedes an existing active PLANNED journal with a different ID,
+  -- retire the stale PLANNED journal atomically so one occurrence never has both active PLANNED and POSTED/SKIPPED.
+  if p_payload -> 'journal' is not null
+     and jsonb_typeof(p_payload -> 'journal') = 'object'
+     and (p_payload -> 'journal' ->> 'deletedAt') is null
+     and (p_payload -> 'journal' ->> 'status') in ('POSTED', 'SKIPPED') then
+    for v_stale_planned in
+      select * from public.workplace_journals
+      where workplace_id = p_workplace_id
+        and planned_payment_id = coalesce(p_plan_id, p_payload -> 'journal' ->> 'plannedPaymentId')
+        and occurrence_day_ms = p_occ_day
+        and deleted_at_ms is null
+        and status = 'PLANNED'
+        and id <> (p_payload -> 'journal' ->> 'id')
+    loop
+      update public.workplace_journals
+      set deleted_at_ms = p_now_ms,
+          updated_at_ms = greatest(updated_at_ms, p_now_ms),
+          revision = revision + 1
+      where workplace_id = p_workplace_id and id = v_stale_planned.id
+      returning * into v_stale_planned;
+
+      update public.workplace_transactions
+      set deleted_at_ms = p_now_ms,
+          updated_at_ms = greatest(updated_at_ms, p_now_ms)
+      where workplace_id = p_workplace_id
+        and journal_id = v_stale_planned.id
+        and deleted_at_ms is null;
+
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'id', t.id, 'workplaceId', t.workplace_id, 'journalId', t.journal_id,
+        'accountId', t.account_id, 'amount', t.amount, 'transactionType', t.transaction_type,
+        'currencyCode', t.currency_code, 'transactionDate', t.transaction_date_ms,
+        'notes', t.notes, 'exchangeRate', t.exchange_rate,
+        'createdAt', t.created_at_ms, 'updatedAt', t.updated_at_ms, 'deletedAt', t.deleted_at_ms
+      )), '[]'::jsonb)
+      into v_stale_tx_rows
+      from public.workplace_transactions t
+      where t.workplace_id = p_workplace_id and t.journal_id = v_stale_planned.id;
+
+      v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || v_stale_planned.id, v_stale_planned.revision);
+      v_entities := jsonb_set(
+        v_entities,
+        '{journals}',
+        (v_entities -> 'journals') || jsonb_build_array(jsonb_build_object(
+          'id', v_stale_planned.id, 'workplaceId', v_stale_planned.workplace_id,
+          'journalDate', v_stale_planned.journal_date_ms, 'description', v_stale_planned.description,
+          'notes', v_stale_planned.notes, 'currencyCode', v_stale_planned.currency_code,
+          'status', v_stale_planned.status, 'originalJournalId', v_stale_planned.original_journal_id,
+          'reversingJournalId', v_stale_planned.reversing_journal_id,
+          'plannedPaymentId', v_stale_planned.planned_payment_id,
+          'totalAmount', v_stale_planned.total_amount, 'transactionCount', v_stale_planned.transaction_count,
+          'displayType', v_stale_planned.display_type, 'createdAt', v_stale_planned.created_at_ms,
+          'updatedAt', v_stale_planned.updated_at_ms, 'deletedAt', v_stale_planned.deleted_at_ms
+        )),
+        true
+      );
+      v_entities := jsonb_set(
+        v_entities,
+        '{transactions}',
+        (v_entities -> 'transactions') || v_stale_tx_rows,
+        true
+      );
+    end loop;
+  end if;
+
+  if p_payload -> 'retiredPlannedJournal' is not null and jsonb_typeof(p_payload -> 'retiredPlannedJournal') = 'object' then
+    v_rev := sync_internal.upsert_journal_row(p_workplace_id, p_payload -> 'retiredPlannedJournal', p_occ_day);
+    v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (p_payload -> 'retiredPlannedJournal' ->> 'id'), v_rev);
+    v_entities := jsonb_set(v_entities, '{journals}', (v_entities -> 'journals') || jsonb_build_array(p_payload -> 'retiredPlannedJournal'), true);
+  end if;
+  for v_elem in select * from jsonb_array_elements(coalesce(p_payload -> 'additionalSkippedJournals', '[]'::jsonb)) loop
+    v_rev := sync_internal.upsert_journal_row(p_workplace_id, v_elem, null);
+    v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (v_elem ->> 'id'), v_rev);
+    v_entities := jsonb_set(v_entities, '{journals}', (v_entities -> 'journals') || jsonb_build_array(v_elem), true);
+  end loop;
+  if p_payload -> 'journal' is not null and jsonb_typeof(p_payload -> 'journal') = 'object' then
+    v_rev := sync_internal.upsert_journal_row(p_workplace_id, p_payload -> 'journal', p_occ_day);
+    v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (p_payload -> 'journal' ->> 'id'), v_rev);
+    v_entities := jsonb_set(v_entities, '{journals}', (v_entities -> 'journals') || jsonb_build_array(p_payload -> 'journal'), true);
+    v_journal_ids_to_check := v_journal_ids_to_check || jsonb_build_array(p_payload -> 'journal' ->> 'id');
+  end if;
+  v_new_revisions := v_new_revisions || sync_internal.upsert_journal_children(p_workplace_id, p_payload);
+  if p_payload -> 'journalMetadata' is not null and jsonb_typeof(p_payload -> 'journalMetadata') = 'object' then
+    v_entities := v_entities || jsonb_build_object('journalMetadata', jsonb_build_array(p_payload -> 'journalMetadata'));
+  end if;
+  if coalesce(p_payload -> 'plannedPayment' ->> 'id', p_plan_id) is not null
+     and (
+       p_payload -> 'journal' is null
+       or jsonb_typeof(p_payload -> 'journal') <> 'object'
+       or (p_payload -> 'journal' ->> 'deletedAt') is null
+     ) then
+    v_cursor_res := sync_internal.advance_planned_payment_cursor(
+      p_workplace_id,
+      coalesce(p_payload -> 'plannedPayment' ->> 'id', p_plan_id),
+      p_occ_day,
+      p_payload -> 'plannedPayment',
+      p_now_ms
+    );
+    if coalesce((v_cursor_res ->> 'changed')::boolean, false) then
+      v_new_revisions := v_new_revisions || jsonb_build_object(
+        'planned_payment:' || coalesce(p_payload -> 'plannedPayment' ->> 'id', p_plan_id),
+        (v_cursor_res ->> 'revision')::integer
+      );
+      v_entities := v_entities || jsonb_build_object(
+        'plannedPayments', jsonb_build_array(v_cursor_res -> 'plannedPayment')
+      );
+    end if;
+  end if;
+  v_entities := v_entities || jsonb_build_object(
+    'openItems', coalesce(p_payload -> 'openItems', '[]'::jsonb),
+    'settlementAllocations', coalesce(p_payload -> 'settlementAllocations', '[]'::jsonb),
+    'inboxRecords', coalesce(p_payload -> 'inboxRecords', '[]'::jsonb)
+  );
+  return jsonb_build_object(
+    'newRevisions', v_new_revisions,
+    'entities', v_entities,
+    'journalIdsToCheck', v_journal_ids_to_check
+  );
+end $$;
+
+create function sync_internal.apply_journal_action(
+  p_workplace_id uuid,
+  p_kind text,
+  p_payload jsonb
+) returns jsonb language plpgsql set search_path = '' as $$
+declare
+  v_elem jsonb;
+  v_rev integer;
+  v_occ_day bigint;
+  v_new_revisions jsonb := '{}'::jsonb;
+  v_entities jsonb := '{}'::jsonb;
+  v_journal_ids_to_check jsonb := '[]'::jsonb;
+begin
+  case p_kind
+    when 'journal.upsert' then
+      perform sync_internal.assert_allowed_keys(
+        p_payload,
+        array['journal','transactions','journalMetadata','openItems','settlementAllocations','inboxRecords'],
+        'journal.upsert'
+      );
+      perform sync_internal.assert_planned_occurrence_safe(
+        p_workplace_id, p_payload -> 'journal', p_payload -> 'journalMetadata', null
+      );
+      v_occ_day := sync_internal.extract_occurrence_day_ms(
+        (p_payload -> 'journal' ->> 'journalDate')::bigint,
+        case when p_payload -> 'journalMetadata' is not null then p_payload -> 'journalMetadata' ->> 'metadataJson' else null end,
+        null
+      );
+      v_rev := sync_internal.upsert_journal_row(p_workplace_id, p_payload -> 'journal', v_occ_day);
+      v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (p_payload -> 'journal' ->> 'id'), v_rev);
+      v_journal_ids_to_check := v_journal_ids_to_check || jsonb_build_array(p_payload -> 'journal' ->> 'id');
+      v_new_revisions := v_new_revisions || sync_internal.upsert_journal_children(p_workplace_id, p_payload);
+      v_entities := jsonb_build_object(
+        'journals', jsonb_build_array(p_payload -> 'journal'),
+        'transactions', coalesce(p_payload -> 'transactions', '[]'::jsonb),
+        'journalMetadata', case when p_payload -> 'journalMetadata' is not null and jsonb_typeof(p_payload -> 'journalMetadata') = 'object' then jsonb_build_array(p_payload -> 'journalMetadata') else '[]'::jsonb end,
+        'openItems', coalesce(p_payload -> 'openItems', '[]'::jsonb),
+        'settlementAllocations', coalesce(p_payload -> 'settlementAllocations', '[]'::jsonb),
+        'inboxRecords', coalesce(p_payload -> 'inboxRecords', '[]'::jsonb)
+      );
+
+    when 'journal.reverse' then
+      perform sync_internal.assert_allowed_keys(
+        p_payload,
+        array['originalJournal','reversingJournal','transactions','journalMetadata','openItems','settlementAllocations'],
+        'journal.reverse'
+      );
+      v_rev := sync_internal.upsert_journal_row(p_workplace_id, p_payload -> 'originalJournal', null);
+      v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (p_payload -> 'originalJournal' ->> 'id'), v_rev);
+      v_rev := sync_internal.upsert_journal_row(p_workplace_id, p_payload -> 'reversingJournal', null);
+      v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (p_payload -> 'reversingJournal' ->> 'id'), v_rev);
+      v_journal_ids_to_check := v_journal_ids_to_check || jsonb_build_array(p_payload -> 'reversingJournal' ->> 'id');
+      v_new_revisions := v_new_revisions || sync_internal.upsert_journal_children(p_workplace_id, p_payload);
+      v_entities := jsonb_build_object(
+        'journals', jsonb_build_array(p_payload -> 'originalJournal', p_payload -> 'reversingJournal'),
+        'transactions', coalesce(p_payload -> 'transactions', '[]'::jsonb),
+        'journalMetadata', case when p_payload -> 'journalMetadata' is not null and jsonb_typeof(p_payload -> 'journalMetadata') = 'object' then jsonb_build_array(p_payload -> 'journalMetadata') else '[]'::jsonb end,
+        'openItems', coalesce(p_payload -> 'openItems', '[]'::jsonb),
+        'settlementAllocations', coalesce(p_payload -> 'settlementAllocations', '[]'::jsonb)
+      );
+
+    when 'journal.merge' then
+      perform sync_internal.assert_allowed_keys(
+        p_payload,
+        array['journal','transactions','journalMetadata','sourceJournals','retargetedMetadata','inboxRecords','openItems','settlementAllocations'],
+        'journal.merge'
+      );
+      v_rev := sync_internal.upsert_journal_row(p_workplace_id, p_payload -> 'journal', null);
+      v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (p_payload -> 'journal' ->> 'id'), v_rev);
+      v_journal_ids_to_check := v_journal_ids_to_check || jsonb_build_array(p_payload -> 'journal' ->> 'id');
+      for v_elem in select * from jsonb_array_elements(coalesce(p_payload -> 'sourceJournals', '[]'::jsonb)) loop
+        v_rev := sync_internal.upsert_journal_row(p_workplace_id, v_elem, null);
+        v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (v_elem ->> 'id'), v_rev);
+      end loop;
+      v_new_revisions := v_new_revisions || sync_internal.upsert_journal_children(p_workplace_id, p_payload);
+      for v_elem in select * from jsonb_array_elements(coalesce(p_payload -> 'retargetedMetadata', '[]'::jsonb)) loop
+        perform sync_internal.upsert_journal_metadata_row(p_workplace_id, v_elem);
+      end loop;
+      v_entities := jsonb_build_object(
+        'journals', jsonb_build_array(p_payload -> 'journal') || coalesce(p_payload -> 'sourceJournals', '[]'::jsonb),
+        'transactions', coalesce(p_payload -> 'transactions', '[]'::jsonb),
+        'journalMetadata',
+          (case when p_payload -> 'journalMetadata' is not null and jsonb_typeof(p_payload -> 'journalMetadata') = 'object' then jsonb_build_array(p_payload -> 'journalMetadata') else '[]'::jsonb end)
+          || coalesce(p_payload -> 'retargetedMetadata', '[]'::jsonb),
+        'inboxRecords', coalesce(p_payload -> 'inboxRecords', '[]'::jsonb),
+        'openItems', coalesce(p_payload -> 'openItems', '[]'::jsonb),
+        'settlementAllocations', coalesce(p_payload -> 'settlementAllocations', '[]'::jsonb)
+      );
+
+    when 'journal.plan_attach', 'journal.undo_plan_attach' then
+      perform sync_internal.assert_allowed_keys(
+        p_payload,
+        case when p_kind = 'journal.plan_attach'
+          then array['captureJournal','transactions','journalMetadata','retiredPlannedJournal','openItems','settlementAllocations']
+          else array['captureJournal','transactions','journalMetadata','restoredPlannedJournal','openItems','settlementAllocations']
+        end,
+        p_kind
+      );
+      if p_kind = 'journal.plan_attach' then
+        perform sync_internal.assert_planned_occurrence_safe(
+          p_workplace_id, p_payload -> 'captureJournal', p_payload -> 'journalMetadata', null
+        );
+      end if;
+      v_occ_day := sync_internal.extract_occurrence_day_ms(
+        (p_payload -> 'captureJournal' ->> 'journalDate')::bigint,
+        case when p_payload -> 'journalMetadata' is not null then p_payload -> 'journalMetadata' ->> 'metadataJson' else null end,
+        null
+      );
+      v_rev := sync_internal.upsert_journal_row(p_workplace_id, p_payload -> 'captureJournal', v_occ_day);
+      v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (p_payload -> 'captureJournal' ->> 'id'), v_rev);
+      v_journal_ids_to_check := v_journal_ids_to_check || jsonb_build_array(p_payload -> 'captureJournal' ->> 'id');
+      v_elem := case when p_kind = 'journal.plan_attach' then p_payload -> 'retiredPlannedJournal' else p_payload -> 'restoredPlannedJournal' end;
+      v_rev := sync_internal.upsert_journal_row(p_workplace_id, v_elem, null);
+      v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (v_elem ->> 'id'), v_rev);
+      v_new_revisions := v_new_revisions || sync_internal.upsert_journal_children(p_workplace_id, p_payload);
+      v_entities := jsonb_build_object(
+        'journals', jsonb_build_array(
+          p_payload -> 'captureJournal',
+          case when p_kind = 'journal.plan_attach' then p_payload -> 'retiredPlannedJournal' else p_payload -> 'restoredPlannedJournal' end
+        ),
+        'transactions', coalesce(p_payload -> 'transactions', '[]'::jsonb),
+        'journalMetadata', case when p_payload -> 'journalMetadata' is not null and jsonb_typeof(p_payload -> 'journalMetadata') = 'object' then jsonb_build_array(p_payload -> 'journalMetadata') else '[]'::jsonb end,
+        'openItems', coalesce(p_payload -> 'openItems', '[]'::jsonb),
+        'settlementAllocations', coalesce(p_payload -> 'settlementAllocations', '[]'::jsonb)
+      );
+
+    when 'journal.delete', 'journal.recover' then
+      perform sync_internal.assert_allowed_keys(
+        p_payload,
+        array['journals','transactions','openItems','settlementAllocations'],
+        p_kind
+      );
+      if jsonb_typeof(p_payload -> 'journals') <> 'array' or jsonb_array_length(p_payload -> 'journals') = 0 then
+        raise exception using errcode = '22023', message = 'INVALID_ACTION_PAYLOAD: journals must not be empty';
+      end if;
+      for v_elem in select * from jsonb_array_elements(p_payload -> 'journals') loop
+        if p_kind = 'journal.recover' then
+          perform sync_internal.assert_planned_occurrence_safe(p_workplace_id, v_elem, null, null);
+        end if;
+        v_rev := sync_internal.upsert_journal_row(p_workplace_id, v_elem, null);
+        v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (v_elem ->> 'id'), v_rev);
+        if p_kind = 'journal.recover' then
+          v_journal_ids_to_check := v_journal_ids_to_check || jsonb_build_array(v_elem ->> 'id');
+        end if;
+      end loop;
+      v_new_revisions := v_new_revisions || sync_internal.upsert_journal_children(p_workplace_id, p_payload);
+      v_entities := jsonb_build_object(
+        'journals', p_payload -> 'journals',
+        'transactions', coalesce(p_payload -> 'transactions', '[]'::jsonb),
+        'openItems', coalesce(p_payload -> 'openItems', '[]'::jsonb),
+        'settlementAllocations', coalesce(p_payload -> 'settlementAllocations', '[]'::jsonb)
+      );
+
+    when 'journal.status_update' then
+      perform sync_internal.assert_allowed_keys(p_payload, array['journals'], 'journal.status_update');
+      if jsonb_typeof(p_payload -> 'journals') <> 'array' or jsonb_array_length(p_payload -> 'journals') = 0 then
+        raise exception using errcode = '22023', message = 'INVALID_ACTION_PAYLOAD: journals must not be empty';
+      end if;
+      for v_elem in select * from jsonb_array_elements(p_payload -> 'journals') loop
+        v_rev := sync_internal.upsert_journal_row(p_workplace_id, v_elem, null);
+        v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (v_elem ->> 'id'), v_rev);
+      end loop;
+      v_entities := jsonb_build_object('journals', p_payload -> 'journals');
+  end case;
+
+  return jsonb_build_object(
+    'newRevisions', v_new_revisions,
+    'entities', v_entities,
+    'journalIdsToCheck', v_journal_ids_to_check
+  );
+end $$;
+
 -- Process each action atomically, including Planned Payment occurrence convergence.
 
 create function sync_internal.process_single_workplace_action(
@@ -1887,9 +2353,7 @@ declare
   v_occ_day bigint;
   v_plan_id text;
   v_converged jsonb;
-  v_cursor_res jsonb;
-  v_stale_planned public.workplace_journals%rowtype;
-  v_stale_tx_rows jsonb;
+  v_action_res jsonb;
   v_conflict_reason text;
   v_last_seq bigint;
   v_last_device uuid;
@@ -2265,85 +2729,12 @@ begin
       v_entities := jsonb_build_object('accounts', jsonb_build_array(v_payload -> 'account'));
 
     when 'account.merge' then
-      perform sync_internal.assert_allowed_keys(
-        v_payload,
-        array[
-          'targetAccountId','sourceAccounts','movedChildren','retargetedAccountMetadata',
-          'removedSourceMetadataIds','retargetedTransactions','retargetedJournalMetadata',
-          'plannedPayments','budgets','budgetScopes','removedBudgetScopeIds',
-          'accountMatchers','deletedAccountMatcherTombstones'
-        ],
-        'account.merge'
+      v_action_res := sync_internal.apply_account_merge_action(
+        p_workplace_id, p_origin_device_id, v_server_seq, v_payload
       );
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'sourceAccounts', '[]'::jsonb)) loop
-        v_rev := sync_internal.upsert_account_row(p_workplace_id, v_elem);
-        v_new_revisions := v_new_revisions || jsonb_build_object('account:' || (v_elem ->> 'id'), v_rev);
-      end loop;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'movedChildren', '[]'::jsonb)) loop
-        v_rev := sync_internal.upsert_account_row(p_workplace_id, v_elem);
-        v_new_revisions := v_new_revisions || jsonb_build_object('account:' || (v_elem ->> 'id'), v_rev);
-      end loop;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'retargetedAccountMetadata', '[]'::jsonb)) loop
-        perform sync_internal.upsert_account_metadata_row(p_workplace_id, v_elem);
-      end loop;
-      for v_dep in select jsonb_array_elements_text(coalesce(v_payload -> 'removedSourceMetadataIds', '[]'::jsonb)) loop
-        delete from public.workplace_account_metadata where workplace_id = p_workplace_id and id = v_dep;
-      end loop;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'retargetedTransactions', '[]'::jsonb)) loop
-        perform sync_internal.upsert_transaction_row(p_workplace_id, v_elem);
-      end loop;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'retargetedJournalMetadata', '[]'::jsonb)) loop
-        perform sync_internal.upsert_journal_metadata_row(p_workplace_id, v_elem);
-      end loop;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'plannedPayments', '[]'::jsonb)) loop
-        v_rev := sync_internal.upsert_planned_payment_row(p_workplace_id, v_elem);
-        v_new_revisions := v_new_revisions || jsonb_build_object('planned_payment:' || (v_elem ->> 'id'), v_rev);
-      end loop;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'budgets', '[]'::jsonb)) loop
-        v_rev := sync_internal.upsert_budget_row(p_workplace_id, v_elem);
-        v_new_revisions := v_new_revisions || jsonb_build_object('budget:' || (v_elem ->> 'id'), v_rev);
-      end loop;
-      for v_dep in select jsonb_array_elements_text(coalesce(v_payload -> 'removedBudgetScopeIds', '[]'::jsonb)) loop
-        delete from public.workplace_budget_scopes where workplace_id = p_workplace_id and id = v_dep;
-      end loop;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'budgetScopes', '[]'::jsonb)) loop
-        perform sync_internal.upsert_budget_scope_row(p_workplace_id, v_elem);
-      end loop;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'accountMatchers', '[]'::jsonb)) loop
-        v_rev := sync_internal.upsert_account_matcher_row(p_workplace_id, v_elem);
-        v_new_revisions := v_new_revisions || jsonb_build_object('account_matcher:' || (v_elem ->> 'id'), v_rev);
-      end loop;
-      for v_tomb in select * from jsonb_array_elements(coalesce(v_payload -> 'deletedAccountMatcherTombstones', '[]'::jsonb)) loop
-        select revision into v_rev from public.workplace_account_matchers
-        where workplace_id = p_workplace_id and id = v_tomb ->> 'entityId';
-        v_rev := coalesce(v_rev, 0) + 1;
-        delete from public.workplace_account_matchers where workplace_id = p_workplace_id and id = v_tomb ->> 'entityId';
-        insert into sync_internal.workplace_tombstones (
-          workplace_id, entity_type, entity_id, revision, deleted_at_ms, deleted_at_seq, deleted_by_device_id, last_known_summary
-        ) values (
-          p_workplace_id, 'account_matcher', v_tomb ->> 'entityId', v_rev, (v_tomb ->> 'deletedAt')::bigint,
-          v_server_seq, p_origin_device_id, v_tomb ->> 'lastKnownSummary'
-        )
-        on conflict (workplace_id, entity_type, entity_id) do update set
-          revision = excluded.revision,
-          deleted_at_ms = excluded.deleted_at_ms,
-          deleted_at_seq = excluded.deleted_at_seq,
-          deleted_by_device_id = excluded.deleted_by_device_id;
-        v_new_revisions := v_new_revisions || jsonb_build_object('account_matcher:' || (v_tomb ->> 'entityId'), v_rev);
-        v_tombstones := v_tombstones || jsonb_build_array(v_tomb);
-      end loop;
-      v_entities := jsonb_build_object(
-        'accounts', coalesce(v_payload -> 'sourceAccounts', '[]'::jsonb) || coalesce(v_payload -> 'movedChildren', '[]'::jsonb),
-        'accountMetadata', coalesce(v_payload -> 'retargetedAccountMetadata', '[]'::jsonb),
-        'removedAccountMetadataIds', coalesce(v_payload -> 'removedSourceMetadataIds', '[]'::jsonb),
-        'transactions', coalesce(v_payload -> 'retargetedTransactions', '[]'::jsonb),
-        'journalMetadata', coalesce(v_payload -> 'retargetedJournalMetadata', '[]'::jsonb),
-        'plannedPayments', coalesce(v_payload -> 'plannedPayments', '[]'::jsonb),
-        'budgets', coalesce(v_payload -> 'budgets', '[]'::jsonb),
-        'budgetScopes', coalesce(v_payload -> 'budgetScopes', '[]'::jsonb),
-        'removedBudgetScopeIds', coalesce(v_payload -> 'removedBudgetScopeIds', '[]'::jsonb),
-        'accountMatchers', coalesce(v_payload -> 'accountMatchers', '[]'::jsonb)
-      );
+      v_new_revisions := v_new_revisions || (v_action_res -> 'newRevisions');
+      v_entities := v_action_res -> 'entities';
+      v_tombstones := v_tombstones || (v_action_res -> 'tombstones');
 
     when 'account_matcher.upsert' then
       perform sync_internal.assert_allowed_keys(v_payload, array['accountMatcher'], 'account_matcher.upsert');
@@ -2359,19 +2750,10 @@ begin
       end if;
       select revision into v_rev from public.workplace_account_matchers
       where workplace_id = p_workplace_id and id = v_tomb ->> 'entityId';
-      v_rev := coalesce(v_rev, 0) + 1;
       delete from public.workplace_account_matchers where workplace_id = p_workplace_id and id = v_tomb ->> 'entityId';
-      insert into sync_internal.workplace_tombstones (
-        workplace_id, entity_type, entity_id, revision, deleted_at_ms, deleted_at_seq, deleted_by_device_id, last_known_summary
-      ) values (
-        p_workplace_id, 'account_matcher', v_tomb ->> 'entityId', v_rev, (v_tomb ->> 'deletedAt')::bigint,
-        v_server_seq, p_origin_device_id, v_tomb ->> 'lastKnownSummary'
-      )
-      on conflict (workplace_id, entity_type, entity_id) do update set
-        revision = excluded.revision,
-        deleted_at_ms = excluded.deleted_at_ms,
-        deleted_at_seq = excluded.deleted_at_seq,
-        deleted_by_device_id = excluded.deleted_by_device_id;
+      v_rev := sync_internal.record_hard_delete_tombstone(
+        p_workplace_id, 'account_matcher', v_tomb, v_server_seq, p_origin_device_id, v_rev
+      );
       v_new_revisions := v_new_revisions || jsonb_build_object('account_matcher:' || (v_tomb ->> 'entityId'), v_rev);
       v_tombstones := jsonb_build_array(v_tomb);
 
@@ -2398,20 +2780,11 @@ begin
       end if;
       select revision into v_rev from public.workplace_budgets
       where workplace_id = p_workplace_id and id = v_tomb ->> 'entityId';
-      v_rev := coalesce(v_rev, 0) + 1;
       delete from public.workplace_budget_scopes where workplace_id = p_workplace_id and budget_id = v_tomb ->> 'entityId';
       delete from public.workplace_budgets where workplace_id = p_workplace_id and id = v_tomb ->> 'entityId';
-      insert into sync_internal.workplace_tombstones (
-        workplace_id, entity_type, entity_id, revision, deleted_at_ms, deleted_at_seq, deleted_by_device_id, last_known_summary
-      ) values (
-        p_workplace_id, 'budget', v_tomb ->> 'entityId', v_rev, (v_tomb ->> 'deletedAt')::bigint,
-        v_server_seq, p_origin_device_id, v_tomb ->> 'lastKnownSummary'
-      )
-      on conflict (workplace_id, entity_type, entity_id) do update set
-        revision = excluded.revision,
-        deleted_at_ms = excluded.deleted_at_ms,
-        deleted_at_seq = excluded.deleted_at_seq,
-        deleted_by_device_id = excluded.deleted_by_device_id;
+      v_rev := sync_internal.record_hard_delete_tombstone(
+        p_workplace_id, 'budget', v_tomb, v_server_seq, p_origin_device_id, v_rev
+      );
       v_new_revisions := v_new_revisions || jsonb_build_object('budget:' || (v_tomb ->> 'entityId'), v_rev);
       v_tombstones := jsonb_build_array(v_tomb);
 
@@ -2437,352 +2810,31 @@ begin
       );
 
     when 'planned_payment.occurrence_settle' then
-      -- Safety check: enforce single active POSTED guard before writing.
-      if v_payload -> 'journal' is not null and jsonb_typeof(v_payload -> 'journal') = 'object' then
-        perform sync_internal.assert_planned_occurrence_safe(
-          p_workplace_id, v_payload -> 'journal', v_payload -> 'journalMetadata', v_occ_day
-        );
-      end if;
+      v_action_res := sync_internal.apply_planned_occurrence_settle_action(
+        p_workplace_id, v_now_ms, v_plan_id, v_occ_day, v_payload
+      );
+      v_new_revisions := v_new_revisions || (v_action_res -> 'newRevisions');
+      v_entities := v_action_res -> 'entities';
+      for v_jid in select jsonb_array_elements_text(v_action_res -> 'journalIdsToCheck') loop
+        v_journal_ids_to_check := array_append(v_journal_ids_to_check, v_jid);
+      end loop;
 
-      v_entities := jsonb_build_object('journals', '[]'::jsonb, 'transactions', coalesce(v_payload -> 'transactions', '[]'::jsonb));
-
-      -- If an incoming POSTED/SKIPPED journal supersedes an existing active PLANNED journal with a different ID,
-      -- retire the stale PLANNED journal atomically so one occurrence never has both active PLANNED and POSTED/SKIPPED.
-      if v_payload -> 'journal' is not null
-         and jsonb_typeof(v_payload -> 'journal') = 'object'
-         and (v_payload -> 'journal' ->> 'deletedAt') is null
-         and (v_payload -> 'journal' ->> 'status') in ('POSTED', 'SKIPPED') then
-        for v_stale_planned in
-          select * from public.workplace_journals
-          where workplace_id = p_workplace_id
-            and planned_payment_id = coalesce(v_plan_id, v_payload -> 'journal' ->> 'plannedPaymentId')
-            and occurrence_day_ms = v_occ_day
-            and deleted_at_ms is null
-            and status = 'PLANNED'
-            and id <> (v_payload -> 'journal' ->> 'id')
-        loop
-          update public.workplace_journals
-          set deleted_at_ms = v_now_ms,
-              updated_at_ms = greatest(updated_at_ms, v_now_ms),
-              revision = revision + 1
-          where workplace_id = p_workplace_id and id = v_stale_planned.id
-          returning * into v_stale_planned;
-
-          update public.workplace_transactions
-          set deleted_at_ms = v_now_ms,
-              updated_at_ms = greatest(updated_at_ms, v_now_ms)
-          where workplace_id = p_workplace_id
-            and journal_id = v_stale_planned.id
-            and deleted_at_ms is null;
-
-          select coalesce(jsonb_agg(jsonb_build_object(
-            'id', t.id, 'workplaceId', t.workplace_id, 'journalId', t.journal_id,
-            'accountId', t.account_id, 'amount', t.amount, 'transactionType', t.transaction_type,
-            'currencyCode', t.currency_code, 'transactionDate', t.transaction_date_ms,
-            'notes', t.notes, 'exchangeRate', t.exchange_rate,
-            'createdAt', t.created_at_ms, 'updatedAt', t.updated_at_ms, 'deletedAt', t.deleted_at_ms
-          )), '[]'::jsonb)
-          into v_stale_tx_rows
-          from public.workplace_transactions t
-          where t.workplace_id = p_workplace_id and t.journal_id = v_stale_planned.id;
-
-          v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || v_stale_planned.id, v_stale_planned.revision);
-          v_entities := jsonb_set(
-            v_entities,
-            '{journals}',
-            (v_entities -> 'journals') || jsonb_build_array(jsonb_build_object(
-              'id', v_stale_planned.id, 'workplaceId', v_stale_planned.workplace_id,
-              'journalDate', v_stale_planned.journal_date_ms, 'description', v_stale_planned.description,
-              'notes', v_stale_planned.notes, 'currencyCode', v_stale_planned.currency_code,
-              'status', v_stale_planned.status, 'originalJournalId', v_stale_planned.original_journal_id,
-              'reversingJournalId', v_stale_planned.reversing_journal_id,
-              'plannedPaymentId', v_stale_planned.planned_payment_id,
-              'totalAmount', v_stale_planned.total_amount, 'transactionCount', v_stale_planned.transaction_count,
-              'displayType', v_stale_planned.display_type, 'createdAt', v_stale_planned.created_at_ms,
-              'updatedAt', v_stale_planned.updated_at_ms, 'deletedAt', v_stale_planned.deleted_at_ms
-            )),
-            true
-          );
-          v_entities := jsonb_set(
-            v_entities,
-            '{transactions}',
-            (v_entities -> 'transactions') || v_stale_tx_rows,
-            true
-          );
-        end loop;
-      end if;
-
-      if v_payload -> 'retiredPlannedJournal' is not null and jsonb_typeof(v_payload -> 'retiredPlannedJournal') = 'object' then
-        v_rev := sync_internal.upsert_journal_row(p_workplace_id, v_payload -> 'retiredPlannedJournal', v_occ_day);
-        v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (v_payload -> 'retiredPlannedJournal' ->> 'id'), v_rev);
-        v_entities := jsonb_set(v_entities, '{journals}', (v_entities -> 'journals') || jsonb_build_array(v_payload -> 'retiredPlannedJournal'), true);
-      end if;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'additionalSkippedJournals', '[]'::jsonb)) loop
-        v_rev := sync_internal.upsert_journal_row(p_workplace_id, v_elem, null);
-        v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (v_elem ->> 'id'), v_rev);
-        v_entities := jsonb_set(v_entities, '{journals}', (v_entities -> 'journals') || jsonb_build_array(v_elem), true);
+    when
+      'journal.upsert',
+      'journal.reverse',
+      'journal.merge',
+      'journal.plan_attach',
+      'journal.undo_plan_attach',
+      'journal.delete',
+      'journal.recover',
+      'journal.status_update'
+    then
+      v_action_res := sync_internal.apply_journal_action(p_workplace_id, v_kind, v_payload);
+      v_new_revisions := v_new_revisions || (v_action_res -> 'newRevisions');
+      v_entities := v_action_res -> 'entities';
+      for v_jid in select jsonb_array_elements_text(v_action_res -> 'journalIdsToCheck') loop
+        v_journal_ids_to_check := array_append(v_journal_ids_to_check, v_jid);
       end loop;
-      if v_payload -> 'journal' is not null and jsonb_typeof(v_payload -> 'journal') = 'object' then
-        v_rev := sync_internal.upsert_journal_row(p_workplace_id, v_payload -> 'journal', v_occ_day);
-        v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (v_payload -> 'journal' ->> 'id'), v_rev);
-        v_entities := jsonb_set(v_entities, '{journals}', (v_entities -> 'journals') || jsonb_build_array(v_payload -> 'journal'), true);
-        v_journal_ids_to_check := array_append(v_journal_ids_to_check, v_payload -> 'journal' ->> 'id');
-      end if;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'transactions', '[]'::jsonb)) loop
-        perform sync_internal.upsert_transaction_row(p_workplace_id, v_elem);
-      end loop;
-      if v_payload -> 'journalMetadata' is not null and jsonb_typeof(v_payload -> 'journalMetadata') = 'object' then
-        perform sync_internal.upsert_journal_metadata_row(p_workplace_id, v_payload -> 'journalMetadata');
-        v_entities := v_entities || jsonb_build_object('journalMetadata', jsonb_build_array(v_payload -> 'journalMetadata'));
-      end if;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'openItems', '[]'::jsonb)) loop
-        perform sync_internal.upsert_open_item_row(p_workplace_id, v_elem);
-      end loop;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'settlementAllocations', '[]'::jsonb)) loop
-        perform sync_internal.upsert_settlement_allocation_row(p_workplace_id, v_elem);
-      end loop;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'inboxRecords', '[]'::jsonb)) loop
-        v_rev := sync_internal.upsert_inbox_record_row(p_workplace_id, v_elem);
-        v_new_revisions := v_new_revisions || jsonb_build_object('inbox_record:' || (v_elem ->> 'id'), v_rev);
-      end loop;
-      if coalesce(v_payload -> 'plannedPayment' ->> 'id', v_plan_id) is not null
-         and (
-           v_payload -> 'journal' is null
-           or jsonb_typeof(v_payload -> 'journal') <> 'object'
-           or (v_payload -> 'journal' ->> 'deletedAt') is null
-         ) then
-        v_cursor_res := sync_internal.advance_planned_payment_cursor(
-          p_workplace_id,
-          coalesce(v_payload -> 'plannedPayment' ->> 'id', v_plan_id),
-          v_occ_day,
-          v_payload -> 'plannedPayment',
-          v_now_ms
-        );
-        if coalesce((v_cursor_res ->> 'changed')::boolean, false) then
-          v_new_revisions := v_new_revisions || jsonb_build_object(
-            'planned_payment:' || coalesce(v_payload -> 'plannedPayment' ->> 'id', v_plan_id),
-            (v_cursor_res ->> 'revision')::integer
-          );
-          v_entities := v_entities || jsonb_build_object(
-            'plannedPayments', jsonb_build_array(v_cursor_res -> 'plannedPayment')
-          );
-        end if;
-      end if;
-      v_entities := v_entities || jsonb_build_object(
-        'openItems', coalesce(v_payload -> 'openItems', '[]'::jsonb),
-        'settlementAllocations', coalesce(v_payload -> 'settlementAllocations', '[]'::jsonb),
-        'inboxRecords', coalesce(v_payload -> 'inboxRecords', '[]'::jsonb)
-      );
-
-    when 'journal.upsert' then
-      perform sync_internal.assert_allowed_keys(
-        v_payload,
-        array['journal','transactions','journalMetadata','openItems','settlementAllocations','inboxRecords'],
-        'journal.upsert'
-      );
-      perform sync_internal.assert_planned_occurrence_safe(
-        p_workplace_id, v_payload -> 'journal', v_payload -> 'journalMetadata', null
-      );
-      v_occ_day := sync_internal.extract_occurrence_day_ms(
-        (v_payload -> 'journal' ->> 'journalDate')::bigint,
-        case when v_payload -> 'journalMetadata' is not null then v_payload -> 'journalMetadata' ->> 'metadataJson' else null end,
-        null
-      );
-      v_rev := sync_internal.upsert_journal_row(p_workplace_id, v_payload -> 'journal', v_occ_day);
-      v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (v_payload -> 'journal' ->> 'id'), v_rev);
-      v_journal_ids_to_check := array_append(v_journal_ids_to_check, v_payload -> 'journal' ->> 'id');
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'transactions', '[]'::jsonb)) loop
-        perform sync_internal.upsert_transaction_row(p_workplace_id, v_elem);
-      end loop;
-      if v_payload -> 'journalMetadata' is not null and jsonb_typeof(v_payload -> 'journalMetadata') = 'object' then
-        perform sync_internal.upsert_journal_metadata_row(p_workplace_id, v_payload -> 'journalMetadata');
-      end if;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'openItems', '[]'::jsonb)) loop
-        perform sync_internal.upsert_open_item_row(p_workplace_id, v_elem);
-      end loop;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'settlementAllocations', '[]'::jsonb)) loop
-        perform sync_internal.upsert_settlement_allocation_row(p_workplace_id, v_elem);
-      end loop;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'inboxRecords', '[]'::jsonb)) loop
-        v_rev := sync_internal.upsert_inbox_record_row(p_workplace_id, v_elem);
-        v_new_revisions := v_new_revisions || jsonb_build_object('inbox_record:' || (v_elem ->> 'id'), v_rev);
-      end loop;
-      v_entities := jsonb_build_object(
-        'journals', jsonb_build_array(v_payload -> 'journal'),
-        'transactions', coalesce(v_payload -> 'transactions', '[]'::jsonb),
-        'journalMetadata', case when v_payload -> 'journalMetadata' is not null and jsonb_typeof(v_payload -> 'journalMetadata') = 'object' then jsonb_build_array(v_payload -> 'journalMetadata') else '[]'::jsonb end,
-        'openItems', coalesce(v_payload -> 'openItems', '[]'::jsonb),
-        'settlementAllocations', coalesce(v_payload -> 'settlementAllocations', '[]'::jsonb),
-        'inboxRecords', coalesce(v_payload -> 'inboxRecords', '[]'::jsonb)
-      );
-
-    when 'journal.reverse' then
-      perform sync_internal.assert_allowed_keys(
-        v_payload,
-        array['originalJournal','reversingJournal','transactions','journalMetadata','openItems','settlementAllocations'],
-        'journal.reverse'
-      );
-      v_rev := sync_internal.upsert_journal_row(p_workplace_id, v_payload -> 'originalJournal', null);
-      v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (v_payload -> 'originalJournal' ->> 'id'), v_rev);
-      v_rev := sync_internal.upsert_journal_row(p_workplace_id, v_payload -> 'reversingJournal', null);
-      v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (v_payload -> 'reversingJournal' ->> 'id'), v_rev);
-      v_journal_ids_to_check := array_append(v_journal_ids_to_check, v_payload -> 'reversingJournal' ->> 'id');
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'transactions', '[]'::jsonb)) loop
-        perform sync_internal.upsert_transaction_row(p_workplace_id, v_elem);
-      end loop;
-      if v_payload -> 'journalMetadata' is not null and jsonb_typeof(v_payload -> 'journalMetadata') = 'object' then
-        perform sync_internal.upsert_journal_metadata_row(p_workplace_id, v_payload -> 'journalMetadata');
-      end if;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'openItems', '[]'::jsonb)) loop
-        perform sync_internal.upsert_open_item_row(p_workplace_id, v_elem);
-      end loop;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'settlementAllocations', '[]'::jsonb)) loop
-        perform sync_internal.upsert_settlement_allocation_row(p_workplace_id, v_elem);
-      end loop;
-      v_entities := jsonb_build_object(
-        'journals', jsonb_build_array(v_payload -> 'originalJournal', v_payload -> 'reversingJournal'),
-        'transactions', coalesce(v_payload -> 'transactions', '[]'::jsonb),
-        'journalMetadata', case when v_payload -> 'journalMetadata' is not null and jsonb_typeof(v_payload -> 'journalMetadata') = 'object' then jsonb_build_array(v_payload -> 'journalMetadata') else '[]'::jsonb end,
-        'openItems', coalesce(v_payload -> 'openItems', '[]'::jsonb),
-        'settlementAllocations', coalesce(v_payload -> 'settlementAllocations', '[]'::jsonb)
-      );
-
-    when 'journal.merge' then
-      perform sync_internal.assert_allowed_keys(
-        v_payload,
-        array['journal','transactions','journalMetadata','sourceJournals','retargetedMetadata','inboxRecords','openItems','settlementAllocations'],
-        'journal.merge'
-      );
-      v_rev := sync_internal.upsert_journal_row(p_workplace_id, v_payload -> 'journal', null);
-      v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (v_payload -> 'journal' ->> 'id'), v_rev);
-      v_journal_ids_to_check := array_append(v_journal_ids_to_check, v_payload -> 'journal' ->> 'id');
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'sourceJournals', '[]'::jsonb)) loop
-        v_rev := sync_internal.upsert_journal_row(p_workplace_id, v_elem, null);
-        v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (v_elem ->> 'id'), v_rev);
-      end loop;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'transactions', '[]'::jsonb)) loop
-        perform sync_internal.upsert_transaction_row(p_workplace_id, v_elem);
-      end loop;
-      if v_payload -> 'journalMetadata' is not null and jsonb_typeof(v_payload -> 'journalMetadata') = 'object' then
-        perform sync_internal.upsert_journal_metadata_row(p_workplace_id, v_payload -> 'journalMetadata');
-      end if;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'retargetedMetadata', '[]'::jsonb)) loop
-        perform sync_internal.upsert_journal_metadata_row(p_workplace_id, v_elem);
-      end loop;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'inboxRecords', '[]'::jsonb)) loop
-        v_rev := sync_internal.upsert_inbox_record_row(p_workplace_id, v_elem);
-        v_new_revisions := v_new_revisions || jsonb_build_object('inbox_record:' || (v_elem ->> 'id'), v_rev);
-      end loop;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'openItems', '[]'::jsonb)) loop
-        perform sync_internal.upsert_open_item_row(p_workplace_id, v_elem);
-      end loop;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'settlementAllocations', '[]'::jsonb)) loop
-        perform sync_internal.upsert_settlement_allocation_row(p_workplace_id, v_elem);
-      end loop;
-      v_entities := jsonb_build_object(
-        'journals', jsonb_build_array(v_payload -> 'journal') || coalesce(v_payload -> 'sourceJournals', '[]'::jsonb),
-        'transactions', coalesce(v_payload -> 'transactions', '[]'::jsonb),
-        'journalMetadata',
-          (case when v_payload -> 'journalMetadata' is not null and jsonb_typeof(v_payload -> 'journalMetadata') = 'object' then jsonb_build_array(v_payload -> 'journalMetadata') else '[]'::jsonb end)
-          || coalesce(v_payload -> 'retargetedMetadata', '[]'::jsonb),
-        'inboxRecords', coalesce(v_payload -> 'inboxRecords', '[]'::jsonb),
-        'openItems', coalesce(v_payload -> 'openItems', '[]'::jsonb),
-        'settlementAllocations', coalesce(v_payload -> 'settlementAllocations', '[]'::jsonb)
-      );
-
-    when 'journal.plan_attach', 'journal.undo_plan_attach' then
-      perform sync_internal.assert_allowed_keys(
-        v_payload,
-        case when v_kind = 'journal.plan_attach'
-          then array['captureJournal','transactions','journalMetadata','retiredPlannedJournal','openItems','settlementAllocations']
-          else array['captureJournal','transactions','journalMetadata','restoredPlannedJournal','openItems','settlementAllocations']
-        end,
-        v_kind
-      );
-      if v_kind = 'journal.plan_attach' then
-        perform sync_internal.assert_planned_occurrence_safe(
-          p_workplace_id, v_payload -> 'captureJournal', v_payload -> 'journalMetadata', null
-        );
-      end if;
-      v_occ_day := sync_internal.extract_occurrence_day_ms(
-        (v_payload -> 'captureJournal' ->> 'journalDate')::bigint,
-        case when v_payload -> 'journalMetadata' is not null then v_payload -> 'journalMetadata' ->> 'metadataJson' else null end,
-        null
-      );
-      v_rev := sync_internal.upsert_journal_row(p_workplace_id, v_payload -> 'captureJournal', v_occ_day);
-      v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (v_payload -> 'captureJournal' ->> 'id'), v_rev);
-      v_journal_ids_to_check := array_append(v_journal_ids_to_check, v_payload -> 'captureJournal' ->> 'id');
-      v_elem := case when v_kind = 'journal.plan_attach' then v_payload -> 'retiredPlannedJournal' else v_payload -> 'restoredPlannedJournal' end;
-      v_rev := sync_internal.upsert_journal_row(p_workplace_id, v_elem, null);
-      v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (v_elem ->> 'id'), v_rev);
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'transactions', '[]'::jsonb)) loop
-        perform sync_internal.upsert_transaction_row(p_workplace_id, v_elem);
-      end loop;
-      if v_payload -> 'journalMetadata' is not null and jsonb_typeof(v_payload -> 'journalMetadata') = 'object' then
-        perform sync_internal.upsert_journal_metadata_row(p_workplace_id, v_payload -> 'journalMetadata');
-      end if;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'openItems', '[]'::jsonb)) loop
-        perform sync_internal.upsert_open_item_row(p_workplace_id, v_elem);
-      end loop;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'settlementAllocations', '[]'::jsonb)) loop
-        perform sync_internal.upsert_settlement_allocation_row(p_workplace_id, v_elem);
-      end loop;
-      v_entities := jsonb_build_object(
-        'journals', jsonb_build_array(
-          v_payload -> 'captureJournal',
-          case when v_kind = 'journal.plan_attach' then v_payload -> 'retiredPlannedJournal' else v_payload -> 'restoredPlannedJournal' end
-        ),
-        'transactions', coalesce(v_payload -> 'transactions', '[]'::jsonb),
-        'journalMetadata', case when v_payload -> 'journalMetadata' is not null and jsonb_typeof(v_payload -> 'journalMetadata') = 'object' then jsonb_build_array(v_payload -> 'journalMetadata') else '[]'::jsonb end,
-        'openItems', coalesce(v_payload -> 'openItems', '[]'::jsonb),
-        'settlementAllocations', coalesce(v_payload -> 'settlementAllocations', '[]'::jsonb)
-      );
-
-    when 'journal.delete', 'journal.recover' then
-      perform sync_internal.assert_allowed_keys(
-        v_payload,
-        array['journals','transactions','openItems','settlementAllocations'],
-        v_kind
-      );
-      if jsonb_typeof(v_payload -> 'journals') <> 'array' or jsonb_array_length(v_payload -> 'journals') = 0 then
-        raise exception using errcode = '22023', message = 'INVALID_ACTION_PAYLOAD: journals must not be empty';
-      end if;
-      for v_elem in select * from jsonb_array_elements(v_payload -> 'journals') loop
-        if v_kind = 'journal.recover' then
-          perform sync_internal.assert_planned_occurrence_safe(p_workplace_id, v_elem, null, null);
-        end if;
-        v_rev := sync_internal.upsert_journal_row(p_workplace_id, v_elem, null);
-        v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (v_elem ->> 'id'), v_rev);
-        if v_kind = 'journal.recover' then
-          v_journal_ids_to_check := array_append(v_journal_ids_to_check, v_elem ->> 'id');
-        end if;
-      end loop;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'transactions', '[]'::jsonb)) loop
-        perform sync_internal.upsert_transaction_row(p_workplace_id, v_elem);
-      end loop;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'openItems', '[]'::jsonb)) loop
-        perform sync_internal.upsert_open_item_row(p_workplace_id, v_elem);
-      end loop;
-      for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'settlementAllocations', '[]'::jsonb)) loop
-        perform sync_internal.upsert_settlement_allocation_row(p_workplace_id, v_elem);
-      end loop;
-      v_entities := jsonb_build_object(
-        'journals', v_payload -> 'journals',
-        'transactions', coalesce(v_payload -> 'transactions', '[]'::jsonb),
-        'openItems', coalesce(v_payload -> 'openItems', '[]'::jsonb),
-        'settlementAllocations', coalesce(v_payload -> 'settlementAllocations', '[]'::jsonb)
-      );
-
-    when 'journal.status_update' then
-      perform sync_internal.assert_allowed_keys(v_payload, array['journals'], 'journal.status_update');
-      if jsonb_typeof(v_payload -> 'journals') <> 'array' or jsonb_array_length(v_payload -> 'journals') = 0 then
-        raise exception using errcode = '22023', message = 'INVALID_ACTION_PAYLOAD: journals must not be empty';
-      end if;
-      for v_elem in select * from jsonb_array_elements(v_payload -> 'journals') loop
-        v_rev := sync_internal.upsert_journal_row(p_workplace_id, v_elem, null);
-        v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (v_elem ->> 'id'), v_rev);
-      end loop;
-      v_entities := jsonb_build_object('journals', v_payload -> 'journals');
 
     when 'person.upsert' then
       perform sync_internal.assert_allowed_keys(v_payload, array['person'], 'person.upsert');
