@@ -1,4 +1,5 @@
 import type { SyncAccountPayload } from '@/src/services/sync/accountSyncPayload';
+import { requiredEpochMs, toEpochMs } from '@/src/services/sync/payloadUtils';
 import type { IconName } from '@/src/types/domainIcons';
 import type { AccountId, PersonAccountId, PersonId, WorkplaceId } from '@/src/types/ids';
 
@@ -74,15 +75,6 @@ export interface PersonAccountRecordSource {
   createdAt: Date | number;
   updatedAt: Date | number;
   deletedAt?: Date | number | null;
-}
-
-function toEpochMs(value: Date | number | null | undefined): number | null {
-  if (value === null || value === undefined) return null;
-  return typeof value === 'number' ? value : value.getTime();
-}
-
-function requiredEpochMs(value: Date | number | null | undefined, fallback: number): number {
-  return toEpochMs(value) ?? fallback;
 }
 
 /** Serializes a Person row using only Phase 1 sync allowlisted fields. */

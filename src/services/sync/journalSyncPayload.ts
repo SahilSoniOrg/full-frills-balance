@@ -1,5 +1,6 @@
 import { hashLegacySmsFingerprint } from '@/src/domain/transaction-intelligence/smsFingerprintHash';
 import type { SyncAuditEventPayload } from '@/src/services/sync/outboxContracts';
+import { isRecord, requiredEpochMs, toEpochMs } from '@/src/services/sync/payloadUtils';
 import type {
   InboxParseStatus,
   InboxProcessingStatus,
@@ -372,19 +373,6 @@ export interface PlannedPaymentCursorRecordSource {
 
 function normalizedKey(key: string): string {
   return key.replace(/[_-]/g, '').toLowerCase();
-}
-
-function toEpochMs(value: Date | number | null | undefined): number | null {
-  if (value === null || value === undefined) return null;
-  return typeof value === 'number' ? value : value.getTime();
-}
-
-function requiredEpochMs(value: Date | number | null | undefined, fallback: number): number {
-  return toEpochMs(value) ?? fallback;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function scrubCaptureSources(sources: unknown): unknown {

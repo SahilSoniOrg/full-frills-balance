@@ -5,6 +5,7 @@ import type {
   SyncTransactionPayload,
 } from '@/src/services/sync/journalSyncPayload';
 import type { SyncHardDeleteTombstone } from '@/src/services/sync/outboxContracts';
+import { requiredEpochMs, toEpochMs } from '@/src/services/sync/payloadUtils';
 import type {
   AccountSubtype,
   AccountType,
@@ -289,15 +290,6 @@ export interface AccountMatcherRecordSource {
   provenance: string;
   createdAt: Date | number;
   updatedAt: Date | number;
-}
-
-function toEpochMs(value: Date | number | null | undefined): number | null {
-  if (value === null || value === undefined) return null;
-  return typeof value === 'number' ? value : value.getTime();
-}
-
-function requiredEpochMs(value: Date | number | null | undefined, fallback: number): number {
-  return toEpochMs(value) ?? fallback;
 }
 
 /** Serializes an Account row using only Phase 1 sync allowlisted fields. */

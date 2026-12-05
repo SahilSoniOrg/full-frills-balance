@@ -7,6 +7,7 @@ import {
 import type { SyncConflictReason } from '@/src/services/sync/contracts';
 import { isExcludedRawSyncKey } from '@/src/services/sync/journalSyncPayload';
 import { splitSyncAggregateKey, type SyncActionKind } from '@/src/services/sync/outboxContracts';
+import { isRecord } from '@/src/services/sync/payloadUtils';
 import type {
   InvalidatedDependentAction,
   SyncConflictRecord,
@@ -98,10 +99,6 @@ const ENTITY_LOOKUP: Record<
     titleKeys: ['parsedMerchant'],
   },
 };
-
-function isRecord(value: unknown): value is UnknownRecord {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function asString(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;

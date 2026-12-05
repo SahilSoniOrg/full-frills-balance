@@ -13,6 +13,7 @@ import {
   type SyncBaseRevisions,
   type SyncOutboxActionRecord,
 } from '@/src/services/sync/outboxContracts';
+import { isRecord as isObject } from '@/src/services/sync/payloadUtils';
 import { PlannedPaymentStatus, type TransactionType } from '@/src/types/enums';
 import type { AccountId, JournalId, PlannedPaymentId, WorkplaceId } from '@/src/types/ids';
 
@@ -46,10 +47,6 @@ export interface RewrittenOutboxAction {
   prerequisiteActionIds: SyncActionId[];
   payload: Record<string, unknown>;
   auditEvents: SyncAuditEventPayload[];
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -435,10 +432,7 @@ export function rewriteOutboxActionJournalId(
   }
 
   let prerequisiteActionIds = [...action.prerequisiteActionIds];
-  if (
-    options?.convergedActionId &&
-    prerequisiteActionIds.includes(options.convergedActionId)
-  ) {
+  if (options?.convergedActionId && prerequisiteActionIds.includes(options.convergedActionId)) {
     prerequisiteActionIds = prerequisiteActionIds.filter(id => id !== options.convergedActionId);
     changed = true;
   }
@@ -465,7 +459,10 @@ export function rewriteOutboxActionJournalId(
     for (const field of journalArrayFields) {
       if (Array.isArray(obj[field])) {
         for (const item of obj[field]) {
-          if (isObject(item) && replaceIdInRecord(item, 'id', duplicateJournalId, canonicalJournalId)) {
+          if (
+            isObject(item) &&
+            replaceIdInRecord(item, 'id', duplicateJournalId, canonicalJournalId)
+          ) {
             changed = true;
           }
         }
@@ -474,20 +471,28 @@ export function rewriteOutboxActionJournalId(
 
     if (Array.isArray(obj.transactions)) {
       for (const tx of obj.transactions) {
-        if (isObject(tx) && replaceIdInRecord(tx, 'journalId', duplicateJournalId, canonicalJournalId)) {
+        if (
+          isObject(tx) &&
+          replaceIdInRecord(tx, 'journalId', duplicateJournalId, canonicalJournalId)
+        ) {
           changed = true;
         }
       }
     }
 
     if (isObject(obj.journalMetadata)) {
-      if (replaceIdInRecord(obj.journalMetadata, 'journalId', duplicateJournalId, canonicalJournalId)) {
+      if (
+        replaceIdInRecord(obj.journalMetadata, 'journalId', duplicateJournalId, canonicalJournalId)
+      ) {
         changed = true;
       }
     }
     if (Array.isArray(obj.retargetedMetadata)) {
       for (const meta of obj.retargetedMetadata) {
-        if (isObject(meta) && replaceIdInRecord(meta, 'journalId', duplicateJournalId, canonicalJournalId)) {
+        if (
+          isObject(meta) &&
+          replaceIdInRecord(meta, 'journalId', duplicateJournalId, canonicalJournalId)
+        ) {
           changed = true;
         }
       }
@@ -516,10 +521,24 @@ export function rewriteOutboxActionJournalId(
     }
 
     if (isObject(obj.inboxRecord)) {
-      if (replaceIdInRecord(obj.inboxRecord, 'linkedJournalId', duplicateJournalId, canonicalJournalId)) {
+      if (
+        replaceIdInRecord(
+          obj.inboxRecord,
+          'linkedJournalId',
+          duplicateJournalId,
+          canonicalJournalId,
+        )
+      ) {
         changed = true;
       }
-      if (replaceIdInRecord(obj.inboxRecord, 'duplicateJournalId', duplicateJournalId, canonicalJournalId)) {
+      if (
+        replaceIdInRecord(
+          obj.inboxRecord,
+          'duplicateJournalId',
+          duplicateJournalId,
+          canonicalJournalId,
+        )
+      ) {
         changed = true;
       }
     }
@@ -529,7 +548,9 @@ export function rewriteOutboxActionJournalId(
           if (replaceIdInRecord(inb, 'linkedJournalId', duplicateJournalId, canonicalJournalId)) {
             changed = true;
           }
-          if (replaceIdInRecord(inb, 'duplicateJournalId', duplicateJournalId, canonicalJournalId)) {
+          if (
+            replaceIdInRecord(inb, 'duplicateJournalId', duplicateJournalId, canonicalJournalId)
+          ) {
             changed = true;
           }
         }
