@@ -13,27 +13,20 @@ import { reactiveDataService } from '@/src/services/ReactiveDataService';
 import type { WorkplaceId } from '@/src/types/ids';
 import { CloudAuthService, cloudAuthService } from './CloudAuthService';
 import {
-  isUnsupportedSyncContractErrorMessage,
   parseBeginPublishResponse,
-  parseDeletionErrorTimestamp,
   parseDownloadAuditPageResponse,
   parseDownloadSnapshotResponse,
   parsePublishWorkplaceResponse,
   parseUploadChunkResponse,
   SYNC_CLIENT_SCHEMA_VERSION,
   SYNC_CONTRACT_VERSION,
-  SyncAccessDeniedError,
   SyncAuthRequiredError,
   SyncContractValidationError,
-  SyncContractVersionUnsupportedError,
-  SyncDeviceNotEnrolledError,
   SyncDisclosureRequiredError,
-  SyncIncompleteSnapshotError,
   SyncUploadGatedError,
   SyncWorkplaceAlreadyLocalError,
   SyncWorkplaceAlreadyPublishedError,
-  SyncWorkplaceDeletionExpiredError,
-  SyncWorkplaceDeletionPendingError,
+  throwSyncRpcError,
   type DeviceEnrollment,
   type SyncPublishWorkplaceResponse,
 } from './contracts';
@@ -56,37 +49,7 @@ import {
 } from './workplaceSnapshotIntegrity';
 import { normalizeSyncedWorkplaceSettings } from './workplaceSettingsSyncPayload';
 
-function throwSnapshotRpcError(error: { message: string }): never {
-  const msg = error.message;
-  if (isUnsupportedSyncContractErrorMessage(msg)) {
-    throw new SyncContractVersionUnsupportedError(msg);
-  }
-  if (msg.includes('WORKPLACE_DELETION_EXPIRED')) {
-    throw new SyncWorkplaceDeletionExpiredError(msg, parseDeletionErrorTimestamp(msg));
-  }
-  if (msg.includes('WORKPLACE_DELETION_PENDING')) {
-    throw new SyncWorkplaceDeletionPendingError(msg, parseDeletionErrorTimestamp(msg));
-  }
-  if (msg.includes('WORKPLACE_ACCESS_DENIED') || msg.includes('PUBLISH_SESSION_NOT_FOUND')) {
-    throw new SyncAccessDeniedError(msg);
-  }
-  if (msg.includes('DEVICE_NOT_ENROLLED') || msg.includes('DEVICE_REVOKED')) {
-    throw new SyncDeviceNotEnrolledError(msg);
-  }
-  if (msg.includes('UNAUTHENTICATED')) {
-    throw new SyncAuthRequiredError(msg);
-  }
-  if (msg.includes('WORKPLACE_ALREADY_PUBLISHED') || msg.includes('PUBLISH_IDEMPOTENCY_CONFLICT')) {
-    throw new SyncWorkplaceAlreadyPublishedError(msg);
-  }
-  if (msg.includes('INCOMPLETE_PUBLISH_SNAPSHOT')) {
-    throw new SyncIncompleteSnapshotError(msg);
-  }
-  if (msg.includes('INVALID_SNAPSHOT_PAYLOAD')) {
-    throw new SyncContractValidationError(msg);
-  }
-  throw new Error(msg);
-}
+const throwSnapshotRpcError = throwSyncRpcError;
 
 export interface PublishLocalWorkplaceOptions {
   disclosureAccepted?: boolean;

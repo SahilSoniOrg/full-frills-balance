@@ -11,9 +11,7 @@ import {
 } from './deviceEnrollmentStore';
 import { getSupabaseClient } from './supabaseClient';
 import {
-  isUnsupportedSyncContractErrorMessage,
   parseCloudIdentityResponse,
-  parseDeletionErrorTimestamp,
   parseDeviceEnrollmentResponse,
   parseOwnedWorkplacesResponse,
   parseWorkplaceAccessAuthorizationResponse,
@@ -21,33 +19,11 @@ import {
   SYNC_CONTRACT_VERSION,
   SyncAccessDeniedError,
   SyncAuthRequiredError,
-  SyncContractVersionUnsupportedError,
-  SyncDeviceNotEnrolledError,
-  SyncWorkplaceDeletionExpiredError,
-  SyncWorkplaceDeletionPendingError,
+  throwSyncRpcError,
   type DeviceEnrollment,
 } from './contracts';
 
-function throwSyncError(error: { message: string }): never {
-  if (isUnsupportedSyncContractErrorMessage(error.message))
-    throw new SyncContractVersionUnsupportedError(error.message);
-  if (error.message.includes('WORKPLACE_DELETION_EXPIRED'))
-    throw new SyncWorkplaceDeletionExpiredError(
-      error.message,
-      parseDeletionErrorTimestamp(error.message),
-    );
-  if (error.message.includes('WORKPLACE_DELETION_PENDING'))
-    throw new SyncWorkplaceDeletionPendingError(
-      error.message,
-      parseDeletionErrorTimestamp(error.message),
-    );
-  if (error.message.includes('WORKPLACE_ACCESS_DENIED'))
-    throw new SyncAccessDeniedError(error.message);
-  if (error.message.includes('DEVICE_NOT_ENROLLED') || error.message.includes('DEVICE_REVOKED'))
-    throw new SyncDeviceNotEnrolledError(error.message);
-  if (error.message.includes('UNAUTHENTICATED')) throw new SyncAuthRequiredError(error.message);
-  throw new Error(error.message);
-}
+const throwSyncError = throwSyncRpcError;
 export class CloudAuthService {
   constructor(private readonly providedClient?: SupabaseClient) {}
   private get client(): SupabaseClient {

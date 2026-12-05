@@ -17,7 +17,6 @@ import Transaction from '@/src/data/models/Transaction';
 import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
 import Workplace from '@/src/data/models/Workplace';
 import WorkplaceSyncState from '@/src/data/models/WorkplaceSyncState';
-import { formatFundingAccountIds } from '@/src/domain/budget/fundingAccountIds';
 import {
   serializeSyncAccount,
   serializeSyncAccountMatcher,
@@ -50,27 +49,29 @@ import {
   serializeSyncWorkplaceSettings,
 } from '@/src/services/sync/workplaceSettingsSyncPayload';
 import { serializeSyncWorkplace } from '@/src/services/sync/workplaceSyncPayload';
-import type {
-  AccountSubtype,
-  AccountType,
-  AuditAction,
-  AuditEntityType,
-  InboxParseStatus,
-  InboxProcessingStatus,
-  JournalDisplayType,
-  JournalStatus,
-  PlannedPaymentInterval,
-  PlannedPaymentStatus,
-  TransactionDirection,
-  TransactionType,
-} from '@/src/types/enums';
-import type { TransactionChannel } from '@/src/types/domainJournal';
+import type { AuditAction, AuditEntityType } from '@/src/types/enums';
 import type { WorkplaceId } from '@/src/types/ids';
 import { Q, type Model } from '@nozbe/watermelondb';
 import { balanceRebuildIntentRepository } from './BalanceRebuildIntentRepository';
+import {
+  prepareSyncedAccount,
+  prepareSyncedAccountMatcher,
+  prepareSyncedAccountMetadata,
+  prepareSyncedBudget,
+  prepareSyncedBudgetScope,
+  prepareSyncedInboxRecord,
+  prepareSyncedJournal,
+  prepareSyncedJournalMetadata,
+  prepareSyncedOpenItem,
+  prepareSyncedPerson,
+  prepareSyncedPersonAccount,
+  prepareSyncedPlannedPayment,
+  prepareSyncedSettlementAllocation,
+  prepareSyncedTransaction,
+  setTimestamps,
+} from './syncEntityRowPrep';
 import { workplaceSettingsRepository } from './WorkplaceSettingsRepository';
 import { workplaceSyncStateRepository } from './WorkplaceSyncStateRepository';
-import { applyJournalMetadataProjections } from './journal/journalMetadataProjections';
 
 const SYNCED_AUDIT_ENTITY_TYPES = new Set<string>([
   'workplace',
@@ -87,29 +88,6 @@ const SYNCED_AUDIT_ENTITY_TYPES = new Set<string>([
   'settlement_allocation',
   'transaction_inbox_record',
 ]);
-
-type RawRecord = Record<string, unknown> & {
-  id?: string;
-  created_at?: number;
-  updated_at?: number;
-  deleted_at?: number | null;
-  _status?: string;
-};
-
-function rawOf(model: Model): RawRecord {
-  return model._raw as RawRecord;
-}
-
-function setTimestamps(
-  model: Model,
-  timestamps: { createdAt: number; updatedAt?: number; deletedAt?: number | null },
-): void {
-  const raw = rawOf(model);
-  raw.created_at = timestamps.createdAt;
-  if (timestamps.updatedAt !== undefined) raw.updated_at = timestamps.updatedAt;
-  if (timestamps.deletedAt !== undefined) raw.deleted_at = timestamps.deletedAt;
-  raw._status = 'synced';
-}
 
 export interface LocalWorkplaceSummary {
   workplaceId: WorkplaceId;
@@ -425,330 +403,21 @@ export class WorkplaceSnapshotRepository {
         ),
       );
 
-      // 3. Accounts
-      const accountsCol = database.get<Account>('accounts');
-      for (const acc of snapshot.accounts) {
-        ops.push(
-          accountsCol.prepareCreate(row => {
-            row._raw.id = acc.id;
-            row.workplaceId = workplaceId;
-            row.name = acc.name;
-            row.accountType = acc.accountType as AccountType;
-            row.accountSubtype = (acc.accountSubtype ?? undefined) as AccountSubtype | undefined;
-            row.currencyCode = acc.currencyCode;
-            row.parentAccountId = acc.parentAccountId ?? undefined;
-            row.description = acc.description ?? undefined;
-            row.icon = acc.icon ?? undefined;
-            row.color = acc.color ?? undefined;
-            row.orderNum = acc.orderNum ?? undefined;
-            if (acc.reconciledAt !== null) row.reconciledAt = new Date(acc.reconciledAt);
-            if (acc.archivedAt !== null) row.archivedAt = new Date(acc.archivedAt);
-            setTimestamps(row, {
-              createdAt: acc.createdAt,
-              updatedAt: acc.updatedAt,
-              deletedAt: acc.deletedAt,
-            });
-          }),
-        );
-      }
-
-      // 4. Account Metadata
-      const accMetaCol = database.get<AccountMetadata>('account_metadata');
-      for (const meta of snapshot.accountMetadata) {
-        ops.push(
-          accMetaCol.prepareCreate(row => {
-            row._raw.id = meta.id;
-            row.workplaceId = workplaceId;
-            rawOf(row).account_id = meta.accountId;
-            row.statementDay = meta.statementDay ?? undefined;
-            row.dueDay = meta.dueDay ?? undefined;
-            row.minimumPaymentAmount = meta.minimumPaymentAmount ?? undefined;
-            row.minimumBalanceAmount = meta.minimumBalanceAmount ?? undefined;
-            row.creditLimitAmount = meta.creditLimitAmount ?? undefined;
-            row.aprBps = meta.aprBps ?? undefined;
-            row.emiDay = meta.emiDay ?? undefined;
-            row.loanTenureMonths = meta.loanTenureMonths ?? undefined;
-            row.autopayEnabled = meta.autopayEnabled ?? undefined;
-            row.gracePeriodDays = meta.gracePeriodDays ?? undefined;
-            row.payFromAccountId = meta.payFromAccountId ?? undefined;
-            row.minPaymentOnly = meta.minPaymentOnly ?? undefined;
-            row.minimumPaymentPercent = meta.minimumPaymentPercent ?? undefined;
-            row.notes = meta.notes ?? undefined;
-            setTimestamps(row, { createdAt: meta.createdAt, updatedAt: meta.updatedAt });
-          }),
-        );
-      }
-
-      // 5. Account Matchers
-      const matchersCol = database.get<AccountMatcher>('account_matchers');
-      for (const matcher of snapshot.accountMatchers) {
-        ops.push(
-          matchersCol.prepareCreate(row => {
-            row._raw.id = matcher.id;
-            row.workplaceId = workplaceId;
-            row.accountId = matcher.accountId;
-            row.definitionJson = matcher.definitionJson;
-            row.conditionsKey = matcher.conditionsKey;
-            row.isEnabled = matcher.isEnabled;
-            row.provenance = matcher.provenance;
-            setTimestamps(row, { createdAt: matcher.createdAt, updatedAt: matcher.updatedAt });
-          }),
-        );
-      }
-
-      // 6. Budgets & Budget Scopes
-      const budgetsCol = database.get<Budget>('budgets');
-      for (const budget of snapshot.budgets) {
-        ops.push(
-          budgetsCol.prepareCreate(row => {
-            row._raw.id = budget.id;
-            row.workplaceId = workplaceId;
-            row.name = budget.name;
-            row.amount = budget.amount;
-            row.currencyCode = budget.currencyCode;
-            row.startMonth = budget.startMonth;
-            row.intervalType = budget.intervalType;
-            row.intervalN = budget.intervalN;
-            if (budget.startDate !== null) row.startDate = budget.startDate;
-            row.recurrenceDay = budget.recurrenceDay ?? undefined;
-            row.recurrenceMonth = budget.recurrenceMonth ?? undefined;
-            row.active = budget.active;
-            if (budget.assetAccountIds.length > 0) {
-              row.assetAccountIds = formatFundingAccountIds(budget.assetAccountIds);
-            }
-            setTimestamps(row, { createdAt: budget.createdAt, updatedAt: budget.updatedAt });
-          }),
-        );
-      }
-      const scopesCol = database.get<BudgetScope>('budget_scopes');
-      for (const scope of snapshot.budgetScopes) {
-        ops.push(
-          scopesCol.prepareCreate(row => {
-            row._raw.id = scope.id;
-            row.workplaceId = workplaceId;
-            rawOf(row).budget_id = scope.budgetId;
-            rawOf(row).account_id = scope.accountId;
-            setTimestamps(row, { createdAt: scope.createdAt, updatedAt: scope.updatedAt });
-          }),
-        );
-      }
-
-      // 7. Planned Payments
-      const plansCol = database.get<PlannedPayment>('planned_payments');
-      for (const plan of snapshot.plannedPayments) {
-        ops.push(
-          plansCol.prepareCreate(row => {
-            row._raw.id = plan.id;
-            row.workplaceId = workplaceId;
-            row.name = plan.name;
-            row.description = plan.description ?? undefined;
-            row.amount = plan.amount;
-            row.currencyCode = plan.currencyCode;
-            row.fxMode = plan.fxMode ?? undefined;
-            row.destinationAmount = plan.destinationAmount ?? undefined;
-            row.fromAccountId = plan.fromAccountId;
-            if (plan.toAccountId !== null) row.toAccountId = plan.toAccountId;
-            row.intervalN = plan.intervalN;
-            row.intervalType = plan.intervalType as PlannedPaymentInterval;
-            row.startDate = plan.startDate;
-            row.endDate = plan.endDate ?? undefined;
-            row.nextOccurrence = plan.nextOccurrence;
-            row.status = plan.status as PlannedPaymentStatus;
-            row.isAutoPost = plan.isAutoPost;
-            row.recurrenceDay = plan.recurrenceDay ?? undefined;
-            row.recurrenceMonth = plan.recurrenceMonth ?? undefined;
-            setTimestamps(row, {
-              createdAt: plan.createdAt,
-              updatedAt: plan.updatedAt,
-              deletedAt: plan.deletedAt,
-            });
-          }),
-        );
-      }
-
-      // 8. Journals, Transactions (without running_balance), Journal Metadata
-      const journalsCol = database.get<Journal>('journals');
-      for (const jrn of snapshot.journals) {
-        ops.push(
-          journalsCol.prepareCreate(row => {
-            row._raw.id = jrn.id;
-            row.workplaceId = workplaceId;
-            row.journalDate = jrn.journalDate;
-            row.description = jrn.description ?? undefined;
-            row.notes = jrn.notes ?? undefined;
-            row.currencyCode = jrn.currencyCode;
-            row.status = jrn.status as JournalStatus;
-            row.originalJournalId = jrn.originalJournalId ?? undefined;
-            row.reversingJournalId = jrn.reversingJournalId ?? undefined;
-            row.plannedPaymentId = jrn.plannedPaymentId ?? undefined;
-            row.totalAmount = jrn.totalAmount;
-            row.transactionCount = jrn.transactionCount;
-            row.displayType = jrn.displayType as JournalDisplayType;
-            setTimestamps(row, {
-              createdAt: jrn.createdAt,
-              updatedAt: jrn.updatedAt,
-              deletedAt: jrn.deletedAt,
-            });
-          }),
-        );
-      }
-      const txCol = database.get<Transaction>('transactions');
-      for (const tx of snapshot.transactions) {
-        ops.push(
-          txCol.prepareCreate(row => {
-            row._raw.id = tx.id;
-            row.workplaceId = workplaceId;
-            row.journalId = tx.journalId;
-            row.accountId = tx.accountId;
-            row.amount = tx.amount;
-            row.transactionType = tx.transactionType as TransactionType;
-            row.currencyCode = tx.currencyCode;
-            row.transactionDate = tx.transactionDate;
-            row.notes = tx.notes ?? undefined;
-            row.exchangeRate = tx.exchangeRate ?? undefined;
-            // runningBalance intentionally omitted; rebuilt locally.
-            setTimestamps(row, {
-              createdAt: tx.createdAt,
-              updatedAt: tx.updatedAt,
-              deletedAt: tx.deletedAt,
-            });
-          }),
-        );
-      }
-      const jrnMetaCol = database.get<JournalMetadata>('journal_metadata');
-      for (const meta of snapshot.journalMetadata) {
-        ops.push(
-          jrnMetaCol.prepareCreate(row => {
-            row._raw.id = meta.id;
-            row.workplaceId = workplaceId;
-            rawOf(row).journal_id = meta.journalId;
-            if (meta.importSource !== null) row.importSource = meta.importSource;
-            row.originalSmsId = meta.originalSmsId ?? undefined;
-            row.metadataJson = meta.metadataJson ?? undefined;
-            row.referenceNumber = meta.referenceNumber ?? undefined;
-            row.captureReviewState = meta.captureReviewState ?? undefined;
-            row.hasHistoricalSmsEvidence = meta.hasHistoricalSmsEvidence ?? undefined;
-            applyJournalMetadataProjections(row);
-            setTimestamps(row, { createdAt: meta.createdAt, updatedAt: meta.updatedAt });
-          }),
-        );
-      }
-
-      // 9. People, PersonAccounts, OpenItems, SettlementAllocations
-      const peopleCol = database.get<Person>('people');
-      for (const person of snapshot.people) {
-        ops.push(
-          peopleCol.prepareCreate(row => {
-            row._raw.id = person.id;
-            row.workplaceId = workplaceId;
-            row.name = person.name;
-            row.notes = person.notes ?? undefined;
-            row.icon = (person.icon ?? undefined) as Person['icon'];
-            row.color = person.color ?? undefined;
-            row.defaultCurrencyCode = person.defaultCurrencyCode ?? undefined;
-            row.paymentHandle = person.paymentHandle ?? undefined;
-            row.phone = person.phone ?? undefined;
-            row.email = person.email ?? undefined;
-            row.isPinned = person.isPinned ?? undefined;
-            if (person.archivedAt !== null) row.archivedAt = new Date(person.archivedAt);
-            setTimestamps(row, {
-              createdAt: person.createdAt,
-              updatedAt: person.updatedAt,
-              deletedAt: person.deletedAt,
-            });
-          }),
-        );
-      }
-      const paCol = database.get<PersonAccount>('person_accounts');
-      for (const link of snapshot.personAccounts) {
-        ops.push(
-          paCol.prepareCreate(row => {
-            row._raw.id = link.id;
-            row.workplaceId = workplaceId;
-            rawOf(row).person_id = link.personId;
-            rawOf(row).account_id = link.accountId;
-            setTimestamps(row, {
-              createdAt: link.createdAt,
-              updatedAt: link.updatedAt,
-              deletedAt: link.deletedAt,
-            });
-          }),
-        );
-      }
-      const oiCol = database.get<OpenItem>('open_items');
-      for (const item of snapshot.openItems) {
-        ops.push(
-          oiCol.prepareCreate(row => {
-            row._raw.id = item.id;
-            row.workplaceId = workplaceId;
-            rawOf(row).person_id = item.personId;
-            rawOf(row).originating_journal_id = item.originatingJournalId;
-            rawOf(row).account_id = item.accountId;
-            row.direction = item.direction;
-            row.originalAmount = item.originalAmount;
-            row.currencyCode = item.currencyCode;
-            setTimestamps(row, {
-              createdAt: item.createdAt,
-              updatedAt: item.updatedAt,
-              deletedAt: item.deletedAt,
-            });
-          }),
-        );
-      }
-      const saCol = database.get<SettlementAllocation>('settlement_allocations');
-      for (const alloc of snapshot.settlementAllocations) {
-        ops.push(
-          saCol.prepareCreate(row => {
-            row._raw.id = alloc.id;
-            row.workplaceId = workplaceId;
-            rawOf(row).person_id = alloc.personId;
-            rawOf(row).open_item_id = alloc.openItemId;
-            rawOf(row).settlement_journal_id = alloc.settlementJournalId;
-            rawOf(row).account_id = alloc.accountId;
-            row.allocationKind = alloc.allocationKind;
-            row.amount = alloc.amount;
-            row.isActive = alloc.isActive;
-            setTimestamps(row, {
-              createdAt: alloc.createdAt,
-              updatedAt: alloc.updatedAt,
-              deletedAt: alloc.deletedAt,
-            });
-          }),
-        );
-      }
-
-      // 10. Sanitized Transaction Inbox Records (SMS and voice only)
-      const inboxCol = database.get<TransactionInboxRecord>('transaction_inbox_records');
-      for (const inbox of snapshot.transactionInboxRecords) {
-        ops.push(
-          inboxCol.prepareCreate(row => {
-            row._raw.id = inbox.id;
-            row.workplaceId = workplaceId;
-            row.channel = inbox.channel as TransactionChannel;
-            row.deviceSourceId = inbox.deviceSourceId;
-            row.inputDate = inbox.inputDate;
-            row.inputFingerprint = inbox.inputFingerprint;
-            row.parseStatus = inbox.parseStatus as InboxParseStatus;
-            row.parsedAmount = inbox.parsedAmount ?? undefined;
-            row.parsedCurrencyCode = inbox.parsedCurrencyCode ?? undefined;
-            row.parsedMerchant = inbox.parsedMerchant ?? undefined;
-            row.parsedAccountSource = inbox.parsedAccountSource ?? undefined;
-            row.referenceNumber = inbox.referenceNumber ?? undefined;
-            row.direction = inbox.direction as TransactionDirection;
-            row.processingStatus = inbox.processingStatus as InboxProcessingStatus;
-            row.linkedJournalId = inbox.linkedJournalId ?? undefined;
-            row.duplicateJournalId = inbox.duplicateJournalId ?? undefined;
-            row.duplicateConfidence = inbox.duplicateConfidence ?? undefined;
-            row.parseConfidence = inbox.parseConfidence ?? undefined;
-            row.parseReason = inbox.parseReason ?? undefined;
-            row.metadataJson = inbox.metadataJson ?? undefined;
-            row.firstSeenAt = inbox.firstSeenAt;
-            row.lastScannedAt = inbox.lastScannedAt;
-            row.processedAt = inbox.processedAt ?? undefined;
-            setTimestamps(row, { createdAt: inbox.createdAt, updatedAt: inbox.updatedAt });
-          }),
-        );
-      }
+      // 3–10. Entity tables via shared syncEntityRowPrep helpers
+      for (const acc of snapshot.accounts) ops.push(prepareSyncedAccount(undefined, workplaceId, acc));
+      for (const meta of snapshot.accountMetadata) ops.push(prepareSyncedAccountMetadata(undefined, workplaceId, meta));
+      for (const matcher of snapshot.accountMatchers) ops.push(prepareSyncedAccountMatcher(undefined, workplaceId, matcher));
+      for (const budget of snapshot.budgets) ops.push(prepareSyncedBudget(undefined, workplaceId, budget));
+      for (const scope of snapshot.budgetScopes) ops.push(prepareSyncedBudgetScope(undefined, workplaceId, scope));
+      for (const plan of snapshot.plannedPayments) ops.push(prepareSyncedPlannedPayment(undefined, workplaceId, plan));
+      for (const jrn of snapshot.journals) ops.push(prepareSyncedJournal(undefined, workplaceId, jrn));
+      for (const tx of snapshot.transactions) ops.push(prepareSyncedTransaction(undefined, workplaceId, tx));
+      for (const meta of snapshot.journalMetadata) ops.push(prepareSyncedJournalMetadata(undefined, workplaceId, meta));
+      for (const person of snapshot.people) ops.push(prepareSyncedPerson(undefined, workplaceId, person));
+      for (const link of snapshot.personAccounts) ops.push(prepareSyncedPersonAccount(undefined, workplaceId, link));
+      for (const item of snapshot.openItems) ops.push(prepareSyncedOpenItem(undefined, workplaceId, item));
+      for (const alloc of snapshot.settlementAllocations) ops.push(prepareSyncedSettlementAllocation(undefined, workplaceId, alloc));
+      for (const inbox of snapshot.transactionInboxRecords) ops.push(prepareSyncedInboxRecord(undefined, workplaceId, inbox));
 
       // 11. Audit Logs preserving exact IDs, timestamps, and historical provenance
       const auditCol = database.get<AuditLog>('audit_logs');

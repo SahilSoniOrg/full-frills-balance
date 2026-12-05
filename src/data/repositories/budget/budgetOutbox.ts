@@ -6,15 +6,18 @@ import {
   type EnqueueSyncOutboxActionInput,
   type SyncOutboxWorkplaceContext,
 } from '@/src/data/repositories/SyncOutboxRepository';
-import { prepareOutboxBatchesByWorkplaceSync } from '@/src/data/repositories/syncOutboxBatch';
+import {
+  appendToMapArray,
+  dedupeById,
+  excludeSelfKeys,
+  prepareOutboxBatchesByWorkplaceSync,
+} from '@/src/data/repositories/syncOutboxBatch';
 import {
   serializeSyncBudget,
   serializeSyncBudgetScope,
+  type SyncBudgetDeletePayload,
+  type SyncBudgetUpsertPayload,
 } from '@/src/services/sync/accountSyncPayload';
-import type {
-  SyncBudgetDeletePayload,
-  SyncBudgetUpsertPayload,
-} from '@/src/services/sync/budgetSyncPayload';
 import { serializeSyncAuditEvent } from '@/src/services/sync/journalSyncPayload';
 import {
   formatSyncAggregateKey,
@@ -62,23 +65,7 @@ function emptyWorkplaceModels(): WorkplaceStagedBudgetModels {
   };
 }
 
-function appendToMapArray<K, V>(map: Map<K, V[]>, key: K, value: V): void {
-  const existing = map.get(key);
-  if (existing) existing.push(value);
-  else map.set(key, [value]);
-}
 
-function dedupeById<T extends { id: string }>(items: readonly T[]): T[] {
-  return [...new Map(items.map(item => [item.id, item])).values()];
-}
-
-function excludeSelfKeys(
-  dependencies: readonly SyncAggregateKey[],
-  ownKeys: readonly SyncAggregateKey[],
-): SyncAggregateKey[] {
-  const own = new Set(ownKeys);
-  return [...new Set(dependencies)].filter(key => !own.has(key));
-}
 
 function resolveScopeBudgetId(scope: BudgetScope): BudgetId {
   return scope.budgetId || (scope.budget.id as BudgetId);

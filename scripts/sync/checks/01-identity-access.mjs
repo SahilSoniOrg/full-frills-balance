@@ -1,0 +1,306 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+
+export async function runIdentityAccessChecks(ctx) {
+  const { admin, signUp, rpc, table, enroll } = ctx;
+  const a = await signUp();
+  const b = await signUp();
+
+  // 1. Idempotent server-side User mapping (distinct from auth.users.id and across users)
+  const identity1 = await rpc(a.session, 'resolve_current_user', {});
+  const identity2 = await rpc(a.session, 'resolve_current_user', {});
+  const identityB = await rpc(b.session, 'resolve_current_user', {});
+  assert.equal(identity1.status, 200);
+  assert.equal(identity1.value.userId, identity2.value.userId);
+  assert.notEqual(identity1.value.userId, a.authUser.id);
+  assert.equal(identityB.status, 200);
+  assert.notEqual(identityB.value.userId, b.authUser.id);
+  assert.notEqual(identity1.value.userId, identityB.value.userId);
+
+  // 2. Idempotent Device enrollment (and isolation when another User reuses an installation key)
+  }
+  const sharedInstallKey = randomUUID();
+  const d1 = await enroll(a, sharedInstallKey);
+  const retry = await enroll(a, sharedInstallKey);
+  const d2 = await enroll(a, randomUUID());
+  const db = await enroll(b, sharedInstallKey);
+
+  assert.equal(d1.isNew, true);
+  assert.equal(retry.isNew, false);
+  assert.equal(d1.deviceId, retry.deviceId);
+  assert.notEqual(d1.deviceId, d1.userId);
+  assert.notEqual(d1.deviceId, a.authUser.id);
+  assert.notEqual(d1.deviceId, d2.deviceId);
+  assert.notEqual(db.deviceId, d1.deviceId);
+  assert.equal(db.userId, identityB.value.userId);
+  assert.equal(
+    (await table(a.session, `devices?user_id=eq.${d1.userId}`)).value.filter(
+      device => device.revoked_at === null,
+    ).length,
+    2,
+  );
+
+  // 3. Seed one Workplace owned by User A (admin-only; no publish API yet)
+  const workplaceId = randomUUID();
+  const now = Date.now();
+  assert.ifError(
+    (
+      await admin.from('workplaces').insert({
+        id: workplaceId,
+        name: 'Integration test',
+        default_currency_code: 'INR',
+        published_by_device_id: d1.deviceId,
+        published_at_ms: now,
+        created_at_ms: now,
+        updated_at_ms: now,
+      })
+    ).error,
+  );
+  assert.ifError(
+    (
+      await admin
+        .from('workplace_memberships')
+        .insert({ workplace_id: workplaceId, user_id: d1.userId, role: 'owner' })
+    ).error,
+  );
+
+  const listArgs = id => ({ p_contract_version: 'workplace-sync.v1', p_origin_device_id: id });
+  const authArgs = id => ({ ...listArgs(id), p_workplace_id: workplaceId });
+
+  // 4. Owner accesses their own Workplace with an active enrolled Device
+  const ownerList = await rpc(a.session, 'list_owned_workplaces', listArgs(d1.deviceId), d1.deviceId);
+  assert.equal(ownerList.status, 200);
+  assert.equal(ownerList.value.workplaces[0].workplaceId, workplaceId);
+
+  const ownerAuth = await rpc(
+    a.session,
+    'authorize_workplace_access',
+    authArgs(d1.deviceId),
+    d1.deviceId,
+  );
+  assert.equal(ownerAuth.status, 200);
+  assert.deepEqual(ownerAuth.value, {
+    contractVersion: 'workplace-sync.v1',
+    workplaceId,
+    actingUserId: d1.userId,
+    originDeviceId: d1.deviceId,
+    role: 'owner',
+  });
+
+  assert.equal(
+    (await table(a.session, `workplaces?id=eq.${workplaceId}`, 'GET', undefined, d1.deviceId)).value
+      .length,
+    1,
+  );
+  assert.equal(
+    (
+      await table(
+        a.session,
+        `workplace_memberships?workplace_id=eq.${workplaceId}`,
+        'GET',
+        undefined,
+        d1.deviceId,
+      )
+    ).value.length,
+    1,
+  );
+
+  // 5. Missing or mismatched x-ffb-device-id header is denied even for the owner
+  for (const header of [undefined, randomUUID()]) {
+    assert.equal(
+      (await rpc(a.session, 'list_owned_workplaces', listArgs(d1.deviceId), header)).status,
+      403,
+    );
+    assert.equal(
+      (await rpc(a.session, 'authorize_workplace_access', authArgs(d1.deviceId), header)).status,
+      403,
+    );
+    assert.equal(
+      (await table(a.session, `workplaces?id=eq.${workplaceId}`, 'GET', undefined, header)).value
+        .length,
+      0,
+    );
+  }
+
+  // 6. Direct table mutations are denied for authenticated users
+  for (const name of ['workplaces', 'workplace_memberships']) {
+    for (const method of ['POST', 'PATCH', 'DELETE']) {
+      const result = await table(
+        a.session,
+        `${name}?${name === 'workplaces' ? 'id' : 'workplace_id'}=eq.${workplaceId}`,
+        method,
+        method === 'DELETE'
+          ? undefined
+          : name === 'workplaces'
+            ? method === 'PATCH'
+              ? { name: 'Unauthorized' }
+              : {
+                  id: randomUUID(),
+                  name: 'Unauthorized',
+                  default_currency_code: 'INR',
+                  published_by_device_id: d1.deviceId,
+                  published_at_ms: now,
+                  created_at_ms: now,
+                  updated_at_ms: now,
+                }
+            : { workplace_id: workplaceId, user_id: db.userId, role: 'owner' },
+        d1.deviceId,
+      );
+      assert.ok(result.status >= 400, `${name} ${method} returned ${result.status}`);
+    }
+  }
+
+  // 7. Cross-User denial: User B cannot access User A's Workplace, identity, or Device
+  assert.deepEqual(
+    (await rpc(b.session, 'list_owned_workplaces', listArgs(db.deviceId), db.deviceId)).value
+      .workplaces,
+    [],
+  );
+  const bSpoofedList = await rpc(
+    b.session,
+    'list_owned_workplaces',
+    listArgs(d1.deviceId),
+    d1.deviceId,
+  );
+  assert.equal(bSpoofedList.status, 403);
+  assert.equal(bSpoofedList.value.message, 'DEVICE_NOT_ENROLLED');
+
+  const bMismatchedList = await rpc(
+    b.session,
+    'list_owned_workplaces',
+    listArgs(d1.deviceId),
+    db.deviceId,
+  );
+  assert.equal(bMismatchedList.status, 403);
+  assert.equal(bMismatchedList.value.message, 'DEVICE_NOT_ENROLLED');
+
+  const bOwnDeviceAuth = await rpc(
+    b.session,
+    'authorize_workplace_access',
+    authArgs(db.deviceId),
+    db.deviceId,
+  );
+  assert.equal(bOwnDeviceAuth.status, 403);
+  assert.equal(bOwnDeviceAuth.value.message, 'WORKPLACE_ACCESS_DENIED');
+
+  const bSpoofedDeviceAuth = await rpc(
+    b.session,
+    'authorize_workplace_access',
+    authArgs(d1.deviceId),
+    d1.deviceId,
+  );
+  assert.equal(bSpoofedDeviceAuth.status, 403);
+  assert.equal(bSpoofedDeviceAuth.value.message, 'DEVICE_NOT_ENROLLED');
+
+  for (const deviceHeader of [db.deviceId, d1.deviceId]) {
+    assert.equal(
+      (await table(b.session, `workplaces?id=eq.${workplaceId}`, 'GET', undefined, deviceHeader))
+        .value.length,
+      0,
+    );
+    assert.equal(
+      (
+        await table(
+          b.session,
+          `workplace_memberships?workplace_id=eq.${workplaceId}`,
+          'GET',
+          undefined,
+          deviceHeader,
+        )
+      ).value.length,
+      0,
+    );
+  }
+  assert.equal((await table(b.session, `users?id=eq.${d1.userId}`)).value.length, 0);
+  assert.equal((await table(b.session, `user_identities?user_id=eq.${d1.userId}`)).value.length, 0);
+  assert.equal((await table(b.session, `devices?user_id=eq.${d1.userId}`)).value.length, 0);
+
+  // 8. Unauthenticated (anon) requests and unsupported contract versions are rejected
+  for (const [fn, payload] of [
+    ['resolve_current_user', {}],
+    ['enroll_device', { p_installation_key: randomUUID(), p_platform: 'web' }],
+    ['list_owned_workplaces', listArgs(d1.deviceId)],
+    ['authorize_workplace_access', authArgs(d1.deviceId)],
+  ]) {
+    const anonResult = await rpc(null, fn, payload, d1.deviceId);
+    assert.ok(
+      anonResult.status === 401 || anonResult.status === 403,
+      `anon ${fn} returned ${anonResult.status}`,
+    );
+  }
+  const anonTable = await table(
+    null,
+    `workplaces?id=eq.${workplaceId}`,
+    'GET',
+    undefined,
+    d1.deviceId,
+  );
+  assert.ok(anonTable.status === 401 || anonTable.status === 403);
+
+  const unsupportedList = await rpc(
+    a.session,
+    'list_owned_workplaces',
+    { p_contract_version: 'workplace-sync.v999', p_origin_device_id: d1.deviceId },
+    d1.deviceId,
+  );
+  assert.equal(unsupportedList.status, 400);
+  assert.equal(unsupportedList.value.message, 'CONTRACT_VERSION_UNSUPPORTED');
+
+  const unsupportedAuth = await rpc(
+    a.session,
+    'authorize_workplace_access',
+    {
+      p_contract_version: 'workplace-sync.v999',
+      p_workplace_id: workplaceId,
+      p_origin_device_id: d1.deviceId,
+    },
+    d1.deviceId,
+  );
+  assert.equal(unsupportedAuth.status, 400);
+  assert.equal(unsupportedAuth.value.message, 'CONTRACT_VERSION_UNSUPPORTED');
+
+  // 9. Revoked Device is denied on all endpoints and re-enrollment
+  assert.ifError(
+    (
+      await admin
+        .from('devices')
+        .update({ revoked_at: new Date().toISOString() })
+        .eq('id', d2.deviceId)
+    ).error,
+  );
+  assert.equal(
+    (await rpc(a.session, 'list_owned_workplaces', listArgs(d2.deviceId), d2.deviceId)).status,
+    403,
+  );
+  assert.equal(
+    (await rpc(a.session, 'authorize_workplace_access', authArgs(d2.deviceId), d2.deviceId)).status,
+    403,
+  );
+  assert.equal(
+    (await table(a.session, `workplaces?id=eq.${workplaceId}`, 'GET', undefined, d2.deviceId)).value
+      .length,
+    0,
+  );
+  const revokedEnrollment = await rpc(a.session, 'enroll_device', {
+    p_installation_key: d2.installationKey,
+    p_platform: 'web',
+  });
+  assert.equal(revokedEnrollment.status, 403);
+  assert.equal(revokedEnrollment.value.message, 'DEVICE_REVOKED');
+
+  // 10. Local latency baseline for empty owned Workplace list
+  const samples = [];
+  for (let i = 0; i < 30; i++) {
+    const start = performance.now();
+    const result = await rpc(b.session, 'list_owned_workplaces', listArgs(db.deviceId), db.deviceId);
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.value.workplaces, []);
+    samples.push(performance.now() - start);
+  }
+  samples.sort((x, y) => x - y);
+  console.log(
+    `Live identity and authorization checks passed; empty list p95 ${samples[Math.ceil(samples.length * 0.95) - 1].toFixed(1)} ms (30 sequential local requests).`,
+  );
+
+  return { a, b, d1, d2, db, workplaceId, now, listArgs };
+}

@@ -10,7 +10,7 @@ import { preferences } from '@/src/services/preferences';
 import type {
   SyncAccountMatcherDeletePayload,
   SyncAccountMatcherUpsertPayload,
-} from '@/src/services/sync/accountMatcherSyncPayload';
+} from '@/src/services/sync/accountSyncPayload';
 import type { SyncAccountMergePayload } from '@/src/services/sync/accountSyncPayload';
 import { formatSyncAggregateKey } from '@/src/services/sync/outboxContracts';
 import { resetDatabase } from '@/src/testing/resetDatabase';

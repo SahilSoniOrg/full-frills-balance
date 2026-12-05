@@ -155,6 +155,37 @@ export interface SyncAccountMergePayload {
   deletedAccountMatcherTombstones: SyncHardDeleteTombstone[];
 }
 
+export interface SyncAccountMatcherUpsertPayload {
+  accountMatcher: SyncAccountMatcherPayload;
+}
+
+export interface SyncAccountMatcherDeletePayload {
+  tombstone: SyncHardDeleteTombstone;
+}
+
+export interface SyncBudgetUpsertPayload {
+  budget: SyncBudgetPayload;
+  budgetScopes: SyncBudgetScopePayload[];
+}
+
+export interface SyncBudgetDeletePayload {
+  tombstone: SyncHardDeleteTombstone;
+  budget: SyncBudgetPayload;
+  budgetScopes: SyncBudgetScopePayload[];
+}
+
+export interface SyncPlannedPaymentUpsertPayload {
+  plannedPayment: SyncPlannedPaymentPayload;
+  deletedJournals: SyncJournalPayload[];
+  deletedTransactions: SyncTransactionPayload[];
+}
+
+export interface SyncPlannedPaymentDeletePayload {
+  plannedPayment: SyncPlannedPaymentPayload;
+  deletedJournals: SyncJournalPayload[];
+  deletedTransactions: SyncTransactionPayload[];
+}
+
 export interface AccountRecordSource {
   id: AccountId;
   workplaceId: WorkplaceId;

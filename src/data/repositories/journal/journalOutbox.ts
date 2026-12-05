@@ -12,6 +12,9 @@ import {
   type SyncOutboxWorkplaceContext,
 } from '@/src/data/repositories/SyncOutboxRepository';
 import {
+  appendToMapArray,
+  dedupeById,
+  excludeSelfKeys,
   prepareOutboxBatchesByWorkplace,
   prepareWorkplaceOutboxBatch,
   prepareWorkplaceOutboxBatchSync,
@@ -141,15 +144,7 @@ function emptyWorkplaceModels(): WorkplaceStagedModels {
   };
 }
 
-function appendToMapArray<K, V>(map: Map<K, V[]>, key: K, value: V): void {
-  const existing = map.get(key);
-  if (existing) existing.push(value);
-  else map.set(key, [value]);
-}
 
-function dedupeById<T extends { id: string }>(items: readonly T[]): T[] {
-  return [...new Map(items.map(item => [item.id, item])).values()];
-}
 
 function collectModelsByWorkplace(
   operations: readonly Model[],
@@ -536,13 +531,7 @@ function collectPeopleDependencies(
   return deps;
 }
 
-function excludeSelfKeys(
-  dependencies: readonly SyncAggregateKey[],
-  ownKeys: readonly SyncAggregateKey[],
-): SyncAggregateKey[] {
-  const own = new Set(ownKeys);
-  return [...new Set(dependencies)].filter(key => !own.has(key));
-}
+
 
 function buildActionForIntent(params: {
   intent: JournalSyncIntent;

@@ -91,6 +91,42 @@ export function parseDeletionErrorTimestamp(message: string): number | null {
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
 }
 
+export function classifySyncRpcError(error: { message: string }): Error {
+  const msg = error.message;
+  if (isUnsupportedSyncContractErrorMessage(msg)) {
+    return new SyncContractVersionUnsupportedError(msg);
+  }
+  if (msg.includes('WORKPLACE_DELETION_EXPIRED')) {
+    return new SyncWorkplaceDeletionExpiredError(msg, parseDeletionErrorTimestamp(msg));
+  }
+  if (msg.includes('WORKPLACE_DELETION_PENDING')) {
+    return new SyncWorkplaceDeletionPendingError(msg, parseDeletionErrorTimestamp(msg));
+  }
+  if (msg.includes('WORKPLACE_ACCESS_DENIED') || msg.includes('PUBLISH_SESSION_NOT_FOUND')) {
+    return new SyncAccessDeniedError(msg);
+  }
+  if (msg.includes('DEVICE_NOT_ENROLLED') || msg.includes('DEVICE_REVOKED')) {
+    return new SyncDeviceNotEnrolledError(msg);
+  }
+  if (msg.includes('UNAUTHENTICATED')) {
+    return new SyncAuthRequiredError(msg);
+  }
+  if (msg.includes('WORKPLACE_ALREADY_PUBLISHED') || msg.includes('PUBLISH_IDEMPOTENCY_CONFLICT')) {
+    return new SyncWorkplaceAlreadyPublishedError(msg);
+  }
+  if (msg.includes('INCOMPLETE_PUBLISH_SNAPSHOT')) {
+    return new SyncIncompleteSnapshotError(msg);
+  }
+  if (msg.includes('INVALID_SNAPSHOT_PAYLOAD')) {
+    return new SyncContractValidationError(msg);
+  }
+  return new Error(msg);
+}
+
+export function throwSyncRpcError(error: { message: string }): never {
+  throw classifySyncRpcError(error);
+}
+
 export type CloudWorkplaceLifecycleStatus =
   'active' | 'deletion_pending' | 'deletion_expired' | 'not_found';
 
@@ -193,6 +229,12 @@ function object(value: unknown, allowedKeys?: readonly string[]): Record<string,
   }
   return record;
 }
+function versionedObject(value: unknown, allowedKeys: readonly string[]): Record<string, unknown> {
+  const raw = object(value);
+  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
+    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
+  return object(raw, allowedKeys);
+}
 function string(value: unknown): string {
   if (typeof value !== 'string' || value.length === 0)
     throw new SyncContractValidationError('Invalid sync response');
@@ -243,10 +285,7 @@ export function parseDeviceEnrollmentResponse(value: unknown): DeviceEnrollment 
   };
 }
 export function parseOwnedWorkplacesResponse(value: unknown): OwnedWorkplacesResponse {
-  const raw = object(value);
-  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
-    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
-  const data = object(raw, ['contractVersion', 'workplaces']);
+  const data = versionedObject(value, ['contractVersion', 'workplaces']);
   if (!Array.isArray(data.workplaces)) throw new SyncContractValidationError('Invalid workplaces');
   return {
     contractVersion: SYNC_CONTRACT_VERSION,
@@ -275,10 +314,7 @@ export function parseOwnedWorkplacesResponse(value: unknown): OwnedWorkplacesRes
 export function parseWorkplaceAccessAuthorizationResponse(
   value: unknown,
 ): WorkplaceAccessAuthorization {
-  const raw = object(value);
-  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
-    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
-  const data = object(raw, [
+  const data = versionedObject(value, [
     'contractVersion',
     'workplaceId',
     'actingUserId',
@@ -340,10 +376,7 @@ function parseRevisionsMap(value: unknown): Record<string, number> {
 }
 
 export function parsePublishWorkplaceResponse(value: unknown): SyncPublishWorkplaceResponse {
-  const raw = object(value);
-  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
-    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
-  const data = object(raw, [
+  const data = versionedObject(value, [
     'contractVersion',
     'workplaceId',
     'ownerUserId',
@@ -369,10 +402,13 @@ export function parsePublishWorkplaceResponse(value: unknown): SyncPublishWorkpl
 }
 
 export function parseBeginPublishResponse(value: unknown): SyncBeginPublishResponse {
-  const raw = object(value);
-  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
-    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
-  const data = object(raw, ['contractVersion', 'sessionId', 'status', 'workplaceId', 'result']);
+  const data = versionedObject(value, [
+    'contractVersion',
+    'sessionId',
+    'status',
+    'workplaceId',
+    'result',
+  ]);
   if (data.status !== 'staging' && data.status !== 'completed')
     throw new SyncContractValidationError('Invalid publish session status');
   const result =
@@ -387,10 +423,13 @@ export function parseBeginPublishResponse(value: unknown): SyncBeginPublishRespo
 }
 
 export function parseUploadChunkResponse(value: unknown): SyncUploadChunkResponse {
-  const raw = object(value);
-  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
-    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
-  const data = object(raw, ['contractVersion', 'sessionId', 'status', 'chunkIndex', 'recordCount']);
+  const data = versionedObject(value, [
+    'contractVersion',
+    'sessionId',
+    'status',
+    'chunkIndex',
+    'recordCount',
+  ]);
   if (data.status !== 'staging' && data.status !== 'completed')
     throw new SyncContractValidationError('Invalid publish chunk status');
   return {
@@ -403,10 +442,7 @@ export function parseUploadChunkResponse(value: unknown): SyncUploadChunkRespons
 }
 
 export function parseDownloadSnapshotResponse(value: unknown): SyncDownloadSnapshotResponse {
-  const raw = object(value);
-  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
-    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
-  const data = object(raw, [
+  const data = versionedObject(value, [
     'contractVersion',
     'workplaceId',
     'checkpoint',
@@ -433,10 +469,7 @@ export function parseDownloadSnapshotResponse(value: unknown): SyncDownloadSnaps
 }
 
 export function parseDownloadAuditPageResponse(value: unknown): SyncDownloadAuditPageResponse {
-  const raw = object(value);
-  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
-    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
-  const data = object(raw, [
+  const data = versionedObject(value, [
     'contractVersion',
     'workplaceId',
     'checkpoint',
@@ -599,10 +632,7 @@ function parseConflictProposal(value: unknown): SyncConflictProposalPayload {
 }
 
 export function parsePushActionsResponse(value: unknown): SyncPushActionsResponse {
-  const raw = object(value);
-  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
-    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
-  const data = object(raw, ['contractVersion', 'workplaceId', 'results']);
+  const data = versionedObject(value, ['contractVersion', 'workplaceId', 'results']);
   if (!Array.isArray(data.results)) throw new SyncContractValidationError('Invalid push results');
   return {
     contractVersion: SYNC_CONTRACT_VERSION,
@@ -665,10 +695,7 @@ export function parsePushActionsResponse(value: unknown): SyncPushActionsRespons
 }
 
 export function parsePullChangesResponse(value: unknown): SyncPullChangesResponse {
-  const raw = object(value);
-  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
-    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
-  const data = object(raw, [
+  const data = versionedObject(value, [
     'contractVersion',
     'workplaceId',
     'fromSeq',
@@ -723,10 +750,7 @@ export function parsePullChangesResponse(value: unknown): SyncPullChangesRespons
 export function parseRequestWorkplaceDeletionResponse(
   value: unknown,
 ): RequestWorkplaceDeletionResponse {
-  const raw = object(value);
-  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
-    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
-  const data = object(raw, [
+  const data = versionedObject(value, [
     'contractVersion',
     'workplaceId',
     'lifecycleStatus',
@@ -755,10 +779,7 @@ export function parseRequestWorkplaceDeletionResponse(
 export function parsePendingDeletionWorkplacesResponse(
   value: unknown,
 ): PendingDeletionWorkplacesResponse {
-  const raw = object(value);
-  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
-    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
-  const data = object(raw, ['contractVersion', 'workplaces']);
+  const data = versionedObject(value, ['contractVersion', 'workplaces']);
   if (!Array.isArray(data.workplaces)) throw new SyncContractValidationError('Invalid workplaces');
   return {
     contractVersion: SYNC_CONTRACT_VERSION,
@@ -803,10 +824,7 @@ export function parsePendingDeletionWorkplacesResponse(
 }
 
 export function parseRestoreWorkplaceResponse(value: unknown): RestoreWorkplaceResponse {
-  const raw = object(value);
-  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
-    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
-  const data = object(raw, [
+  const data = versionedObject(value, [
     'contractVersion',
     'workplaceId',
     'lifecycleStatus',
@@ -829,10 +847,7 @@ export function parseRestoreWorkplaceResponse(value: unknown): RestoreWorkplaceR
 export function parseWorkplaceLifecycleStatusResponse(
   value: unknown,
 ): WorkplaceLifecycleStatusResponse {
-  const raw = object(value);
-  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
-    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
-  const data = object(raw, [
+  const data = versionedObject(value, [
     'contractVersion',
     'workplaceId',
     'lifecycleStatus',

@@ -8,9 +8,8 @@ import type { WorkplaceId } from '@/src/types/ids';
 import { Q } from '@nozbe/watermelondb';
 import { CloudAuthService, cloudAuthService } from './CloudAuthService';
 import {
+  classifySyncRpcError,
   CLOUD_WORKPLACE_DELETION_RETENTION_MS,
-  isUnsupportedSyncContractErrorMessage,
-  parseDeletionErrorTimestamp,
   parsePendingDeletionWorkplacesResponse,
   parseRequestWorkplaceDeletionResponse,
   parseRestoreWorkplaceResponse,
@@ -22,7 +21,6 @@ import {
   SyncContractVersionUnsupportedError,
   SyncDeviceNotEnrolledError,
   SyncWorkplaceDeletionExpiredError,
-  SyncWorkplaceDeletionPendingError,
   type DeviceEnrollment,
   type PendingDeletionWorkplacesResponse,
   type RequestWorkplaceDeletionResponse,
@@ -59,28 +57,7 @@ export interface CloudDeletionServiceOptions {
   nowMs?: number;
 }
 
-function classifyLifecycleRpcError(error: { message: string }): Error {
-  const msg = error.message;
-  if (isUnsupportedSyncContractErrorMessage(msg)) {
-    return new SyncContractVersionUnsupportedError(msg);
-  }
-  if (msg.includes('WORKPLACE_DELETION_EXPIRED')) {
-    return new SyncWorkplaceDeletionExpiredError(msg, parseDeletionErrorTimestamp(msg));
-  }
-  if (msg.includes('WORKPLACE_DELETION_PENDING')) {
-    return new SyncWorkplaceDeletionPendingError(msg, parseDeletionErrorTimestamp(msg));
-  }
-  if (msg.includes('WORKPLACE_ACCESS_DENIED')) {
-    return new SyncAccessDeniedError(msg);
-  }
-  if (msg.includes('DEVICE_NOT_ENROLLED') || msg.includes('DEVICE_REVOKED')) {
-    return new SyncDeviceNotEnrolledError(msg);
-  }
-  if (msg.includes('UNAUTHENTICATED')) {
-    return new SyncAuthRequiredError(msg);
-  }
-  return new Error(msg);
-}
+const classifyLifecycleRpcError = classifySyncRpcError;
 
 function isNonRetryableError(error: unknown): boolean {
   return (

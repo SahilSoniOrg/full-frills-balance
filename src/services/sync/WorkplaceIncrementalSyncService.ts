@@ -11,8 +11,7 @@ import { rebuildQueueService } from '@/src/services/RebuildQueueService';
 import type { WorkplaceId } from '@/src/types/ids';
 import { CloudAuthService, cloudAuthService } from './CloudAuthService';
 import {
-  isUnsupportedSyncContractErrorMessage,
-  parseDeletionErrorTimestamp,
+  classifySyncRpcError,
   parsePullChangesResponse,
   parsePushActionsResponse,
   parseWorkplaceLifecycleStatusResponse,
@@ -77,28 +76,7 @@ export interface IncrementalSyncRunResult {
   deletionExpiresAt?: number | null;
 }
 
-function classifyRpcError(error: { message: string }): Error {
-  const msg = error.message;
-  if (isUnsupportedSyncContractErrorMessage(msg)) {
-    return new SyncContractVersionUnsupportedError(msg);
-  }
-  if (msg.includes('WORKPLACE_DELETION_EXPIRED')) {
-    return new SyncWorkplaceDeletionExpiredError(msg, parseDeletionErrorTimestamp(msg));
-  }
-  if (msg.includes('WORKPLACE_DELETION_PENDING')) {
-    return new SyncWorkplaceDeletionPendingError(msg, parseDeletionErrorTimestamp(msg));
-  }
-  if (msg.includes('WORKPLACE_ACCESS_DENIED')) {
-    return new SyncAccessDeniedError(msg);
-  }
-  if (msg.includes('DEVICE_NOT_ENROLLED') || msg.includes('DEVICE_REVOKED')) {
-    return new SyncDeviceNotEnrolledError(msg);
-  }
-  if (msg.includes('UNAUTHENTICATED')) {
-    return new SyncAuthRequiredError(msg);
-  }
-  return new Error(msg);
-}
+const classifyRpcError = classifySyncRpcError;
 
 function computeRetryBackoffMs(attemptCount: number): number {
   const exponent = Math.max(0, Math.min(attemptCount, 6));

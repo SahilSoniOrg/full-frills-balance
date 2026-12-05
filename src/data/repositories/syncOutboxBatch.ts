@@ -22,10 +22,26 @@ export const UNAPPLIED_SYNC_ACTION_STATUSES: readonly SyncOutboxActionStatus[] =
   'failed_validation',
 ];
 
-function appendToMapArray<K, V>(map: Map<K, V[]>, key: K, value: V): void {
+export function appendToMapArray<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   const existing = map.get(key);
   if (existing) existing.push(value);
   else map.set(key, [value]);
+}
+
+export function dedupeById<T extends { id: string }>(items: readonly T[]): T[] {
+  return [...new Map(items.map(item => [item.id, item])).values()];
+}
+
+export function excludeSelfKeys(
+  dependencies: readonly SyncAggregateKey[],
+  ownKeys: readonly SyncAggregateKey[],
+): SyncAggregateKey[] {
+  const own = new Set(ownKeys);
+  return [...new Set(dependencies)].filter(key => !own.has(key));
+}
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**

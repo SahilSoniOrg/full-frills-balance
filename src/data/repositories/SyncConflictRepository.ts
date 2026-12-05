@@ -254,6 +254,117 @@ function dedupeRebuildRequests(
   return [...earliestByAccount.values()];
 }
 
+function revalidateHeldOutboxActions(params: {
+  heldRows: readonly SyncOutboxAction[];
+  blockedActionIds: Set<string>;
+  blockedAggregateKeys: Set<string>;
+  loaded: Awaited<ReturnType<typeof loadTargetedConflictEntities>>;
+  stagedActiveOverrides: ReadonlyMap<SyncAggregateKey, boolean>;
+  ops: Model[];
+  missingDepReasonSuffix: string;
+  skipActionIds?: ReadonlySet<string>;
+  rewritePrereqs: (oldPrereqs: string[]) => {
+    nextPrereqs: string[];
+    changed: boolean;
+    dependedOnReplaced?: boolean;
+  };
+  reorderForNewAction?: {
+    newActionKeys: ReadonlySet<string>;
+    allocateSeq: () => number;
+  };
+}): {
+  releasedActionIds: SyncActionId[];
+  invalidatedActions: InvalidatedDependentAction[];
+} {
+  const {
+    heldRows,
+    blockedActionIds,
+    blockedAggregateKeys,
+    loaded,
+    stagedActiveOverrides,
+    ops,
+    missingDepReasonSuffix,
+    skipActionIds,
+    rewritePrereqs,
+    reorderForNewAction,
+  } = params;
+  const releasedActionIds: SyncActionId[] = [];
+  const invalidatedActions: InvalidatedDependentAction[] = [];
+
+  for (const held of heldRows) {
+    if (skipActionIds?.has(held.actionId)) continue;
+    const oldPrereqs = parseJsonStringArray(held.prerequisiteActionIdsJson);
+    const { nextPrereqs, changed, dependedOnReplaced } = rewritePrereqs(oldPrereqs);
+    const deps = parseJsonStringArray(held.dependenciesJson).map(parseSyncAggregateKey);
+    const keys = parseJsonStringArray(held.aggregateKeysJson);
+
+    const stillBlocked =
+      nextPrereqs.some(id => blockedActionIds.has(id)) ||
+      deps.some(k => blockedAggregateKeys.has(k)) ||
+      keys.some(k => blockedAggregateKeys.has(k));
+
+    if (stillBlocked) {
+      blockedActionIds.add(held.actionId);
+      for (const k of keys) blockedAggregateKeys.add(k);
+      if (changed) {
+        ops.push(
+          held.prepareUpdate(item => {
+            item.prerequisiteActionIdsJson = JSON.stringify(nextPrereqs);
+          }),
+        );
+      }
+      continue;
+    }
+
+    const missingDep = deps.find(
+      dep => !checkAggregateExistsActive(dep, loaded, stagedActiveOverrides),
+    );
+    if (missingDep) {
+      const errorCode = 'DEPENDENCY_MISSING_AFTER_RESOLUTION';
+      const errorMessage = `Required record ${missingDep} no longer exists ${missingDepReasonSuffix}`;
+      blockedActionIds.add(held.actionId);
+      for (const k of keys) blockedAggregateKeys.add(k);
+      ops.push(
+        held.prepareUpdate(item => {
+          item.status = 'failed_validation';
+          item.prerequisiteActionIdsJson = JSON.stringify(nextPrereqs);
+          item.lastErrorCode = errorCode;
+          item.lastErrorMessage = errorMessage;
+          item.nextRetryAt = undefined;
+        }),
+      );
+      invalidatedActions.push({
+        actionId: parseSyncActionId(held.actionId),
+        missingDependency: missingDep,
+        errorCode,
+        errorMessage,
+      });
+    } else {
+      const dependsOnNewAction =
+        reorderForNewAction !== undefined &&
+        (Boolean(dependedOnReplaced) ||
+          deps.some(k => reorderForNewAction.newActionKeys.has(k)) ||
+          keys.some(k => reorderForNewAction.newActionKeys.has(k)));
+      const updatedSeq = dependsOnNewAction
+        ? reorderForNewAction.allocateSeq()
+        : held.sequenceNum;
+      ops.push(
+        held.prepareUpdate(item => {
+          item.status = 'pending';
+          if (reorderForNewAction !== undefined) item.sequenceNum = updatedSeq;
+          item.prerequisiteActionIdsJson = JSON.stringify(nextPrereqs);
+          item.lastErrorCode = undefined;
+          item.lastErrorMessage = undefined;
+          item.nextRetryAt = undefined;
+        }),
+      );
+      releasedActionIds.push(parseSyncActionId(held.actionId));
+    }
+  }
+
+  return { releasedActionIds, invalidatedActions };
+}
+
 export class SyncConflictRepository {
   prepareUpsertSync(
     existingByActionId: ReadonlyMap<string, SyncConflict>,
@@ -524,71 +635,19 @@ export class SyncConflictRepository {
         }
       }
 
-      // Revalidate held actions
-      const releasedActionIds: SyncActionId[] = [];
-      const invalidatedActions: InvalidatedDependentAction[] = [];
-
-      for (const held of heldRows) {
-        const oldPrereqs = parseJsonStringArray(held.prerequisiteActionIdsJson);
-        const nextPrereqs = oldPrereqs.filter(id => id !== target.actionId);
-        const prereqsChanged = nextPrereqs.length !== oldPrereqs.length;
-        const deps = parseJsonStringArray(held.dependenciesJson).map(parseSyncAggregateKey);
-        const keys = parseJsonStringArray(held.aggregateKeysJson);
-
-        const stillBlocked =
-          nextPrereqs.some(id => blockedActionIds.has(id)) ||
-          deps.some(k => blockedAggregateKeys.has(k)) ||
-          keys.some(k => blockedAggregateKeys.has(k));
-
-        if (stillBlocked) {
-          blockedActionIds.add(held.actionId);
-          for (const k of keys) blockedAggregateKeys.add(k);
-          if (prereqsChanged) {
-            ops.push(
-              held.prepareUpdate(item => {
-                item.prerequisiteActionIdsJson = JSON.stringify(nextPrereqs);
-              }),
-            );
-          }
-          continue;
-        }
-
-        const missingDep = deps.find(
-          dep => !checkAggregateExistsActive(dep, loaded, stagedActiveOverrides),
-        );
-        if (missingDep) {
-          const errorCode = 'DEPENDENCY_MISSING_AFTER_RESOLUTION';
-          const errorMessage = `Required record ${missingDep} no longer exists after conflict resolution`;
-          blockedActionIds.add(held.actionId);
-          for (const k of keys) blockedAggregateKeys.add(k);
-          ops.push(
-            held.prepareUpdate(item => {
-              item.status = 'failed_validation';
-              item.prerequisiteActionIdsJson = JSON.stringify(nextPrereqs);
-              item.lastErrorCode = errorCode;
-              item.lastErrorMessage = errorMessage;
-              item.nextRetryAt = undefined;
-            }),
-          );
-          invalidatedActions.push({
-            actionId: parseSyncActionId(held.actionId),
-            missingDependency: missingDep,
-            errorCode,
-            errorMessage,
-          });
-        } else {
-          ops.push(
-            held.prepareUpdate(item => {
-              item.status = 'pending';
-              item.prerequisiteActionIdsJson = JSON.stringify(nextPrereqs);
-              item.lastErrorCode = undefined;
-              item.lastErrorMessage = undefined;
-              item.nextRetryAt = undefined;
-            }),
-          );
-          releasedActionIds.push(parseSyncActionId(held.actionId));
-        }
-      }
+      const { releasedActionIds, invalidatedActions } = revalidateHeldOutboxActions({
+        heldRows,
+        blockedActionIds,
+        blockedAggregateKeys,
+        loaded,
+        stagedActiveOverrides,
+        ops,
+        missingDepReasonSuffix: 'after conflict resolution',
+        rewritePrereqs: oldPrereqs => {
+          const nextPrereqs = oldPrereqs.filter(id => id !== target.actionId);
+          return { nextPrereqs, changed: nextPrereqs.length !== oldPrereqs.length };
+        },
+      });
 
       const dedupedRebuilds = dedupeRebuildRequests(rebuildRequests);
       if (dedupedRebuilds.length > 0) {
@@ -801,80 +860,26 @@ export class SyncConflictRepository {
         }
       }
 
-      const newActionKeys = new Set<string>(prepared.aggregateKeys);
-      const releasedActionIds: SyncActionId[] = [];
-      const invalidatedActions: InvalidatedDependentAction[] = [];
-
-      for (const held of heldRows) {
-        const oldPrereqs = parseJsonStringArray(held.prerequisiteActionIdsJson);
-        const dependedOnOld = oldPrereqs.includes(target.actionId);
-        const nextPrereqs = [
-          ...new Set(oldPrereqs.map(id => (id === target.actionId ? newActionId : id))),
-        ];
-        const deps = parseJsonStringArray(held.dependenciesJson).map(parseSyncAggregateKey);
-        const keys = parseJsonStringArray(held.aggregateKeysJson);
-
-        const stillBlocked =
-          nextPrereqs.some(id => blockedActionIds.has(id)) ||
-          deps.some(k => blockedAggregateKeys.has(k)) ||
-          keys.some(k => blockedAggregateKeys.has(k));
-
-        if (stillBlocked) {
-          blockedActionIds.add(held.actionId);
-          for (const k of keys) blockedAggregateKeys.add(k);
-          if (dependedOnOld) {
-            ops.push(
-              held.prepareUpdate(item => {
-                item.prerequisiteActionIdsJson = JSON.stringify(nextPrereqs);
-              }),
-            );
-          }
-          continue;
-        }
-
-        const missingDep = deps.find(
-          dep => !checkAggregateExistsActive(dep, loaded, fx.stagedActiveOverrides),
-        );
-        if (missingDep) {
-          const errorCode = 'DEPENDENCY_MISSING_AFTER_RESOLUTION';
-          const errorMessage = `Required record ${missingDep} no longer exists after conflict resolution`;
-          blockedActionIds.add(held.actionId);
-          for (const k of keys) blockedAggregateKeys.add(k);
-          ops.push(
-            held.prepareUpdate(item => {
-              item.status = 'failed_validation';
-              item.prerequisiteActionIdsJson = JSON.stringify(nextPrereqs);
-              item.lastErrorCode = errorCode;
-              item.lastErrorMessage = errorMessage;
-              item.nextRetryAt = undefined;
-            }),
-          );
-          invalidatedActions.push({
-            actionId: parseSyncActionId(held.actionId),
-            missingDependency: missingDep,
-            errorCode,
-            errorMessage,
-          });
-        } else {
-          // Ensure dependent held actions push strictly AFTER newActionId in sequenceNum order.
-          const dependsOnNewAction =
-            dependedOnOld ||
-            deps.some(k => newActionKeys.has(k)) ||
-            keys.some(k => newActionKeys.has(k));
-          const updatedSeq = dependsOnNewAction ? nextSeq++ : held.sequenceNum;
-          ops.push(
-            held.prepareUpdate(item => {
-              item.status = 'pending';
-              item.sequenceNum = updatedSeq;
-              item.prerequisiteActionIdsJson = JSON.stringify(nextPrereqs);
-              item.lastErrorCode = undefined;
-              item.lastErrorMessage = undefined;
-              item.nextRetryAt = undefined;
-            }),
-          );
-          releasedActionIds.push(parseSyncActionId(held.actionId));
-        }
-      }
+      const { releasedActionIds, invalidatedActions } = revalidateHeldOutboxActions({
+        heldRows,
+        blockedActionIds,
+        blockedAggregateKeys,
+        loaded,
+        stagedActiveOverrides: fx.stagedActiveOverrides,
+        ops,
+        missingDepReasonSuffix: 'after conflict resolution',
+        rewritePrereqs: oldPrereqs => {
+          const dependedOnReplaced = oldPrereqs.includes(target.actionId);
+          const nextPrereqs = [
+            ...new Set(oldPrereqs.map(id => (id === target.actionId ? newActionId : id))),
+          ];
+          return { nextPrereqs, changed: dependedOnReplaced, dependedOnReplaced };
+        },
+        reorderForNewAction: {
+          newActionKeys: new Set<string>(prepared.aggregateKeys),
+          allocateSeq: () => nextSeq++,
+        },
+      });
 
       const dedupedRebuilds = dedupeRebuildRequests(fx.rebuildRequests);
       if (dedupedRebuilds.length > 0) {
@@ -1083,72 +1088,20 @@ export class SyncConflictRepository {
         }
       }
 
-      // Revalidate held actions
-      const releasedActionIds: SyncActionId[] = [];
-      const invalidatedActions: InvalidatedDependentAction[] = [];
-
-      for (const held of heldRows) {
-        if (discardedActionIds.has(held.actionId)) continue;
-        const oldPrereqs = parseJsonStringArray(held.prerequisiteActionIdsJson);
-        const nextPrereqs = oldPrereqs.filter(id => !discardedActionIds.has(id));
-        const prereqsChanged = nextPrereqs.length !== oldPrereqs.length;
-        const deps = parseJsonStringArray(held.dependenciesJson).map(parseSyncAggregateKey);
-        const keys = parseJsonStringArray(held.aggregateKeysJson);
-
-        const stillBlocked =
-          nextPrereqs.some(id => blockedActionIds.has(id)) ||
-          deps.some(k => blockedAggregateKeys.has(k)) ||
-          keys.some(k => blockedAggregateKeys.has(k));
-
-        if (stillBlocked) {
-          blockedActionIds.add(held.actionId);
-          for (const k of keys) blockedAggregateKeys.add(k);
-          if (prereqsChanged) {
-            ops.push(
-              held.prepareUpdate(item => {
-                item.prerequisiteActionIdsJson = JSON.stringify(nextPrereqs);
-              }),
-            );
-          }
-          continue;
-        }
-
-        const missingDep = deps.find(
-          dep => !checkAggregateExistsActive(dep, loaded, stagedActiveOverrides),
-        );
-        if (missingDep) {
-          const errorCode = 'DEPENDENCY_MISSING_AFTER_RESOLUTION';
-          const errorMessage = `Required record ${missingDep} no longer exists after discarding conflicts`;
-          blockedActionIds.add(held.actionId);
-          for (const k of keys) blockedAggregateKeys.add(k);
-          ops.push(
-            held.prepareUpdate(item => {
-              item.status = 'failed_validation';
-              item.prerequisiteActionIdsJson = JSON.stringify(nextPrereqs);
-              item.lastErrorCode = errorCode;
-              item.lastErrorMessage = errorMessage;
-              item.nextRetryAt = undefined;
-            }),
-          );
-          invalidatedActions.push({
-            actionId: parseSyncActionId(held.actionId),
-            missingDependency: missingDep,
-            errorCode,
-            errorMessage,
-          });
-        } else {
-          ops.push(
-            held.prepareUpdate(item => {
-              item.status = 'pending';
-              item.prerequisiteActionIdsJson = JSON.stringify(nextPrereqs);
-              item.lastErrorCode = undefined;
-              item.lastErrorMessage = undefined;
-              item.nextRetryAt = undefined;
-            }),
-          );
-          releasedActionIds.push(parseSyncActionId(held.actionId));
-        }
-      }
+      const { releasedActionIds, invalidatedActions } = revalidateHeldOutboxActions({
+        heldRows,
+        blockedActionIds,
+        blockedAggregateKeys,
+        loaded,
+        stagedActiveOverrides,
+        ops,
+        missingDepReasonSuffix: 'after discarding conflicts',
+        skipActionIds: discardedActionIds,
+        rewritePrereqs: oldPrereqs => {
+          const nextPrereqs = oldPrereqs.filter(id => !discardedActionIds.has(id));
+          return { nextPrereqs, changed: nextPrereqs.length !== oldPrereqs.length };
+        },
+      });
 
       const dedupedRebuilds = dedupeRebuildRequests(rebuildRequests);
       if (dedupedRebuilds.length > 0) {

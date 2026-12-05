@@ -4,12 +4,16 @@ import {
   type EnqueueSyncOutboxActionInput,
   type SyncOutboxWorkplaceContext,
 } from '@/src/data/repositories/SyncOutboxRepository';
-import { prepareOutboxBatchesByWorkplaceSync } from '@/src/data/repositories/syncOutboxBatch';
 import {
+  appendToMapArray,
+  dedupeById,
+  prepareOutboxBatchesByWorkplaceSync,
+} from '@/src/data/repositories/syncOutboxBatch';
+import {
+  serializeSyncAccountMatcher,
   type SyncAccountMatcherDeletePayload,
   type SyncAccountMatcherUpsertPayload,
-} from '@/src/services/sync/accountMatcherSyncPayload';
-import { serializeSyncAccountMatcher } from '@/src/services/sync/accountSyncPayload';
+} from '@/src/services/sync/accountSyncPayload';
 import { serializeSyncAuditEvent } from '@/src/services/sync/journalSyncPayload';
 import {
   formatSyncAggregateKey,
@@ -45,15 +49,7 @@ function emptyWorkplaceModels(): WorkplaceStagedAccountMatcherModels {
   };
 }
 
-function appendToMapArray<K, V>(map: Map<K, V[]>, key: K, value: V): void {
-  const existing = map.get(key);
-  if (existing) existing.push(value);
-  else map.set(key, [value]);
-}
 
-function dedupeById<T extends { id: string }>(items: readonly T[]): T[] {
-  return [...new Map(items.map(item => [item.id, item])).values()];
-}
 
 function collectModelsByWorkplace(
   operations: readonly Model[],

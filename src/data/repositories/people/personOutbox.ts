@@ -6,7 +6,13 @@ import {
   type EnqueueSyncOutboxActionInput,
   type SyncOutboxWorkplaceContext,
 } from '@/src/data/repositories/SyncOutboxRepository';
-import { prepareOutboxBatchesByWorkplaceSync } from '@/src/data/repositories/syncOutboxBatch';
+import {
+  appendToMapArray,
+  dedupeById,
+  excludeSelfKeys,
+  isRecord,
+  prepareOutboxBatchesByWorkplaceSync,
+} from '@/src/data/repositories/syncOutboxBatch';
 import { serializeSyncAccount } from '@/src/services/sync/accountSyncPayload';
 import { serializeSyncAuditEvent } from '@/src/services/sync/journalSyncPayload';
 import {
@@ -71,30 +77,8 @@ function emptyWorkplaceModels(): WorkplaceStagedPersonModels {
   };
 }
 
-function appendToMapArray<K, V>(map: Map<K, V[]>, key: K, value: V): void {
-  const existing = map.get(key);
-  if (existing) existing.push(value);
-  else map.set(key, [value]);
-}
-
-function dedupeById<T extends { id: string }>(items: readonly T[]): T[] {
-  return [...new Map(items.map(item => [item.id, item])).values()];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function isPreparedCreate(model: Model | undefined): boolean {
   return model?._preparedState === 'create';
-}
-
-function excludeSelfKeys(
-  dependencies: readonly SyncAggregateKey[],
-  ownKeys: readonly SyncAggregateKey[],
-): SyncAggregateKey[] {
-  const own = new Set(ownKeys);
-  return [...new Set(dependencies)].filter(key => !own.has(key));
 }
 
 function personAccountAuditKey(personId: PersonId, accountId: AccountId): string {

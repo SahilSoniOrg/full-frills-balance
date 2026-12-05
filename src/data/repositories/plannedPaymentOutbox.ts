@@ -6,8 +6,17 @@ import {
   type EnqueueSyncOutboxActionInput,
   type SyncOutboxWorkplaceContext,
 } from '@/src/data/repositories/SyncOutboxRepository';
-import { prepareOutboxBatchesByWorkplaceSync } from '@/src/data/repositories/syncOutboxBatch';
-import { serializeSyncPlannedPayment } from '@/src/services/sync/accountSyncPayload';
+import {
+  appendToMapArray,
+  dedupeById,
+  excludeSelfKeys,
+  prepareOutboxBatchesByWorkplaceSync,
+} from '@/src/data/repositories/syncOutboxBatch';
+import {
+  serializeSyncPlannedPayment,
+  type SyncPlannedPaymentDeletePayload,
+  type SyncPlannedPaymentUpsertPayload,
+} from '@/src/services/sync/accountSyncPayload';
 import {
   serializeSyncAuditEvent,
   serializeSyncJournal,
@@ -18,10 +27,7 @@ import {
   type SyncAggregateKey,
   type SyncAuditEventPayload,
 } from '@/src/services/sync/outboxContracts';
-import type {
-  SyncPlannedPaymentDeletePayload,
-  SyncPlannedPaymentUpsertPayload,
-} from '@/src/services/sync/plannedPaymentSyncPayload';
+
 import type { JournalId, PlannedPaymentId, WorkplaceId } from '@/src/types/ids';
 import type { Model } from '@nozbe/watermelondb';
 
@@ -59,23 +65,7 @@ function emptyWorkplaceModels(): WorkplaceStagedPlannedPaymentModels {
   };
 }
 
-function appendToMapArray<K, V>(map: Map<K, V[]>, key: K, value: V): void {
-  const existing = map.get(key);
-  if (existing) existing.push(value);
-  else map.set(key, [value]);
-}
 
-function dedupeById<T extends { id: string }>(items: readonly T[]): T[] {
-  return [...new Map(items.map(item => [item.id, item])).values()];
-}
-
-function excludeSelfKeys(
-  dependencies: readonly SyncAggregateKey[],
-  ownKeys: readonly SyncAggregateKey[],
-): SyncAggregateKey[] {
-  const own = new Set(ownKeys);
-  return [...new Set(dependencies)].filter(key => !own.has(key));
-}
 
 function collectModelsByWorkplace(
   operations: readonly Model[],

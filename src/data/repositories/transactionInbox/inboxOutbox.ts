@@ -4,7 +4,11 @@ import {
   type EnqueueSyncOutboxActionInput,
   type SyncOutboxWorkplaceContext,
 } from '@/src/data/repositories/SyncOutboxRepository';
-import { prepareOutboxBatchesByWorkplaceSync } from '@/src/data/repositories/syncOutboxBatch';
+import {
+  appendToMapArray,
+  dedupeById,
+  prepareOutboxBatchesByWorkplaceSync,
+} from '@/src/data/repositories/syncOutboxBatch';
 import type { SyncInboxRecordUpsertPayload } from '@/src/services/sync/contractValidator';
 import {
   isEmailAuditChanges,
@@ -31,15 +35,7 @@ function emptyWorkplaceModels(): WorkplaceStagedInboxModels {
   };
 }
 
-function appendToMapArray<K, V>(map: Map<K, V[]>, key: K, value: V): void {
-  const existing = map.get(key);
-  if (existing) existing.push(value);
-  else map.set(key, [value]);
-}
 
-function dedupeById<T extends { id: string }>(items: readonly T[]): T[] {
-  return [...new Map(items.map(item => [item.id, item])).values()];
-}
 
 function collectModelsByWorkplace(
   operations: readonly Model[],
