@@ -18,7 +18,6 @@ export async function runIdentityAccessChecks(ctx) {
   assert.notEqual(identity1.value.userId, identityB.value.userId);
 
   // 2. Idempotent Device enrollment (and isolation when another User reuses an installation key)
-  }
   const sharedInstallKey = randomUUID();
   const d1 = await enroll(a, sharedInstallKey);
   const retry = await enroll(a, sharedInstallKey);
