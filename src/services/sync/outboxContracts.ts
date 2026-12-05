@@ -64,6 +64,19 @@ export type SyncOutboxActionStatus = (typeof SYNC_OUTBOX_ACTION_STATUSES)[number
 export type SyncMode = 'automatic' | 'off';
 export type SyncPausedReason =
   'update_required' | 'auth_required' | 'deletion_pending' | 'cloud_expired' | null;
+export function isSyncPausedReason(value: unknown): value is Exclude<SyncPausedReason, null> {
+  return (
+    value === 'update_required' ||
+    value === 'auth_required' ||
+    value === 'deletion_pending' ||
+    value === 'cloud_expired'
+  );
+}
+export function parseSyncPausedReason(value: unknown): SyncPausedReason {
+  if (value == null) return null;
+  if (isSyncPausedReason(value)) return value;
+  throw new Error('Invalid sync paused reason');
+}
 export type SyncBaseRevisions = Record<SyncAggregateKey, number | null>;
 
 export interface SyncHardDeleteTombstone {

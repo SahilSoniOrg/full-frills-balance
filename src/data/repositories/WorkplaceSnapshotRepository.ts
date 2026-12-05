@@ -44,6 +44,7 @@ import {
   serializeSyncPerson,
   serializeSyncPersonAccount,
 } from '@/src/services/sync/personSyncPayload';
+import { isSyncPausedReason } from '@/src/services/sync/outboxContracts';
 import {
   normalizeSyncedWorkplaceSettings,
   serializeSyncWorkplaceSettings,
@@ -115,13 +116,7 @@ export class WorkplaceSnapshotRepository {
     return workplaces.map(wp => {
       const state = stateByWorkplace.get(wp.id);
       const rawPausedReason = state?.syncPausedReason;
-      const syncPausedReason =
-        rawPausedReason === 'update_required' ||
-        rawPausedReason === 'auth_required' ||
-        rawPausedReason === 'deletion_pending' ||
-        rawPausedReason === 'cloud_expired'
-          ? rawPausedReason
-          : null;
+      const syncPausedReason = isSyncPausedReason(rawPausedReason) ? rawPausedReason : null;
       return {
         workplaceId: wp.id,
         name: wp.name,
@@ -404,20 +399,34 @@ export class WorkplaceSnapshotRepository {
       );
 
       // 3–10. Entity tables via shared syncEntityRowPrep helpers
-      for (const acc of snapshot.accounts) ops.push(prepareSyncedAccount(undefined, workplaceId, acc));
-      for (const meta of snapshot.accountMetadata) ops.push(prepareSyncedAccountMetadata(undefined, workplaceId, meta));
-      for (const matcher of snapshot.accountMatchers) ops.push(prepareSyncedAccountMatcher(undefined, workplaceId, matcher));
-      for (const budget of snapshot.budgets) ops.push(prepareSyncedBudget(undefined, workplaceId, budget));
-      for (const scope of snapshot.budgetScopes) ops.push(prepareSyncedBudgetScope(undefined, workplaceId, scope));
-      for (const plan of snapshot.plannedPayments) ops.push(prepareSyncedPlannedPayment(undefined, workplaceId, plan));
-      for (const jrn of snapshot.journals) ops.push(prepareSyncedJournal(undefined, workplaceId, jrn));
-      for (const tx of snapshot.transactions) ops.push(prepareSyncedTransaction(undefined, workplaceId, tx));
-      for (const meta of snapshot.journalMetadata) ops.push(prepareSyncedJournalMetadata(undefined, workplaceId, meta));
-      for (const person of snapshot.people) ops.push(prepareSyncedPerson(undefined, workplaceId, person));
-      for (const link of snapshot.personAccounts) ops.push(prepareSyncedPersonAccount(undefined, workplaceId, link));
-      for (const item of snapshot.openItems) ops.push(prepareSyncedOpenItem(undefined, workplaceId, item));
-      for (const alloc of snapshot.settlementAllocations) ops.push(prepareSyncedSettlementAllocation(undefined, workplaceId, alloc));
-      for (const inbox of snapshot.transactionInboxRecords) ops.push(prepareSyncedInboxRecord(undefined, workplaceId, inbox));
+      for (const acc of snapshot.accounts)
+        ops.push(prepareSyncedAccount(undefined, workplaceId, acc));
+      for (const meta of snapshot.accountMetadata)
+        ops.push(prepareSyncedAccountMetadata(undefined, workplaceId, meta));
+      for (const matcher of snapshot.accountMatchers)
+        ops.push(prepareSyncedAccountMatcher(undefined, workplaceId, matcher));
+      for (const budget of snapshot.budgets)
+        ops.push(prepareSyncedBudget(undefined, workplaceId, budget));
+      for (const scope of snapshot.budgetScopes)
+        ops.push(prepareSyncedBudgetScope(undefined, workplaceId, scope));
+      for (const plan of snapshot.plannedPayments)
+        ops.push(prepareSyncedPlannedPayment(undefined, workplaceId, plan));
+      for (const jrn of snapshot.journals)
+        ops.push(prepareSyncedJournal(undefined, workplaceId, jrn));
+      for (const tx of snapshot.transactions)
+        ops.push(prepareSyncedTransaction(undefined, workplaceId, tx));
+      for (const meta of snapshot.journalMetadata)
+        ops.push(prepareSyncedJournalMetadata(undefined, workplaceId, meta));
+      for (const person of snapshot.people)
+        ops.push(prepareSyncedPerson(undefined, workplaceId, person));
+      for (const link of snapshot.personAccounts)
+        ops.push(prepareSyncedPersonAccount(undefined, workplaceId, link));
+      for (const item of snapshot.openItems)
+        ops.push(prepareSyncedOpenItem(undefined, workplaceId, item));
+      for (const alloc of snapshot.settlementAllocations)
+        ops.push(prepareSyncedSettlementAllocation(undefined, workplaceId, alloc));
+      for (const inbox of snapshot.transactionInboxRecords)
+        ops.push(prepareSyncedInboxRecord(undefined, workplaceId, inbox));
 
       // 11. Audit Logs preserving exact IDs, timestamps, and historical provenance
       const auditCol = database.get<AuditLog>('audit_logs');

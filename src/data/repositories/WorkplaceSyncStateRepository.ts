@@ -6,6 +6,7 @@ import {
   parseSyncAggregateKey,
   parseSyncCheckpoint,
   parseSyncMode,
+  parseSyncPausedReason,
   splitSyncAggregateKey,
   type SyncAggregateKey,
   type SyncMode,
@@ -34,15 +35,6 @@ export function validateWorkplaceId(id: WorkplaceId): void {
   if (!id.trim()) throw new Error('Invalid workplace ID');
 }
 function stateRecord(row: WorkplaceSyncState): WorkplaceSyncStateRecord {
-  const reason = row.syncPausedReason;
-  if (
-    reason != null &&
-    reason !== 'update_required' &&
-    reason !== 'auth_required' &&
-    reason !== 'deletion_pending' &&
-    reason !== 'cloud_expired'
-  )
-    throw new Error('Invalid sync paused reason');
   return {
     workplaceId: row.workplaceId,
     cloudWorkplaceId: row.cloudWorkplaceId ?? null,
@@ -52,7 +44,7 @@ function stateRecord(row: WorkplaceSyncState): WorkplaceSyncStateRecord {
     lastAcceptedCheckpoint: row.lastAcceptedCheckpoint,
     lastSyncedAt: row.lastSyncedAt ?? null,
     lastSyncError: row.lastSyncError ?? null,
-    syncPausedReason: reason ?? null,
+    syncPausedReason: parseSyncPausedReason(row.syncPausedReason),
     cloudDeletionRequestedAt: row.cloudDeletionRequestedAt ?? null,
     cloudDeletionExpiresAt: row.cloudDeletionExpiresAt ?? null,
     createdAt: row.createdAt.getTime(),
