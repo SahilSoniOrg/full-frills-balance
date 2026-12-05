@@ -125,6 +125,42 @@ create table public.workplace_planned_payments (
   primary key (workplace_id, id)
 );
 
+create function sync_internal.project_accounts_row(p_workplace_id uuid, r jsonb)
+returns table (
+  workplace_id uuid, id text, name text, account_type text, account_subtype text,
+  currency_code text, parent_account_id text, description text, icon text, color text,
+  order_num double precision, reconciled_at_ms bigint, archived_at_ms bigint,
+  created_at_ms bigint, updated_at_ms bigint, deleted_at_ms bigint, revision integer
+) language sql immutable set search_path = '' as $$
+  select
+    p_workplace_id,
+    r ->> 'id', r ->> 'name', r ->> 'accountType', r ->> 'accountSubtype', r ->> 'currencyCode',
+    r ->> 'parentAccountId', r ->> 'description', r ->> 'icon', r ->> 'color',
+    (r ->> 'orderNum')::double precision,
+    (r ->> 'reconciledAt')::bigint, (r ->> 'archivedAt')::bigint,
+    (r ->> 'createdAt')::bigint, (r ->> 'updatedAt')::bigint, (r ->> 'deletedAt')::bigint, 1
+$$;
+
+create function sync_internal.project_planned_payments_row(p_workplace_id uuid, r jsonb)
+returns table (
+  workplace_id uuid, id text, name text, description text, amount double precision,
+  currency_code text, fx_mode text, destination_amount double precision, from_account_id text,
+  to_account_id text, interval_n integer, interval_type text, start_date_ms bigint,
+  end_date_ms bigint, next_occurrence_ms bigint, status text, is_auto_post boolean,
+  recurrence_day integer, recurrence_month integer, created_at_ms bigint,
+  updated_at_ms bigint, deleted_at_ms bigint, revision integer
+) language sql immutable set search_path = '' as $$
+  select
+    p_workplace_id,
+    r ->> 'id', r ->> 'name', r ->> 'description', (r ->> 'amount')::double precision,
+    r ->> 'currencyCode', r ->> 'fxMode', (r ->> 'destinationAmount')::double precision,
+    r ->> 'fromAccountId', r ->> 'toAccountId', (r ->> 'intervalN')::integer, r ->> 'intervalType',
+    (r ->> 'startDate')::bigint, (r ->> 'endDate')::bigint, (r ->> 'nextOccurrence')::bigint,
+    r ->> 'status', (r ->> 'isAutoPost')::boolean,
+    (r ->> 'recurrenceDay')::integer, (r ->> 'recurrenceMonth')::integer,
+    (r ->> 'createdAt')::bigint, (r ->> 'updatedAt')::bigint, (r ->> 'deletedAt')::bigint, 1
+$$;
+
 create table public.workplace_journals (
   workplace_id uuid not null references public.workplaces(id) on delete cascade,
   id text not null,
@@ -824,15 +860,10 @@ begin
     parent_account_id, description, icon, color, order_num,
     reconciled_at_ms, archived_at_ms, created_at_ms, updated_at_ms, deleted_at_ms, revision
   )
-  select
-    v_session.workplace_id,
-    r ->> 'id', r ->> 'name', r ->> 'accountType', r ->> 'accountSubtype', r ->> 'currencyCode',
-    r ->> 'parentAccountId', r ->> 'description', r ->> 'icon', r ->> 'color',
-    (r ->> 'orderNum')::double precision,
-    (r ->> 'reconciledAt')::bigint, (r ->> 'archivedAt')::bigint,
-    (r ->> 'createdAt')::bigint, (r ->> 'updatedAt')::bigint, (r ->> 'deletedAt')::bigint, 1
+  select projected.*
   from sync_internal.publish_session_chunks c,
-       lateral jsonb_array_elements(c.records) r
+       lateral jsonb_array_elements(c.records) r,
+       lateral sync_internal.project_accounts_row(v_session.workplace_id, r) projected
   where c.session_id = v_session.id and c.entity_type = 'accounts';
 
   insert into public.workplace_account_metadata (
@@ -902,17 +933,10 @@ begin
     start_date_ms, end_date_ms, next_occurrence_ms, status, is_auto_post,
     recurrence_day, recurrence_month, created_at_ms, updated_at_ms, deleted_at_ms, revision
   )
-  select
-    v_session.workplace_id,
-    r ->> 'id', r ->> 'name', r ->> 'description', (r ->> 'amount')::double precision,
-    r ->> 'currencyCode', r ->> 'fxMode', (r ->> 'destinationAmount')::double precision,
-    r ->> 'fromAccountId', r ->> 'toAccountId', (r ->> 'intervalN')::integer, r ->> 'intervalType',
-    (r ->> 'startDate')::bigint, (r ->> 'endDate')::bigint, (r ->> 'nextOccurrence')::bigint,
-    r ->> 'status', (r ->> 'isAutoPost')::boolean,
-    (r ->> 'recurrenceDay')::integer, (r ->> 'recurrenceMonth')::integer,
-    (r ->> 'createdAt')::bigint, (r ->> 'updatedAt')::bigint, (r ->> 'deletedAt')::bigint, 1
+  select projected.*
   from sync_internal.publish_session_chunks c,
-       lateral jsonb_array_elements(c.records) r
+       lateral jsonb_array_elements(c.records) r,
+       lateral sync_internal.project_planned_payments_row(v_session.workplace_id, r) projected
   where c.session_id = v_session.id and c.entity_type = 'plannedPayments';
 
   insert into public.workplace_journals (

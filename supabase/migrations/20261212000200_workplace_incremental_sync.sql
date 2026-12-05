@@ -387,12 +387,9 @@ begin
     workplace_id, id, name, account_type, account_subtype, currency_code,
     parent_account_id, description, icon, color, order_num,
     reconciled_at_ms, archived_at_ms, created_at_ms, updated_at_ms, deleted_at_ms, revision
-  ) values (
-    p_workplace_id, r ->> 'id', r ->> 'name', r ->> 'accountType', r ->> 'accountSubtype', r ->> 'currencyCode',
-    r ->> 'parentAccountId', r ->> 'description', r ->> 'icon', r ->> 'color',
-    (r ->> 'orderNum')::double precision, (r ->> 'reconciledAt')::bigint, (r ->> 'archivedAt')::bigint,
-    (r ->> 'createdAt')::bigint, (r ->> 'updatedAt')::bigint, (r ->> 'deletedAt')::bigint, 1
   )
+  select projected.* from sync_internal.project_accounts_row(p_workplace_id, r) projected
+  where true
   on conflict (workplace_id, id) do update set
     name = excluded.name,
     account_type = excluded.account_type,
@@ -563,15 +560,9 @@ begin
     destination_amount, from_account_id, to_account_id, interval_n, interval_type,
     start_date_ms, end_date_ms, next_occurrence_ms, status, is_auto_post,
     recurrence_day, recurrence_month, created_at_ms, updated_at_ms, deleted_at_ms, revision
-  ) values (
-    p_workplace_id, r ->> 'id', r ->> 'name', r ->> 'description', (r ->> 'amount')::double precision,
-    r ->> 'currencyCode', r ->> 'fxMode', (r ->> 'destinationAmount')::double precision,
-    r ->> 'fromAccountId', r ->> 'toAccountId', (r ->> 'intervalN')::integer, r ->> 'intervalType',
-    (r ->> 'startDate')::bigint, (r ->> 'endDate')::bigint, (r ->> 'nextOccurrence')::bigint,
-    r ->> 'status', (r ->> 'isAutoPost')::boolean,
-    (r ->> 'recurrenceDay')::integer, (r ->> 'recurrenceMonth')::integer,
-    (r ->> 'createdAt')::bigint, (r ->> 'updatedAt')::bigint, (r ->> 'deletedAt')::bigint, 1
   )
+  select projected.* from sync_internal.project_planned_payments_row(p_workplace_id, r) projected
+  where true
   on conflict (workplace_id, id) do update set
     name = excluded.name,
     description = excluded.description,
