@@ -23,7 +23,7 @@ Automated enforcement: `node scripts/sync/check-migrations.mjs` (run in CI and `
 
 ## 2. Staging Promotion Process (Migrations Before Client)
 
-Always promote **additive backend migrations first**, verify server compatibility with the oldest supported client (`workplace-sync.v1`, schema `v42`), and **only then** build and distribute the staging Expo client.
+Apply the three Workplace Sync baseline migrations to the fresh staging project before distributing the schema 45 staging client. Future migrations must preserve supported clients.
 
 ### Step 1 — Pre-flight local & CI verification
 
@@ -33,7 +33,7 @@ Always promote **additive backend migrations first**, verify server compatibilit
    node scripts/sync/check-migrations.mjs
    supabase db reset && node scripts/sync/verify-local.mjs
    ```
-3. Confirm `supabase/migrations/` changes are strictly additive (no unannotated `DROP TABLE` / `DROP COLUMN`) so existing `workplace-sync.v1` clients (`schema >= 42`) continue operating without interruption.
+3. Confirm `supabase/migrations/` changes are strictly additive (no unannotated `DROP TABLE` / `DROP COLUMN`) so supported `workplace-sync.v1` clients (minimum schema `45`) continue operating without interruption.
 
 ### Step 2 — Apply migrations to hosted **staging** Supabase (before client rollout)
 
@@ -47,13 +47,13 @@ Always promote **additive backend migrations first**, verify server compatibilit
    supabase db push
    ```
 3. Verify server-side readiness on staging (via service-role SQL/RPC inspection, never via client bundle):
-   - `select public.get_sync_compatibility_matrix();` returns `currentContractVersion: "workplace-sync.v1"`, `minSupportedClientSchemaVersion: 42`, `currentClientSchemaVersion: 45`, `retentionDays: 30`, `maxPurgeDelayMinutes: 60`.
+   - `select public.get_sync_compatibility_matrix();` returns `currentContractVersion: "workplace-sync.v1"`, `minSupportedClientSchemaVersion: 45`, `currentClientSchemaVersion: 45`, `retentionDays: 30`, `maxPurgeDelayMinutes: 60`.
    - `select public.get_workplace_purge_schedule_status();` returns `scheduled: true`, `active: true`, `jobName: "purge-expired-cloud-workplaces"`, `schedule: "15 * * * *"`, `maxPurgeDelayMinutes: 60`.
    - Confirm `workplace_sync_hints` is in the `supabase_realtime` publication. The full `workplace_sync_events` feed remains device-gated; current clients subscribe only to the payload-free hints.
 
-### Step 3 — Verify oldest supported client against staging
+### Step 3 — Verify the rollout client against staging
 
-1. Before rolling out the new staging build, run the oldest supported `workplace-sync.v1` client (schema `v42`) against the migrated staging backend and confirm listing, publish/download, push, and pull succeed.
+1. Before rolling out the new staging build, run the `workplace-sync.v1` client (schema `45`) against the migrated staging backend and confirm listing, publish/download, push, and pull succeed.
 
 ### Step 4 — Build & distribute staging Expo client
 
@@ -114,6 +114,6 @@ Run all checks on supported iOS and Android staging builds using **synthetic tes
 
 ### F. Old-Client Compatibility & Rollout Safety
 
-- [ ] Reconnect the oldest supported build (`workplace-sync.v1`, schema `v42`) after staging migrations; confirm listing, push, and pull succeed cleanly.
-- [ ] Reconnect an unsupported client (schema `<= 41` or unsupported `contractVersion`) with pending edits; confirm sync pauses with **Update required to sync**, checkpoint/outbox/local books remain intact, offline editing continues, and upgrading to a compatible build resumes sync from the preserved checkpoint.
+- [ ] Reconnect the rollout build (`workplace-sync.v1`, schema `45`) after staging migrations; confirm listing, push, and pull succeed cleanly.
+- [ ] Reconnect a client with schema `44` or an unsupported `contractVersion` with pending edits; confirm sync pauses with **Update required to sync**, checkpoint/outbox/local books remain intact, offline editing continues, and upgrading to a compatible build resumes sync from the preserved checkpoint.
 - [ ] Measure staging sync API p95 latency and error rate at 2x expected pilot concurrency (target: `< 500 ms` p95, `< 1%` error rate).

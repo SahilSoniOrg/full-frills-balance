@@ -4,7 +4,7 @@
 
 **Contract version:** `workplace-sync.v1`
 
-**Local database baseline:** WatermelonDB schema `v42` ([`schema.ts`](../../../src/data/database/schema.ts)).
+**Local database baseline:** WatermelonDB schema `v45` ([`schema.ts`](../../../src/data/database/schema.ts)).
 
 This document freezes the Phase 1 field-level allowlist, exclusions, atomic write groups, dependency rules, identity/provenance/revision semantics, versioned request/response shapes, conflict proposal representation, and repository boundary mapping so backend (`supabase/`) and app implementation PRs build against one explicit contract. `Person.email` is an allowed contact field. Gmail messages, email inbox records, and raw email content remain excluded.
 
@@ -15,8 +15,8 @@ It implements the settled product decisions in [the Workplace sync spec](spec.md
 ## 1. Contract invariants and compatibility
 
 1. **Explicit allowlist.** Only entities and fields explicitly listed as **Synced** in §2 may leave the Device or be accepted by the server. Unknown entities, unknown fields, excluded local fields, Gmail/email message data, or raw SMS content MUST be rejected by schema validation on both publish and incremental push. The explicitly allowlisted `Person.email` contact field is not email message data.
-2. **Protocol versioning & compatibility matrix.** Every request and response carries `contractVersion: "workplace-sync.v1"`. Clients also send `clientSchemaVersion` (integer, currently `45`, minimum supported `42`) and `clientAppVersion` for diagnostics and minimum-version enforcement. Authoritative server metadata is exposed via `public.get_sync_compatibility_matrix()` and mirrored in `src/services/sync/compatibilityMatrix.ts`.
-   - When the server does not accept a client's `contractVersion` or `clientSchemaVersion`, it rejects requests with `CONTRACT_VERSION_UNSUPPORTED` or `CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=42`, without modifying cloud books.
+2. **Protocol versioning & compatibility matrix.** Every request and response carries `contractVersion: "workplace-sync.v1"`. Clients also send `clientSchemaVersion` (integer, currently `45`, minimum supported `45`) and `clientAppVersion` for diagnostics and minimum-version enforcement. Authoritative server metadata is exposed via `public.get_sync_compatibility_matrix()` and mirrored in `src/services/sync/compatibilityMatrix.ts`.
+   - When the server does not accept a client's `contractVersion` or `clientSchemaVersion`, it rejects requests with `CONTRACT_VERSION_UNSUPPORTED` or `CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=45`, without modifying cloud books.
    - On either error, the client pauses sync for that Workplace (`syncPausedReason = 'update_required'`), shows **Update required to sync**, preserves `lastAcceptedCheckpoint`, all local outbox/conflict rows, and local books, and allows continued offline editing until upgraded.
 
 ### 1.1 Compatibility matrix (`workplace-sync.v1`)
@@ -24,10 +24,7 @@ It implements the settled product decisions in [the Workplace sync spec](spec.md
 | Server Contract | Client Contract | Client Schema Version | Status | Behavior |
 | --- | --- | --- | --- | --- |
 | `workplace-sync.v1` | `workplace-sync.v1` | `45` (current) | **Supported** | Full Phase 1 sync, including legacy budget interval repair and 30-day cloud deletion metadata. |
-| `workplace-sync.v1` | `workplace-sync.v1` | `44` | **Supported** | Full Phase 1 sync including 30-day cloud deletion metadata. |
-| `workplace-sync.v1` | `workplace-sync.v1` | `43` (PR 5–9a) | **Supported (additive)** | Full incremental sync, conflicts, and Planned Payment convergence across additive migrations. |
-| `workplace-sync.v1` | `workplace-sync.v1` | `42` (PR 1–4 baseline) | **Supported (oldest)** | Publish/download and baseline v1 RPCs remain compatible across additive migrations. |
-| `workplace-sync.v1` | `workplace-sync.v1` | `<= 41` | **Unsupported** | Server rejects with `CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=42`; client pauses sync (`update_required`) and retains checkpoint, outbox, and local data. |
+| `workplace-sync.v1` | `workplace-sync.v1` | `< 45` | **Unsupported** | Server rejects with `CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=45`; client pauses sync (`update_required`) and retains checkpoint, outbox, and local data. |
 | `workplace-sync.v1` | Other (`v0`, `v2+`) | Any | **Unsupported** | Server rejects with `CONTRACT_VERSION_UNSUPPORTED`; client pauses sync (`update_required`) and retains checkpoint, outbox, and local data. |
 3. **Auth, ownership, and device binding.**
    - `actingUserId` is always derived server-side from the authenticated Supabase Auth session (`auth.uid()`), never trusted from a client payload.
@@ -78,7 +75,7 @@ Across **all** WatermelonDB tables, WatermelonDB internal sync columns (`_status
 
 ### 2.2 Synced entities — field-by-field rules
 
-For every entity below, `revision` is a server-tracked integer maintained alongside the cloud record and cached in local sync metadata. It is not an existing WatermelonDB schema v42 column.
+For every entity below, `revision` is a server-tracked integer maintained alongside the cloud record and cached in local sync metadata. It is not an existing WatermelonDB schema v45 column.
 
 #### 1. `workplaces` (`Workplace`)
 - **Eligible fields:** `id` (UUID), `name` (string), `icon` (string / `IconName`, optional in schema, default `'briefcase'`), `default_currency_code` (string, ISO 4217), `created_at` (epoch ms), `updated_at` (epoch ms).
@@ -176,7 +173,7 @@ For every entity below, `revision` is a server-tracked integer maintained alongs
   - `budget_scopes.account_id` → `accounts.id`
 - **Atomic write group:** `budget` + its full `budget_scopes` set + `audit_logs` always mutate, sync, and resolve as one aggregate (`budget.upsert`, `budget.delete`).
 - **Create / Update / Delete:**
-  - `budgets` and `budget_scopes` have no `deleted_at` column in schema v42 and are hard-deleted locally (`prepareDestroyPermanently()`).
+  - `budgets` and `budget_scopes` have no `deleted_at` column in schema v45 and are hard-deleted locally (`prepareDestroyPermanently()`).
   - Sync contract transmits explicit `budget.delete` by `budget.id` with `baseRevision`; server stores a tombstone so other Devices remove the `budget` and its `budget_scopes`.
 - **Identity, revision, provenance:** `budget.id` is canonical UUID; `revision` is tracked per `budget` aggregate (including its `budget_scopes`).
 - **Conflict behavior:** Standard conflict mechanism at the `budget` aggregate level.
@@ -371,7 +368,7 @@ Used once per local-only Workplace after explicit User opt-in and disclosure ack
 ```json
 {
   "contractVersion": "workplace-sync.v1",
-  "clientSchemaVersion": 42,
+  "clientSchemaVersion": 45,
   "clientAppVersion": "1.14.0",
   "idempotencyKey": "pub-018f7c10-9a22-7000-8000-000000000001",
   "originDeviceId": "dev-9c1e2a3b-4d5e-4f60-8a1b-2c3d4e5f6a7b",
@@ -616,7 +613,7 @@ Client rules on download:
 ```json
 {
   "contractVersion": "workplace-sync.v1",
-  "clientSchemaVersion": 42,
+  "clientSchemaVersion": 45,
   "originDeviceId": "dev-22222222-2222-4222-8222-222222222222",
   "actions": [
     {

@@ -7,7 +7,7 @@ import {
 } from './contracts';
 
 export type SyncCompatibilityStatus =
-  'supported_current' | 'supported_additive' | 'unsupported_schema' | 'unsupported_protocol';
+  'supported_current' | 'unsupported_schema' | 'unsupported_protocol';
 
 export interface SyncCompatibilityMatrixEntry {
   readonly serverContractVersion: string;
@@ -32,13 +32,7 @@ export interface SyncCompatibilityEvaluation {
 
 export const SYNC_SUPPORTED_CONTRACT_VERSIONS: readonly string[] = [SYNC_CONTRACT_VERSION];
 
-/**
- * Authoritative compatibility matrix between client schema/protocol versions
- * and the Phase 1 server sync contract (`workplace-sync.v1`).
- *
- * Additive Postgres migrations must keep every supported `workplace-sync.v1`
- * client schema version (`>= 42`) working without requiring an immediate app update.
- */
+/** Schema 45 is the first build supported by the Phase 1 server. */
 export const SYNC_COMPATIBILITY_MATRIX: readonly SyncCompatibilityMatrixEntry[] = [
   {
     serverContractVersion: SYNC_CONTRACT_VERSION,
@@ -54,46 +48,13 @@ export const SYNC_COMPATIBILITY_MATRIX: readonly SyncCompatibilityMatrixEntry[] 
   {
     serverContractVersion: SYNC_CONTRACT_VERSION,
     clientContractVersion: SYNC_CONTRACT_VERSION,
-    clientSchemaVersionRange: '44',
-    minClientSchemaVersion: 44,
-    maxClientSchemaVersion: 44,
-    status: 'supported_additive',
-    compatible: true,
-    notes:
-      'Supported older build (PR 9b/10): full Phase 1 sync and 30-day cloud deletion/restore metadata.',
-  },
-  {
-    serverContractVersion: SYNC_CONTRACT_VERSION,
-    clientContractVersion: SYNC_CONTRACT_VERSION,
-    clientSchemaVersionRange: '43',
-    minClientSchemaVersion: 43,
-    maxClientSchemaVersion: 43,
-    status: 'supported_additive',
-    compatible: true,
-    notes:
-      'Supported older build (PR 5–9a): incremental sync, durable conflicts, Planned Payment convergence; additive PR 9b/10 server columns remain backwards-compatible.',
-  },
-  {
-    serverContractVersion: SYNC_CONTRACT_VERSION,
-    clientContractVersion: SYNC_CONTRACT_VERSION,
-    clientSchemaVersionRange: '42',
-    minClientSchemaVersion: 42,
-    maxClientSchemaVersion: 42,
-    status: 'supported_additive',
-    compatible: true,
-    notes:
-      'Oldest supported build (PR 1–4 baseline): publish/download and baseline v1 contract; compatible across additive server migrations.',
-  },
-  {
-    serverContractVersion: SYNC_CONTRACT_VERSION,
-    clientContractVersion: SYNC_CONTRACT_VERSION,
-    clientSchemaVersionRange: '<= 41',
+    clientSchemaVersionRange: '< 45',
     minClientSchemaVersion: null,
-    maxClientSchemaVersion: 41,
+    maxClientSchemaVersion: 44,
     status: 'unsupported_schema',
     compatible: false,
     notes:
-      'Pre-sync local schema without sync_outbox_actions / workplace_sync_states; rejected with CLIENT_SCHEMA_VERSION_UNSUPPORTED so sync pauses safely.',
+      'Schemas before the first rollout receive CLIENT_SCHEMA_VERSION_UNSUPPORTED and pause sync.',
   },
   {
     serverContractVersion: SYNC_CONTRACT_VERSION,
@@ -149,14 +110,9 @@ export function evaluateSyncCompatibility(
     };
   }
 
-  const status: SyncCompatibilityStatus =
-    clientSchemaVersion === null || clientSchemaVersion >= SYNC_CLIENT_SCHEMA_VERSION
-      ? 'supported_current'
-      : 'supported_additive';
-
   return {
     compatible: true,
-    status,
+    status: 'supported_current',
     reason: null,
     currentContractVersion: SYNC_CONTRACT_VERSION,
     minSupportedContractVersion: SYNC_CONTRACT_VERSION,

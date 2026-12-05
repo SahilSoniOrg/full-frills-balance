@@ -38,6 +38,7 @@ import {
 } from '@/src/types/ids';
 import { CloudAuthService } from '../CloudAuthService';
 import {
+  SYNC_CLIENT_SCHEMA_VERSION,
   SYNC_CONTRACT_VERSION,
   SyncAccessDeniedError,
   SyncContractValidationError,
@@ -753,7 +754,7 @@ describe('WorkplaceSnapshotSyncService (PR 4)', () => {
       p_contract_version: SYNC_CONTRACT_VERSION,
       p_origin_device_id: DEVICE_A,
       p_idempotency_key: 'pub-incomplete-1',
-      p_client_schema_version: 42,
+      p_client_schema_version: SYNC_CLIENT_SCHEMA_VERSION,
       p_client_app_version: '1.0.1',
       p_client_published_at_ms: NOW,
       p_workplace: {

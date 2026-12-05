@@ -1,66 +1,5 @@
--- PR 5: Incremental Workplace sync (push actions, pull change feed, idempotency receipts,
--- conflict detection, tombstones, Realtime wake-up events, and Planned Payment occurrence guard).
+-- Ordered change feed, action receipts, conflict resolution and Realtime wake-up hints.
 
--- 1. Track canonical Planned Payment occurrence day on cloud journals and prevent
---    two active POSTED journals for the same (workplace_id, planned_payment_id, occurrence_day_ms).
-alter table public.workplace_journals
-  add column if not exists occurrence_day_ms bigint;
-
-create function sync_internal.extract_occurrence_day_ms(
-  p_journal_date_ms bigint,
-  p_metadata_json text default null,
-  p_explicit_day_ms bigint default null
-) returns bigint language plpgsql immutable set search_path = '' as $$
-declare
-  v_parsed jsonb;
-  v_raw text;
-  v_day bigint;
-begin
-  if p_explicit_day_ms is not null then
-    return p_explicit_day_ms;
-  end if;
-  if p_metadata_json is not null then
-    begin
-      v_parsed := p_metadata_json::jsonb;
-      v_raw := v_parsed ->> 'originalPlannedDate';
-      if v_raw is not null and v_raw ~ '^[0-9]+$' then
-        return v_raw::bigint;
-      end if;
-    exception when others then
-      null;
-    end;
-  end if;
-  if p_journal_date_ms is null then
-    return null;
-  end if;
-  -- Normalize epoch ms to UTC start-of-day as canonical fallback when originalPlannedDate is absent.
-  v_day := floor(p_journal_date_ms::numeric / 86400000)::bigint * 86400000;
-  return v_day;
-end $$;
-
-update public.workplace_journals j
-set occurrence_day_ms = sync_internal.extract_occurrence_day_ms(
-  j.journal_date_ms,
-  (
-    select m.metadata_json
-    from public.workplace_journal_metadata m
-    where m.workplace_id = j.workplace_id and m.journal_id = j.id
-    order by m.updated_at_ms desc
-    limit 1
-  ),
-  null
-)
-where j.planned_payment_id is not null
-  and j.occurrence_day_ms is null;
-
-create unique index if not exists uq_workplace_journals_active_posted_occurrence
-  on public.workplace_journals (workplace_id, planned_payment_id, occurrence_day_ms)
-  where deleted_at_ms is null
-    and status = 'POSTED'
-    and planned_payment_id is not null
-    and occurrence_day_ms is not null;
-
--- 2. Strictly ordered per-Workplace change feed (also used as Realtime wake-up hint).
 create table public.workplace_sync_events (
   workplace_id uuid not null references public.workplaces(id) on delete cascade,
   server_seq bigint not null check (server_seq >= 1),
@@ -106,7 +45,7 @@ begin
   end if;
 end $$;
 
--- 3. Internal idempotency receipts and hard-delete tombstones.
+-- Internal idempotency receipts and hard-delete tombstones.
 create table sync_internal.workplace_action_receipts (
   workplace_id uuid not null references public.workplaces(id) on delete cascade,
   action_id uuid not null,
@@ -132,7 +71,39 @@ create table sync_internal.workplace_tombstones (
   primary key (workplace_id, entity_type, entity_id)
 );
 
--- 4. Internal helpers for aggregate inspection, dependency checks, and upserts.
+create function sync_internal.extract_occurrence_day_ms(
+  p_journal_date_ms bigint,
+  p_metadata_json text default null,
+  p_explicit_day_ms bigint default null
+) returns bigint language plpgsql immutable set search_path = '' as $$
+declare
+  v_parsed jsonb;
+  v_raw text;
+  v_day bigint;
+begin
+  if p_explicit_day_ms is not null then
+    return p_explicit_day_ms;
+  end if;
+  if p_metadata_json is not null then
+    begin
+      v_parsed := p_metadata_json::jsonb;
+      v_raw := v_parsed ->> 'originalPlannedDate';
+      if v_raw is not null and v_raw ~ '^[0-9]+$' then
+        return v_raw::bigint;
+      end if;
+    exception when others then
+      null;
+    end;
+  end if;
+  if p_journal_date_ms is null then
+    return null;
+  end if;
+  -- Normalize epoch ms to UTC start-of-day as canonical fallback when originalPlannedDate is absent.
+  v_day := floor(p_journal_date_ms::numeric / 86400000)::bigint * 86400000;
+  return v_day;
+end $$;
+
+-- Internal helpers for aggregate inspection, dependency checks, and upserts.
 create function sync_internal.get_aggregate_state(
   p_workplace_id uuid,
   p_entity_type text,
@@ -481,20 +452,32 @@ begin
     updated_at_ms = excluded.updated_at_ms;
 end $$;
 
+-- Keep revisions monotonic when a tombstoned matcher or budget is reinstated.
+
 create function sync_internal.upsert_account_matcher_row(p_workplace_id uuid, r jsonb)
 returns integer language plpgsql set search_path = '' as $$
-declare v_rev integer;
+declare
+  v_rev integer;
+  v_tomb_rev integer;
 begin
   perform sync_internal.validate_publish_chunk_records('accountMatchers', jsonb_build_array(r), p_workplace_id);
+  select revision into v_tomb_rev
+  from sync_internal.workplace_tombstones
+  where workplace_id = p_workplace_id
+    and entity_type = 'account_matcher'
+    and entity_id = r ->> 'id';
   delete from sync_internal.workplace_tombstones
-  where workplace_id = p_workplace_id and entity_type = 'account_matcher' and entity_id = r ->> 'id';
+  where workplace_id = p_workplace_id
+    and entity_type = 'account_matcher'
+    and entity_id = r ->> 'id';
   insert into public.workplace_account_matchers (
     workplace_id, id, account_id, definition_json, conditions_key,
     is_enabled, provenance, created_at_ms, updated_at_ms, revision
   ) values (
     p_workplace_id, r ->> 'id', r ->> 'accountId', r ->> 'definitionJson', r ->> 'conditionsKey',
     (r ->> 'isEnabled')::boolean, r ->> 'provenance',
-    (r ->> 'createdAt')::bigint, (r ->> 'updatedAt')::bigint, 1
+    (r ->> 'createdAt')::bigint, (r ->> 'updatedAt')::bigint,
+    greatest(1, coalesce(v_tomb_rev, 0) + 1)
   )
   on conflict (workplace_id, id) do update set
     account_id = excluded.account_id,
@@ -503,18 +486,27 @@ begin
     is_enabled = excluded.is_enabled,
     provenance = excluded.provenance,
     updated_at_ms = excluded.updated_at_ms,
-    revision = public.workplace_account_matchers.revision + 1
+    revision = greatest(public.workplace_account_matchers.revision, coalesce(v_tomb_rev, 0)) + 1
   returning revision into v_rev;
   return v_rev;
 end $$;
 
 create function sync_internal.upsert_budget_row(p_workplace_id uuid, r jsonb)
 returns integer language plpgsql set search_path = '' as $$
-declare v_rev integer;
+declare
+  v_rev integer;
+  v_tomb_rev integer;
 begin
   perform sync_internal.validate_publish_chunk_records('budgets', jsonb_build_array(r), p_workplace_id);
+  select revision into v_tomb_rev
+  from sync_internal.workplace_tombstones
+  where workplace_id = p_workplace_id
+    and entity_type = 'budget'
+    and entity_id = r ->> 'id';
   delete from sync_internal.workplace_tombstones
-  where workplace_id = p_workplace_id and entity_type = 'budget' and entity_id = r ->> 'id';
+  where workplace_id = p_workplace_id
+    and entity_type = 'budget'
+    and entity_id = r ->> 'id';
   insert into public.workplace_budgets (
     workplace_id, id, name, amount, currency_code, start_month,
     interval_type, interval_n, start_date_ms, recurrence_day, recurrence_month,
@@ -524,7 +516,8 @@ begin
     r ->> 'startMonth', r ->> 'intervalType', (r ->> 'intervalN')::integer,
     (r ->> 'startDate')::bigint, (r ->> 'recurrenceDay')::integer, (r ->> 'recurrenceMonth')::integer,
     (r ->> 'active')::boolean, coalesce(r -> 'assetAccountIds', '[]'::jsonb),
-    (r ->> 'createdAt')::bigint, (r ->> 'updatedAt')::bigint, 1
+    (r ->> 'createdAt')::bigint, (r ->> 'updatedAt')::bigint,
+    greatest(1, coalesce(v_tomb_rev, 0) + 1)
   )
   on conflict (workplace_id, id) do update set
     name = excluded.name,
@@ -539,7 +532,7 @@ begin
     active = excluded.active,
     asset_account_ids = excluded.asset_account_ids,
     updated_at_ms = excluded.updated_at_ms,
-    revision = public.workplace_budgets.revision + 1
+    revision = greatest(public.workplace_budgets.revision, coalesce(v_tomb_rev, 0)) + 1
   returning revision into v_rev;
   return v_rev;
 end $$;
@@ -948,7 +941,914 @@ begin
   end if;
 end $$;
 
--- 5. Atomic single-action processor called inside a subtransaction by push_workplace_actions.
+-- Return the canonical active journal claiming (workplace_id, planned_payment_id, occurrence_day_ms).
+-- Priority: POSTED > SKIPPED > PLANNED (tie-break: created_at_ms asc, id asc).
+create function sync_internal.get_planned_occurrence_canonical(
+  p_workplace_id uuid,
+  p_planned_payment_id text,
+  p_occurrence_day_ms bigint,
+  p_exclude_journal_id text default null
+) returns setof public.workplace_journals language sql stable set search_path = '' as $$
+  select j.*
+  from public.workplace_journals j
+  where j.workplace_id = p_workplace_id
+    and j.planned_payment_id = p_planned_payment_id
+    and j.occurrence_day_ms = p_occurrence_day_ms
+    and j.deleted_at_ms is null
+    and j.status in ('POSTED', 'SKIPPED', 'PLANNED')
+    and (p_exclude_journal_id is null or j.id <> p_exclude_journal_id)
+  order by
+    case j.status
+      when 'POSTED' then 1
+      when 'SKIPPED' then 2
+      when 'PLANNED' then 3
+      else 4
+    end asc,
+    j.created_at_ms asc,
+    j.id asc
+  limit 1;
+$$;
+
+-- Return complete journal conflict state (journal + active transactions) for planned_occurrence_diverged.
+create function sync_internal.get_journal_conflict_state(
+  p_workplace_id uuid,
+  p_journal_id text
+) returns jsonb language plpgsql stable set search_path = '' as $$
+declare
+  v_jrn public.workplace_journals%rowtype;
+  v_txs jsonb;
+begin
+  select * into v_jrn
+  from public.workplace_journals
+  where workplace_id = p_workplace_id and id = p_journal_id;
+  if not found then
+    return '{}'::jsonb;
+  end if;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', t.id,
+    'workplaceId', t.workplace_id,
+    'journalId', t.journal_id,
+    'accountId', t.account_id,
+    'amount', t.amount,
+    'transactionType', t.transaction_type,
+    'currencyCode', t.currency_code,
+    'transactionDate', t.transaction_date_ms,
+    'notes', t.notes,
+    'exchangeRate', t.exchange_rate,
+    'createdAt', t.created_at_ms,
+    'updatedAt', t.updated_at_ms,
+    'deletedAt', t.deleted_at_ms
+  ) order by t.created_at_ms asc, t.id asc), '[]'::jsonb)
+  into v_txs
+  from public.workplace_transactions t
+  where t.workplace_id = p_workplace_id
+    and t.journal_id = p_journal_id
+    and t.deleted_at_ms is null;
+
+  return jsonb_build_object(
+    'deleted', v_jrn.deleted_at_ms is not null,
+    'journal', jsonb_build_object(
+      'id', v_jrn.id,
+      'workplaceId', v_jrn.workplace_id,
+      'journalDate', v_jrn.journal_date_ms,
+      'description', v_jrn.description,
+      'notes', v_jrn.notes,
+      'currencyCode', v_jrn.currency_code,
+      'status', v_jrn.status,
+      'originalJournalId', v_jrn.original_journal_id,
+      'reversingJournalId', v_jrn.reversing_journal_id,
+      'plannedPaymentId', v_jrn.planned_payment_id,
+      'totalAmount', v_jrn.total_amount,
+      'transactionCount', v_jrn.transaction_count,
+      'displayType', v_jrn.display_type,
+      'createdAt', v_jrn.created_at_ms,
+      'updatedAt', v_jrn.updated_at_ms,
+      'deletedAt', v_jrn.deleted_at_ms
+    ),
+    'transactions', v_txs
+  );
+end $$;
+
+-- Compare competing POSTED entries by journal.currencyCode and the multiset of active
+-- transaction lines by (accountId, transactionType, amount, currencyCode, exchangeRate),
+-- ignoring line order and transaction IDs.
+create function sync_internal.journal_financial_entries_match(
+  p_workplace_id uuid,
+  p_canonical_journal_id text,
+  p_incoming_currency text,
+  p_incoming_journal_id text,
+  p_incoming_transactions jsonb
+) returns boolean language plpgsql stable set search_path = '' as $$
+declare
+  v_canonical_currency text;
+  v_canonical_lines jsonb;
+  v_incoming_lines jsonb;
+begin
+  select currency_code into v_canonical_currency
+  from public.workplace_journals
+  where workplace_id = p_workplace_id
+    and id = p_canonical_journal_id
+    and deleted_at_ms is null;
+  if not found then
+    return false;
+  end if;
+  if v_canonical_currency is distinct from p_incoming_currency then
+    return false;
+  end if;
+  if p_incoming_transactions is null or jsonb_typeof(p_incoming_transactions) <> 'array' then
+    return false;
+  end if;
+
+  select coalesce(jsonb_agg(
+    jsonb_build_array(
+      t.account_id,
+      t.transaction_type,
+      round(t.amount::numeric, 6),
+      t.currency_code,
+      case when t.exchange_rate is null then null else round(t.exchange_rate::numeric, 8) end
+    )
+    order by
+      t.account_id asc,
+      t.transaction_type asc,
+      round(t.amount::numeric, 6) asc,
+      t.currency_code asc,
+      case when t.exchange_rate is null then null else round(t.exchange_rate::numeric, 8) end asc nulls first
+  ), '[]'::jsonb)
+  into v_canonical_lines
+  from public.workplace_transactions t
+  where t.workplace_id = p_workplace_id
+    and t.journal_id = p_canonical_journal_id
+    and t.deleted_at_ms is null;
+
+  select coalesce(jsonb_agg(
+    jsonb_build_array(
+      elem ->> 'accountId',
+      elem ->> 'transactionType',
+      round((elem ->> 'amount')::numeric, 6),
+      elem ->> 'currencyCode',
+      case when elem ->> 'exchangeRate' is null then null else round((elem ->> 'exchangeRate')::numeric, 8) end
+    )
+    order by
+      (elem ->> 'accountId') asc,
+      (elem ->> 'transactionType') asc,
+      round((elem ->> 'amount')::numeric, 6) asc,
+      (elem ->> 'currencyCode') asc,
+      case when elem ->> 'exchangeRate' is null then null else round((elem ->> 'exchangeRate')::numeric, 8) end asc nulls first
+  ), '[]'::jsonb)
+  into v_incoming_lines
+  from jsonb_array_elements(p_incoming_transactions) elem
+  where (elem ->> 'journalId') = p_incoming_journal_id
+    and (elem ->> 'deletedAt') is null;
+
+  if jsonb_array_length(v_canonical_lines) < 2 or jsonb_array_length(v_incoming_lines) < 2 then
+    return false;
+  end if;
+
+  return v_canonical_lines = v_incoming_lines;
+end $$;
+
+-- Merge non-conflicting journalMetadata evidence links and inboxRecords onto the canonical journal.
+create function sync_internal.merge_planned_occurrence_evidence(
+  p_workplace_id uuid,
+  p_canonical_journal_id text,
+  p_duplicate_journal_id text,
+  p_occ_day_ms bigint,
+  p_incoming_metadata jsonb,
+  p_incoming_inbox_records jsonb,
+  p_now_ms bigint
+) returns jsonb language plpgsql set search_path = '' as $$
+declare
+  v_existing_meta public.workplace_journal_metadata%rowtype;
+  v_has_existing_meta boolean := false;
+  v_existing_json jsonb := '{}'::jsonb;
+  v_incoming_json jsonb := '{}'::jsonb;
+  v_existing_sources jsonb := '[]'::jsonb;
+  v_incoming_sources jsonb := '[]'::jsonb;
+  v_merged_sources jsonb := '[]'::jsonb;
+  v_src jsonb;
+  v_src_key text;
+  v_seen_keys text[] := array[]::text[];
+  v_meta_changed boolean := false;
+  v_out_meta jsonb := null;
+  v_new_import_source text;
+  v_new_orig_sms_id text;
+  v_new_ref_num text;
+  v_new_review_state text;
+  v_new_has_hist boolean;
+  v_merged_json jsonb;
+  v_merged_json_text text;
+  v_meta_id text;
+  v_inbox jsonb;
+  v_existing_inbox public.workplace_transaction_inbox_records%rowtype;
+  v_retargeted_inbox jsonb;
+  v_inbox_rev integer;
+  v_out_inbox jsonb := '[]'::jsonb;
+  v_inbox_revisions jsonb := '{}'::jsonb;
+  v_any_changed boolean := false;
+begin
+  -- 1. Merge journalMetadata evidence links non-destructively
+  if p_incoming_metadata is not null and jsonb_typeof(p_incoming_metadata) = 'object' then
+    perform sync_internal.validate_publish_chunk_records(
+      'journalMetadata',
+      jsonb_build_array(p_incoming_metadata),
+      p_workplace_id
+    );
+
+    select * into v_existing_meta
+    from public.workplace_journal_metadata
+    where workplace_id = p_workplace_id
+      and journal_id = p_canonical_journal_id
+    order by updated_at_ms desc, id asc
+    limit 1;
+    v_has_existing_meta := found;
+
+    begin
+      if (p_incoming_metadata ->> 'metadataJson') is not null then
+        v_incoming_json := (p_incoming_metadata ->> 'metadataJson')::jsonb;
+      end if;
+    exception when others then
+      v_incoming_json := '{}'::jsonb;
+    end;
+
+    if not v_has_existing_meta then
+      -- Canonical has no metadata row yet: retarget incoming metadata to canonical journal.
+      v_meta_id := p_incoming_metadata ->> 'id';
+      v_merged_json := v_incoming_json || jsonb_build_object('originalPlannedDate', p_occ_day_ms);
+      v_out_meta := p_incoming_metadata || jsonb_build_object(
+        'journalId', p_canonical_journal_id,
+        'metadataJson', v_merged_json::text,
+        'updatedAt', greatest(coalesce((p_incoming_metadata ->> 'updatedAt')::bigint, p_now_ms), p_now_ms)
+      );
+      perform sync_internal.upsert_journal_metadata_row(p_workplace_id, v_out_meta);
+      v_meta_changed := true;
+    else
+      begin
+        if v_existing_meta.metadata_json is not null then
+          v_existing_json := v_existing_meta.metadata_json::jsonb;
+        end if;
+      exception when others then
+        v_existing_json := '{}'::jsonb;
+      end;
+
+      v_existing_sources := coalesce(v_existing_json #> '{transactionCapture,sources}', '[]'::jsonb);
+      v_incoming_sources := coalesce(v_incoming_json #> '{transactionCapture,sources}', '[]'::jsonb);
+      if jsonb_typeof(v_existing_sources) <> 'array' then
+        v_existing_sources := '[]'::jsonb;
+      end if;
+      if jsonb_typeof(v_incoming_sources) <> 'array' then
+        v_incoming_sources := '[]'::jsonb;
+      end if;
+
+      for v_src in select * from jsonb_array_elements(v_existing_sources) loop
+        v_src_key := coalesce(v_src ->> 'channel', '') || ':' || coalesce(v_src ->> 'sourceId', '') || ':' || coalesce(v_src ->> 'fingerprint', '');
+        if not (v_src_key = any(v_seen_keys)) then
+          v_seen_keys := array_append(v_seen_keys, v_src_key);
+          v_merged_sources := v_merged_sources || jsonb_build_array(v_src);
+        end if;
+      end loop;
+
+      for v_src in select * from jsonb_array_elements(v_incoming_sources) loop
+        if coalesce(v_src ->> 'channel', '') = 'email' then
+          continue;
+        end if;
+        v_src_key := coalesce(v_src ->> 'channel', '') || ':' || coalesce(v_src ->> 'sourceId', '') || ':' || coalesce(v_src ->> 'fingerprint', '');
+        if not (v_src_key = any(v_seen_keys)) then
+          v_seen_keys := array_append(v_seen_keys, v_src_key);
+          v_merged_sources := v_merged_sources || jsonb_build_array(v_src);
+          v_meta_changed := true;
+        end if;
+      end loop;
+
+      v_new_import_source := coalesce(v_existing_meta.import_source, p_incoming_metadata ->> 'importSource');
+      v_new_orig_sms_id := coalesce(v_existing_meta.original_sms_id, p_incoming_metadata ->> 'originalSmsId');
+      v_new_ref_num := coalesce(v_existing_meta.reference_number, p_incoming_metadata ->> 'referenceNumber');
+      v_new_review_state := coalesce(v_existing_meta.capture_review_state, p_incoming_metadata ->> 'captureReviewState');
+      v_new_has_hist := coalesce(v_existing_meta.has_historical_sms_evidence, (p_incoming_metadata ->> 'hasHistoricalSmsEvidence')::boolean);
+
+      if v_new_import_source is distinct from v_existing_meta.import_source
+         or v_new_orig_sms_id is distinct from v_existing_meta.original_sms_id
+         or v_new_ref_num is distinct from v_existing_meta.reference_number
+         or v_new_review_state is distinct from v_existing_meta.capture_review_state
+         or v_new_has_hist is distinct from v_existing_meta.has_historical_sms_evidence then
+        v_meta_changed := true;
+      end if;
+
+      v_merged_json := v_existing_json;
+      if jsonb_array_length(v_merged_sources) > 0 then
+        if v_merged_json -> 'transactionCapture' is not null and jsonb_typeof(v_merged_json -> 'transactionCapture') = 'object' then
+          v_merged_json := jsonb_set(v_merged_json, '{transactionCapture,sources}', v_merged_sources, true);
+        elsif v_incoming_json -> 'transactionCapture' is not null and jsonb_typeof(v_incoming_json -> 'transactionCapture') = 'object' then
+          v_merged_json := jsonb_set(
+            v_merged_json,
+            '{transactionCapture}',
+            jsonb_set(v_incoming_json -> 'transactionCapture', '{sources}', v_merged_sources, true),
+            true
+          );
+          v_meta_changed := true;
+        end if;
+      end if;
+      if (v_merged_json ->> 'originalPlannedDate') is null and p_occ_day_ms is not null then
+        v_merged_json := v_merged_json || jsonb_build_object('originalPlannedDate', p_occ_day_ms);
+      end if;
+      v_merged_json_text := case when v_merged_json = '{}'::jsonb then v_existing_meta.metadata_json else v_merged_json::text end;
+
+      if v_meta_changed then
+        v_out_meta := jsonb_build_object(
+          'id', v_existing_meta.id,
+          'workplaceId', p_workplace_id,
+          'journalId', p_canonical_journal_id,
+          'importSource', v_new_import_source,
+          'originalSmsId', v_new_orig_sms_id,
+          'metadataJson', v_merged_json_text,
+          'referenceNumber', v_new_ref_num,
+          'captureReviewState', v_new_review_state,
+          'hasHistoricalSmsEvidence', v_new_has_hist,
+          'createdAt', v_existing_meta.created_at_ms,
+          'updatedAt', greatest(v_existing_meta.updated_at_ms, p_now_ms)
+        );
+        perform sync_internal.upsert_journal_metadata_row(p_workplace_id, v_out_meta);
+      end if;
+    end if;
+
+    if v_meta_changed then
+      v_any_changed := true;
+    end if;
+  end if;
+
+  -- 2. Merge non-conflicting inboxRecords retargeted to canonical journal
+  if p_incoming_inbox_records is not null and jsonb_typeof(p_incoming_inbox_records) = 'array' then
+    for v_inbox in select * from jsonb_array_elements(p_incoming_inbox_records) loop
+      perform sync_internal.validate_publish_chunk_records(
+        'transactionInboxRecords',
+        jsonb_build_array(v_inbox),
+        p_workplace_id
+      );
+
+      select * into v_existing_inbox
+      from public.workplace_transaction_inbox_records
+      where workplace_id = p_workplace_id
+        and id = v_inbox ->> 'id';
+
+      -- Skip if already linked to a different canonical journal (conflicting link).
+      if found
+         and v_existing_inbox.linked_journal_id is not null
+         and v_existing_inbox.linked_journal_id <> p_canonical_journal_id
+         and v_existing_inbox.linked_journal_id <> p_duplicate_journal_id then
+        continue;
+      end if;
+
+      -- Skip if already linked to canonical journal (avoid duplicate write).
+      if found and v_existing_inbox.linked_journal_id = p_canonical_journal_id then
+        continue;
+      end if;
+
+      v_retargeted_inbox := v_inbox;
+      if (v_retargeted_inbox ->> 'linkedJournalId') = p_duplicate_journal_id then
+        v_retargeted_inbox := jsonb_set(v_retargeted_inbox, '{linkedJournalId}', to_jsonb(p_canonical_journal_id), true);
+      end if;
+      if (v_retargeted_inbox ->> 'duplicateJournalId') = p_duplicate_journal_id then
+        v_retargeted_inbox := jsonb_set(v_retargeted_inbox, '{duplicateJournalId}', to_jsonb(p_canonical_journal_id), true);
+      end if;
+      v_retargeted_inbox := jsonb_set(
+        v_retargeted_inbox,
+        '{updatedAt}',
+        to_jsonb(greatest(coalesce((v_retargeted_inbox ->> 'updatedAt')::bigint, p_now_ms), p_now_ms)),
+        true
+      );
+
+      v_inbox_rev := sync_internal.upsert_inbox_record_row(p_workplace_id, v_retargeted_inbox);
+      v_inbox_revisions := v_inbox_revisions || jsonb_build_object('inbox_record:' || (v_retargeted_inbox ->> 'id'), v_inbox_rev);
+      v_out_inbox := v_out_inbox || jsonb_build_array(v_retargeted_inbox);
+      v_any_changed := true;
+    end loop;
+  end if;
+
+  return jsonb_build_object(
+    'changed', v_any_changed,
+    'metaChanged', v_meta_changed,
+    'journalMetadata', v_out_meta,
+    'inboxRecords', v_out_inbox,
+    'inboxRevisions', v_inbox_revisions
+  );
+end $$;
+
+-- Compute expected single-step next occurrence in epoch ms (UTC calendar math matching RecurrenceEngine).
+create function sync_internal.compute_next_occurrence_ms(
+  p_occ_day_ms bigint,
+  p_interval_type text,
+  p_interval_n integer,
+  p_recurrence_day integer default null,
+  p_recurrence_month integer default null
+) returns bigint language plpgsql immutable set search_path = '' as $$
+declare
+  v_n integer := greatest(1, coalesce(p_interval_n, 1));
+  v_ts timestamp without time zone := (to_timestamp(p_occ_day_ms / 1000.0) at time zone 'UTC');
+  v_time_offset_ms bigint;
+  v_base_date date;
+  v_target_date date;
+  v_target_day integer;
+  v_target_month integer;
+  v_max_day integer;
+  v_weekday integer;
+  v_diff integer;
+begin
+  v_base_date := v_ts::date;
+  v_time_offset_ms := p_occ_day_ms - (extract(epoch from (v_base_date::timestamp at time zone 'UTC')) * 1000)::bigint;
+
+  case upper(coalesce(p_interval_type, 'MONTHLY'))
+    when 'DAILY' then
+      v_target_date := v_base_date + (v_n * interval '1 day')::interval;
+    when 'WEEKLY' then
+      v_target_date := v_base_date + ((v_n * 7) * interval '1 day')::interval;
+      if p_recurrence_day is not null then
+        v_weekday := extract(dow from v_target_date)::integer;
+        v_diff := (p_recurrence_day - v_weekday + 7) % 7;
+        v_target_date := v_target_date + (v_diff * interval '1 day')::interval;
+      end if;
+    when 'MONTHLY' then
+      v_target_day := coalesce(p_recurrence_day, extract(day from v_base_date)::integer);
+      v_target_date := (date_trunc('month', v_base_date)::date + (v_n * interval '1 month'))::date;
+      v_max_day := extract(day from (date_trunc('month', v_target_date) + interval '1 month - 1 day'))::integer;
+      v_target_date := (date_trunc('month', v_target_date)::date + ((least(v_target_day, v_max_day) - 1) * interval '1 day'))::date;
+    when 'YEARLY' then
+      v_target_month := coalesce(p_recurrence_month, extract(month from v_base_date)::integer);
+      v_target_day := coalesce(p_recurrence_day, extract(day from v_base_date)::integer);
+      v_target_date := make_date(extract(year from v_base_date)::integer + v_n, least(12, greatest(1, v_target_month)), 1);
+      v_max_day := extract(day from (date_trunc('month', v_target_date) + interval '1 month - 1 day'))::integer;
+      v_target_date := v_target_date + ((least(v_target_day, v_max_day) - 1) * interval '1 day')::interval;
+    else
+      v_target_date := v_base_date + (v_n * interval '1 month')::interval;
+  end case;
+
+  return (extract(epoch from (v_target_date::timestamp at time zone 'UTC')) * 1000)::bigint + v_time_offset_ms;
+end $$;
+
+-- Advance a Planned Payment cursor monotonically ONLY for accepted occurrence progress.
+-- Never skips ungenerated occurrences, never regresses nextOccurrence, and applies COMPLETED
+-- when the accepted cursor passes endDate.
+create function sync_internal.advance_planned_payment_cursor(
+  p_workplace_id uuid,
+  p_planned_payment_id text,
+  p_occ_day_ms bigint,
+  p_incoming_cursor jsonb,
+  p_now_ms bigint
+) returns jsonb language plpgsql set search_path = '' as $$
+declare
+  v_plan public.workplace_planned_payments%rowtype;
+  v_incoming_next bigint;
+  v_expected_next bigint;
+  v_max_allowed_next bigint;
+  v_accepted_next bigint;
+  v_accepted_status text;
+  v_n integer;
+  v_changed boolean := false;
+begin
+  select * into v_plan
+  from public.workplace_planned_payments
+  where workplace_id = p_workplace_id and id = p_planned_payment_id;
+  if not found then
+    return jsonb_build_object('found', false, 'changed', false);
+  end if;
+
+  if p_incoming_cursor is not null and jsonb_typeof(p_incoming_cursor) = 'object' then
+    perform sync_internal.assert_allowed_keys(
+      p_incoming_cursor,
+      array[
+        'id','workplaceId','name','description','amount','currencyCode','fxMode',
+        'destinationAmount','fromAccountId','toAccountId','intervalN','intervalType',
+        'startDate','endDate','nextOccurrence','status','isAutoPost','recurrenceDay',
+        'recurrenceMonth','createdAt','updatedAt','deletedAt'
+      ],
+      'plannedPaymentCursor'
+    );
+    v_incoming_next := (p_incoming_cursor ->> 'nextOccurrence')::bigint;
+  else
+    v_incoming_next := null;
+  end if;
+
+  v_accepted_next := v_plan.next_occurrence_ms;
+  v_accepted_status := v_plan.status;
+
+  -- Only advance when plan is ACTIVE and this accepted occurrence is at the current cursor
+  -- (so an out-of-order future occurrence cannot skip an ungenerated earlier occurrence,
+  -- and a stale past occurrence cannot regress the cursor).
+  if v_plan.status = 'ACTIVE' and p_occ_day_ms = v_plan.next_occurrence_ms then
+    v_n := greatest(1, coalesce(v_plan.interval_n, 1));
+    v_expected_next := sync_internal.compute_next_occurrence_ms(
+      p_occ_day_ms,
+      v_plan.interval_type,
+      v_n,
+      v_plan.recurrence_day,
+      v_plan.recurrence_month
+    );
+
+    -- Upper bound for one legitimate schedule step (with DST tolerance) to prevent skipping.
+    case upper(coalesce(v_plan.interval_type, 'MONTHLY'))
+      when 'DAILY' then
+        v_max_allowed_next := p_occ_day_ms + (v_n::bigint * 86400000) + 3600000;
+      when 'WEEKLY' then
+        v_max_allowed_next := p_occ_day_ms + ((v_n::bigint * 7 + case when v_plan.recurrence_day is not null then 6 else 0 end) * 86400000) + 3600000;
+      when 'MONTHLY' then
+        v_max_allowed_next := p_occ_day_ms + ((v_n::bigint * 31 + 1) * 86400000);
+      when 'YEARLY' then
+        v_max_allowed_next := p_occ_day_ms + ((v_n::bigint * 366 + 1) * 86400000);
+      else
+        v_max_allowed_next := v_expected_next + 86400000;
+    end case;
+
+    if v_incoming_next is not null and v_incoming_next > v_plan.next_occurrence_ms then
+      if v_incoming_next <= v_max_allowed_next then
+        v_accepted_next := v_incoming_next;
+      else
+        -- Clamp attempts to jump past ungenerated occurrences to one accepted step.
+        v_accepted_next := v_expected_next;
+      end if;
+    elsif v_incoming_next is null then
+      -- Advance monotonically by one schedule step for accepted progress at the current cursor.
+      v_accepted_next := v_expected_next;
+    end if;
+
+    if v_plan.end_date_ms is not null and v_accepted_next > v_plan.end_date_ms then
+      v_accepted_status := 'COMPLETED';
+    end if;
+  end if;
+
+  if v_accepted_next <> v_plan.next_occurrence_ms or v_accepted_status <> v_plan.status then
+    update public.workplace_planned_payments
+    set next_occurrence_ms = v_accepted_next,
+        status = v_accepted_status,
+        updated_at_ms = greatest(
+          updated_at_ms,
+          coalesce((p_incoming_cursor ->> 'updatedAt')::bigint, p_now_ms)
+        ),
+        revision = revision + 1
+    where workplace_id = p_workplace_id and id = p_planned_payment_id
+    returning * into v_plan;
+    v_changed := true;
+  end if;
+
+  return jsonb_build_object(
+    'found', true,
+    'changed', v_changed,
+    'revision', v_plan.revision,
+    'nextOccurrence', v_plan.next_occurrence_ms,
+    'status', v_plan.status,
+    'plannedPayment', jsonb_build_object(
+      'id', v_plan.id,
+      'workplaceId', v_plan.workplace_id,
+      'name', v_plan.name,
+      'description', v_plan.description,
+      'amount', v_plan.amount,
+      'currencyCode', v_plan.currency_code,
+      'fxMode', v_plan.fx_mode,
+      'destinationAmount', v_plan.destination_amount,
+      'fromAccountId', v_plan.from_account_id,
+      'toAccountId', v_plan.to_account_id,
+      'intervalN', v_plan.interval_n,
+      'intervalType', v_plan.interval_type,
+      'startDate', v_plan.start_date_ms,
+      'endDate', v_plan.end_date_ms,
+      'nextOccurrence', v_plan.next_occurrence_ms,
+      'status', v_plan.status,
+      'isAutoPost', v_plan.is_auto_post,
+      'recurrenceDay', v_plan.recurrence_day,
+      'recurrenceMonth', v_plan.recurrence_month,
+      'createdAt', v_plan.created_at_ms,
+      'updatedAt', v_plan.updated_at_ms,
+      'deletedAt', v_plan.deleted_at_ms
+    )
+  );
+end $$;
+
+-- Shared convergence evaluator for planned_payment.occurrence_settle, journal.upsert, and journal.plan_attach
+-- when an incoming active journal belongs to a Planned Payment occurrence.
+-- Returns null when normal mutation should proceed (after retiring any stale PLANNED twin if incoming is POSTED),
+-- or returns a finalized action result JSONB (planned_occurrence_converged or conflict) with its receipt persisted.
+create function sync_internal.try_converge_planned_occurrence(
+  p_workplace_id uuid,
+  p_user_id uuid,
+  p_origin_device_id uuid,
+  p_action_id uuid,
+  p_kind text,
+  p_client_edited_at bigint,
+  p_planned_payment_id text,
+  p_occ_day_ms bigint,
+  p_incoming_journal jsonb,
+  p_incoming_transactions jsonb,
+  p_incoming_metadata jsonb,
+  p_incoming_inbox_records jsonb,
+  p_audit_events jsonb,
+  p_now_ms bigint
+) returns jsonb language plpgsql set search_path = '' as $$
+declare
+  v_jrn_id text;
+  v_status text;
+  v_canonical public.workplace_journals%rowtype;
+  v_plan public.workplace_planned_payments%rowtype;
+  v_has_plan boolean := false;
+  v_last_seq bigint;
+  v_last_device uuid;
+  v_entries_match boolean;
+  v_merge_res jsonb;
+  v_audit_inserted boolean := false;
+  v_accepted_audits jsonb := '[]'::jsonb;
+  v_audit_list jsonb := '[]'::jsonb;
+  v_elem jsonb;
+  v_retargeted_audit jsonb;
+  v_row_count integer;
+  v_server_seq bigint := null;
+  v_new_revisions jsonb := '{}'::jsonb;
+  v_entities jsonb := '{}'::jsonb;
+  v_rev integer;
+  v_result jsonb;
+begin
+  if p_incoming_journal is null or jsonb_typeof(p_incoming_journal) <> 'object' then
+    return null;
+  end if;
+  if p_planned_payment_id is null or p_occ_day_ms is null then
+    return null;
+  end if;
+  if (p_incoming_journal ->> 'deletedAt') is not null then
+    return null;
+  end if;
+
+  v_jrn_id := p_incoming_journal ->> 'id';
+  v_status := p_incoming_journal ->> 'status';
+
+  select * into v_canonical
+  from sync_internal.get_planned_occurrence_canonical(
+    p_workplace_id, p_planned_payment_id, p_occ_day_ms, v_jrn_id
+  );
+  if not found or v_canonical.id is null then
+    return null;
+  end if;
+
+  select * into v_plan
+  from public.workplace_planned_payments
+  where workplace_id = p_workplace_id and id = p_planned_payment_id;
+  v_has_plan := found;
+
+  select current_checkpoint into v_last_seq from public.workplaces where id = p_workplace_id;
+  select origin_device_id into v_last_device
+  from public.workplace_sync_events
+  where workplace_id = p_workplace_id
+  order by server_seq desc limit 1;
+
+  -- Rule 1 & Rule 2: Duplicate PLANNED generation or late PLANNED copy against PLANNED/POSTED/SKIPPED.
+  if v_status = 'PLANNED' then
+    v_new_revisions := jsonb_build_object('journal:' || v_canonical.id, v_canonical.revision);
+    if v_has_plan then
+      v_new_revisions := v_new_revisions || jsonb_build_object('planned_payment:' || v_plan.id, v_plan.revision);
+    end if;
+
+    v_result := jsonb_build_object(
+      'actionId', p_action_id,
+      'status', 'planned_occurrence_converged',
+      'canonicalJournalId', v_canonical.id,
+      'serverAcceptedAt', p_now_ms,
+      'actingUserId', p_user_id,
+      'newRevisions', v_new_revisions,
+      'acceptedAuditIds', '[]'::jsonb
+    );
+    if v_has_plan then
+      v_result := v_result || jsonb_build_object(
+        'nextOccurrence', v_plan.next_occurrence_ms,
+        'plannedPaymentStatus', v_plan.status
+      );
+    end if;
+
+    insert into sync_internal.workplace_action_receipts (
+      workplace_id, action_id, kind, acting_user_id, origin_device_id, status, server_seq, result_json
+    ) values (
+      p_workplace_id, p_action_id, p_kind, p_user_id, p_origin_device_id, 'planned_occurrence_converged', null, v_result
+    );
+    return v_result;
+  end if;
+
+  -- Duplicate SKIPPED against already SKIPPED: converge cleanly.
+  if v_status = 'SKIPPED' and v_canonical.status = 'SKIPPED' then
+    v_new_revisions := jsonb_build_object('journal:' || v_canonical.id, v_canonical.revision);
+    if v_has_plan then
+      v_new_revisions := v_new_revisions || jsonb_build_object('planned_payment:' || v_plan.id, v_plan.revision);
+    end if;
+
+    v_result := jsonb_build_object(
+      'actionId', p_action_id,
+      'status', 'planned_occurrence_converged',
+      'canonicalJournalId', v_canonical.id,
+      'serverAcceptedAt', p_now_ms,
+      'actingUserId', p_user_id,
+      'newRevisions', v_new_revisions,
+      'acceptedAuditIds', '[]'::jsonb
+    );
+    if v_has_plan then
+      v_result := v_result || jsonb_build_object(
+        'nextOccurrence', v_plan.next_occurrence_ms,
+        'plannedPaymentStatus', v_plan.status
+      );
+    end if;
+
+    insert into sync_internal.workplace_action_receipts (
+      workplace_id, action_id, kind, acting_user_id, origin_device_id, status, server_seq, result_json
+    ) values (
+      p_workplace_id, p_action_id, p_kind, p_user_id, p_origin_device_id, 'planned_occurrence_converged', null, v_result
+    );
+    return v_result;
+  end if;
+
+  -- Rules 3, 4, 5: Competing POSTED vs accepted POSTED.
+  if v_status = 'POSTED' and v_canonical.status = 'POSTED' then
+    v_entries_match := sync_internal.journal_financial_entries_match(
+      p_workplace_id,
+      v_canonical.id,
+      p_incoming_journal ->> 'currencyCode',
+      v_jrn_id,
+      p_incoming_transactions
+    );
+
+    if v_entries_match then
+      -- Rule 4: Settle once; merge eligible audit events and non-conflicting evidence links.
+      v_merge_res := sync_internal.merge_planned_occurrence_evidence(
+        p_workplace_id,
+        v_canonical.id,
+        v_jrn_id,
+        p_occ_day_ms,
+        p_incoming_metadata,
+        p_incoming_inbox_records,
+        p_now_ms
+      );
+
+      for v_elem in select * from jsonb_array_elements(coalesce(p_audit_events, '[]'::jsonb)) loop
+        v_retargeted_audit := v_elem;
+        if (v_retargeted_audit ->> 'entityType') = 'journal'
+           and (v_retargeted_audit ->> 'entityId') = v_jrn_id then
+          v_retargeted_audit := jsonb_set(v_retargeted_audit, '{entityId}', to_jsonb(v_canonical.id), true);
+        end if;
+        insert into public.workplace_audit_logs (
+          workplace_id, id, entity_type, entity_id, action, changes,
+          timestamp_ms, created_at_ms, source, event_type, correlation_id,
+          acting_user_id, origin_device_id, server_accepted_at_ms, sync_action_id
+        ) values (
+          p_workplace_id,
+          v_retargeted_audit ->> 'id',
+          v_retargeted_audit ->> 'entityType',
+          v_retargeted_audit ->> 'entityId',
+          v_retargeted_audit ->> 'action',
+          v_retargeted_audit ->> 'changes',
+          (v_retargeted_audit ->> 'timestamp')::bigint,
+          (v_retargeted_audit ->> 'createdAt')::bigint,
+          v_retargeted_audit ->> 'source',
+          v_retargeted_audit ->> 'eventType',
+          v_retargeted_audit ->> 'correlationId',
+          p_user_id,
+          p_origin_device_id,
+          p_now_ms,
+          p_action_id::text
+        )
+        on conflict (workplace_id, id) do nothing;
+        get diagnostics v_row_count = row_count;
+        if v_row_count > 0 then
+          v_audit_inserted := true;
+          v_audit_list := v_audit_list || jsonb_build_array(v_retargeted_audit);
+        end if;
+        v_accepted_audits := v_accepted_audits || jsonb_build_array(v_retargeted_audit ->> 'id');
+      end loop;
+
+      v_rev := v_canonical.revision;
+      if coalesce((v_merge_res ->> 'metaChanged')::boolean, false) then
+        update public.workplace_journals
+        set revision = revision + 1,
+            updated_at_ms = greatest(updated_at_ms, p_now_ms)
+        where workplace_id = p_workplace_id and id = v_canonical.id
+        returning revision into v_rev;
+      end if;
+
+      v_new_revisions := jsonb_build_object('journal:' || v_canonical.id, v_rev)
+        || coalesce(v_merge_res -> 'inboxRevisions', '{}'::jsonb);
+      if v_has_plan then
+        v_new_revisions := v_new_revisions || jsonb_build_object('planned_payment:' || v_plan.id, v_plan.revision);
+      end if;
+
+      if coalesce((v_merge_res ->> 'changed')::boolean, false) or v_audit_inserted then
+        update public.workplaces
+        set current_checkpoint = current_checkpoint + 1,
+            server_updated_at = now()
+        where id = p_workplace_id
+        returning current_checkpoint into v_server_seq;
+
+        if v_merge_res -> 'journalMetadata' is not null and jsonb_typeof(v_merge_res -> 'journalMetadata') = 'object' then
+          v_entities := v_entities || jsonb_build_object('journalMetadata', jsonb_build_array(v_merge_res -> 'journalMetadata'));
+        end if;
+        if v_merge_res -> 'inboxRecords' is not null and jsonb_array_length(v_merge_res -> 'inboxRecords') > 0 then
+          v_entities := v_entities || jsonb_build_object('inboxRecords', v_merge_res -> 'inboxRecords');
+        end if;
+
+        insert into public.workplace_sync_events (
+          workplace_id, server_seq, action_id, kind,
+          acting_user_id, origin_device_id, client_edited_at_ms, server_accepted_at_ms,
+          revisions_json, entities_json, tombstones_json, audit_logs_json
+        ) values (
+          p_workplace_id, v_server_seq, p_action_id, p_kind,
+          p_user_id, p_origin_device_id, p_client_edited_at, p_now_ms,
+          v_new_revisions, v_entities, '[]'::jsonb, v_audit_list
+        );
+      end if;
+
+      v_result := jsonb_build_object(
+        'actionId', p_action_id,
+        'status', 'planned_occurrence_converged',
+        'canonicalJournalId', v_canonical.id,
+        'serverAcceptedAt', p_now_ms,
+        'actingUserId', p_user_id,
+        'newRevisions', v_new_revisions,
+        'acceptedAuditIds', v_accepted_audits
+      );
+      if v_server_seq is not null then
+        v_result := v_result || jsonb_build_object('serverSeq', v_server_seq);
+      end if;
+      if v_has_plan then
+        v_result := v_result || jsonb_build_object(
+          'nextOccurrence', v_plan.next_occurrence_ms,
+          'plannedPaymentStatus', v_plan.status
+        );
+      end if;
+
+      insert into sync_internal.workplace_action_receipts (
+        workplace_id, action_id, kind, acting_user_id, origin_device_id, status, server_seq, result_json
+      ) values (
+        p_workplace_id, p_action_id, p_kind, p_user_id, p_origin_device_id, 'planned_occurrence_converged', v_server_seq, v_result
+      );
+      return v_result;
+    end if;
+
+    -- Rule 5: Differing financial entries -> keep accepted posting and return planned_occurrence_diverged.
+    v_result := jsonb_build_object(
+      'actionId', p_action_id,
+      'status', 'conflict',
+      'conflict', jsonb_build_object(
+        'conflictId', gen_random_uuid()::text,
+        'actionId', p_action_id,
+        'workplaceId', p_workplace_id,
+        'aggregateKey', 'journal:' || v_canonical.id,
+        'entityType', 'journal',
+        'entityId', v_canonical.id,
+        'conflictReason', 'planned_occurrence_diverged',
+        'acceptedRevision', v_canonical.revision,
+        'acceptedSeq', greatest(1, coalesce(v_last_seq, 1)),
+        'acceptedAt', p_now_ms,
+        'acceptedByDeviceId', v_last_device,
+        'acceptedState', sync_internal.get_journal_conflict_state(p_workplace_id, v_canonical.id),
+        'proposedBaseRevision', null,
+        'proposedActionKind', p_kind
+      )
+    );
+    insert into sync_internal.workplace_action_receipts (
+      workplace_id, action_id, kind, acting_user_id, origin_device_id, status, server_seq, result_json
+    ) values (
+      p_workplace_id, p_action_id, p_kind, p_user_id, p_origin_device_id, 'conflict', null, v_result
+    );
+    return v_result;
+  end if;
+
+  -- Competing POSTED vs SKIPPED or SKIPPED vs POSTED -> planned_occurrence_diverged conflict.
+  if (v_status = 'POSTED' and v_canonical.status = 'SKIPPED')
+     or (v_status = 'SKIPPED' and v_canonical.status = 'POSTED') then
+    v_result := jsonb_build_object(
+      'actionId', p_action_id,
+      'status', 'conflict',
+      'conflict', jsonb_build_object(
+        'conflictId', gen_random_uuid()::text,
+        'actionId', p_action_id,
+        'workplaceId', p_workplace_id,
+        'aggregateKey', 'journal:' || v_canonical.id,
+        'entityType', 'journal',
+        'entityId', v_canonical.id,
+        'conflictReason', 'planned_occurrence_diverged',
+        'acceptedRevision', v_canonical.revision,
+        'acceptedSeq', greatest(1, coalesce(v_last_seq, 1)),
+        'acceptedAt', p_now_ms,
+        'acceptedByDeviceId', v_last_device,
+        'acceptedState', sync_internal.get_journal_conflict_state(p_workplace_id, v_canonical.id),
+        'proposedBaseRevision', null,
+        'proposedActionKind', p_kind
+      )
+    );
+    insert into sync_internal.workplace_action_receipts (
+      workplace_id, action_id, kind, acting_user_id, origin_device_id, status, server_seq, result_json
+    ) values (
+      p_workplace_id, p_action_id, p_kind, p_user_id, p_origin_device_id, 'conflict', null, v_result
+    );
+    return v_result;
+  end if;
+
+  -- Otherwise (e.g., incoming POSTED or SKIPPED superseding an existing PLANNED journal):
+  -- proceed with normal mutation (which will retire the superseded PLANNED journal).
+  return null;
+end $$;
+
+-- Process each action atomically, including Planned Payment occurrence convergence.
+
 create function sync_internal.process_single_workplace_action(
   p_workplace_id uuid,
   p_user_id uuid,
@@ -985,13 +1885,15 @@ declare
   v_rev integer;
   v_result jsonb;
   v_occ_day bigint;
-  v_conflict_jrn_id text;
-  v_conflict_agg jsonb;
+  v_plan_id text;
+  v_converged jsonb;
+  v_cursor_res jsonb;
+  v_stale_planned public.workplace_journals%rowtype;
+  v_stale_tx_rows jsonb;
   v_conflict_reason text;
   v_last_seq bigint;
   v_last_device uuid;
   v_wp_updated public.workplaces%rowtype;
-  v_plan_row public.workplace_planned_payments%rowtype;
   v_tomb jsonb;
   v_journal_ids_to_check text[] := array[]::text[];
   v_jid text;
@@ -1091,6 +1993,15 @@ begin
     v_curr_rev := (v_agg_state ->> 'revision')::integer;
     v_curr_deleted := coalesce((v_agg_state ->> 'deleted')::boolean, false);
 
+    -- For planned_payment.occurrence_settle, planned_payment:<id> is monotonic cursor progress,
+    -- not a schedule definition conflict (unless the planned payment was deleted).
+    if v_kind = 'planned_payment.occurrence_settle'
+       and v_ent_type = 'planned_payment'
+       and (v_agg_state ->> 'exists')::boolean
+       and not v_curr_deleted then
+      continue;
+    end if;
+
     if (v_agg_state ->> 'exists')::boolean then
       if v_expected_rev is distinct from v_curr_rev then
         v_conflict_reason := case when v_curr_deleted then 'accepted_deletion' else 'revision_mismatch' end;
@@ -1150,6 +2061,101 @@ begin
       return v_result;
     end if;
   end loop;
+
+  -- 4b. Pre-mutation Planned Payment occurrence convergence (before reserving server_seq).
+  if v_kind = 'planned_payment.occurrence_settle' then
+    perform sync_internal.assert_allowed_keys(
+      v_payload,
+      array[
+        'plannedPaymentId','occurrenceDay','journal','retiredPlannedJournal',
+        'additionalSkippedJournals','transactions','journalMetadata',
+        'openItems','settlementAllocations','inboxRecords','plannedPayment'
+      ],
+      'planned_payment.occurrence_settle'
+    );
+    v_plan_id := v_payload ->> 'plannedPaymentId';
+    v_occ_day := (v_payload ->> 'occurrenceDay')::bigint;
+    if v_occ_day is null or v_occ_day < 0 then
+      raise exception using errcode = '22023', message = 'INVALID_ACTION_PAYLOAD: occurrenceDay required';
+    end if;
+    if v_payload -> 'journal' is not null and jsonb_typeof(v_payload -> 'journal') = 'object' then
+      v_converged := sync_internal.try_converge_planned_occurrence(
+        p_workplace_id,
+        p_user_id,
+        p_origin_device_id,
+        v_action_id,
+        v_kind,
+        v_client_edited_at,
+        coalesce(v_plan_id, v_payload -> 'journal' ->> 'plannedPaymentId'),
+        v_occ_day,
+        v_payload -> 'journal',
+        v_payload -> 'transactions',
+        v_payload -> 'journalMetadata',
+        v_payload -> 'inboxRecords',
+        v_audit_events,
+        v_now_ms
+      );
+      if v_converged is not null then
+        return v_converged;
+      end if;
+    end if;
+  elsif v_kind = 'journal.upsert'
+        and v_payload -> 'journal' is not null
+        and jsonb_typeof(v_payload -> 'journal') = 'object'
+        and (v_payload -> 'journal' ->> 'plannedPaymentId') is not null then
+    v_occ_day := sync_internal.extract_occurrence_day_ms(
+      (v_payload -> 'journal' ->> 'journalDate')::bigint,
+      case when v_payload -> 'journalMetadata' is not null then v_payload -> 'journalMetadata' ->> 'metadataJson' else null end,
+      null
+    );
+    v_converged := sync_internal.try_converge_planned_occurrence(
+      p_workplace_id,
+      p_user_id,
+      p_origin_device_id,
+      v_action_id,
+      v_kind,
+      v_client_edited_at,
+      v_payload -> 'journal' ->> 'plannedPaymentId',
+      v_occ_day,
+      v_payload -> 'journal',
+      v_payload -> 'transactions',
+      v_payload -> 'journalMetadata',
+      v_payload -> 'inboxRecords',
+      v_audit_events,
+      v_now_ms
+    );
+    if v_converged is not null then
+      return v_converged;
+    end if;
+  elsif v_kind = 'journal.plan_attach'
+        and v_payload -> 'captureJournal' is not null
+        and jsonb_typeof(v_payload -> 'captureJournal') = 'object'
+        and (v_payload -> 'captureJournal' ->> 'plannedPaymentId') is not null then
+    v_occ_day := sync_internal.extract_occurrence_day_ms(
+      (v_payload -> 'captureJournal' ->> 'journalDate')::bigint,
+      case when v_payload -> 'journalMetadata' is not null then v_payload -> 'journalMetadata' ->> 'metadataJson' else null end,
+      null
+    );
+    v_converged := sync_internal.try_converge_planned_occurrence(
+      p_workplace_id,
+      p_user_id,
+      p_origin_device_id,
+      v_action_id,
+      v_kind,
+      v_client_edited_at,
+      v_payload -> 'captureJournal' ->> 'plannedPaymentId',
+      v_occ_day,
+      v_payload -> 'captureJournal',
+      v_payload -> 'transactions',
+      v_payload -> 'journalMetadata',
+      '[]'::jsonb,
+      v_audit_events,
+      v_now_ms
+    );
+    if v_converged is not null then
+      return v_converged;
+    end if;
+  end if;
 
   -- Reserve next server_seq for this Workplace (rolled back automatically if subtransaction aborts).
   update public.workplaces
@@ -1431,41 +2437,95 @@ begin
       );
 
     when 'planned_payment.occurrence_settle' then
-      perform sync_internal.assert_allowed_keys(
-        v_payload,
-        array[
-          'plannedPaymentId','occurrenceDay','journal','retiredPlannedJournal',
-          'additionalSkippedJournals','transactions','journalMetadata',
-          'openItems','settlementAllocations','inboxRecords','plannedPayment'
-        ],
-        'planned_payment.occurrence_settle'
-      );
-      v_occ_day := (v_payload ->> 'occurrenceDay')::bigint;
-      if v_occ_day is null or v_occ_day < 0 then
-        raise exception using errcode = '22023', message = 'INVALID_ACTION_PAYLOAD: occurrenceDay required';
-      end if;
-      -- Enforce contract §5: never allow two active POSTED journals for one occurrence.
+      -- Safety check: enforce single active POSTED guard before writing.
       if v_payload -> 'journal' is not null and jsonb_typeof(v_payload -> 'journal') = 'object' then
         perform sync_internal.assert_planned_occurrence_safe(
           p_workplace_id, v_payload -> 'journal', v_payload -> 'journalMetadata', v_occ_day
         );
       end if;
 
-      v_entities := jsonb_build_object('journals', '[]'::jsonb);
+      v_entities := jsonb_build_object('journals', '[]'::jsonb, 'transactions', coalesce(v_payload -> 'transactions', '[]'::jsonb));
+
+      -- If an incoming POSTED/SKIPPED journal supersedes an existing active PLANNED journal with a different ID,
+      -- retire the stale PLANNED journal atomically so one occurrence never has both active PLANNED and POSTED/SKIPPED.
+      if v_payload -> 'journal' is not null
+         and jsonb_typeof(v_payload -> 'journal') = 'object'
+         and (v_payload -> 'journal' ->> 'deletedAt') is null
+         and (v_payload -> 'journal' ->> 'status') in ('POSTED', 'SKIPPED') then
+        for v_stale_planned in
+          select * from public.workplace_journals
+          where workplace_id = p_workplace_id
+            and planned_payment_id = coalesce(v_plan_id, v_payload -> 'journal' ->> 'plannedPaymentId')
+            and occurrence_day_ms = v_occ_day
+            and deleted_at_ms is null
+            and status = 'PLANNED'
+            and id <> (v_payload -> 'journal' ->> 'id')
+        loop
+          update public.workplace_journals
+          set deleted_at_ms = v_now_ms,
+              updated_at_ms = greatest(updated_at_ms, v_now_ms),
+              revision = revision + 1
+          where workplace_id = p_workplace_id and id = v_stale_planned.id
+          returning * into v_stale_planned;
+
+          update public.workplace_transactions
+          set deleted_at_ms = v_now_ms,
+              updated_at_ms = greatest(updated_at_ms, v_now_ms)
+          where workplace_id = p_workplace_id
+            and journal_id = v_stale_planned.id
+            and deleted_at_ms is null;
+
+          select coalesce(jsonb_agg(jsonb_build_object(
+            'id', t.id, 'workplaceId', t.workplace_id, 'journalId', t.journal_id,
+            'accountId', t.account_id, 'amount', t.amount, 'transactionType', t.transaction_type,
+            'currencyCode', t.currency_code, 'transactionDate', t.transaction_date_ms,
+            'notes', t.notes, 'exchangeRate', t.exchange_rate,
+            'createdAt', t.created_at_ms, 'updatedAt', t.updated_at_ms, 'deletedAt', t.deleted_at_ms
+          )), '[]'::jsonb)
+          into v_stale_tx_rows
+          from public.workplace_transactions t
+          where t.workplace_id = p_workplace_id and t.journal_id = v_stale_planned.id;
+
+          v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || v_stale_planned.id, v_stale_planned.revision);
+          v_entities := jsonb_set(
+            v_entities,
+            '{journals}',
+            (v_entities -> 'journals') || jsonb_build_array(jsonb_build_object(
+              'id', v_stale_planned.id, 'workplaceId', v_stale_planned.workplace_id,
+              'journalDate', v_stale_planned.journal_date_ms, 'description', v_stale_planned.description,
+              'notes', v_stale_planned.notes, 'currencyCode', v_stale_planned.currency_code,
+              'status', v_stale_planned.status, 'originalJournalId', v_stale_planned.original_journal_id,
+              'reversingJournalId', v_stale_planned.reversing_journal_id,
+              'plannedPaymentId', v_stale_planned.planned_payment_id,
+              'totalAmount', v_stale_planned.total_amount, 'transactionCount', v_stale_planned.transaction_count,
+              'displayType', v_stale_planned.display_type, 'createdAt', v_stale_planned.created_at_ms,
+              'updatedAt', v_stale_planned.updated_at_ms, 'deletedAt', v_stale_planned.deleted_at_ms
+            )),
+            true
+          );
+          v_entities := jsonb_set(
+            v_entities,
+            '{transactions}',
+            (v_entities -> 'transactions') || v_stale_tx_rows,
+            true
+          );
+        end loop;
+      end if;
+
       if v_payload -> 'retiredPlannedJournal' is not null and jsonb_typeof(v_payload -> 'retiredPlannedJournal') = 'object' then
         v_rev := sync_internal.upsert_journal_row(p_workplace_id, v_payload -> 'retiredPlannedJournal', v_occ_day);
         v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (v_payload -> 'retiredPlannedJournal' ->> 'id'), v_rev);
-        v_entities := v_entities || jsonb_build_object('journals', (v_entities -> 'journals') || jsonb_build_array(v_payload -> 'retiredPlannedJournal'));
+        v_entities := jsonb_set(v_entities, '{journals}', (v_entities -> 'journals') || jsonb_build_array(v_payload -> 'retiredPlannedJournal'), true);
       end if;
       for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'additionalSkippedJournals', '[]'::jsonb)) loop
         v_rev := sync_internal.upsert_journal_row(p_workplace_id, v_elem, null);
         v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (v_elem ->> 'id'), v_rev);
-        v_entities := v_entities || jsonb_build_object('journals', (v_entities -> 'journals') || jsonb_build_array(v_elem));
+        v_entities := jsonb_set(v_entities, '{journals}', (v_entities -> 'journals') || jsonb_build_array(v_elem), true);
       end loop;
       if v_payload -> 'journal' is not null and jsonb_typeof(v_payload -> 'journal') = 'object' then
         v_rev := sync_internal.upsert_journal_row(p_workplace_id, v_payload -> 'journal', v_occ_day);
         v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || (v_payload -> 'journal' ->> 'id'), v_rev);
-        v_entities := v_entities || jsonb_build_object('journals', (v_entities -> 'journals') || jsonb_build_array(v_payload -> 'journal'));
+        v_entities := jsonb_set(v_entities, '{journals}', (v_entities -> 'journals') || jsonb_build_array(v_payload -> 'journal'), true);
         v_journal_ids_to_check := array_append(v_journal_ids_to_check, v_payload -> 'journal' ->> 'id');
       end if;
       for v_elem in select * from jsonb_array_elements(coalesce(v_payload -> 'transactions', '[]'::jsonb)) loop
@@ -1485,43 +2545,30 @@ begin
         v_rev := sync_internal.upsert_inbox_record_row(p_workplace_id, v_elem);
         v_new_revisions := v_new_revisions || jsonb_build_object('inbox_record:' || (v_elem ->> 'id'), v_rev);
       end loop;
-      if v_payload -> 'plannedPayment' is not null and jsonb_typeof(v_payload -> 'plannedPayment') = 'object' then
-        perform sync_internal.assert_allowed_keys(
+      if coalesce(v_payload -> 'plannedPayment' ->> 'id', v_plan_id) is not null
+         and (
+           v_payload -> 'journal' is null
+           or jsonb_typeof(v_payload -> 'journal') <> 'object'
+           or (v_payload -> 'journal' ->> 'deletedAt') is null
+         ) then
+        v_cursor_res := sync_internal.advance_planned_payment_cursor(
+          p_workplace_id,
+          coalesce(v_payload -> 'plannedPayment' ->> 'id', v_plan_id),
+          v_occ_day,
           v_payload -> 'plannedPayment',
-          array['id','workplaceId','nextOccurrence','status','updatedAt'],
-          'plannedPaymentCursor'
+          v_now_ms
         );
-        update public.workplace_planned_payments
-        set next_occurrence_ms = greatest(next_occurrence_ms, (v_payload -> 'plannedPayment' ->> 'nextOccurrence')::bigint),
-            status = case
-              when (v_payload -> 'plannedPayment' ->> 'status') = 'COMPLETED' then 'COMPLETED'
-              else status
-            end,
-            updated_at_ms = greatest(updated_at_ms, (v_payload -> 'plannedPayment' ->> 'updatedAt')::bigint),
-            revision = revision + 1
-        where workplace_id = p_workplace_id and id = v_payload -> 'plannedPayment' ->> 'id'
-        returning * into v_plan_row;
-        if found then
-          v_new_revisions := v_new_revisions || jsonb_build_object('planned_payment:' || v_plan_row.id, v_plan_row.revision);
+        if coalesce((v_cursor_res ->> 'changed')::boolean, false) then
+          v_new_revisions := v_new_revisions || jsonb_build_object(
+            'planned_payment:' || coalesce(v_payload -> 'plannedPayment' ->> 'id', v_plan_id),
+            (v_cursor_res ->> 'revision')::integer
+          );
           v_entities := v_entities || jsonb_build_object(
-            'plannedPayments', jsonb_build_array(jsonb_build_object(
-              'id', v_plan_row.id, 'workplaceId', v_plan_row.workplace_id, 'name', v_plan_row.name,
-              'description', v_plan_row.description, 'amount', v_plan_row.amount,
-              'currencyCode', v_plan_row.currency_code, 'fxMode', v_plan_row.fx_mode,
-              'destinationAmount', v_plan_row.destination_amount, 'fromAccountId', v_plan_row.from_account_id,
-              'toAccountId', v_plan_row.to_account_id, 'intervalN', v_plan_row.interval_n,
-              'intervalType', v_plan_row.interval_type, 'startDate', v_plan_row.start_date_ms,
-              'endDate', v_plan_row.end_date_ms, 'nextOccurrence', v_plan_row.next_occurrence_ms,
-              'status', v_plan_row.status, 'isAutoPost', v_plan_row.is_auto_post,
-              'recurrenceDay', v_plan_row.recurrence_day, 'recurrenceMonth', v_plan_row.recurrence_month,
-              'createdAt', v_plan_row.created_at_ms, 'updatedAt', v_plan_row.updated_at_ms,
-              'deletedAt', v_plan_row.deleted_at_ms
-            ))
+            'plannedPayments', jsonb_build_array(v_cursor_res -> 'plannedPayment')
           );
         end if;
       end if;
       v_entities := v_entities || jsonb_build_object(
-        'transactions', coalesce(v_payload -> 'transactions', '[]'::jsonb),
         'openItems', coalesce(v_payload -> 'openItems', '[]'::jsonb),
         'settlementAllocations', coalesce(v_payload -> 'settlementAllocations', '[]'::jsonb),
         'inboxRecords', coalesce(v_payload -> 'inboxRecords', '[]'::jsonb)
@@ -1838,9 +2885,6 @@ begin
   return v_result;
 end $$;
 
--- 6. Public RPC: push_workplace_actions
---    Processes each action in its own subtransaction so independent actions make progress
---    even when another action conflicts or is rejected.
 create function public.push_workplace_actions(
   p_contract_version text,
   p_workplace_id uuid,
@@ -1854,25 +2898,22 @@ declare
   v_res jsonb;
   v_results jsonb := '[]'::jsonb;
   v_err_msg text;
+  v_sqlstate text;
   v_conflict_id text;
   v_agg_state jsonb;
   v_last_seq bigint;
   v_now_ms bigint := (extract(epoch from clock_timestamp()) * 1000)::bigint;
 begin
-  if p_contract_version is distinct from 'workplace-sync.v1' then
-    raise exception using errcode = '22023', message = 'CONTRACT_VERSION_UNSUPPORTED';
-  end if;
-  if p_client_schema_version is null or p_client_schema_version < 1 then
+  if p_client_schema_version is null then
     raise exception using errcode = '22023', message = 'INVALID_ACTION_PAYLOAD: clientSchemaVersion invalid';
   end if;
-  v_user_id := sync_internal.require_workplace_owner(p_workplace_id, p_origin_device_id);
-
+  perform sync_internal.assert_sync_client_compatibility(p_contract_version, p_client_schema_version);
   if p_actions is null or jsonb_typeof(p_actions) <> 'array' or jsonb_array_length(p_actions) = 0 then
     raise exception using errcode = '22023', message = 'INVALID_ACTION_PAYLOAD: actions must be a non-empty array';
   end if;
 
-  -- Serialize incremental mutations per Workplace for strictly monotonic serverSeq.
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('workplace_sync:' || p_workplace_id::text));
+  v_user_id := sync_internal.require_active_workplace_owner(p_workplace_id, p_origin_device_id);
 
   for v_action in select * from jsonb_array_elements(p_actions) loop
     begin
@@ -1881,7 +2922,7 @@ begin
       );
       v_results := v_results || jsonb_build_array(v_res);
     exception when others then
-      v_err_msg := sqlerrm;
+      get stacked diagnostics v_err_msg = message_text, v_sqlstate = returned_sqlstate;
       select current_checkpoint into v_last_seq from public.workplaces where id = p_workplace_id;
 
       if v_err_msg like 'PLANNED_OCCURRENCE_CONFLICT:%' then
@@ -1932,7 +2973,7 @@ begin
           )
         );
         v_results := v_results || jsonb_build_array(v_res);
-      else
+      elsif v_sqlstate in ('22023', '23502', '23503', '23514') or v_err_msg like 'INVALID_ACTION_PAYLOAD:%' then
         v_res := jsonb_build_object(
           'actionId', v_action ->> 'actionId',
           'status', 'rejected_validation',
@@ -1940,6 +2981,8 @@ begin
           'errorMessage', v_err_msg
         );
         v_results := v_results || jsonb_build_array(v_res);
+      else
+        raise;
       end if;
     end;
   end loop;
@@ -1951,8 +2994,6 @@ begin
   );
 end $$;
 
--- 7. Public RPC: pull_workplace_changes
---    Returns strictly ordered accepted events after p_after_seq for cursor-based catch-up.
 create function public.pull_workplace_changes(
   p_contract_version text,
   p_workplace_id uuid,
@@ -1972,7 +3013,7 @@ begin
   if p_contract_version is distinct from 'workplace-sync.v1' then
     raise exception using errcode = '22023', message = 'CONTRACT_VERSION_UNSUPPORTED';
   end if;
-  v_user_id := sync_internal.require_workplace_owner(p_workplace_id, p_origin_device_id);
+  v_user_id := sync_internal.require_active_workplace_owner(p_workplace_id, p_origin_device_id);
 
   select current_checkpoint into v_latest_seq
   from public.workplaces
@@ -2037,3 +3078,49 @@ grant execute on function
   public.push_workplace_actions(text, uuid, uuid, integer, jsonb),
   public.pull_workplace_changes(text, uuid, uuid, bigint, integer)
 to authenticated;
+
+-- Realtime receives only data-free wake-up hints; full events retain device-gated RLS.
+create table public.workplace_sync_hints (
+  workplace_id uuid not null references public.workplaces(id) on delete cascade,
+  server_seq bigint not null check (server_seq >= 1),
+  created_at timestamptz not null default now(),
+  primary key (workplace_id, server_seq)
+);
+alter table public.workplace_sync_hints enable row level security;
+revoke all on public.workplace_sync_hints from public, anon, authenticated;
+grant select on public.workplace_sync_hints to authenticated;
+
+-- Realtime connections cannot supply the per-device request header used by the full feed.
+create function public.sync_policy_owned_active_hint(p_workplace_id uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select sync_internal.is_workplace_owner(sync_internal.current_user_id(), p_workplace_id)
+    and exists (select 1 from public.workplaces w where w.id = p_workplace_id and w.lifecycle_status = 'active')
+$$;
+revoke all on function public.sync_policy_owned_active_hint(uuid) from public, anon;
+grant execute on function public.sync_policy_owned_active_hint(uuid) to authenticated;
+create policy owned_active_read on public.workplace_sync_hints for select to authenticated
+  using (public.sync_policy_owned_active_hint(workplace_id));
+
+create function sync_internal.emit_workplace_sync_hint() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.workplace_sync_hints (workplace_id, server_seq, created_at)
+  values (new.workplace_id, new.server_seq, new.created_at);
+  return new;
+end $$;
+create trigger emit_workplace_sync_hint after insert on public.workplace_sync_events
+  for each row execute function sync_internal.emit_workplace_sync_hint();
+
+do $$
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    if not exists (
+      select 1 from pg_publication_tables
+      where pubname = 'supabase_realtime'
+        and schemaname = 'public'
+        and tablename = 'workplace_sync_hints'
+    ) then
+      alter publication supabase_realtime add table public.workplace_sync_hints;
+    end if;
+  end if;
+end $$;

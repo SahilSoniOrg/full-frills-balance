@@ -14,7 +14,16 @@ const entries = fs
   .filter(name => !name.startsWith('.'))
   .sort();
 
-assert.ok(entries.length > 0, 'Expected at least one Supabase migration file.');
+const baseline = [
+  '20261212000000_workplace_identity_access.sql',
+  '20261212000100_workplace_snapshots_and_lifecycle.sql',
+  '20261212000200_workplace_incremental_sync.sql',
+];
+assert.deepEqual(
+  entries.slice(0, baseline.length),
+  baseline,
+  'The three Workplace Sync baseline migrations must precede all later migrations.',
+);
 
 const MIGRATION_PATTERN = /^(\d{14})_([a-z0-9_]+)\.sql$/;
 let previousTimestamp = null;

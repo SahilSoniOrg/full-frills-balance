@@ -173,49 +173,39 @@ describe('PR 10: Sync compatibility matrix and rollout safety', () => {
     });
   });
 
-  it('defines the compatibility matrix across supported additive schemas and unsupported versions, plus bounded purge delay', () => {
-    expect(SYNC_MIN_SUPPORTED_CLIENT_SCHEMA_VERSION).toBe(42);
+  it('declares schema 45 as the rollout floor and reports the bounded purge delay', () => {
+    expect(SYNC_MIN_SUPPORTED_CLIENT_SCHEMA_VERSION).toBe(45);
     expect(SYNC_CLIENT_SCHEMA_VERSION).toBe(45);
     expect(CLOUD_WORKPLACE_DELETION_RETENTION_DAYS).toBe(30);
     expect(CLOUD_WORKPLACE_PURGE_MAX_DELAY_MINUTES).toBe(60);
     expect(SERVER_COMPATIBILITY_METADATA).toEqual({
       currentContractVersion: 'workplace-sync.v1',
       supportedContractVersions: ['workplace-sync.v1'],
-      minSupportedClientSchemaVersion: 42,
+      minSupportedClientSchemaVersion: 45,
       currentClientSchemaVersion: 45,
       retentionDays: 30,
       maxPurgeDelayMinutes: 60,
     });
-    expect(SYNC_COMPATIBILITY_MATRIX.length).toBeGreaterThanOrEqual(5);
+    expect(SYNC_COMPATIBILITY_MATRIX.filter(entry => entry.compatible)).toEqual([
+      expect.objectContaining({
+        clientContractVersion: 'workplace-sync.v1',
+        minClientSchemaVersion: 45,
+        maxClientSchemaVersion: 45,
+      }),
+    ]);
 
-    // Supported current (v45) and additive older clients (v42-v44)
     expect(evaluateSyncCompatibility('workplace-sync.v1', 45)).toMatchObject({
       compatible: true,
       status: 'supported_current',
       reason: null,
     });
-    expect(evaluateSyncCompatibility('workplace-sync.v1', 44)).toMatchObject({
-      compatible: true,
-      status: 'supported_additive',
-      reason: null,
-    });
-    expect(evaluateSyncCompatibility('workplace-sync.v1', 43)).toMatchObject({
-      compatible: true,
-      status: 'supported_additive',
-      reason: null,
-    });
-    expect(evaluateSyncCompatibility('workplace-sync.v1', 42)).toMatchObject({
-      compatible: true,
-      status: 'supported_additive',
-      reason: null,
-    });
-
-    // Unsupported older schema (<= 41)
-    expect(evaluateSyncCompatibility('workplace-sync.v1', 41)).toMatchObject({
-      compatible: false,
-      status: 'unsupported_schema',
-      reason: 'CLIENT_SCHEMA_VERSION_UNSUPPORTED',
-    });
+    for (const schema of [41, 42, 43, 44]) {
+      expect(evaluateSyncCompatibility('workplace-sync.v1', schema)).toMatchObject({
+        compatible: false,
+        status: 'unsupported_schema',
+        reason: 'CLIENT_SCHEMA_VERSION_UNSUPPORTED',
+      });
+    }
 
     // Unsupported protocol versions
     expect(evaluateSyncCompatibility('workplace-sync.v0', 45)).toMatchObject({
@@ -230,7 +220,7 @@ describe('PR 10: Sync compatibility matrix and rollout safety', () => {
     });
   });
 
-  it('allows supported older clients (schema v42 and v43) to push and pull cleanly after additive migrations', async () => {
+  it('pushes and pulls using the first supported client schema', async () => {
     await seedSyncedLocalWorkplace(7);
 
     const actionId = parseSyncActionId('018f7c40-0001-7000-8000-000000000001');
@@ -245,8 +235,8 @@ describe('PR 10: Sync compatibility matrix and rollout safety', () => {
         formatSyncAggregateKey('account', ACC_FOOD),
       ],
       payload: {
-        journal: makeJournalPayload(JRN_LOCAL, 'Older v42 Client Journal', 250),
-        transactions: makeTxPair(JRN_LOCAL, 250, 'tx-v42'),
+        journal: makeJournalPayload(JRN_LOCAL, 'Local Client Journal', 250),
+        transactions: makeTxPair(JRN_LOCAL, 250, 'tx-local'),
         journalMetadata: null,
         openItems: [],
         settlementAllocations: [],
@@ -305,7 +295,7 @@ describe('PR 10: Sync compatibility matrix and rollout safety', () => {
                 serverAcceptedAt: NOW + 25,
                 revisions: { [`journal:${JRN_REMOTE}`]: 1 },
                 entities: {
-                  journals: [makeJournalPayload(JRN_REMOTE, 'Newer Client Journal', 500)],
+                  journals: [makeJournalPayload(JRN_REMOTE, 'Remote Client Journal', 500)],
                   transactions: makeTxPair(JRN_REMOTE, 500, 'tx-rem'),
                 },
                 tombstones: [],
@@ -331,14 +321,12 @@ describe('PR 10: Sync compatibility matrix and rollout safety', () => {
 
     const service = new WorkplaceIncrementalSyncService(client, new CloudAuthService(client));
 
-    // Simulate oldest supported build (schema v42) syncing against latest additive server
     const res = await service.syncWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
       allowGatedUpload: true,
-      clientSchemaVersionOverride: 42,
     });
 
-    expect(observedSchemaVersions).toEqual([42]);
+    expect(observedSchemaVersions).toEqual([45]);
     expect(res.skippedReason).toBeNull();
     expect(res.pausedForUnsupportedContract).toBe(false);
     expect(res.pushedAppliedCount).toBe(1);
@@ -377,10 +365,10 @@ describe('PR 10: Sync compatibility matrix and rollout safety', () => {
     const rpc = jest.fn(async (name: string, args: Record<string, unknown> = {}) => {
       if (name === 'push_workplace_actions') {
         const schemaVer = Number(args.p_client_schema_version);
-        if (schemaVer < 42) {
+        if (schemaVer < 45) {
           return {
             data: null,
-            error: { message: 'CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=42' },
+            error: { message: 'CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=45' },
           };
         }
         return {
@@ -432,11 +420,11 @@ describe('PR 10: Sync compatibility matrix and rollout safety', () => {
     const service = new WorkplaceIncrementalSyncService(client, new CloudAuthService(client));
     const worker = new WorkplaceSyncWorker(client, service);
 
-    // 1. Unsupported older schema (v41) attempts sync -> pauses safely
+    // 1. Unsupported older schema (v44) attempts sync -> pauses safely
     const pausedRes = await service.syncWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
       allowGatedUpload: true,
-      clientSchemaVersionOverride: 41,
+      clientSchemaVersionOverride: 44,
     });
 
     expect(pausedRes.pausedForUnsupportedContract).toBe(true);

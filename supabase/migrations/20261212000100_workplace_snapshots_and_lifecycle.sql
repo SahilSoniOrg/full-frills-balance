@@ -1,149 +1,542 @@
--- PR 9b: Cloud Workplace deletion lifecycle (active / deletion_pending),
--- 30-day retention lock, Owner restore before server deadline, and scheduled permanent purge.
+-- Cloud book tables, staged publish, checkpoint-pinned downloads and cloud deletion.
 
--- 1. Model cloud Workplace lifecycle explicitly with server-clock timestamps.
-alter table public.workplaces
-  add column if not exists lifecycle_status text not null default 'active'
-    check (lifecycle_status in ('active', 'deletion_pending')),
-  add column if not exists deletion_requested_at timestamptz,
-  add column if not exists deletion_expires_at timestamptz,
-  add column if not exists deletion_requested_by_device_id uuid references public.devices(id);
+create table public.workplace_settings (
+  workplace_id uuid primary key references public.workplaces(id) on delete cascade,
+  settings_json jsonb not null,
+  revision integer not null default 1 check (revision >= 1),
+  updated_at_ms bigint not null,
+  server_created_at timestamptz not null default now(),
+  server_updated_at timestamptz not null default now()
+);
 
-alter table public.workplaces
-  drop constraint if exists chk_workplaces_lifecycle_timestamps;
+create table public.workplace_accounts (
+  workplace_id uuid not null references public.workplaces(id) on delete cascade,
+  id text not null,
+  name text not null,
+  account_type text not null,
+  account_subtype text,
+  currency_code text not null,
+  parent_account_id text,
+  description text,
+  icon text,
+  color text,
+  order_num double precision,
+  reconciled_at_ms bigint,
+  archived_at_ms bigint,
+  created_at_ms bigint not null,
+  updated_at_ms bigint not null,
+  deleted_at_ms bigint,
+  revision integer not null default 1 check (revision >= 1),
+  primary key (workplace_id, id)
+);
 
-alter table public.workplaces
-  add constraint chk_workplaces_lifecycle_timestamps check (
-    (
-      lifecycle_status = 'active'
-      and deletion_requested_at is null
-      and deletion_expires_at is null
-      and deletion_requested_by_device_id is null
-    )
-    or (
-      lifecycle_status = 'deletion_pending'
-      and deletion_requested_at is not null
-      and deletion_expires_at is not null
-      and deletion_expires_at > deletion_requested_at
-    )
-  );
+create table public.workplace_account_metadata (
+  workplace_id uuid not null references public.workplaces(id) on delete cascade,
+  id text not null,
+  account_id text not null,
+  statement_day integer,
+  due_day integer,
+  minimum_payment_amount double precision,
+  minimum_balance_amount double precision,
+  credit_limit_amount double precision,
+  apr_bps integer,
+  emi_day integer,
+  loan_tenure_months integer,
+  autopay_enabled boolean,
+  grace_period_days integer,
+  pay_from_account_id text,
+  min_payment_only boolean,
+  minimum_payment_percent double precision,
+  notes text,
+  created_at_ms bigint not null,
+  updated_at_ms bigint not null,
+  primary key (workplace_id, id),
+  unique (workplace_id, account_id)
+);
 
-create index if not exists idx_workplaces_deletion_expires
-  on public.workplaces (deletion_expires_at asc)
-  where lifecycle_status = 'deletion_pending';
+create table public.workplace_account_matchers (
+  workplace_id uuid not null references public.workplaces(id) on delete cascade,
+  id text not null,
+  account_id text not null,
+  definition_json text not null,
+  conditions_key text not null,
+  is_enabled boolean not null,
+  provenance text not null,
+  created_at_ms bigint not null,
+  updated_at_ms bigint not null,
+  revision integer not null default 1 check (revision >= 1),
+  primary key (workplace_id, id)
+);
 
--- 2. Internal helper enforcing active-only access for sync, snapshot, and normal Workplace access.
-create or replace function sync_internal.require_active_workplace_owner(
-  p_workplace_id uuid,
-  p_origin_device_id uuid
-) returns uuid language plpgsql stable security definer set search_path = '' as $$
-declare
-  v_user_id uuid;
-  v_status text;
-  v_expires_at timestamptz;
-  v_expires_ms bigint;
+create table public.workplace_budgets (
+  workplace_id uuid not null references public.workplaces(id) on delete cascade,
+  id text not null,
+  name text not null,
+  amount double precision not null,
+  currency_code text not null,
+  start_month text not null,
+  interval_type text not null,
+  interval_n integer not null check (interval_n >= 1),
+  start_date_ms bigint,
+  recurrence_day integer,
+  recurrence_month integer,
+  active boolean not null,
+  asset_account_ids jsonb not null default '[]'::jsonb,
+  created_at_ms bigint not null,
+  updated_at_ms bigint not null,
+  revision integer not null default 1 check (revision >= 1),
+  primary key (workplace_id, id)
+);
+
+create table public.workplace_budget_scopes (
+  workplace_id uuid not null references public.workplaces(id) on delete cascade,
+  id text not null,
+  budget_id text not null,
+  account_id text not null,
+  created_at_ms bigint not null,
+  updated_at_ms bigint not null,
+  primary key (workplace_id, id)
+);
+
+create table public.workplace_planned_payments (
+  workplace_id uuid not null references public.workplaces(id) on delete cascade,
+  id text not null,
+  name text not null,
+  description text,
+  amount double precision not null,
+  currency_code text not null,
+  fx_mode text check (fx_mode is null or fx_mode in ('automatic', 'fixed', 'manual')),
+  destination_amount double precision,
+  from_account_id text not null,
+  to_account_id text,
+  interval_n integer not null check (interval_n >= 1),
+  interval_type text not null,
+  start_date_ms bigint not null,
+  end_date_ms bigint,
+  next_occurrence_ms bigint not null,
+  status text not null,
+  is_auto_post boolean not null,
+  recurrence_day integer,
+  recurrence_month integer,
+  created_at_ms bigint not null,
+  updated_at_ms bigint not null,
+  deleted_at_ms bigint,
+  revision integer not null default 1 check (revision >= 1),
+  primary key (workplace_id, id)
+);
+
+create table public.workplace_journals (
+  workplace_id uuid not null references public.workplaces(id) on delete cascade,
+  id text not null,
+  journal_date_ms bigint not null,
+  description text,
+  notes text,
+  currency_code text not null,
+  status text not null check (status in ('POSTED', 'REVERSED', 'PLANNED', 'SKIPPED', 'PAUSED')),
+  original_journal_id text,
+  reversing_journal_id text,
+  planned_payment_id text,
+  total_amount double precision not null,
+  transaction_count integer not null check (transaction_count >= 0),
+  display_type text not null,
+  created_at_ms bigint not null,
+  updated_at_ms bigint not null,
+  deleted_at_ms bigint,
+  revision integer not null default 1 check (revision >= 1),
+  occurrence_day_ms bigint,
+  primary key (workplace_id, id)
+);
+
+create unique index if not exists uq_workplace_journals_active_posted_occurrence
+  on public.workplace_journals (workplace_id, planned_payment_id, occurrence_day_ms)
+  where deleted_at_ms is null
+    and status = 'POSTED'
+    and planned_payment_id is not null
+    and occurrence_day_ms is not null;
+-- Index for fast canonical occurrence lookup per (workplace_id, planned_payment_id, occurrence_day_ms).
+create index if not exists idx_workplace_journals_planned_occurrence
+  on public.workplace_journals (workplace_id, planned_payment_id, occurrence_day_ms)
+  where planned_payment_id is not null
+    and occurrence_day_ms is not null;
+
+-- Excludes running_balance (derived local projection).
+create table public.workplace_transactions (
+  workplace_id uuid not null references public.workplaces(id) on delete cascade,
+  id text not null,
+  journal_id text not null,
+  account_id text not null,
+  amount double precision not null check (amount > 0),
+  transaction_type text not null check (transaction_type in ('DEBIT', 'CREDIT')),
+  currency_code text not null,
+  transaction_date_ms bigint not null,
+  notes text,
+  exchange_rate double precision,
+  created_at_ms bigint not null,
+  updated_at_ms bigint not null,
+  deleted_at_ms bigint,
+  primary key (workplace_id, id)
+);
+create index idx_workplace_transactions_journal on public.workplace_transactions (workplace_id, journal_id);
+
+-- Excludes original_sms_sender, original_sms_body, and email import_source.
+create table public.workplace_journal_metadata (
+  workplace_id uuid not null references public.workplaces(id) on delete cascade,
+  id text not null,
+  journal_id text not null,
+  import_source text check (import_source is null or import_source <> 'email'),
+  original_sms_id text,
+  metadata_json text,
+  reference_number text,
+  capture_review_state text,
+  has_historical_sms_evidence boolean,
+  created_at_ms bigint not null,
+  updated_at_ms bigint not null,
+  primary key (workplace_id, id)
+);
+
+-- Person.email is explicitly allowlisted as contact information.
+create table public.workplace_people (
+  workplace_id uuid not null references public.workplaces(id) on delete cascade,
+  id text not null,
+  name text not null,
+  notes text,
+  icon text,
+  color text,
+  default_currency_code text,
+  payment_handle text,
+  phone text,
+  email text,
+  is_pinned boolean,
+  archived_at_ms bigint,
+  created_at_ms bigint not null,
+  updated_at_ms bigint not null,
+  deleted_at_ms bigint,
+  revision integer not null default 1 check (revision >= 1),
+  primary key (workplace_id, id)
+);
+
+create table public.workplace_person_accounts (
+  workplace_id uuid not null references public.workplaces(id) on delete cascade,
+  id text not null,
+  person_id text not null,
+  account_id text not null,
+  created_at_ms bigint not null,
+  updated_at_ms bigint not null,
+  deleted_at_ms bigint,
+  revision integer not null default 1 check (revision >= 1),
+  primary key (workplace_id, id)
+);
+
+create table public.workplace_open_items (
+  workplace_id uuid not null references public.workplaces(id) on delete cascade,
+  id text not null,
+  person_id text not null,
+  originating_journal_id text not null,
+  account_id text not null,
+  direction text not null check (direction in ('receivable', 'payable')),
+  original_amount double precision not null check (original_amount > 0),
+  currency_code text not null,
+  created_at_ms bigint not null,
+  updated_at_ms bigint not null,
+  deleted_at_ms bigint,
+  primary key (workplace_id, id)
+);
+
+create table public.workplace_settlement_allocations (
+  workplace_id uuid not null references public.workplaces(id) on delete cascade,
+  id text not null,
+  person_id text not null,
+  open_item_id text not null,
+  settlement_journal_id text not null,
+  account_id text not null,
+  allocation_kind text not null check (allocation_kind in ('repayment', 'write_off', 'auto_settle')),
+  amount double precision not null check (amount > 0),
+  is_active boolean not null,
+  created_at_ms bigint not null,
+  updated_at_ms bigint not null,
+  deleted_at_ms bigint,
+  primary key (workplace_id, id)
+);
+
+-- Excludes email channel, raw_body, and sender_address.
+create table public.workplace_transaction_inbox_records (
+  workplace_id uuid not null references public.workplaces(id) on delete cascade,
+  id text not null,
+  channel text not null check (channel in ('sms', 'voice')),
+  device_source_id text not null,
+  input_date_ms bigint not null,
+  input_fingerprint text not null,
+  parse_status text not null,
+  parsed_amount double precision,
+  parsed_currency_code text,
+  parsed_merchant text,
+  parsed_account_source text,
+  reference_number text,
+  direction text not null,
+  processing_status text not null,
+  linked_journal_id text,
+  duplicate_journal_id text,
+  duplicate_confidence double precision,
+  parse_confidence double precision,
+  parse_reason text,
+  metadata_json text,
+  first_seen_at_ms bigint not null,
+  last_scanned_at_ms bigint not null,
+  processed_at_ms bigint,
+  created_at_ms bigint not null,
+  updated_at_ms bigint not null,
+  revision integer not null default 1 check (revision >= 1),
+  primary key (workplace_id, id)
+);
+
+-- Append-only audit logs with separate cloud provenance columns; historical changes preserved verbatim.
+create table public.workplace_audit_logs (
+  workplace_id uuid not null references public.workplaces(id) on delete cascade,
+  id text not null,
+  entity_type text not null,
+  entity_id text not null,
+  action text not null,
+  changes text not null,
+  timestamp_ms bigint not null,
+  created_at_ms bigint not null,
+  source text,
+  event_type text,
+  correlation_id text,
+  acting_user_id uuid references public.users(id),
+  origin_device_id uuid references public.devices(id),
+  server_accepted_at_ms bigint not null,
+  sync_action_id text,
+  primary key (workplace_id, id)
+);
+create index idx_workplace_audit_logs_order on public.workplace_audit_logs (workplace_id, timestamp_ms asc, id asc);
+
+-- RLS: owner-only SELECT with active enrolled device; all direct mutations denied.
+do $$
+declare v_table text;
 begin
-  v_user_id := sync_internal.require_workplace_owner(p_workplace_id, p_origin_device_id);
+  foreach v_table in array array[
+    'workplace_settings',
+    'workplace_accounts',
+    'workplace_account_metadata',
+    'workplace_account_matchers',
+    'workplace_budgets',
+    'workplace_budget_scopes',
+    'workplace_planned_payments',
+    'workplace_journals',
+    'workplace_transactions',
+    'workplace_journal_metadata',
+    'workplace_people',
+    'workplace_person_accounts',
+    'workplace_open_items',
+    'workplace_settlement_allocations',
+    'workplace_transaction_inbox_records',
+    'workplace_audit_logs'
+  ] loop
+    execute format('alter table public.%I enable row level security', v_table);
+    execute format('revoke all on public.%I from anon, authenticated', v_table);
+    execute format('grant select on public.%I to authenticated', v_table);
+    execute format('create policy owned_read on public.%I for select to authenticated using (public.sync_policy_owned_workplace(workplace_id))', v_table);
+    execute format('create policy deny_insert on public.%I for insert to authenticated with check (false)', v_table);
+    execute format('create policy deny_update on public.%I for update to authenticated using (false) with check (false)', v_table);
+    execute format('create policy deny_delete on public.%I for delete to authenticated using (false)', v_table);
+  end loop;
+end $$;
 
-  select lifecycle_status, deletion_expires_at
-  into v_status, v_expires_at
-  from public.workplaces
-  where id = p_workplace_id;
+-- Internal staging tables for consistent, invisible-until-finalized snapshot upload.
+create table sync_internal.publish_sessions (
+  id uuid primary key default gen_random_uuid(),
+  idempotency_key text not null,
+  user_id uuid not null references public.users(id) on delete cascade,
+  origin_device_id uuid not null references public.devices(id) on delete cascade,
+  workplace_id uuid not null,
+  contract_version text not null,
+  client_schema_version integer not null check (client_schema_version >= 1),
+  client_app_version text not null,
+  client_published_at_ms bigint not null check (client_published_at_ms >= 0),
+  expected_chunk_count integer not null check (expected_chunk_count >= 1),
+  workplace_payload jsonb not null,
+  workplace_settings_payload jsonb not null,
+  status text not null default 'staging' check (status in ('staging', 'completed', 'failed')),
+  result_json jsonb,
+  created_at timestamptz not null default now(),
+  completed_at timestamptz,
+  unique (user_id, idempotency_key)
+);
 
-  if not found then
-    raise exception using errcode = '42501', message = 'WORKPLACE_ACCESS_DENIED';
+create table sync_internal.publish_session_chunks (
+  session_id uuid not null references sync_internal.publish_sessions(id) on delete cascade,
+  chunk_index integer not null check (chunk_index >= 0),
+  entity_type text not null,
+  records jsonb not null,
+  created_at timestamptz not null default now(),
+  primary key (session_id, chunk_index)
+);
+
+-- Internal validation helpers.
+create function sync_internal.assert_allowed_keys(p_obj jsonb, p_allowed text[], p_label text)
+returns void language plpgsql immutable set search_path = '' as $$
+declare v_key text;
+begin
+  if p_obj is null or jsonb_typeof(p_obj) <> 'object' then
+    raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: expected object for ' || p_label;
   end if;
-
-  if v_status = 'deletion_pending' then
-    v_expires_ms := (extract(epoch from v_expires_at) * 1000)::bigint;
-    if v_expires_at <= now() then
-      raise exception using errcode = 'P0001', message = 'WORKPLACE_DELETION_EXPIRED:' || v_expires_ms::text;
+  for v_key in select jsonb_object_keys(p_obj) loop
+    if not (v_key = any(p_allowed)) then
+      raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: unexpected field "' || v_key || '" on ' || p_label;
     end if;
-    raise exception using errcode = 'P0001', message = 'WORKPLACE_DELETION_PENDING:' || v_expires_ms::text;
-  end if;
-
-  return v_user_id;
+  end loop;
 end $$;
 
--- 3. Enforce active-only access in RLS policy wrapper so direct table/Realtime reads
---    cannot read a Workplace that is pending cloud deletion.
-create or replace function public.sync_policy_owned_workplace(p_workplace_id uuid)
-returns boolean language sql stable security definer set search_path = '' as $$
-  select
-    public.sync_policy_active_device()
-    and sync_internal.is_workplace_owner(sync_internal.current_user_id(), p_workplace_id)
-    and exists (
-      select 1
-      from public.workplaces w
-      where w.id = p_workplace_id
-        and w.lifecycle_status = 'active'
-    )
-$$;
-
--- 4. Hide pending-deletion Workplaces from normal new-device selection.
-create or replace function public.list_owned_workplaces(
-  p_contract_version text,
-  p_origin_device_id uuid,
-  p_client_schema_version integer default null,
-  p_client_app_version text default null
-) returns jsonb language plpgsql stable security definer set search_path = '' as $$
+create function sync_internal.assert_no_excluded_json_keys(p_val jsonb, p_label text)
+returns void language plpgsql immutable set search_path = '' as $$
 declare
-  v_user_id uuid;
-  v_workplaces jsonb;
+  v_key text;
+  v_norm text;
+  v_child jsonb;
+  v_elem jsonb;
+  v_source jsonb;
 begin
-  if p_contract_version is distinct from 'workplace-sync.v1' then
-    raise exception using errcode = '22023', message = 'CONTRACT_VERSION_UNSUPPORTED';
+  if p_val is null then return; end if;
+  if jsonb_typeof(p_val) = 'array' then
+    for v_elem in select * from jsonb_array_elements(p_val) loop
+      perform sync_internal.assert_no_excluded_json_keys(v_elem, p_label);
+    end loop;
+    return;
   end if;
-  v_user_id := sync_internal.require_enrolled_device(p_origin_device_id);
+  if jsonb_typeof(p_val) <> 'object' then return; end if;
 
-  select coalesce(
-    jsonb_agg(
-      jsonb_build_object(
-        'workplaceId', w.id,
-        'name', w.name,
-        'icon', w.icon,
-        'defaultCurrencyCode', w.default_currency_code,
-        'updatedAt', w.updated_at_ms,
-        'currentCheckpoint', w.current_checkpoint,
-        'publishedAt', w.published_at_ms
-      ) order by w.updated_at_ms desc, w.id asc
-    ),
-    '[]'::jsonb
-  )
-  into v_workplaces
-  from public.workplaces w
-  join public.workplace_memberships m on m.workplace_id = w.id
-  where m.user_id = v_user_id
-    and m.role = 'owner'
-    and w.lifecycle_status = 'active';
-
-  return jsonb_build_object('contractVersion', 'workplace-sync.v1', 'workplaces', v_workplaces);
+  for v_key, v_child in select key, value from jsonb_each(p_val) loop
+    v_norm := lower(replace(replace(v_key, '_', ''), '-', ''));
+    if v_norm in (
+      'rawsmsbody', 'rawsmssender', 'originalsmsbody', 'originalsmssender',
+      'rawbody', 'senderaddress', 'emailsubject', 'gmailmessageid', 'gmailthreadid',
+      'body', 'message', 'messagebody', 'smsbody', 'smssender', 'sender'
+    ) then
+      raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: excluded raw SMS/email key "' || v_key || '" on ' || p_label;
+    end if;
+    if v_norm = 'importsource' and jsonb_typeof(v_child) = 'string' and (v_child #>> '{}') = 'email' then
+      raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: excluded email importSource on ' || p_label;
+    end if;
+    if v_norm = 'transactioncapture' and jsonb_typeof(v_child) = 'object' and jsonb_typeof(v_child -> 'sources') = 'array' then
+      for v_source in select * from jsonb_array_elements(v_child -> 'sources') loop
+        if jsonb_typeof(v_source) = 'object' and (v_source ->> 'channel') = 'email' then
+          raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: excluded email capture source on ' || p_label;
+        end if;
+      end loop;
+    end if;
+    perform sync_internal.assert_no_excluded_json_keys(v_child, p_label || '.' || v_key);
+  end loop;
 end $$;
 
--- 5. Enforce pending-deletion lock in authorize_workplace_access.
-create or replace function public.authorize_workplace_access(
-  p_contract_version text,
-  p_workplace_id uuid,
-  p_origin_device_id uuid
-) returns jsonb language plpgsql stable security definer set search_path = '' as $$
+create function sync_internal.validate_publish_chunk_records(p_entity_type text, p_records jsonb, p_workplace_id uuid)
+returns void language plpgsql immutable set search_path = '' as $$
 declare
-  v_user_id uuid;
+  v_allowed text[];
+  v_rec jsonb;
+  v_parsed jsonb;
 begin
-  if p_contract_version is distinct from 'workplace-sync.v1' then
-    raise exception using errcode = '22023', message = 'CONTRACT_VERSION_UNSUPPORTED';
+  if p_records is null or jsonb_typeof(p_records) <> 'array' then
+    raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: chunk records must be an array';
   end if;
-  v_user_id := sync_internal.require_active_workplace_owner(p_workplace_id, p_origin_device_id);
-  return jsonb_build_object(
-    'contractVersion', 'workplace-sync.v1',
-    'workplaceId', p_workplace_id,
-    'actingUserId', v_user_id,
-    'originDeviceId', p_origin_device_id,
-    'role', 'owner'
-  );
+
+  case p_entity_type
+    when 'accounts' then
+      v_allowed := array['id','workplaceId','name','accountType','accountSubtype','currencyCode','parentAccountId','description','icon','color','orderNum','reconciledAt','archivedAt','createdAt','updatedAt','deletedAt'];
+    when 'accountMetadata' then
+      v_allowed := array['id','workplaceId','accountId','statementDay','dueDay','minimumPaymentAmount','minimumBalanceAmount','creditLimitAmount','aprBps','emiDay','loanTenureMonths','autopayEnabled','gracePeriodDays','payFromAccountId','minPaymentOnly','minimumPaymentPercent','notes','createdAt','updatedAt'];
+    when 'accountMatchers' then
+      v_allowed := array['id','workplaceId','accountId','definitionJson','conditionsKey','isEnabled','provenance','createdAt','updatedAt'];
+    when 'budgets' then
+      v_allowed := array['id','workplaceId','name','amount','currencyCode','startMonth','intervalType','intervalN','startDate','recurrenceDay','recurrenceMonth','active','assetAccountIds','createdAt','updatedAt'];
+    when 'budgetScopes' then
+      v_allowed := array['id','workplaceId','budgetId','accountId','createdAt','updatedAt'];
+    when 'plannedPayments' then
+      v_allowed := array['id','workplaceId','name','description','amount','currencyCode','fxMode','destinationAmount','fromAccountId','toAccountId','intervalN','intervalType','startDate','endDate','nextOccurrence','status','isAutoPost','recurrenceDay','recurrenceMonth','createdAt','updatedAt','deletedAt'];
+    when 'journals' then
+      v_allowed := array['id','workplaceId','journalDate','description','notes','currencyCode','status','originalJournalId','reversingJournalId','plannedPaymentId','totalAmount','transactionCount','displayType','createdAt','updatedAt','deletedAt'];
+    when 'transactions' then
+      v_allowed := array['id','workplaceId','journalId','accountId','amount','transactionType','currencyCode','transactionDate','notes','exchangeRate','createdAt','updatedAt','deletedAt'];
+    when 'journalMetadata' then
+      v_allowed := array['id','workplaceId','journalId','importSource','originalSmsId','metadataJson','referenceNumber','captureReviewState','hasHistoricalSmsEvidence','createdAt','updatedAt'];
+    when 'people' then
+      v_allowed := array['id','workplaceId','name','notes','icon','color','defaultCurrencyCode','paymentHandle','phone','email','isPinned','archivedAt','createdAt','updatedAt','deletedAt'];
+    when 'personAccounts' then
+      v_allowed := array['id','workplaceId','personId','accountId','createdAt','updatedAt','deletedAt'];
+    when 'openItems' then
+      v_allowed := array['id','workplaceId','personId','originatingJournalId','accountId','direction','originalAmount','currencyCode','createdAt','updatedAt','deletedAt'];
+    when 'settlementAllocations' then
+      v_allowed := array['id','workplaceId','personId','openItemId','settlementJournalId','accountId','allocationKind','amount','isActive','createdAt','updatedAt','deletedAt'];
+    when 'transactionInboxRecords' then
+      v_allowed := array['id','workplaceId','channel','deviceSourceId','inputDate','inputFingerprint','parseStatus','parsedAmount','parsedCurrencyCode','parsedMerchant','parsedAccountSource','referenceNumber','direction','processingStatus','linkedJournalId','duplicateJournalId','duplicateConfidence','parseConfidence','parseReason','metadataJson','firstSeenAt','lastScannedAt','processedAt','createdAt','updatedAt'];
+    when 'auditLogs' then
+      v_allowed := array['id','workplaceId','entityType','entityId','action','changes','timestamp','createdAt','source','eventType','correlationId'];
+    else
+      raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: unknown or excluded entity collection "' || coalesce(p_entity_type, '') || '"';
+  end case;
+
+  for v_rec in select * from jsonb_array_elements(p_records) loop
+    perform sync_internal.assert_allowed_keys(v_rec, v_allowed, p_entity_type);
+    if coalesce(v_rec ->> 'workplaceId', '') <> p_workplace_id::text then
+      raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: workplaceId mismatch on ' || p_entity_type;
+    end if;
+    if coalesce(trim(v_rec ->> 'id'), '') = '' then
+      raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: missing id on ' || p_entity_type;
+    end if;
+
+    if p_entity_type = 'transactionInboxRecords' then
+      if (v_rec ->> 'channel') not in ('sms', 'voice') then
+        raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: excluded inbox channel';
+      end if;
+      if v_rec ->> 'metadataJson' is not null then
+        begin
+          v_parsed := (v_rec ->> 'metadataJson')::jsonb;
+        exception when invalid_text_representation then
+          raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: invalid metadataJson';
+        end;
+        perform sync_internal.assert_no_excluded_json_keys(v_parsed, 'transactionInboxRecords.metadataJson');
+      end if;
+    elsif p_entity_type = 'journalMetadata' then
+      if (v_rec ->> 'importSource') = 'email' then
+        raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: excluded email importSource';
+      end if;
+      if v_rec ->> 'metadataJson' is not null then
+        begin
+          v_parsed := (v_rec ->> 'metadataJson')::jsonb;
+        exception when invalid_text_representation then
+          raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: invalid metadataJson';
+        end;
+        perform sync_internal.assert_no_excluded_json_keys(v_parsed, 'journalMetadata.metadataJson');
+      end if;
+    elsif p_entity_type = 'auditLogs' then
+      if (v_rec ->> 'entityType') not in (
+        'workplace','workplace_settings','account','account_matcher','budget',
+        'planned_payment','journal','transaction','person','person_account',
+        'open_item','settlement_allocation','transaction_inbox_record'
+      ) then
+        raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: excluded audit entityType';
+      end if;
+      begin
+        v_parsed := (v_rec ->> 'changes')::jsonb;
+      exception when invalid_text_representation then
+        raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: invalid audit changes JSON';
+      end;
+      perform sync_internal.assert_no_excluded_json_keys(v_parsed, 'auditLogs.changes');
+      if (v_rec ->> 'entityType') = 'transaction_inbox_record' and (
+        coalesce(v_parsed #>> '{after,channel}', '') = 'email' or
+        coalesce(v_parsed #>> '{before,channel}', '') = 'email' or
+        coalesce(v_parsed #>> '{details,channel}', '') = 'email'
+      ) then
+        raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: excluded email audit event';
+      end if;
+    elsif p_entity_type = 'journals' then
+      if (v_rec ->> 'status') not in ('POSTED', 'REVERSED', 'PLANNED', 'SKIPPED', 'PAUSED') then
+        raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: invalid journal status';
+      end if;
+    end if;
+  end loop;
 end $$;
 
--- 6. Enforce pending-deletion lock in begin_workplace_publish and finalize_workplace_publish.
-create or replace function public.begin_workplace_publish(
+create function public.begin_workplace_publish(
   p_contract_version text,
   p_origin_device_id uuid,
   p_idempotency_key text,
@@ -162,15 +555,13 @@ declare
   v_session_id uuid;
   v_expires_ms bigint;
 begin
-  if p_contract_version is distinct from 'workplace-sync.v1' then
-    raise exception using errcode = '22023', message = 'CONTRACT_VERSION_UNSUPPORTED';
+  if p_client_schema_version is null then
+    raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: clientSchemaVersion invalid';
   end if;
+  perform sync_internal.assert_sync_client_compatibility(p_contract_version, p_client_schema_version);
   v_user_id := sync_internal.require_enrolled_device(p_origin_device_id);
   if p_idempotency_key is null or trim(p_idempotency_key) = '' then
     raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: idempotencyKey required';
-  end if;
-  if p_client_schema_version is null or p_client_schema_version < 1 then
-    raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: clientSchemaVersion invalid';
   end if;
   if p_client_app_version is null or trim(p_client_app_version) = '' then
     raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: clientAppVersion required';
@@ -276,7 +667,65 @@ begin
   );
 end $$;
 
-create or replace function public.finalize_workplace_publish(
+-- Upload a staged snapshot chunk (idempotent per session_id + chunk_index).
+create function public.upload_workplace_publish_chunk(
+  p_contract_version text,
+  p_origin_device_id uuid,
+  p_session_id uuid,
+  p_chunk_index integer,
+  p_entity_type text,
+  p_records jsonb
+) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_user_id uuid;
+  v_session sync_internal.publish_sessions%rowtype;
+begin
+  if p_contract_version is distinct from 'workplace-sync.v1' then
+    raise exception using errcode = '22023', message = 'CONTRACT_VERSION_UNSUPPORTED';
+  end if;
+  v_user_id := sync_internal.require_enrolled_device(p_origin_device_id);
+
+  select * into v_session
+  from sync_internal.publish_sessions
+  where id = p_session_id and user_id = v_user_id;
+
+  if not found then
+    raise exception using errcode = '42501', message = 'PUBLISH_SESSION_NOT_FOUND';
+  end if;
+  if v_session.status = 'completed' then
+    return jsonb_build_object(
+      'contractVersion', 'workplace-sync.v1',
+      'sessionId', v_session.id,
+      'status', 'completed',
+      'chunkIndex', p_chunk_index,
+      'recordCount', coalesce(jsonb_array_length(p_records), 0)
+    );
+  end if;
+  if v_session.origin_device_id <> p_origin_device_id then
+    raise exception using errcode = '42501', message = 'DEVICE_NOT_ENROLLED';
+  end if;
+  if p_chunk_index is null or p_chunk_index < 0 or p_chunk_index >= v_session.expected_chunk_count then
+    raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: chunkIndex out of bounds';
+  end if;
+
+  perform sync_internal.validate_publish_chunk_records(p_entity_type, p_records, v_session.workplace_id);
+
+  insert into sync_internal.publish_session_chunks (session_id, chunk_index, entity_type, records)
+  values (v_session.id, p_chunk_index, p_entity_type, p_records)
+  on conflict (session_id, chunk_index) do update
+    set entity_type = excluded.entity_type,
+        records = excluded.records;
+
+  return jsonb_build_object(
+    'contractVersion', 'workplace-sync.v1',
+    'sessionId', v_session.id,
+    'status', 'staging',
+    'chunkIndex', p_chunk_index,
+    'recordCount', jsonb_array_length(p_records)
+  );
+end $$;
+
+create function public.finalize_workplace_publish(
   p_contract_version text,
   p_origin_device_id uuid,
   p_session_id uuid
@@ -714,8 +1163,7 @@ begin
   return v_result;
 end $$;
 
--- 7. Enforce pending-deletion lock in get_workplace_snapshot.
-create or replace function public.get_workplace_snapshot(
+create function public.get_workplace_snapshot(
   p_contract_version text,
   p_workplace_id uuid,
   p_origin_device_id uuid,
@@ -1013,190 +1461,22 @@ begin
   );
 end $$;
 
--- 8. Enforce pending-deletion lock transactionally in push_workplace_actions and pull_workplace_changes.
-create or replace function public.push_workplace_actions(
-  p_contract_version text,
-  p_workplace_id uuid,
-  p_origin_device_id uuid,
-  p_client_schema_version integer,
-  p_actions jsonb
-) returns jsonb language plpgsql security definer set search_path = '' as $$
-declare
-  v_user_id uuid;
-  v_action jsonb;
-  v_res jsonb;
-  v_results jsonb := '[]'::jsonb;
-  v_err_msg text;
-  v_conflict_id text;
-  v_agg_state jsonb;
-  v_last_seq bigint;
-  v_now_ms bigint := (extract(epoch from clock_timestamp()) * 1000)::bigint;
-begin
-  if p_contract_version is distinct from 'workplace-sync.v1' then
-    raise exception using errcode = '22023', message = 'CONTRACT_VERSION_UNSUPPORTED';
-  end if;
-  if p_client_schema_version is null or p_client_schema_version < 1 then
-    raise exception using errcode = '22023', message = 'INVALID_ACTION_PAYLOAD: clientSchemaVersion invalid';
-  end if;
-  if p_actions is null or jsonb_typeof(p_actions) <> 'array' or jsonb_array_length(p_actions) = 0 then
-    raise exception using errcode = '22023', message = 'INVALID_ACTION_PAYLOAD: actions must be a non-empty array';
-  end if;
+revoke all on function
+  public.begin_workplace_publish(text, uuid, text, integer, text, bigint, jsonb, jsonb, integer),
+  public.upload_workplace_publish_chunk(text, uuid, uuid, integer, text, jsonb),
+  public.finalize_workplace_publish(text, uuid, uuid),
+  public.get_workplace_snapshot(text, uuid, uuid, integer, text, bigint)
+from public, anon;
 
-  -- Serialize with deletion/restore/purge before checking active lifecycle state.
-  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('workplace_sync:' || p_workplace_id::text));
-  v_user_id := sync_internal.require_active_workplace_owner(p_workplace_id, p_origin_device_id);
+grant execute on function
+  public.begin_workplace_publish(text, uuid, text, integer, text, bigint, jsonb, jsonb, integer),
+  public.upload_workplace_publish_chunk(text, uuid, uuid, integer, text, jsonb),
+  public.finalize_workplace_publish(text, uuid, uuid),
+  public.get_workplace_snapshot(text, uuid, uuid, integer, text, bigint)
+to authenticated;
 
-  for v_action in select * from jsonb_array_elements(p_actions) loop
-    begin
-      v_res := sync_internal.process_single_workplace_action(
-        p_workplace_id, v_user_id, p_origin_device_id, v_action
-      );
-      v_results := v_results || jsonb_build_array(v_res);
-    exception when others then
-      v_err_msg := sqlerrm;
-      select current_checkpoint into v_last_seq from public.workplaces where id = p_workplace_id;
-
-      if v_err_msg like 'PLANNED_OCCURRENCE_CONFLICT:%' then
-        v_conflict_id := substring(v_err_msg from length('PLANNED_OCCURRENCE_CONFLICT:') + 1);
-        v_agg_state := sync_internal.get_aggregate_state(p_workplace_id, 'journal', v_conflict_id);
-        v_res := jsonb_build_object(
-          'actionId', v_action ->> 'actionId',
-          'status', 'conflict',
-          'conflict', jsonb_build_object(
-            'conflictId', gen_random_uuid()::text,
-            'actionId', v_action ->> 'actionId',
-            'workplaceId', p_workplace_id,
-            'aggregateKey', 'journal:' || v_conflict_id,
-            'entityType', 'journal',
-            'entityId', v_conflict_id,
-            'conflictReason', 'planned_occurrence_diverged',
-            'acceptedRevision', coalesce((v_agg_state ->> 'revision')::integer, 1),
-            'acceptedSeq', greatest(1, coalesce(v_last_seq, 1)),
-            'acceptedAt', v_now_ms,
-            'acceptedByDeviceId', null,
-            'acceptedState', coalesce(v_agg_state -> 'state', '{}'::jsonb),
-            'proposedBaseRevision', null,
-            'proposedActionKind', coalesce(v_action ->> 'kind', 'planned_payment.occurrence_settle')
-          )
-        );
-        v_results := v_results || jsonb_build_array(v_res);
-      elsif v_err_msg like 'SYNC_UNIQUE_CONFLICT:%' then
-        v_conflict_id := substring(v_err_msg from length('SYNC_UNIQUE_CONFLICT:person_account:') + 1);
-        v_agg_state := sync_internal.get_aggregate_state(p_workplace_id, 'person_account', v_conflict_id);
-        v_res := jsonb_build_object(
-          'actionId', v_action ->> 'actionId',
-          'status', 'conflict',
-          'conflict', jsonb_build_object(
-            'conflictId', gen_random_uuid()::text,
-            'actionId', v_action ->> 'actionId',
-            'workplaceId', p_workplace_id,
-            'aggregateKey', 'person_account:' || v_conflict_id,
-            'entityType', 'person_account',
-            'entityId', v_conflict_id,
-            'conflictReason', 'unique_constraint',
-            'acceptedRevision', coalesce((v_agg_state ->> 'revision')::integer, 1),
-            'acceptedSeq', greatest(1, coalesce(v_last_seq, 1)),
-            'acceptedAt', v_now_ms,
-            'acceptedByDeviceId', null,
-            'acceptedState', coalesce(v_agg_state -> 'state', '{}'::jsonb),
-            'proposedBaseRevision', null,
-            'proposedActionKind', coalesce(v_action ->> 'kind', 'person_account.link')
-          )
-        );
-        v_results := v_results || jsonb_build_array(v_res);
-      else
-        v_res := jsonb_build_object(
-          'actionId', v_action ->> 'actionId',
-          'status', 'rejected_validation',
-          'errorCode', 'INVALID_ACTION_PAYLOAD',
-          'errorMessage', v_err_msg
-        );
-        v_results := v_results || jsonb_build_array(v_res);
-      end if;
-    end;
-  end loop;
-
-  return jsonb_build_object(
-    'contractVersion', 'workplace-sync.v1',
-    'workplaceId', p_workplace_id,
-    'results', v_results
-  );
-end $$;
-
-create or replace function public.pull_workplace_changes(
-  p_contract_version text,
-  p_workplace_id uuid,
-  p_origin_device_id uuid,
-  p_after_seq bigint default 0,
-  p_limit integer default 100
-) returns jsonb language plpgsql stable security definer set search_path = '' as $$
-declare
-  v_user_id uuid;
-  v_latest_seq bigint;
-  v_after_seq bigint := greatest(0, coalesce(p_after_seq, 0));
-  v_limit integer := greatest(1, least(coalesce(p_limit, 100), 500));
-  v_entries jsonb;
-  v_has_more boolean := false;
-  v_next_seq bigint := v_after_seq;
-begin
-  if p_contract_version is distinct from 'workplace-sync.v1' then
-    raise exception using errcode = '22023', message = 'CONTRACT_VERSION_UNSUPPORTED';
-  end if;
-  v_user_id := sync_internal.require_active_workplace_owner(p_workplace_id, p_origin_device_id);
-
-  select current_checkpoint into v_latest_seq
-  from public.workplaces
-  where id = p_workplace_id;
-  if not found then
-    raise exception using errcode = '42501', message = 'WORKPLACE_ACCESS_DENIED';
-  end if;
-
-  with paged as (
-    select
-      server_seq, action_id, kind, acting_user_id, origin_device_id,
-      client_edited_at_ms, server_accepted_at_ms,
-      revisions_json, entities_json, tombstones_json, audit_logs_json
-    from public.workplace_sync_events
-    where workplace_id = p_workplace_id
-      and server_seq > v_after_seq
-    order by server_seq asc
-    limit v_limit + 1
-  ),
-  trimmed as (
-    select * from paged order by server_seq asc limit v_limit
-  )
-  select
-    coalesce(jsonb_agg(jsonb_build_object(
-      'serverSeq', server_seq,
-      'actionId', action_id,
-      'kind', kind,
-      'actingUserId', acting_user_id,
-      'originDeviceId', origin_device_id,
-      'clientEditedAt', client_edited_at_ms,
-      'serverAcceptedAt', server_accepted_at_ms,
-      'revisions', revisions_json,
-      'entities', entities_json,
-      'tombstones', tombstones_json,
-      'auditLogs', audit_logs_json
-    ) order by server_seq asc), '[]'::jsonb),
-    (select count(*) from paged) > v_limit,
-    coalesce((select max(server_seq) from trimmed), v_after_seq)
-  into v_entries, v_has_more, v_next_seq
-  from trimmed;
-
-  return jsonb_build_object(
-    'contractVersion', 'workplace-sync.v1',
-    'workplaceId', p_workplace_id,
-    'fromSeq', v_after_seq,
-    'nextSeq', v_next_seq,
-    'hasMore', v_has_more,
-    'latestServerSeq', v_latest_seq,
-    'entries', v_entries
-  );
-end $$;
-
--- 9. Owner-only, enrolled-device cloud Workplace deletion request (idempotent, 30-day retention).
-create or replace function public.request_workplace_deletion(
+-- Owner-only, enrolled-device cloud Workplace deletion request (idempotent, 30-day retention).
+create function public.request_workplace_deletion(
   p_contract_version text,
   p_workplace_id uuid,
   p_origin_device_id uuid
@@ -1255,8 +1535,8 @@ begin
   );
 end $$;
 
--- 10. Owner-only, enrolled-device listing of pending-deletion Workplaces for inspection and restore.
-create or replace function public.list_pending_deletion_workplaces(
+-- Owner-only, enrolled-device listing of pending-deletion Workplaces for inspection and restore.
+create function public.list_pending_deletion_workplaces(
   p_contract_version text,
   p_origin_device_id uuid
 ) returns jsonb language plpgsql stable security definer set search_path = '' as $$
@@ -1301,9 +1581,9 @@ begin
   );
 end $$;
 
--- 11. Owner-only, enrolled-device lifecycle inspection for one Workplace.
+-- Owner-only, enrolled-device lifecycle inspection for one Workplace.
 --     Returns identical 'not_found' for non-existent, purged, or non-owned IDs (no cross-user leak).
-create or replace function public.get_workplace_lifecycle_status(
+create function public.get_workplace_lifecycle_status(
   p_contract_version text,
   p_workplace_id uuid,
   p_origin_device_id uuid
@@ -1357,8 +1637,8 @@ begin
   );
 end $$;
 
--- 12. Owner-only, enrolled-device restore strictly before the server-side deletion deadline.
-create or replace function public.restore_workplace(
+-- Owner-only, enrolled-device restore strictly before the server-side deletion deadline.
+create function public.restore_workplace(
   p_contract_version text,
   p_workplace_id uuid,
   p_origin_device_id uuid
@@ -1417,9 +1697,9 @@ begin
   );
 end $$;
 
--- 13. Idempotent, transactionally safe permanent purge of expired cloud Workplaces
+-- Idempotent, transactionally safe permanent purge of expired cloud Workplaces
 --     and all Workplace-owned data (including sync_internal.publish_sessions).
-create or replace function sync_internal.purge_expired_workplaces(
+create function sync_internal.purge_expired_workplaces(
   p_batch_limit integer default 100
 ) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -1464,13 +1744,14 @@ begin
 end $$;
 
 -- Service-role-only wrapper for operational/verification invocation of the purge job.
-create or replace function public.purge_expired_workplaces(
+create function public.purge_expired_workplaces(
   p_batch_limit integer default 100
 ) returns jsonb language plpgsql security definer set search_path = '' as $$
 begin
   return sync_internal.purge_expired_workplaces(p_batch_limit);
 end $$;
 
+revoke all on all tables in schema sync_internal from public, anon, authenticated;
 revoke all on all functions in schema sync_internal from public, anon, authenticated;
 
 revoke all on function
@@ -1492,7 +1773,7 @@ grant execute on function
   public.purge_expired_workplaces(integer)
 to service_role;
 
--- 14. Wire automatic purge to Supabase's supported pg_cron scheduler (runs hourly).
+-- Wire automatic purge to Supabase's supported pg_cron scheduler (runs hourly).
 create extension if not exists pg_cron with schema pg_catalog;
 
 do $$
@@ -1512,7 +1793,7 @@ begin
   );
 end $$;
 
-create or replace function public.get_workplace_purge_schedule_status()
+create function public.get_workplace_purge_schedule_status()
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare
   v_job record;
@@ -1524,7 +1805,11 @@ begin
   limit 1;
 
   if not found then
-    return jsonb_build_object('scheduled', false);
+    return jsonb_build_object(
+      'scheduled', false,
+      'retentionDays', 30,
+      'maxPurgeDelayMinutes', 60
+    );
   end if;
 
   return jsonb_build_object(
@@ -1532,7 +1817,9 @@ begin
     'jobId', v_job.jobid,
     'jobName', v_job.jobname,
     'schedule', v_job.schedule,
-    'active', v_job.active
+    'active', v_job.active,
+    'retentionDays', 30,
+    'maxPurgeDelayMinutes', 60
   );
 end $$;
 

@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
 
+const clientSchemaVersion = 45;
 const supabaseCli =
   process.env.SUPABASE_CLI ??
   (existsSync('/opt/homebrew/bin/supabase-go') ? '/opt/homebrew/bin/supabase-go' : 'supabase');
@@ -377,39 +378,44 @@ const jrnId = `jrn-${randomUUID()}`;
 const personId = `per-${randomUUID()}`;
 const auditId = `aud-${randomUUID()}`;
 
-const beginRes = await rpc(
+const beginArgs = {
+  p_contract_version: 'workplace-sync.v1',
+  p_origin_device_id: d1.deviceId,
+  p_idempotency_key: pubIdempotencyKey,
+  p_client_schema_version: clientSchemaVersion,
+  p_client_app_version: '1.0.1',
+  p_client_published_at_ms: now,
+  p_workplace: {
+    id: pubWpId,
+    name: 'Published Books',
+    icon: 'briefcase',
+    defaultCurrencyCode: 'INR',
+    createdAt: now - 5000,
+    updatedAt: now - 1000,
+  },
+  p_workplace_settings: {
+    workplaceId: pubWpId,
+    autoSettlePeopleBalances: true,
+    automaticTransactionCapture: null,
+    openCaptureMerchants: [],
+    captureDescriptionDefaults: {},
+    captureCategoryDefaults: [],
+    dismissedPatternIds: [],
+    accountMatcherSuppressions: [],
+    safeToSpendDays: 30,
+  },
+  p_expected_chunk_count: 5,
+};
+const preRolloutPublish = await rpc(
   a.session,
   'begin_workplace_publish',
-  {
-    p_contract_version: 'workplace-sync.v1',
-    p_origin_device_id: d1.deviceId,
-    p_idempotency_key: pubIdempotencyKey,
-    p_client_schema_version: 42,
-    p_client_app_version: '1.0.1',
-    p_client_published_at_ms: now,
-    p_workplace: {
-      id: pubWpId,
-      name: 'Published Books',
-      icon: 'briefcase',
-      defaultCurrencyCode: 'INR',
-      createdAt: now - 5000,
-      updatedAt: now - 1000,
-    },
-    p_workplace_settings: {
-      workplaceId: pubWpId,
-      autoSettlePeopleBalances: true,
-      automaticTransactionCapture: null,
-      openCaptureMerchants: [],
-      captureDescriptionDefaults: {},
-      captureCategoryDefaults: [],
-      dismissedPatternIds: [],
-      accountMatcherSuppressions: [],
-      safeToSpendDays: 30,
-    },
-    p_expected_chunk_count: 5,
-  },
+  { ...beginArgs, p_client_schema_version: 44 },
   d1.deviceId,
 );
+assert.equal(preRolloutPublish.status, 400);
+assert.equal(preRolloutPublish.value.message, 'CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=45');
+
+const beginRes = await rpc(a.session, 'begin_workplace_publish', beginArgs, d1.deviceId);
 assert.equal(beginRes.status, 200);
 assert.equal(beginRes.value.status, 'staging');
 const sessionId = beginRes.value.sessionId;
@@ -710,7 +716,7 @@ const dupPublish = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_origin_device_id: d1.deviceId,
     p_idempotency_key: `pub-${randomUUID()}`,
-    p_client_schema_version: 42,
+    p_client_schema_version: clientSchemaVersion,
     p_client_app_version: '1.0.1',
     p_client_published_at_ms: now,
     p_workplace: {
@@ -802,7 +808,7 @@ const pushD1 = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: pubWpId,
     p_origin_device_id: d1.deviceId,
-    p_client_schema_version: 43,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       {
         actionId: actDev1,
@@ -898,7 +904,7 @@ const pushD1Retry = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: pubWpId,
     p_origin_device_id: d1.deviceId,
-    p_client_schema_version: 43,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       {
         actionId: actDev1,
@@ -933,7 +939,7 @@ const mixedPush = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: pubWpId,
     p_origin_device_id: d3.deviceId,
-    p_client_schema_version: 43,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       {
         actionId: staleActId,
@@ -1071,7 +1077,7 @@ const wrongUserPush = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: pubWpId,
     p_origin_device_id: db.deviceId,
-    p_client_schema_version: 43,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       {
         actionId: randomUUID(),
@@ -1109,7 +1115,7 @@ const unsupportedPush = await rpc(
     p_contract_version: 'workplace-sync.v999',
     p_workplace_id: pubWpId,
     p_origin_device_id: d1.deviceId,
-    p_client_schema_version: 43,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       {
         actionId: randomUUID(),
@@ -1134,7 +1140,7 @@ const missingDepAndInvalid = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: pubWpId,
     p_origin_device_id: d1.deviceId,
-    p_client_schema_version: 43,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       {
         actionId: randomUUID(),
@@ -1181,7 +1187,7 @@ const planCreate = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: pubWpId,
     p_origin_device_id: d1.deviceId,
-    p_client_schema_version: 43,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       {
         actionId: randomUUID(),
@@ -1303,7 +1309,7 @@ const dupOccPush = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: pubWpId,
     p_origin_device_id: d3.deviceId,
-    p_client_schema_version: 43,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       {
         actionId: randomUUID(),
@@ -1397,7 +1403,7 @@ const reuseConflictedId = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: pubWpId,
     p_origin_device_id: d3.deviceId,
-    p_client_schema_version: 43,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       {
         actionId: staleActId,
@@ -1430,7 +1436,7 @@ const keepMinePush1 = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: pubWpId,
     p_origin_device_id: d3.deviceId,
-    p_client_schema_version: 43,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       {
         actionId: keepMineAct1,
@@ -1482,7 +1488,7 @@ const delJrnPush = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: pubWpId,
     p_origin_device_id: d1.deviceId,
-    p_client_schema_version: 43,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       {
         actionId: randomUUID(),
@@ -1532,7 +1538,7 @@ const staleAfterDel = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: pubWpId,
     p_origin_device_id: d3.deviceId,
-    p_client_schema_version: 43,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       {
         actionId: randomUUID(),
@@ -1567,7 +1573,7 @@ const reinstatePush = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: pubWpId,
     p_origin_device_id: d3.deviceId,
-    p_client_schema_version: 43,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       {
         actionId: randomUUID(),
@@ -1636,7 +1642,7 @@ const replayAuditPush = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: pubWpId,
     p_origin_device_id: d3.deviceId,
-    p_client_schema_version: 43,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       {
         actionId: randomUUID(),
@@ -1681,7 +1687,7 @@ const bdgLifecycle = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: pubWpId,
     p_origin_device_id: d1.deviceId,
-    p_client_schema_version: 43,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       {
         actionId: randomUUID(),
@@ -1892,7 +1898,7 @@ const createPr8Plans = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: pubWpId,
     p_origin_device_id: d1.deviceId,
-    p_client_schema_version: 43,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       {
         actionId: randomUUID(),
@@ -2014,7 +2020,7 @@ const genPlanned1 = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: pubWpId,
     p_origin_device_id: d1.deviceId,
-    p_client_schema_version: 43,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       makeOccSettleAction({
         planId: pr8PlanA,
@@ -2043,7 +2049,7 @@ const dupPlannedPush = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: pubWpId,
     p_origin_device_id: d3.deviceId,
-    p_client_schema_version: 43,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       makeOccSettleAction({
         actionId: dupPlannedActId,
@@ -2071,7 +2077,7 @@ const dupPlannedRetry = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: pubWpId,
     p_origin_device_id: d3.deviceId,
-    p_client_schema_version: 43,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       makeOccSettleAction({
         actionId: dupPlannedActId,
@@ -2104,7 +2110,7 @@ const postDay2Canon = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: pubWpId,
     p_origin_device_id: d1.deviceId,
-    p_client_schema_version: 43,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       makeOccSettleAction({
         planId: pr8PlanA,
@@ -2150,7 +2156,7 @@ const lateAndMatchPush = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: pubWpId,
     p_origin_device_id: d3.deviceId,
-    p_client_schema_version: 43,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       makeOccSettleAction({
         planId: pr8PlanA,
@@ -2232,7 +2238,7 @@ const divergePush = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: pubWpId,
     p_origin_device_id: d3.deviceId,
-    p_client_schema_version: 43,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       makeOccSettleAction({
         planId: pr8PlanA,
@@ -2261,7 +2267,7 @@ const skipAndComplete = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: pubWpId,
     p_origin_device_id: d1.deviceId,
-    p_client_schema_version: 43,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       makeOccSettleAction({
         planId: pr8PlanA,
@@ -2306,7 +2312,7 @@ const distinctPlanPush = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: pubWpId,
     p_origin_device_id: d3.deviceId,
-    p_client_schema_version: 43,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       makeOccSettleAction({
         planId: pr8PlanB,
@@ -2484,7 +2490,7 @@ const pushLocked = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: pubWpId,
     p_origin_device_id: d3.deviceId,
-    p_client_schema_version: 44,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       {
         actionId: randomUUID(),
@@ -2524,7 +2530,7 @@ const pubLocked = await rpc(
     p_contract_version: 'workplace-sync.v1',
     p_origin_device_id: d3.deviceId,
     p_idempotency_key: `pub-${randomUUID()}`,
-    p_client_schema_version: 44,
+    p_client_schema_version: clientSchemaVersion,
     p_client_app_version: '1.0.1',
     p_client_published_at_ms: now + 700,
     p_workplace: {
@@ -2722,44 +2728,43 @@ console.log(
   'PR 9b live cloud Workplace deletion, idempotent lock, Owner restore, deadline enforcement, scheduled pg_cron job (<=60m bounded purge delay), and permanent purge checks passed.',
 );
 
-// 16. PR 10: Compatibility matrix, supported older clients (v42-v44) syncing after additive migrations,
-//     and unsupported client schema/protocol rejection without mutating server data.
+// 16. Compatibility at the schema 45 rollout floor.
 const compatMatrix = await rpc(a.session, 'get_sync_compatibility_matrix', {}, d1.deviceId);
 assert.equal(compatMatrix.status, 200);
 assert.equal(compatMatrix.value.currentContractVersion, 'workplace-sync.v1');
 assert.deepEqual(compatMatrix.value.supportedContractVersions, ['workplace-sync.v1']);
-assert.equal(compatMatrix.value.minSupportedClientSchemaVersion, 42);
+assert.equal(compatMatrix.value.minSupportedClientSchemaVersion, 45);
 assert.equal(compatMatrix.value.currentClientSchemaVersion, 45);
 assert.equal(compatMatrix.value.retentionDays, 30);
 assert.equal(compatMatrix.value.maxPurgeDelayMinutes, 60);
 
-// 16a. Supported older client (schema v42 on workplace-sync.v1) can list, push, and pull after all additive migrations
-const v42List = await rpc(
+// Schema 45 can list, push and pull using workplace-sync.v1.
+const v45List = await rpc(
   a.session,
   'list_owned_workplaces',
   {
     p_contract_version: 'workplace-sync.v1',
     p_origin_device_id: d1.deviceId,
-    p_client_schema_version: 42,
+    p_client_schema_version: clientSchemaVersion,
     p_client_app_version: '1.0.0',
   },
   d1.deviceId,
 );
-assert.equal(v42List.status, 200);
+assert.equal(v45List.status, 200);
 assert.equal(
-  v42List.value.workplaces.some(w => w.workplaceId === workplaceId),
+  v45List.value.workplaces.some(w => w.workplaceId === workplaceId),
   true,
 );
 
-const v42AuditId = `aud-compat-v42-${randomUUID()}`;
-const v42Push = await rpc(
+const v45AuditId = `aud-compat-v45-${randomUUID()}`;
+const v45Push = await rpc(
   a.session,
   'push_workplace_actions',
   {
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: workplaceId,
     p_origin_device_id: d1.deviceId,
-    p_client_schema_version: 42,
+    p_client_schema_version: clientSchemaVersion,
     p_actions: [
       {
         actionId: randomUUID(),
@@ -2770,7 +2775,7 @@ const v42Push = await rpc(
         payload: { auditEvents: [] },
         auditEvents: [
           {
-            id: v42AuditId,
+            id: v45AuditId,
             workplaceId,
             entityType: 'workplace',
             entityId: workplaceId,
@@ -2788,46 +2793,46 @@ const v42Push = await rpc(
   },
   d1.deviceId,
 );
-assert.equal(v42Push.status, 200);
-assert.equal(v42Push.value.results[0].status, 'applied');
+assert.equal(v45Push.status, 200);
+assert.equal(v45Push.value.results[0].status, 'applied');
 
-const v42Pull = await rpc(
+const v45Pull = await rpc(
   a.session,
   'pull_workplace_changes',
   {
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: workplaceId,
     p_origin_device_id: d1.deviceId,
-    p_after_seq: 0,
-    p_limit: 10,
+    p_after_seq: v45Push.value.results[0].serverSeq - 1,
+    p_limit: 1,
   },
   d1.deviceId,
 );
-assert.equal(v42Pull.status, 200);
-assert.ok(v42Pull.value.entries.length >= 1);
+assert.equal(v45Pull.status, 200);
+assert.equal(v45Pull.value.entries[0].actionId, v45Push.value.results[0].actionId);
 
-// 16b. Unsupported client schema (v41 < min 42) and unsupported protocol (v0 / v2) are rejected safely
-const v41List = await rpc(
+// Schema 44 is immediately below the floor. An unknown protocol is also rejected.
+const v44List = await rpc(
   a.session,
   'list_owned_workplaces',
   {
     p_contract_version: 'workplace-sync.v1',
     p_origin_device_id: d1.deviceId,
-    p_client_schema_version: 41,
+    p_client_schema_version: 44,
   },
   d1.deviceId,
 );
-assert.equal(v41List.status, 400);
-assert.ok(v41List.value.message.startsWith('CLIENT_SCHEMA_VERSION_UNSUPPORTED'));
+assert.equal(v44List.status, 400);
+assert.equal(v44List.value.message, 'CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=45');
 
-const v41Push = await rpc(
+const v44Push = await rpc(
   a.session,
   'push_workplace_actions',
   {
     p_contract_version: 'workplace-sync.v1',
     p_workplace_id: workplaceId,
     p_origin_device_id: d1.deviceId,
-    p_client_schema_version: 41,
+    p_client_schema_version: 44,
     p_actions: [
       {
         actionId: randomUUID(),
@@ -2842,8 +2847,8 @@ const v41Push = await rpc(
   },
   d1.deviceId,
 );
-assert.equal(v41Push.status, 400);
-assert.ok(v41Push.value.message.startsWith('CLIENT_SCHEMA_VERSION_UNSUPPORTED'));
+assert.equal(v44Push.status, 400);
+assert.equal(v44Push.value.message, 'CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=45');
 
 const v2Pull = await rpc(
   a.session,
@@ -2861,7 +2866,7 @@ assert.equal(v2Pull.status, 400);
 assert.equal(v2Pull.value.message, 'CONTRACT_VERSION_UNSUPPORTED');
 
 console.log(
-  'PR 10 live compatibility matrix, older-client v42 additive sync, and unsupported schema/protocol rejection checks passed.',
+  'Schema 45 compatibility, sync and unsupported schema/protocol rejection checks passed.',
 );
 
 // 17. Realtime uses a data-free hint table; the full event feed still requires the enrolled Device header.

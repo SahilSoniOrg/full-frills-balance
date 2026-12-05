@@ -3,7 +3,7 @@ import type { Brand, WorkplaceId } from '@/src/types/ids';
 export type CloudUserId = Brand<string, 'CloudUserId'>;
 export type DeviceEnrollmentId = Brand<string, 'DeviceEnrollmentId'>;
 export const SYNC_CONTRACT_VERSION = 'workplace-sync.v1';
-export const SYNC_MIN_SUPPORTED_CLIENT_SCHEMA_VERSION = 42;
+export const SYNC_MIN_SUPPORTED_CLIENT_SCHEMA_VERSION = 45;
 export const SYNC_CLIENT_SCHEMA_VERSION = 45;
 export const CLOUD_WORKPLACE_DELETION_RETENTION_DAYS = 30;
 export const CLOUD_WORKPLACE_DELETION_RETENTION_MS =
