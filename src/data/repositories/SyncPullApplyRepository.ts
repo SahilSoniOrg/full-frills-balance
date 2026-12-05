@@ -107,6 +107,40 @@ interface OutboxStatusOverride {
   rewritten?: RewrittenOutboxAction;
 }
 
+function toRewritableOutboxAction(row: SyncOutboxAction, rewritten?: RewrittenOutboxAction) {
+  return {
+    actionId: row.actionId as SyncActionId,
+    kind: row.kind as SyncActionKind,
+    primaryAggregateKey: parseSyncAggregateKey(
+      rewritten?.primaryAggregateKey ?? row.primaryAggregateKey,
+    ),
+    aggregateKeys: (
+      rewritten?.aggregateKeys ?? (JSON.parse(row.aggregateKeysJson) as string[])
+    ).map(parseSyncAggregateKey),
+    dependencies: (rewritten?.dependencies ?? (JSON.parse(row.dependenciesJson) as string[])).map(
+      parseSyncAggregateKey,
+    ),
+    baseRevisions: rewritten?.baseRevisions ?? JSON.parse(row.baseRevisionsJson),
+    prerequisiteActionIds:
+      rewritten?.prerequisiteActionIds ?? JSON.parse(row.prerequisiteActionIdsJson),
+    payload: rewritten?.payload ?? JSON.parse(row.payloadJson),
+    auditEvents: rewritten?.auditEvents ?? JSON.parse(row.auditEventsJson),
+  };
+}
+
+function applyRewrittenOutboxFields(
+  item: SyncOutboxAction,
+  rewritten: RewrittenOutboxAction,
+): void {
+  item.primaryAggregateKey = rewritten.primaryAggregateKey;
+  item.aggregateKeysJson = JSON.stringify(rewritten.aggregateKeys);
+  item.dependenciesJson = JSON.stringify(rewritten.dependencies);
+  item.baseRevisionsJson = JSON.stringify(rewritten.baseRevisions);
+  item.prerequisiteActionIdsJson = JSON.stringify(rewritten.prerequisiteActionIds);
+  item.payloadJson = JSON.stringify(rewritten.payload);
+  item.auditEventsJson = JSON.stringify(rewritten.auditEvents);
+}
+
 function buildPulledOccurrenceIndex(workplaceId: WorkplaceId, entry: SyncPullChangeEntry) {
   const pulledJournals = arrayField<SyncJournalPayload>(entry.entities, 'journals');
   const pulledTransactions = arrayField<SyncTransactionPayload>(entry.entities, 'transactions');
@@ -178,28 +212,7 @@ function reconcileRemoteEntryWithOutbox(params: {
       for (const [dupId, { canonicalId, actionId: convergedId }] of retiredDupToCanonical) {
         const currentOverride = outboxStatusOverrides.get(row.actionId);
         const rewritten = rewriteOutboxActionJournalId(
-          {
-            actionId: row.actionId as SyncActionId,
-            kind: row.kind as SyncActionKind,
-            primaryAggregateKey: parseSyncAggregateKey(
-              currentOverride?.rewritten?.primaryAggregateKey ?? row.primaryAggregateKey,
-            ),
-            aggregateKeys: (
-              currentOverride?.rewritten?.aggregateKeys ??
-              (JSON.parse(row.aggregateKeysJson) as string[])
-            ).map(parseSyncAggregateKey),
-            dependencies: (
-              currentOverride?.rewritten?.dependencies ??
-              (JSON.parse(row.dependenciesJson) as string[])
-            ).map(parseSyncAggregateKey),
-            baseRevisions:
-              currentOverride?.rewritten?.baseRevisions ?? JSON.parse(row.baseRevisionsJson),
-            prerequisiteActionIds:
-              currentOverride?.rewritten?.prerequisiteActionIds ??
-              JSON.parse(row.prerequisiteActionIdsJson),
-            payload: currentOverride?.rewritten?.payload ?? JSON.parse(row.payloadJson),
-            auditEvents: currentOverride?.rewritten?.auditEvents ?? JSON.parse(row.auditEventsJson),
-          },
+          toRewritableOutboxAction(row, currentOverride?.rewritten),
           dupId,
           canonicalId,
           {
@@ -627,15 +640,7 @@ export class SyncPullApplyRepository {
                 item.lastErrorMessage = override.lastErrorMessage;
               }
               if (override.rewritten) {
-                item.primaryAggregateKey = override.rewritten.primaryAggregateKey;
-                item.aggregateKeysJson = JSON.stringify(override.rewritten.aggregateKeys);
-                item.dependenciesJson = JSON.stringify(override.rewritten.dependencies);
-                item.baseRevisionsJson = JSON.stringify(override.rewritten.baseRevisions);
-                item.prerequisiteActionIdsJson = JSON.stringify(
-                  override.rewritten.prerequisiteActionIds,
-                );
-                item.payloadJson = JSON.stringify(override.rewritten.payload);
-                item.auditEventsJson = JSON.stringify(override.rewritten.auditEvents);
+                applyRewrittenOutboxFields(item, override.rewritten);
               }
             }),
           );
@@ -822,21 +827,7 @@ export class SyncPullApplyRepository {
           (row.status === 'pending' || row.status === 'in_flight' || row.status === 'held')
         ) {
           const rewritten = rewriteOutboxActionJournalId(
-            {
-              actionId: row.actionId as SyncActionId,
-              kind: row.kind as SyncActionKind,
-              primaryAggregateKey: parseSyncAggregateKey(row.primaryAggregateKey),
-              aggregateKeys: (JSON.parse(row.aggregateKeysJson) as string[]).map(
-                parseSyncAggregateKey,
-              ),
-              dependencies: (JSON.parse(row.dependenciesJson) as string[]).map(
-                parseSyncAggregateKey,
-              ),
-              baseRevisions: JSON.parse(row.baseRevisionsJson),
-              prerequisiteActionIds: JSON.parse(row.prerequisiteActionIdsJson),
-              payload: JSON.parse(row.payloadJson),
-              auditEvents: JSON.parse(row.auditEventsJson),
-            },
+            toRewritableOutboxAction(row),
             duplicateJournalId as JournalId,
             canonicalJournalId as JournalId,
             {
@@ -848,13 +839,7 @@ export class SyncPullApplyRepository {
             rewrittenOutboxActionCount++;
             ops.push(
               row.prepareUpdate(item => {
-                item.primaryAggregateKey = rewritten.primaryAggregateKey;
-                item.aggregateKeysJson = JSON.stringify(rewritten.aggregateKeys);
-                item.dependenciesJson = JSON.stringify(rewritten.dependencies);
-                item.baseRevisionsJson = JSON.stringify(rewritten.baseRevisions);
-                item.prerequisiteActionIdsJson = JSON.stringify(rewritten.prerequisiteActionIds);
-                item.payloadJson = JSON.stringify(rewritten.payload);
-                item.auditEventsJson = JSON.stringify(rewritten.auditEvents);
+                applyRewrittenOutboxFields(item, rewritten);
                 if (item.status === 'held' && rewritten.prerequisiteActionIds.length === 0) {
                   item.status = 'pending';
                   item.lastErrorCode = undefined;
