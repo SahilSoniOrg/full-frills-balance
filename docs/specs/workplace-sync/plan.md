@@ -231,7 +231,7 @@ Every implementation PR needs a unit check, a live scenario against local Supaba
 
 **Change:** Added an authoritative client/server compatibility matrix (`workplace-sync.v1` with a minimum client schema of `45`, version-gated RPCs rejecting earlier schemas with `CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=45` and unknown protocols with `CONTRACT_VERSION_UNSUPPORTED`), reconciled the hourly `pg_cron` purge job (`15 * * * *`) with the 30-day deletion promise (immediate server-clock lock at exact expiry, bounded `<= 60`-minute physical purge delay), added `scripts/sync/check-migrations.mjs` (migration timestamp ordering, additive-only check, service-role credential isolation, upload flag gate) and CI `supabase-sync-verify` (clean `supabase start`, `supabase db reset`, `verify-local.mjs`), and documented the migrations-first staging promotion process and acceptance checklist in [`staging-rollout.md`](staging-rollout.md). Production deployment, `cloudWorkplaceUploadEnabled` enablement, and store release remain out of scope.
 
-**Result:** Schema 45 is the first supported sync build. Incompatible builds pause cloud sync (`update_required`) while local editing, checkpoints, and pending outbox work remain intact and resume cleanly after upgrade.
+**Result:** Schema 45 is the first supported sync build. When a version-gated request rejects an incompatible build, the client pauses cloud sync. The client enters `update_required`, preserves local editing, checkpoints, and pending outbox work, and resumes cloud sync after upgrade.
 
 **Verify:**
 
