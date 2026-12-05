@@ -21,4 +21,4 @@ export { default as TransactionInboxScreen } from './screens/TransactionInboxScr
 export { default as WorkplaceSettingsScreen } from './components/WorkplaceSettingsView';
 
 export { default as CloudAccountScreen } from './components/CloudAccountView';
-export { default as SyncConflictsScreen } from './components/SyncConflictsView';
+export { default as SyncConflictsScreen } from './components/SyncConflictsScreen';

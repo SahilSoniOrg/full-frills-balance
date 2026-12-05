@@ -13,10 +13,7 @@ import { SYNC_CONFLICTS_STRINGS as strings } from '@/src/constants/copy/domains/
 import { Spacing } from '@/src/constants/design-tokens';
 import { Box, Stack } from '@/src/design-system';
 import { SettingsLayout } from '@/src/features/settings/components/SettingsLayout';
-import {
-  useSyncConflictsViewModel,
-  type SyncConflictsViewModel,
-} from '@/src/features/settings/hooks/useSyncConflictsViewModel';
+import type { SyncConflictsViewModel } from '@/src/features/settings/hooks/useSyncConflictsViewModel';
 import type {
   PresentedInvalidatedAction,
   PresentedSyncConflict,
@@ -364,11 +361,6 @@ export function SyncConflictsView({ vm }: { vm: SyncConflictsViewModel }) {
       </Stack>
     </SettingsLayout>
   );
-}
-
-export default function SyncConflictsScreen() {
-  const vm = useSyncConflictsViewModel();
-  return <SyncConflictsView vm={vm} />;
 }
 
 const styles = StyleSheet.create({

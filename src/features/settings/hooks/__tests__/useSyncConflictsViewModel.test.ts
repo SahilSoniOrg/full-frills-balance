@@ -1,9 +1,11 @@
+import SyncConflictsScreen from '@/src/features/settings/components/SyncConflictsScreen';
 import { useSyncConflictsViewModel } from '@/src/features/settings/hooks/useSyncConflictsViewModel';
 import { confirm } from '@/src/services/feedback/alerts';
 import { workplaceConflictResolutionService, type SyncConflictRecord } from '@/src/services/sync';
 import { formatSyncAggregateKey, parseSyncActionId } from '@/src/services/sync/outboxContracts';
 import { asWorkplaceId, type WorkplaceId } from '@/src/types/ids';
-import { act, renderHook, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react-native';
+import React from 'react';
 import { BehaviorSubject } from 'rxjs';
 
 const WP_A = asWorkplaceId('11111111-1111-4111-8111-111111111111');
@@ -19,6 +21,28 @@ jest.mock('@/src/contexts/WorkplaceContext', () => ({
     activeWorkplace: mockActiveWorkplace,
   }),
 }));
+
+jest.mock('@/src/features/settings/components/SyncConflictsView', () => {
+  const React = jest.requireActual<typeof import('react')>('react');
+  const { Text } = jest.requireActual<typeof import('react-native')>('react-native');
+  return {
+    SyncConflictsView: ({
+      vm,
+    }: {
+      vm: import('@/src/features/settings/hooks/useSyncConflictsViewModel').SyncConflictsViewModel;
+    }) =>
+      React.createElement(
+        Text,
+        { testID: 'conflicts-state', onPress: vm.onDiscardMyConflicts },
+        JSON.stringify({
+          name: vm.workplaceName,
+          loading: vm.loading,
+          count: vm.openConflictCount,
+          ids: vm.conflicts.map(item => item.conflictId),
+        }),
+      ),
+  };
+});
 
 jest.mock('@/src/navigation/AppNavigation', () => ({
   AppNavigation: { toCloudAccount: jest.fn() },
@@ -111,21 +135,32 @@ describe('useSyncConflictsViewModel', () => {
       }),
     ]);
 
-    const { result, rerender } = renderHook(() => useSyncConflictsViewModel());
+    const screen = render(React.createElement(SyncConflictsScreen));
+    const state = () => JSON.parse(screen.getByTestId('conflicts-state').props.children);
 
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    await waitFor(() => expect(state().loading).toBe(false));
     expect(workplaceConflictResolutionService.observeOpenConflictCount).toHaveBeenCalledWith(WP_A);
-    expect(result.current.conflicts.map(c => c.conflictId)).toEqual(['cnf-real']);
+    expect(state()).toEqual({ name: 'Personal', loading: false, count: 1, ids: ['cnf-real'] });
 
-    // Switching workplaces reloads scoped to WP_B
+    fireEvent.press(screen.getByTestId('conflicts-state'));
+    const oldConfirmation = jest.mocked(confirm.show).mock.calls[0][0];
+    let resolveBusiness: (rows: SyncConflictRecord[]) => void = () => {};
+    jest.mocked(workplaceConflictResolutionService.listOpenConflicts).mockReturnValue(
+      new Promise(resolve => {
+        resolveBusiness = resolve;
+      }),
+    );
     mockActiveWorkplace = { id: WP_B, name: 'Business' };
-    jest.mocked(workplaceConflictResolutionService.listOpenConflicts).mockResolvedValue([]);
-    rerender({});
+    screen.rerender(React.createElement(SyncConflictsScreen));
+    expect(state()).toEqual({ name: 'Business', loading: true, count: 0, ids: [] });
+    act(() => oldConfirmation.onConfirm());
+    expect(workplaceConflictResolutionService.discardMyConflicts).not.toHaveBeenCalled();
+    await act(async () => resolveBusiness([]));
 
     await waitFor(() =>
-      expect(workplaceConflictResolutionService.listOpenConflicts).toHaveBeenCalledWith(WP_B),
+      expect(state()).toEqual({ name: 'Business', loading: false, count: 0, ids: [] }),
     );
-    await waitFor(() => expect(result.current.conflicts).toEqual([]));
+    expect(workplaceConflictResolutionService.listOpenConflicts).toHaveBeenCalledWith(WP_B);
   });
 
   it('ignores an old load after switching away and back to the same workplace', async () => {
@@ -139,21 +174,20 @@ describe('useSyncConflictsViewModel', () => {
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([makeRecord({ conflictId: 'current' })]);
 
-    const { result, rerender, unmount } = renderHook(() => useSyncConflictsViewModel());
+    const screen = render(React.createElement(SyncConflictsScreen));
+    const state = () => JSON.parse(screen.getByTestId('conflicts-state').props.children);
     mockActiveWorkplace = { id: WP_B, name: 'Business' };
-    rerender({});
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    screen.rerender(React.createElement(SyncConflictsScreen));
+    await waitFor(() => expect(state().loading).toBe(false));
     mockActiveWorkplace = { id: WP_A, name: 'Personal' };
-    rerender({});
-    await waitFor(() =>
-      expect(result.current.conflicts.map(item => item.conflictId)).toEqual(['current']),
-    );
+    screen.rerender(React.createElement(SyncConflictsScreen));
+    await waitFor(() => expect(state().ids).toEqual(['current']));
 
     await act(async () => {
       resolveOld([makeRecord({ conflictId: 'stale' })]);
     });
-    expect(result.current.conflicts.map(item => item.conflictId)).toEqual(['current']);
-    unmount();
+    expect(state().ids).toEqual(['current']);
+    screen.unmount();
     expect(syncedSubject.observers).toHaveLength(0);
     expect(countSubject.observers).toHaveLength(0);
   });

@@ -16,16 +16,7 @@ import {
   type PresentedInvalidatedAction,
   type PresentedSyncConflict,
 } from '@/src/features/settings/utils/syncConflictPresentation';
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type Dispatch,
-  type SetStateAction,
-} from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 export interface SyncConflictsNotice {
   tone: 'info' | 'warning' | 'error';
@@ -66,116 +57,65 @@ function formatConflictError(cause: unknown, fallback: string): string {
   return cause instanceof Error && cause.message ? cause.message : fallback;
 }
 
-function useWorkplaceState<T>(scope: object, initial: T): [T, Dispatch<SetStateAction<T>>] {
-  const [state, setState] = useState(() => ({ scope, value: initial }));
-  const value = state.scope === scope ? state.value : initial;
-  const setValue = useCallback<Dispatch<SetStateAction<T>>>(
-    update => {
-      setState(previous => {
-        const current = previous.scope === scope ? previous.value : initial;
-        return {
-          scope,
-          value: typeof update === 'function' ? (update as (value: T) => T)(current) : update,
-        };
-      });
-    },
-    [scope, initial],
-  );
-  return [value, setValue];
-}
-
-const EMPTY_CONFLICTS: PresentedSyncConflict[] = [];
-const EMPTY_INVALIDATED_ACTIONS: PresentedInvalidatedAction[] = [];
-
 export function useSyncConflictsViewModel(): SyncConflictsViewModel {
   const { workplaceId, activeWorkplace } = useWorkplace();
-  const scope = useMemo(() => ({ workplaceId }), [workplaceId]);
-  const activeScopeRef = useRef<object | null>(scope);
+  const mountedRef = useRef(true);
   useLayoutEffect(() => {
-    activeScopeRef.current = scope;
+    mountedRef.current = true;
     return () => {
-      activeScopeRef.current = null;
+      mountedRef.current = false;
     };
-  }, [scope]);
-  const [isWorkplaceSynced, setIsWorkplaceSynced] = useWorkplaceState(scope, false);
-  const [openConflictCount, setOpenConflictCount] = useWorkplaceState(scope, 0);
-  const [conflicts, setConflicts] = useWorkplaceState<PresentedSyncConflict[]>(
-    scope,
-    EMPTY_CONFLICTS,
-  );
-  const [loading, setLoading] = useWorkplaceState(scope, true);
-  const [error, setError] = useWorkplaceState<string | null>(scope, null);
-  const [notice, setNotice] = useWorkplaceState<SyncConflictsNotice | null>(scope, null);
-  const [busyConflictId, setBusyConflictId] = useWorkplaceState<string | null>(scope, null);
-  const [busyAction, setBusyAction] = useWorkplaceState<SyncConflictBusyAction>(scope, null);
-  const [bulkBusy, setBulkBusy] = useWorkplaceState(scope, false);
-  const [reconflictedConflictId, setReconflictedConflictId] = useWorkplaceState<string | null>(
-    scope,
-    null,
-  );
-  const [invalidatedActions, setInvalidatedActions] = useWorkplaceState<
-    PresentedInvalidatedAction[]
-  >(scope, EMPTY_INVALIDATED_ACTIONS);
+  }, []);
+  const [isWorkplaceSynced, setIsWorkplaceSynced] = useState(false);
+  const [conflicts, setConflicts] = useState<PresentedSyncConflict[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<SyncConflictsNotice | null>(null);
+  const [busyConflictId, setBusyConflictId] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<SyncConflictBusyAction>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [reconflictedConflictId, setReconflictedConflictId] = useState<string | null>(null);
+  const [invalidatedActions, setInvalidatedActions] = useState<PresentedInvalidatedAction[]>([]);
 
-  const mergeInvalidatedActions = useCallback(
-    (incoming: readonly InvalidatedDependentAction[]) => {
-      if (incoming.length === 0) return;
-      const presented = incoming.map(presentInvalidatedDependentAction);
-      setInvalidatedActions(prev => {
-        const byActionId = new Map(prev.map(item => [item.actionId, item]));
-        for (const item of presented) {
-          byActionId.set(item.actionId, item);
-        }
-        return [...byActionId.values()];
-      });
-    },
-    [setInvalidatedActions],
-  );
-
-  const loadConflicts = useCallback(
-    async (options?: { showLoading?: boolean }) => {
-      const targetWorkplaceId = workplaceId;
-      if (options?.showLoading !== false) setLoading(true);
-      setError(null);
-      try {
-        const [synced, openRows] = await Promise.all([
-          workplaceConflictResolutionService.isWorkplaceSynced(targetWorkplaceId),
-          workplaceConflictResolutionService.listOpenConflicts(targetWorkplaceId),
-        ]);
-        if (activeScopeRef.current !== scope) return;
-        setIsWorkplaceSynced(synced);
-        const presented = presentSyncConflicts(openRows);
-        setConflicts(presented);
-        setOpenConflictCount(presented.length);
-      } catch (cause) {
-        if (activeScopeRef.current !== scope) return;
-        setError(formatConflictError(cause, SYNC_CONFLICTS_STRINGS.loadError));
-      } finally {
-        if (activeScopeRef.current === scope) {
-          setLoading(false);
-        }
+  const mergeInvalidatedActions = useCallback((incoming: readonly InvalidatedDependentAction[]) => {
+    if (incoming.length === 0) return;
+    const presented = incoming.map(presentInvalidatedDependentAction);
+    setInvalidatedActions(prev => {
+      const byActionId = new Map(prev.map(item => [item.actionId, item]));
+      for (const item of presented) {
+        byActionId.set(item.actionId, item);
       }
-    },
-    [
-      workplaceId,
-      scope,
-      setConflicts,
-      setError,
-      setIsWorkplaceSynced,
-      setLoading,
-      setOpenConflictCount,
-    ],
-  );
+      return [...byActionId.values()];
+    });
+  }, []);
+
+  const loadConflicts = useCallback(async () => {
+    try {
+      const [synced, openRows] = await Promise.all([
+        workplaceConflictResolutionService.isWorkplaceSynced(workplaceId),
+        workplaceConflictResolutionService.listOpenConflicts(workplaceId),
+      ]);
+      if (!mountedRef.current) return;
+      setIsWorkplaceSynced(synced);
+      setConflicts(presentSyncConflicts(openRows));
+      setError(null);
+    } catch (cause) {
+      if (!mountedRef.current) return;
+      setError(formatConflictError(cause, SYNC_CONFLICTS_STRINGS.loadError));
+    } finally {
+      if (mountedRef.current) {
+        setLoading(false);
+      }
+    }
+  }, [workplaceId]);
 
   // Subscribe to live sync state and open conflict count for this workplace.
   useEffect(() => {
-    void loadConflicts({ showLoading: true });
-
     const syncedSub = workplaceConflictResolutionService
       .observeIsWorkplaceSynced(workplaceId)
       .subscribe({
         next: synced => {
-          if (activeScopeRef.current !== scope) return;
+          if (!mountedRef.current) return;
           setIsWorkplaceSynced(synced);
         },
         error: () => {
@@ -183,32 +123,23 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
         },
       });
 
-    let firstCountEmission = true;
+    const refresh = () => {
+      if (mountedRef.current) void loadConflicts();
+    };
     const countSub = workplaceConflictResolutionService
       .observeOpenConflictCount(workplaceId)
-      .subscribe({
-        next: count => {
-          if (activeScopeRef.current !== scope) return;
-          setOpenConflictCount(count);
-          if (firstCountEmission) {
-            firstCountEmission = false;
-            return;
-          }
-          void loadConflicts({ showLoading: false });
-        },
-        error: () => {
-          // Initial load handles error display cleanly.
-        },
-      });
+      .subscribe({ next: refresh, error: refresh });
 
     return () => {
       syncedSub.unsubscribe();
       countSub.unsubscribe();
     };
-  }, [loadConflicts, workplaceId, scope, setIsWorkplaceSynced, setOpenConflictCount]);
+  }, [loadConflicts, workplaceId]);
 
   const retry = useCallback(() => {
-    void loadConflicts({ showLoading: true });
+    setLoading(true);
+    setError(null);
+    void loadConflicts();
   }, [loadConflicts]);
 
   const onKeepCloud = useCallback(
@@ -223,7 +154,7 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
       void workplaceConflictResolutionService
         .keepCloud(targetWorkplaceId, conflictId)
         .then(async result => {
-          if (activeScopeRef.current !== scope) return;
+          if (!mountedRef.current) return;
           if (reconflictedConflictId === conflictId) {
             setReconflictedConflictId(null);
           }
@@ -232,14 +163,14 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
             tone: result.invalidatedActions.length > 0 ? 'warning' : 'info',
             message: SYNC_CONFLICTS_STRINGS.keepCloudSuccess,
           });
-          await loadConflicts({ showLoading: false });
+          await loadConflicts();
         })
         .catch(cause => {
-          if (activeScopeRef.current !== scope) return;
+          if (!mountedRef.current) return;
           setError(formatConflictError(cause, SYNC_CONFLICTS_STRINGS.resolveError));
         })
         .finally(() => {
-          if (activeScopeRef.current === scope) {
+          if (mountedRef.current) {
             setBusyConflictId(null);
             setBusyAction(null);
           }
@@ -251,12 +182,6 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
       loadConflicts,
       mergeInvalidatedActions,
       reconflictedConflictId,
-      scope,
-      setBusyAction,
-      setBusyConflictId,
-      setError,
-      setNotice,
-      setReconflictedConflictId,
       workplaceId,
     ],
   );
@@ -273,7 +198,7 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
       void workplaceConflictResolutionService
         .keepMine(targetWorkplaceId, conflictId, { syncImmediately: true })
         .then(async result => {
-          if (activeScopeRef.current !== scope) return;
+          if (!mountedRef.current) return;
           mergeInvalidatedActions(result.invalidatedActions);
 
           if (result.outcome === 'reconflicted' && result.newerConflict) {
@@ -292,7 +217,7 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
                 return [presentedNewer, ...prev];
               });
             }
-            await loadConflicts({ showLoading: false });
+            await loadConflicts();
             return;
           }
 
@@ -307,14 +232,14 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
                 ? SYNC_CONFLICTS_STRINGS.keepMineApplied
                 : SYNC_CONFLICTS_STRINGS.keepMineQueued,
           });
-          await loadConflicts({ showLoading: false });
+          await loadConflicts();
         })
         .catch(cause => {
-          if (activeScopeRef.current !== scope) return;
+          if (!mountedRef.current) return;
           setError(formatConflictError(cause, SYNC_CONFLICTS_STRINGS.resolveError));
         })
         .finally(() => {
-          if (activeScopeRef.current === scope) {
+          if (mountedRef.current) {
             setBusyConflictId(null);
             setBusyAction(null);
           }
@@ -326,13 +251,6 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
       loadConflicts,
       mergeInvalidatedActions,
       reconflictedConflictId,
-      scope,
-      setBusyAction,
-      setBusyConflictId,
-      setConflicts,
-      setError,
-      setNotice,
-      setReconflictedConflictId,
       workplaceId,
     ],
   );
@@ -349,14 +267,14 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
       cancelText: SYNC_CONFLICTS_STRINGS.discardCancelAction,
       destructive: true,
       onConfirm: () => {
-        if (activeScopeRef.current !== scope) return;
+        if (!mountedRef.current) return;
         setBulkBusy(true);
         setError(null);
         setNotice(null);
         void workplaceConflictResolutionService
           .discardMyConflicts(targetWorkplaceId)
           .then(async result => {
-            if (activeScopeRef.current !== scope) return;
+            if (!mountedRef.current) return;
             setReconflictedConflictId(null);
             mergeInvalidatedActions(result.invalidatedActions);
             setNotice({
@@ -366,14 +284,14 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
                 result.preservedActionIds.length,
               ),
             });
-            await loadConflicts({ showLoading: false });
+            await loadConflicts();
           })
           .catch(cause => {
-            if (activeScopeRef.current !== scope) return;
+            if (!mountedRef.current) return;
             setError(formatConflictError(cause, SYNC_CONFLICTS_STRINGS.discardError));
           })
           .finally(() => {
-            if (activeScopeRef.current === scope) {
+            if (mountedRef.current) {
               setBulkBusy(false);
             }
           });
@@ -386,17 +304,12 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
     conflicts.length,
     loadConflicts,
     mergeInvalidatedActions,
-    scope,
-    setBulkBusy,
-    setError,
-    setNotice,
-    setReconflictedConflictId,
     workplaceId,
   ]);
 
   const onDismissInvalidatedActions = useCallback(() => {
     setInvalidatedActions([]);
-  }, [setInvalidatedActions]);
+  }, []);
 
   const onOpenCloudAccount = useCallback(() => {
     AppNavigation.toCloudAccount();
@@ -405,7 +318,7 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
   return {
     workplaceName: activeWorkplace.name,
     isWorkplaceSynced,
-    openConflictCount,
+    openConflictCount: conflicts.length,
     conflicts,
     loading,
     error,
