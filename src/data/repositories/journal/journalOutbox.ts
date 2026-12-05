@@ -10,19 +10,14 @@ import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
 import { type EnqueueSyncOutboxActionInput } from '@/src/data/repositories/SyncOutboxRepository';
 import {
   collectMetadataAccountDependencies,
-  prepareHistoricalMetadataOutboxOperations,
   prepareHistoricalMetadataOutboxOperationsSync,
 } from '@/src/data/repositories/journal/journalHistoricalOutbox';
-import {
-  collectJournalIdsFromIntents,
-  normalizeJournalSyncIntents,
-} from '@/src/data/repositories/journal/journalOutboxNormalization';
+import { normalizeJournalSyncIntents } from '@/src/data/repositories/journal/journalOutboxNormalization';
 import {
   appendToMapArray,
   dedupeById,
   excludeSelfKeys,
   getOrCreateMapValue,
-  prepareOutboxBatchesByWorkplace,
 } from '@/src/data/repositories/syncOutboxBatch';
 
 import {
@@ -54,7 +49,7 @@ import {
 import type { JournalId, PlannedPaymentId, WorkplaceId } from '@/src/types/ids';
 import { Model, Q } from '@nozbe/watermelondb';
 
-export { prepareHistoricalMetadataOutboxOperations, prepareHistoricalMetadataOutboxOperationsSync };
+export { prepareHistoricalMetadataOutboxOperationsSync };
 
 export type JournalSyncIntent =
   | {
@@ -229,9 +224,6 @@ function hasJournalRelevantModels(
 
 type WorkplaceStagedModels = WorkplaceStagedJournalModels;
 const normalizeIntents = normalizeJournalSyncIntents;
-const collectReferencedJournalIds = (intents: readonly JournalSyncIntent[]): JournalId[] => [
-  ...collectJournalIdsFromIntents(intents),
-];
 
 function requireJournal(journals: ReadonlyMap<JournalId, Journal>, journalId: JournalId): Journal {
   const journal = journals.get(journalId);
@@ -880,71 +872,4 @@ export function buildJournalOutboxInputsByWorkplaceSync(params: {
   }
 
   return inputsByWorkplace;
-}
-
-/**
- * Builds per-workplace journal outbox enqueue inputs from session intents and staged operations.
- */
-export async function buildJournalOutboxInputsByWorkplace(params: {
-  intents: readonly JournalSyncIntent[];
-  operations: readonly Model[];
-  emailOnlyCaptureJournalIds?: ReadonlySet<JournalId>;
-  claimedJournalIds?: ReadonlySet<JournalId>;
-  clientEditedAt?: number;
-}): Promise<Map<WorkplaceId, EnqueueSyncOutboxActionInput[]>> {
-  const {
-    intents,
-    operations,
-    emailOnlyCaptureJournalIds = new Set(),
-    claimedJournalIds = new Set(),
-  } = params;
-  const modelsByWorkplace = collectModelsByWorkplace(operations);
-  const intentsByWorkplace = new Map<WorkplaceId, JournalSyncIntent[]>();
-  for (const intent of intents) {
-    appendToMapArray(intentsByWorkplace, intent.workplaceId, intent);
-  }
-  for (const [workplaceId, bucket] of modelsByWorkplace) {
-    if (
-      !intentsByWorkplace.has(workplaceId) &&
-      hasJournalRelevantModels(bucket, emailOnlyCaptureJournalIds)
-    ) {
-      intentsByWorkplace.set(workplaceId, []);
-    }
-  }
-  if (intentsByWorkplace.size === 0) return new Map();
-
-  const missingByWorkplace = new Map<WorkplaceId, ReadonlySet<JournalId>>();
-  for (const [workplaceId, rawIntents] of intentsByWorkplace) {
-    const bucket = modelsByWorkplace.get(workplaceId) ?? emptyWorkplaceModels();
-    const resolvedIntents = normalizeIntents(
-      rawIntents,
-      bucket,
-      emailOnlyCaptureJournalIds,
-      claimedJournalIds,
-    );
-    const required = collectReferencedJournalIds(resolvedIntents).filter(
-      id => !bucket.journalsById.has(id),
-    );
-    if (required.length > 0) missingByWorkplace.set(workplaceId, new Set(required));
-  }
-  const preloadedJournalsByWorkplace = await preloadJournalOutboxJournals(missingByWorkplace);
-  return buildJournalOutboxInputsByWorkplaceSync({
-    ...params,
-    preloadedJournalsByWorkplace,
-  });
-}
-
-/**
- * Converts session journal intents and staged WatermelonDB operations into durable
- * outbox create operations to commit inside the same `database.batch`.
- */
-export async function prepareJournalOutboxOperations(params: {
-  intents: readonly JournalSyncIntent[];
-  operations: readonly Model[];
-  emailOnlyCaptureJournalIds?: ReadonlySet<JournalId>;
-  claimedJournalIds?: ReadonlySet<JournalId>;
-  clientEditedAt?: number;
-}): Promise<() => Model[]> {
-  const inputsByWorkplace = await buildJournalOutboxInputsByWorkplace(params);
-  return prepareOutboxBatchesByWorkplace(inputsByWorkplace);
 }

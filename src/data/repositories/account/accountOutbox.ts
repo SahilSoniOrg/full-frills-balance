@@ -9,7 +9,6 @@ import JournalMetadata from '@/src/data/models/JournalMetadata';
 import PlannedPayment from '@/src/data/models/PlannedPayment';
 import Transaction from '@/src/data/models/Transaction';
 import {
-  syncOutboxRepository,
   type EnqueueSyncOutboxActionInput,
   type SyncOutboxWorkplaceContext,
 } from '@/src/data/repositories/SyncOutboxRepository';
@@ -878,28 +877,4 @@ export function prepareAccountOutboxOperationsSync(params: {
 }): Model[] {
   const { inputsByWorkplace } = buildAccountOutboxInputsByWorkplaceSync(params);
   return prepareOutboxBatchesByWorkplaceSync(inputsByWorkplace, params.outboxContextByWorkplace);
-}
-
-export async function prepareAccountOutboxOperations(params: {
-  intents: readonly AccountSyncIntent[];
-  operations: readonly Model[];
-  clientEditedAt?: number;
-}): Promise<() => Model[]> {
-  const workplaceIds = new Set<WorkplaceId>(params.intents.map(intent => intent.workplaceId));
-  for (const model of params.operations) {
-    if (model instanceof Account || model instanceof AccountMetadata) {
-      workplaceIds.add(model.workplaceId);
-    }
-  }
-  if (workplaceIds.size === 0) return () => [];
-  const [preloadedByWorkplace, outboxContextByWorkplace] = await Promise.all([
-    preloadAccountOutboxData({ intents: params.intents, eagerOperations: params.operations }),
-    syncOutboxRepository.preloadEnqueueContext([...workplaceIds]),
-  ]);
-  return () =>
-    prepareAccountOutboxOperationsSync({
-      ...params,
-      preloadedByWorkplace,
-      outboxContextByWorkplace,
-    });
 }

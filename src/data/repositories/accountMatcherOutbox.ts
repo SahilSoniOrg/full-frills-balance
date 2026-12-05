@@ -1,14 +1,10 @@
 import AccountMatcher from '@/src/data/models/AccountMatcher';
 import AuditLog from '@/src/data/models/AuditLog';
-import {
-  type EnqueueSyncOutboxActionInput,
-  type SyncOutboxWorkplaceContext,
-} from '@/src/data/repositories/SyncOutboxRepository';
+import type { EnqueueSyncOutboxActionInput } from '@/src/data/repositories/SyncOutboxRepository';
 import {
   appendToMapArray,
   dedupeById,
   getOrCreateMapValue,
-  prepareOutboxBatchesByWorkplaceSync,
 } from '@/src/data/repositories/syncOutboxBatch';
 import {
   serializeSyncAccountMatcher,
@@ -222,15 +218,4 @@ export function buildAccountMatcherOutboxInputsByWorkplaceSync(params: {
   }
 
   return inputsByWorkplace;
-}
-
-export function prepareAccountMatcherOutboxOperationsSync(params: {
-  intents: readonly AccountMatcherSyncIntent[];
-  operations: readonly Model[];
-  outboxContextByWorkplace: ReadonlyMap<WorkplaceId, SyncOutboxWorkplaceContext>;
-  claimedAccountMatcherIds?: ReadonlySet<string>;
-  clientEditedAt?: number;
-}): Model[] {
-  const inputsByWorkplace = buildAccountMatcherOutboxInputsByWorkplaceSync(params);
-  return prepareOutboxBatchesByWorkplaceSync(inputsByWorkplace, params.outboxContextByWorkplace);
 }

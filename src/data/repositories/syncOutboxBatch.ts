@@ -181,23 +181,3 @@ export function prepareOutboxBatchesByWorkplaceSync(
   }
   return operations;
 }
-
-export async function prepareWorkplaceOutboxBatch(
-  workplaceId: WorkplaceId,
-  inputs: readonly EnqueueSyncOutboxActionInput[],
-): Promise<() => Model[]> {
-  if (inputs.length === 0) return () => [];
-  const context = await syncOutboxRepository.preloadEnqueueContext([workplaceId]);
-  return prepareWorkplaceOutboxBatchSync(workplaceId, inputs, context);
-}
-
-export async function prepareOutboxBatchesByWorkplace(
-  inputsByWorkplace: ReadonlyMap<WorkplaceId, readonly EnqueueSyncOutboxActionInput[]>,
-): Promise<() => Model[]> {
-  const workplaceIds = [...inputsByWorkplace.keys()].filter(
-    id => (inputsByWorkplace.get(id)?.length ?? 0) > 0,
-  );
-  if (workplaceIds.length === 0) return () => [];
-  const context = await syncOutboxRepository.preloadEnqueueContext(workplaceIds);
-  return () => prepareOutboxBatchesByWorkplaceSync(inputsByWorkplace, context);
-}

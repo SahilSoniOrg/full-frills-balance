@@ -1,4 +1,3 @@
-import { database } from '@/src/data/database/Database';
 import Journal from '@/src/data/models/Journal';
 import JournalMetadata from '@/src/data/models/JournalMetadata';
 import {
@@ -7,7 +6,6 @@ import {
 } from '@/src/data/repositories/SyncOutboxRepository';
 import {
   excludeSelfKeys,
-  prepareWorkplaceOutboxBatch,
   prepareWorkplaceOutboxBatchSync,
 } from '@/src/data/repositories/syncOutboxBatch';
 import { readCaptureMetadata } from '@/src/domain/transaction-intelligence/captureMetadata';
@@ -18,7 +16,7 @@ import {
 } from '@/src/services/sync/journalSyncPayload';
 import { formatSyncAggregateKey, type SyncAggregateKey } from '@/src/services/sync/outboxContracts';
 import type { JournalId, WorkplaceId } from '@/src/types/ids';
-import { Model, Q } from '@nozbe/watermelondb';
+import { Model } from '@nozbe/watermelondb';
 
 export function collectMetadataAccountDependencies(
   metadataRows: readonly JournalMetadata[],
@@ -106,36 +104,4 @@ export function prepareHistoricalMetadataOutboxOperationsSync(
   );
   if (inputs.length === 0) return [];
   return prepareWorkplaceOutboxBatchSync(workplaceId, inputs, outboxContext)();
-}
-
-/**
- * Enqueues `journal.upsert` outbox actions for chunked `JournalMetadata` historical updates
- * inside the caller's active `database.write`.
- */
-export async function prepareHistoricalMetadataOutboxOperations(
-  workplaceId: WorkplaceId,
-  metadataModels: readonly JournalMetadata[],
-  clientEditedAt?: number,
-): Promise<() => Model[]> {
-  if (metadataModels.length === 0) return () => [];
-
-  const now = clientEditedAt ?? Date.now();
-  const journalIds = [
-    ...new Set(
-      metadataModels
-        .filter(model => model.workplaceId === workplaceId)
-        .map(model => model.journalId),
-    ),
-  ];
-  if (journalIds.length === 0) return () => [];
-
-  const journals = await database.collections
-    .get<Journal>('journals')
-    .query(Q.where('workplace_id', workplaceId), Q.where('id', Q.oneOf(journalIds)))
-    .fetch();
-  const journalById = new Map(journals.map(journal => [journal.id, journal]));
-  const inputs = buildHistoricalMetadataInputs(workplaceId, metadataModels, journalById, now);
-
-  if (inputs.length === 0) return () => [];
-  return prepareWorkplaceOutboxBatch(workplaceId, inputs);
 }

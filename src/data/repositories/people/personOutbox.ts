@@ -2,17 +2,13 @@ import Account from '@/src/data/models/Account';
 import AuditLog from '@/src/data/models/AuditLog';
 import Person from '@/src/data/models/Person';
 import PersonAccount from '@/src/data/models/PersonAccount';
-import {
-  type EnqueueSyncOutboxActionInput,
-  type SyncOutboxWorkplaceContext,
-} from '@/src/data/repositories/SyncOutboxRepository';
+import type { EnqueueSyncOutboxActionInput } from '@/src/data/repositories/SyncOutboxRepository';
 import {
   appendToMapArray,
   dedupeById,
   excludeSelfKeys,
   getOrCreateMapValue,
   isRecord,
-  prepareOutboxBatchesByWorkplaceSync,
 } from '@/src/data/repositories/syncOutboxBatch';
 import { serializeSyncAccount } from '@/src/services/sync/accountSyncPayload';
 import { serializeSyncAuditEvent } from '@/src/services/sync/journalSyncPayload';
@@ -435,14 +431,4 @@ export function buildPersonOutboxInputsByWorkplaceSync(params: {
   }
 
   return { inputsByWorkplace, claimedAccountIds };
-}
-
-export function preparePersonOutboxOperationsSync(params: {
-  intents: readonly PersonSyncIntent[];
-  operations: readonly Model[];
-  outboxContextByWorkplace: ReadonlyMap<WorkplaceId, SyncOutboxWorkplaceContext>;
-  clientEditedAt?: number;
-}): Model[] {
-  const { inputsByWorkplace } = buildPersonOutboxInputsByWorkplaceSync(params);
-  return prepareOutboxBatchesByWorkplaceSync(inputsByWorkplace, params.outboxContextByWorkplace);
 }
