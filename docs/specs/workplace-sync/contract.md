@@ -15,17 +15,7 @@ It implements the settled product decisions in [the Workplace sync spec](spec.md
 ## 1. Contract invariants and compatibility
 
 1. **Explicit allowlist.** Only entities and fields explicitly listed as **Synced** in §2 may leave the Device or be accepted by the server. Unknown entities, unknown fields, excluded local fields, Gmail/email message data, or raw SMS content MUST be rejected by schema validation on both publish and incremental push. The explicitly allowlisted `Person.email` contact field is not email message data.
-2. **Protocol versioning & compatibility matrix.** Every request and response carries `contractVersion: "workplace-sync.v1"`. Clients send `clientSchemaVersion` (integer, currently `45`, minimum supported `45`) to RPCs that enforce the minimum-version check; `clientAppVersion` is diagnostic metadata. Authoritative server metadata is exposed via `public.get_sync_compatibility_matrix()` and mirrored in `src/services/sync/compatibilityMatrix.ts`.
-   - Version-gated RPCs reject an unsupported `contractVersion` or supplied `clientSchemaVersion` with `CONTRACT_VERSION_UNSUPPORTED` or `CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=45`, without modifying cloud books.
-   - When the client receives either error, it pauses sync for that Workplace (`syncPausedReason = 'update_required'`), shows **Update required to sync**, preserves `lastAcceptedCheckpoint`, all local outbox/conflict rows, and local books, and allows continued offline editing until upgraded. `pull_workplace_changes` currently has no `clientSchemaVersion` argument, so it is not itself a minimum-version enforcement point.
-
-### 1.1 Compatibility matrix (`workplace-sync.v1`)
-
-| Server Contract | Client Contract | Client Schema Version | Status | Behavior |
-| --- | --- | --- | --- | --- |
-| `workplace-sync.v1` | `workplace-sync.v1` | `45` (current) | **Supported** | Full Phase 1 sync, including legacy budget interval repair and 30-day cloud deletion metadata. |
-| `workplace-sync.v1` | `workplace-sync.v1` | `< 45` | **Unsupported** | Version-gated RPCs reject with `CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=45`; the client pauses when it receives that error and retains checkpoint, outbox, and local data. `pull_workplace_changes` has no schema-version argument and is not a rejection point. |
-| `workplace-sync.v1` | Other (`v0`, `v2+`) | Any | **Unsupported** | Server rejects with `CONTRACT_VERSION_UNSUPPORTED`; client pauses sync (`update_required`) and retains checkpoint, outbox, and local data. |
+2. **Protocol versioning.** The first release of `workplace-sync.v1` uses the RPC signatures in the [current Supabase baseline](setup.md). When retiring a released contract, keep its RPC signatures reachable so older clients receive `CONTRACT_VERSION_UNSUPPORTED` before modifying cloud books. The client pauses sync, preserves the checkpoint, outbox, conflicts and local data, and permits local editing. Retry sync after updating to a compatible client. Local WatermelonDB migrations remain independent of the wire contract.
 3. **Auth, ownership, and device binding.**
    - `actingUserId` is always derived server-side from the authenticated Supabase Auth session (`auth.uid()`), never trusted from a client payload.
    - `originDeviceId` is the client's stable cloud `deviceEnrollmentId` (separate from local `deviceRegistered`, telemetry `anonymizedId`, and `localAuditActorId`). Every sync read/write verifies that `(actingUserId, originDeviceId)` is an active enrolled Device and `actingUserId` is the `owner` of `workplaceId`.
@@ -368,11 +358,8 @@ Used once per local-only Workplace after explicit User opt-in and disclosure ack
 ```json
 {
   "contractVersion": "workplace-sync.v1",
-  "clientSchemaVersion": 45,
-  "clientAppVersion": "1.14.0",
   "idempotencyKey": "pub-018f7c10-9a22-7000-8000-000000000001",
   "originDeviceId": "dev-9c1e2a3b-4d5e-4f60-8a1b-2c3d4e5f6a7b",
-  "clientPublishedAt": 1796295600000,
   "snapshot": {
     "workplace": {
       "id": "wp-11111111-1111-4111-8111-111111111111",
@@ -613,7 +600,6 @@ Client rules on download:
 ```json
 {
   "contractVersion": "workplace-sync.v1",
-  "clientSchemaVersion": 45,
   "originDeviceId": "dev-22222222-2222-4222-8222-222222222222",
   "actions": [
     {
@@ -871,9 +857,9 @@ Cloud Workplaces carry an explicit server-managed lifecycle state: `active` or `
    - Owner-only on an active enrolled Device. Allowed strictly while `now() < deletion_expires_at`.
    - At or after `deletion_expires_at`, the server rejects restore with `WORKPLACE_DELETION_EXPIRED:<expiresAtMs>` even if the purge job has not yet run.
    - Successful restore transitions `deletion_pending` → `active`, clears deletion timestamps, returns the Workplace to normal selection, and resumes catch-up on Devices that still hold a local copy.
-4. **Permanent purge (`sync_internal.purge_expired_workplaces`, scheduled hourly via `pg_cron` with bounded 60-minute delay):**
+4. **Permanent purge (`sync_internal.purge_expired_workplaces`, scheduled hourly via `pg_cron`):**
    - Access, sync, download, and restore are blocked **immediately at exact server expiry** (`deletion_expires_at <= now()`), returning `WORKPLACE_DELETION_EXPIRED:<expiresAtMs>` even before physical deletion runs.
-   - Physical deletion is executed by the hourly `pg_cron` job `purge-expired-cloud-workplaces` (`15 * * * *`, batch limit 100), bounding physical removal delay to **at most 60 minutes** after `deletion_expires_at` (exposed as `maxPurgeDelayMinutes: 60` via `get_workplace_purge_schedule_status()` and `get_sync_compatibility_matrix()`).
+   - The hourly `pg_cron` job `purge-expired-cloud-workplaces` (`15 * * * *`) deletes up to 100 expired Workplaces per run.
    - Idempotent and transactionally locked per `workplaceId` against concurrent restore; permanently deletes `sync_internal.publish_sessions` (and chunks) and cascades `public.workplaces` deletion across all Workplace-owned cloud tables.
    - When an offline Device reconnects after expiry/purge (`WORKPLACE_DELETION_EXPIRED` or `not_found`), it preserves its local Workplace as local-only (`cloudWorkplaceId = null`, `syncMode = 'off'`, `syncPausedReason = 'cloud_expired'`), never auto-publishing, merging, or erasing local books.
 5. **Distinction from local-only removal and sign-out:**
