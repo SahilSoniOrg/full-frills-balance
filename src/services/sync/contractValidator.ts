@@ -239,8 +239,7 @@ export function validateSyncActionPayload(_kind: SyncActionKind, payload: unknow
   return payload;
 }
 
-export function validateSyncActionEnvelope(value: unknown): SyncActionEnvelope {
-  const record = value as SyncActionEnvelope;
+export function validateSyncActionEnvelope(record: SyncActionEnvelope): SyncActionEnvelope {
   return {
     actionId: parseSyncActionId(record.actionId),
     kind: parseSyncActionKind(record.kind),
@@ -248,7 +247,7 @@ export function validateSyncActionEnvelope(value: unknown): SyncActionEnvelope {
     baseRevisions: parseSyncBaseRevisions(record.baseRevisions),
     dependencies: (record.dependencies ?? []).map(item => parseSyncAggregateKey(item)),
     payload: record.payload,
-    auditEvents: (record.auditEvents ?? []) as SyncAuditEventPayload[],
+    auditEvents: record.auditEvents ?? [],
   };
 }
 
@@ -258,16 +257,5 @@ export function validateSyncPublishRequest(value: unknown): SyncPublishRequestPa
   return {
     ...record,
     snapshot: validateSyncWorkplaceSnapshot(record.snapshot),
-  };
-}
-
-export function validateSyncPushRequest(value: unknown): SyncPushRequestPayload {
-  const record = value as SyncPushRequestPayload;
-  validateSyncContractVersion(record.contractVersion);
-  return {
-    contractVersion: record.contractVersion,
-    clientSchemaVersion: record.clientSchemaVersion,
-    originDeviceId: record.originDeviceId,
-    actions: (record.actions ?? []).map(action => validateSyncActionEnvelope(action)),
   };
 }

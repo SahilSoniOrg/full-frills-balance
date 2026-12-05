@@ -34,7 +34,12 @@ import {
   type DeviceEnrollment,
   type SyncPushActionResult,
 } from './contracts';
-import { validateSyncActionEnvelope, validateSyncPushRequest } from './contractValidator';
+import {
+  validateSyncActionEnvelope,
+  validateSyncContractVersion,
+  type SyncActionEnvelope,
+  type SyncPushRequestPayload,
+} from './contractValidator';
 import type { SyncOutboxActionRecord } from './outboxContracts';
 import { getSupabaseClient } from './supabaseClient';
 import { isSupabaseConfigured } from './supabaseConfig';
@@ -517,19 +522,19 @@ export class WorkplaceIncrementalSyncService {
       const batch = selectEligibleOutboxBatch(allActions, nowMs, forceRetry, batchSize);
       if (batch.length === 0) break;
 
+      const claimed = await syncOutboxRepository.markBatchInFlight(
+        workplaceId,
+        batch.map(action => action.actionId),
+        nowMs,
+      );
+      if (claimed.length === 0) break;
+
       const validActions: SyncOutboxActionRecord[] = [];
+      const envelopes: SyncActionEnvelope[] = [];
       const invalidTransitions: SyncOutboxBatchTransition[] = [];
-      for (const action of batch) {
+      for (const action of claimed) {
         try {
-          validateSyncActionEnvelope({
-            actionId: action.actionId,
-            kind: action.kind,
-            clientEditedAt: action.clientEditedAt,
-            baseRevisions: action.baseRevisions,
-            dependencies: action.dependencies,
-            payload: action.payload,
-            auditEvents: action.auditEvents,
-          });
+          envelopes.push(validateSyncActionEnvelope(action));
           validActions.push(action);
         } catch (error) {
           invalidTransitions.push({
@@ -547,27 +552,13 @@ export class WorkplaceIncrementalSyncService {
 
       if (validActions.length === 0) continue;
 
-      const claimed = await syncOutboxRepository.markBatchInFlight(
-        workplaceId,
-        validActions.map(action => action.actionId),
-        nowMs,
-      );
-      if (claimed.length === 0) break;
-
-      const pushPayload = validateSyncPushRequest({
+      const pushPayload: SyncPushRequestPayload = {
         contractVersion: SYNC_CONTRACT_VERSION,
         clientSchemaVersion: options.clientSchemaVersionOverride ?? SYNC_CLIENT_SCHEMA_VERSION,
         originDeviceId: enrollment.deviceId,
-        actions: claimed.map(action => ({
-          actionId: action.actionId,
-          kind: action.kind,
-          clientEditedAt: action.clientEditedAt,
-          baseRevisions: action.baseRevisions,
-          dependencies: action.dependencies,
-          payload: action.payload,
-          auditEvents: action.auditEvents,
-        })),
-      });
+        actions: envelopes,
+      };
+      validateSyncContractVersion(pushPayload.contractVersion);
 
       const rpcRes = await this.client.rpc('push_workplace_actions', {
         p_contract_version: pushPayload.contractVersion,
@@ -594,7 +585,7 @@ export class WorkplaceIncrementalSyncService {
         }
         await syncOutboxRepository.applyBatchTransitions(
           workplaceId,
-          claimed.map(action => ({
+          validActions.map(action => ({
             kind: 'retryable_failure' as const,
             actionId: action.actionId,
             code: 'PUSH_FAILED',
@@ -627,7 +618,7 @@ export class WorkplaceIncrementalSyncService {
       const complexOutcomes: { action: SyncOutboxActionRecord; outcome: SyncPushActionResult }[] =
         [];
 
-      for (const action of claimed) {
+      for (const action of validActions) {
         const outcome = resultById.get(action.actionId);
         if (!outcome) {
           batchTransitions.push({
