@@ -385,10 +385,6 @@ create table sync_internal.publish_sessions (
   user_id uuid not null references public.users(id) on delete cascade,
   origin_device_id uuid not null references public.devices(id) on delete cascade,
   workplace_id uuid not null,
-  contract_version text not null,
-  client_schema_version integer not null check (client_schema_version >= 1),
-  client_app_version text not null,
-  client_published_at_ms bigint not null check (client_published_at_ms >= 0),
   expected_chunk_count integer not null check (expected_chunk_count >= 1),
   workplace_payload jsonb not null,
   workplace_settings_payload jsonb not null,
@@ -576,9 +572,6 @@ create function public.begin_workplace_publish(
   p_contract_version text,
   p_origin_device_id uuid,
   p_idempotency_key text,
-  p_client_schema_version integer,
-  p_client_app_version text,
-  p_client_published_at_ms bigint,
   p_workplace jsonb,
   p_workplace_settings jsonb,
   p_expected_chunk_count integer
@@ -591,19 +584,10 @@ declare
   v_session_id uuid;
   v_expires_ms bigint;
 begin
-  if p_client_schema_version is null then
-    raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: clientSchemaVersion invalid';
-  end if;
-  perform sync_internal.assert_sync_client_compatibility(p_contract_version, p_client_schema_version);
+  perform sync_internal.assert_sync_client_compatibility(p_contract_version);
   v_user_id := sync_internal.require_enrolled_device(p_origin_device_id);
   if p_idempotency_key is null or trim(p_idempotency_key) = '' then
     raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: idempotencyKey required';
-  end if;
-  if p_client_app_version is null or trim(p_client_app_version) = '' then
-    raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: clientAppVersion required';
-  end if;
-  if p_client_published_at_ms is null or p_client_published_at_ms < 0 then
-    raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: clientPublishedAt invalid';
   end if;
   if p_expected_chunk_count is null or p_expected_chunk_count < 1 then
     raise exception using errcode = '22023', message = 'INVALID_SNAPSHOT_PAYLOAD: expectedChunkCount must be >= 1';
@@ -685,13 +669,11 @@ begin
 
   insert into sync_internal.publish_sessions (
     idempotency_key, user_id, origin_device_id, workplace_id,
-    contract_version, client_schema_version, client_app_version,
-    client_published_at_ms, expected_chunk_count,
+    expected_chunk_count,
     workplace_payload, workplace_settings_payload, status
   ) values (
     p_idempotency_key, v_user_id, p_origin_device_id, v_workplace_id,
-    p_contract_version, p_client_schema_version, p_client_app_version,
-    p_client_published_at_ms, p_expected_chunk_count,
+    p_expected_chunk_count,
     p_workplace, p_workplace_settings, 'staging'
   ) returning id into v_session_id;
 
@@ -1486,14 +1468,14 @@ begin
 end $$;
 
 revoke all on function
-  public.begin_workplace_publish(text, uuid, text, integer, text, bigint, jsonb, jsonb, integer),
+  public.begin_workplace_publish(text, uuid, text, jsonb, jsonb, integer),
   public.upload_workplace_publish_chunk(text, uuid, uuid, integer, text, jsonb),
   public.finalize_workplace_publish(text, uuid, uuid),
   public.get_workplace_snapshot(text, uuid, uuid, integer, text, bigint)
 from public, anon;
 
 grant execute on function
-  public.begin_workplace_publish(text, uuid, text, integer, text, bigint, jsonb, jsonb, integer),
+  public.begin_workplace_publish(text, uuid, text, jsonb, jsonb, integer),
   public.upload_workplace_publish_chunk(text, uuid, uuid, integer, text, jsonb),
   public.finalize_workplace_publish(text, uuid, uuid),
   public.get_workplace_snapshot(text, uuid, uuid, integer, text, bigint)
@@ -1816,36 +1798,3 @@ begin
     $cron$select sync_internal.purge_expired_workplaces(100);$cron$
   );
 end $$;
-
-create function public.get_workplace_purge_schedule_status()
-returns jsonb language plpgsql stable security definer set search_path = '' as $$
-declare
-  v_job record;
-begin
-  select jobid, jobname, schedule, command, active
-  into v_job
-  from cron.job
-  where jobname = 'purge-expired-cloud-workplaces'
-  limit 1;
-
-  if not found then
-    return jsonb_build_object(
-      'scheduled', false,
-      'retentionDays', 30,
-      'maxPurgeDelayMinutes', 60
-    );
-  end if;
-
-  return jsonb_build_object(
-    'scheduled', true,
-    'jobId', v_job.jobid,
-    'jobName', v_job.jobname,
-    'schedule', v_job.schedule,
-    'active', v_job.active,
-    'retentionDays', 30,
-    'maxPurgeDelayMinutes', 60
-  );
-end $$;
-
-revoke all on function public.get_workplace_purge_schedule_status() from public, anon, authenticated;
-grant execute on function public.get_workplace_purge_schedule_status() to service_role;

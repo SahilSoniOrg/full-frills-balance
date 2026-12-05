@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 export async function runIncrementalSyncChecks(ctx, state) {
-  const { clientSchemaVersion, rpc, enroll } = ctx;
+  const { rpc, enroll } = ctx;
   const { a, b, d1, d2, db, now, pubWpId, accBankId, accFoodId, jrnId } = state;
   // 12. PR 5: Incremental push/pull, idempotent lost-response retry, concurrent conflict + independent progress,
   //     tombstones, access/validation/version rejection, and Planned Payment occurrence guard.
@@ -21,7 +21,6 @@ export async function runIncrementalSyncChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d1.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         {
           actionId: actDev1,
@@ -117,7 +116,6 @@ export async function runIncrementalSyncChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d1.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         {
           actionId: actDev1,
@@ -152,7 +150,6 @@ export async function runIncrementalSyncChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         {
           actionId: staleActId,
@@ -290,7 +287,6 @@ export async function runIncrementalSyncChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: db.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         {
           actionId: randomUUID(),
@@ -328,7 +324,6 @@ export async function runIncrementalSyncChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v999',
       p_workplace_id: pubWpId,
       p_origin_device_id: d1.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         {
           actionId: randomUUID(),
@@ -353,7 +348,6 @@ export async function runIncrementalSyncChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d1.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         {
           actionId: randomUUID(),
@@ -400,7 +394,6 @@ export async function runIncrementalSyncChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d1.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         {
           actionId: randomUUID(),
@@ -522,7 +515,6 @@ export async function runIncrementalSyncChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         {
           actionId: randomUUID(),

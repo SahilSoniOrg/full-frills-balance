@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 export async function runPlannedPaymentConvergenceChecks(ctx, state) {
-  const { clientSchemaVersion, admin, rpc } = ctx;
+  const { admin, rpc } = ctx;
   const { a, d1, d3, now, pubWpId, accBankId, accFoodId } = state;
   // 14. PR 8: Automatic Workplace Planned Payment occurrence convergence live server checks
   const pr8PlanA = `pp-pr8-a-${randomUUID()}`;
@@ -118,7 +118,6 @@ export async function runPlannedPaymentConvergenceChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d1.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         {
           actionId: randomUUID(),
@@ -240,7 +239,6 @@ export async function runPlannedPaymentConvergenceChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d1.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         makeOccSettleAction({
           planId: pr8PlanA,
@@ -269,7 +267,6 @@ export async function runPlannedPaymentConvergenceChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         makeOccSettleAction({
           actionId: dupPlannedActId,
@@ -297,7 +294,6 @@ export async function runPlannedPaymentConvergenceChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         makeOccSettleAction({
           actionId: dupPlannedActId,
@@ -330,7 +326,6 @@ export async function runPlannedPaymentConvergenceChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d1.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         makeOccSettleAction({
           planId: pr8PlanA,
@@ -376,7 +371,6 @@ export async function runPlannedPaymentConvergenceChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         makeOccSettleAction({
           planId: pr8PlanA,
@@ -458,7 +452,6 @@ export async function runPlannedPaymentConvergenceChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         makeOccSettleAction({
           planId: pr8PlanA,
@@ -487,7 +480,6 @@ export async function runPlannedPaymentConvergenceChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d1.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         makeOccSettleAction({
           planId: pr8PlanA,
@@ -532,7 +524,6 @@ export async function runPlannedPaymentConvergenceChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         makeOccSettleAction({
           planId: pr8PlanB,

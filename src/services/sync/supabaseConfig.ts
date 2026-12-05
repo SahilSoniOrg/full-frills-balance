@@ -5,7 +5,6 @@ export function getSupabaseConfig() {
   return parseSupabaseConfig({
     url: AppConfig.supabase.url,
     anonKey: AppConfig.supabase.anonKey,
-    appEnv: AppConfig.supabase.appEnv,
   });
 }
 export function isSupabaseConfigured(): boolean {

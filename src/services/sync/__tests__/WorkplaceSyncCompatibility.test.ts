@@ -16,11 +16,7 @@ import {
 import { asAccountId, asJournalId, asWorkplaceId } from '@/src/types/ids';
 import { CloudAuthService } from '../CloudAuthService';
 import {
-  CLOUD_WORKPLACE_DELETION_RETENTION_DAYS,
-  CLOUD_WORKPLACE_PURGE_MAX_DELAY_MINUTES,
-  SYNC_CLIENT_SCHEMA_VERSION,
   SYNC_CONTRACT_VERSION,
-  SYNC_MIN_SUPPORTED_CLIENT_SCHEMA_VERSION,
   type CloudUserId,
   type DeviceEnrollment,
   type DeviceEnrollmentId,
@@ -160,7 +156,7 @@ async function seedSyncedLocalWorkplace(checkpoint = 7) {
   });
 }
 
-describe('PR 10: Sync compatibility matrix and rollout safety', () => {
+describe('Sync compatibility', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     await database.write(async () => {
@@ -168,14 +164,7 @@ describe('PR 10: Sync compatibility matrix and rollout safety', () => {
     });
   });
 
-  it('declares schema 45 as the rollout floor and reports the bounded purge delay', () => {
-    expect(SYNC_MIN_SUPPORTED_CLIENT_SCHEMA_VERSION).toBe(45);
-    expect(SYNC_CLIENT_SCHEMA_VERSION).toBe(45);
-    expect(CLOUD_WORKPLACE_DELETION_RETENTION_DAYS).toBe(30);
-    expect(CLOUD_WORKPLACE_PURGE_MAX_DELAY_MINUTES).toBe(60);
-  });
-
-  it('pushes and pulls using the first supported client schema', async () => {
+  it('pushes and pulls using the supported contract', async () => {
     await seedSyncedLocalWorkplace(7);
 
     const actionId = parseSyncActionId('018f7c40-0001-7000-8000-000000000001');
@@ -199,21 +188,12 @@ describe('PR 10: Sync compatibility matrix and rollout safety', () => {
       },
     });
 
-    const observedSchemaVersions: number[] = [];
     const rpc = jest.fn(async (name: string, args: Record<string, unknown> = {}) => {
       if (name === 'push_workplace_actions') {
-        const schemaVer = Number(args.p_client_schema_version);
-        observedSchemaVersions.push(schemaVer);
         if (String(args.p_contract_version) !== SYNC_CONTRACT_VERSION) {
           return {
             data: null,
             error: { message: 'CONTRACT_VERSION_UNSUPPORTED' },
-          };
-        }
-        if (schemaVer < SYNC_MIN_SUPPORTED_CLIENT_SCHEMA_VERSION) {
-          return {
-            data: null,
-            error: { message: 'CLIENT_SCHEMA_VERSION_UNSUPPORTED' },
           };
         }
         return {
@@ -286,7 +266,6 @@ describe('PR 10: Sync compatibility matrix and rollout safety', () => {
       allowGatedUpload: true,
     });
 
-    expect(observedSchemaVersions).toEqual([45]);
     expect(res.skippedReason).toBeNull();
     expect(res.pausedForUnsupportedContract).toBe(false);
     expect(res.pushedAppliedCount).toBe(1);
@@ -301,7 +280,7 @@ describe('PR 10: Sync compatibility matrix and rollout safety', () => {
     expect(journals.map(j => j.id)).toEqual(expect.arrayContaining([JRN_LOCAL, JRN_REMOTE]));
   });
 
-  it('pauses sync on CLIENT_SCHEMA_VERSION_UNSUPPORTED, retains checkpoint, outbox actions, and local data, and resumes cleanly after upgrade', async () => {
+  it('preserves queued edits and the checkpoint until an explicit retry can sync', async () => {
     await seedSyncedLocalWorkplace(12);
 
     const pendingActionId = parseSyncActionId('018f7c40-0003-7000-8000-000000000003');
@@ -322,13 +301,15 @@ describe('PR 10: Sync compatibility matrix and rollout safety', () => {
       },
     });
 
-    const rpc = jest.fn(async (name: string, args: Record<string, unknown> = {}) => {
+    let compatible = false;
+    let offline = false;
+    const rpc = jest.fn(async (name: string) => {
+      if (offline) return { data: null, error: { message: 'Network request failed' } };
       if (name === 'push_workplace_actions') {
-        const schemaVer = Number(args.p_client_schema_version);
-        if (schemaVer < 45) {
+        if (!compatible) {
           return {
             data: null,
-            error: { message: 'CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=45' },
+            error: { message: 'CONTRACT_VERSION_UNSUPPORTED' },
           };
         }
         return {
@@ -380,17 +361,14 @@ describe('PR 10: Sync compatibility matrix and rollout safety', () => {
     const service = new WorkplaceIncrementalSyncService(client, new CloudAuthService(client));
     const worker = new WorkplaceSyncWorker(client, service);
 
-    // 1. Unsupported older schema (v44) attempts sync -> pauses safely
     const pausedRes = await service.syncWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
       allowGatedUpload: true,
-      clientSchemaVersionOverride: 44,
     });
 
     expect(pausedRes.pausedForUnsupportedContract).toBe(true);
     expect(pausedRes.skippedReason).toBe('update_required');
 
-    // Checkpoint, pending outbox action, and local books are completely preserved
     const pausedState = await workplaceSyncStateRepository.findState(WP_ID);
     expect(pausedState?.syncPausedReason).toBe('update_required');
     expect(pausedState?.lastAcceptedCheckpoint).toBe(12);
@@ -401,27 +379,36 @@ describe('PR 10: Sync compatibility matrix and rollout safety', () => {
     const localJournals = await database.get<Journal>('journals').query().fetch();
     expect(localJournals.map(j => j.id)).toEqual([JRN_LOCAL]);
 
-    // 2. Worker automatic catch-up does not hit the network while update_required is set
     rpc.mockClear();
     await worker.catchUpAll('reconnect', { enrollment: ENROLLMENT_A, allowGatedUpload: true });
-    expect(rpc).not.toHaveBeenCalled();
-
-    // 3. After upgrading to a compatible build (schema v45) and clearing the update_required pause,
-    //    sync resumes from checkpoint 12 and drains the preserved outbox action!
-    await workplaceSyncStateRepository.upsertState(WP_ID, {
-      syncPausedReason: null,
-      lastSyncError: null,
-    });
-    const resumedRes = await service.syncWorkplace(WP_ID, {
+    const backoffRetry = await service.syncWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
       allowGatedUpload: true,
-      clientSchemaVersionOverride: SYNC_CLIENT_SCHEMA_VERSION,
+      forceRetry: true,
+    });
+    expect(backoffRetry.skippedReason).toBe('update_required');
+    expect(rpc).not.toHaveBeenCalled();
+
+    offline = true;
+    const offlineRetry = await worker.syncNow(WP_ID, {
+      enrollment: ENROLLMENT_A,
+      allowGatedUpload: true,
+    });
+    expect(offlineRetry.skippedReason).toBe('update_required');
+    expect(offlineRetry.checkpoint).toBe(12);
+
+    offline = false;
+    compatible = true;
+    const resumedRes = await worker.syncNow(WP_ID, {
+      enrollment: ENROLLMENT_A,
+      allowGatedUpload: true,
     });
 
     expect(resumedRes.skippedReason).toBeNull();
     expect(resumedRes.pausedForUnsupportedContract).toBe(false);
     expect(resumedRes.pushedAppliedCount).toBe(1);
     expect(resumedRes.checkpoint).toBe(13);
+    expect((await workplaceSyncStateRepository.findState(WP_ID))?.syncPausedReason).toBeNull();
     expect(await syncOutboxRepository.listActions(WP_ID)).toHaveLength(0);
   });
 

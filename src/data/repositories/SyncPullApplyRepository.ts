@@ -674,7 +674,10 @@ export class SyncPullApplyRepository {
               row.lastAcceptedCheckpoint = effectiveCheckpoint;
               row.lastSyncedAt = syncedAt;
               row.lastSyncError = undefined;
-              if (row.syncPausedReason === 'auth_required') {
+              if (
+                row.syncPausedReason === 'auth_required' ||
+                row.syncPausedReason === 'update_required'
+              ) {
                 row.syncPausedReason = undefined;
               }
             })

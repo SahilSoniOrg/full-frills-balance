@@ -5,7 +5,6 @@ import { existsSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
 
 export function createVerifyContext() {
-  const clientSchemaVersion = 45;
   const supabaseCli =
     process.env.SUPABASE_CLI ??
     (existsSync('/opt/homebrew/bin/supabase-go') ? '/opt/homebrew/bin/supabase-go' : 'supabase');
@@ -73,5 +72,5 @@ export function createVerifyContext() {
     return result.value;
   }
 
-  return { clientSchemaVersion, admin, signUp, rpc, table, enroll };
+  return { admin, signUp, rpc, table, enroll };
 }

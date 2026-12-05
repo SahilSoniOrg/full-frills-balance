@@ -29,7 +29,6 @@ const MIGRATION_PATTERN = /^(\d{14})_([a-z0-9_]+)\.sql$/;
 let previousTimestamp = null;
 let previousFile = null;
 let sawPgCronPurgeSchedule = false;
-let sawCompatibilityMatrix = false;
 
 for (const file of entries) {
   const match = file.match(MIGRATION_PATTERN);
@@ -70,18 +69,11 @@ for (const file of entries) {
   if (sql.includes("cron.schedule") && sql.includes("purge-expired-cloud-workplaces")) {
     sawPgCronPurgeSchedule = true;
   }
-  if (sql.includes("get_sync_compatibility_matrix")) {
-    sawCompatibilityMatrix = true;
-  }
 }
 
 assert.ok(
   sawPgCronPurgeSchedule,
   'Expected pg_cron schedule for purge-expired-cloud-workplaces in supabase/migrations/.',
-);
-assert.ok(
-  sawCompatibilityMatrix,
-  'Expected get_sync_compatibility_matrix() in supabase/migrations/.',
 );
 
 // Credential isolation check: never expose service-role credentials to the Expo app bundle.
@@ -127,5 +119,5 @@ assert.ok(
 );
 
 console.log(
-  `Sync migration and rollout guard checks passed (${entries.length} ordered additive migrations, pg_cron purge scheduled, compatibility matrix present, zero service-role client exposure).`,
+  `Sync migration and rollout guard checks passed (${entries.length} ordered additive migrations, pg_cron purge scheduled, zero service-role client exposure).`,
 );

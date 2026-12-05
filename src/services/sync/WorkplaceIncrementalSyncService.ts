@@ -22,7 +22,6 @@ import {
   parsePullChangesResponse,
   parsePushActionsResponse,
   parseWorkplaceLifecycleStatusResponse,
-  SYNC_CLIENT_SCHEMA_VERSION,
   SYNC_CONTRACT_VERSION,
   SyncAccessDeniedError,
   SyncAuthRequiredError,
@@ -34,12 +33,7 @@ import {
   type DeviceEnrollment,
   type SyncPushActionResult,
 } from './contracts';
-import {
-  validateSyncActionEnvelope,
-  validateSyncContractVersion,
-  type SyncActionEnvelope,
-  type SyncPushRequestPayload,
-} from './contractValidator';
+import { validateSyncActionEnvelope, type SyncActionEnvelope } from './contractValidator';
 import type { SyncOutboxActionRecord } from './outboxContracts';
 import { getSupabaseClient } from './supabaseClient';
 import { isSupabaseConfigured } from './supabaseConfig';
@@ -55,10 +49,9 @@ export interface IncrementalSyncOptions {
   enrollment?: DeviceEnrollment;
   /** Test/dev override only. Production uploads remain gated until PR 9 updates PRIVACY.MD. */
   allowGatedUpload?: boolean;
-  /** Bypass backoff timers on ready actions (used by explicit "Sync now"). */
+  /** Bypass backoff timers on ready actions. */
   forceRetry?: boolean;
-  /** Test-only override to simulate an older or unsupported client schema version. */
-  clientSchemaVersionOverride?: number;
+  retryUnsupportedContract?: boolean;
   pushBatchSize?: number;
   pullPageSize?: number;
   nowMs?: number;
@@ -128,6 +121,9 @@ export class WorkplaceIncrementalSyncService {
         ...options,
         allowGatedUpload: Boolean(prevQueued?.allowGatedUpload || options.allowGatedUpload),
         forceRetry: Boolean(prevQueued?.forceRetry || options.forceRetry),
+        retryUnsupportedContract: Boolean(
+          prevQueued?.retryUnsupportedContract || options.retryUnsupportedContract,
+        ),
       });
       return existing;
     }
@@ -195,7 +191,7 @@ export class WorkplaceIncrementalSyncService {
     if (syncState.syncMode !== 'automatic') {
       return emptyResult('sync_off', syncState.lastAcceptedCheckpoint);
     }
-    if (syncState.syncPausedReason === 'update_required') {
+    if (syncState.syncPausedReason === 'update_required' && !options.retryUnsupportedContract) {
       return emptyResult('update_required', syncState.lastAcceptedCheckpoint, true);
     }
     if (syncState.syncPausedReason === 'cloud_expired') {
@@ -552,20 +548,11 @@ export class WorkplaceIncrementalSyncService {
 
       if (validActions.length === 0) continue;
 
-      const pushPayload: SyncPushRequestPayload = {
-        contractVersion: SYNC_CONTRACT_VERSION,
-        clientSchemaVersion: options.clientSchemaVersionOverride ?? SYNC_CLIENT_SCHEMA_VERSION,
-        originDeviceId: enrollment.deviceId,
-        actions: envelopes,
-      };
-      validateSyncContractVersion(pushPayload.contractVersion);
-
       const rpcRes = await this.client.rpc('push_workplace_actions', {
-        p_contract_version: pushPayload.contractVersion,
+        p_contract_version: SYNC_CONTRACT_VERSION,
         p_workplace_id: workplaceId,
-        p_origin_device_id: pushPayload.originDeviceId,
-        p_client_schema_version: pushPayload.clientSchemaVersion,
-        p_actions: pushPayload.actions,
+        p_origin_device_id: enrollment.deviceId,
+        p_actions: envelopes,
       });
 
       if (rpcRes.error) {
@@ -742,7 +729,7 @@ export class WorkplaceIncrementalSyncService {
     result: IncrementalSyncRunResult,
   ): Promise<boolean> {
     const pageSize = options.pullPageSize ?? DEFAULT_PULL_PAGE_SIZE;
-    let state = await workplaceSyncStateRepository.findState(workplaceId);
+    const state = await workplaceSyncStateRepository.findState(workplaceId);
     let afterSeq = state?.lastAcceptedCheckpoint ?? 0;
     let anyEntriesApplied = false;
     let needsRebuildFlush = false;
@@ -764,9 +751,14 @@ export class WorkplaceIncrementalSyncService {
           result,
         );
         if (handled.paused) return true;
-        await workplaceSyncStateRepository.upsertState(workplaceId, {
+        const failedState = await workplaceSyncStateRepository.upsertState(workplaceId, {
           lastSyncError: handled.error.message,
         });
+        if (failedState.syncPausedReason === 'update_required') {
+          result.pausedForUnsupportedContract = true;
+          result.skippedReason = 'update_required';
+          return true;
+        }
         return false;
       }
 

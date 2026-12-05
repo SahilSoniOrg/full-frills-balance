@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 export async function runConflictChecks(ctx, state) {
-  const { clientSchemaVersion, rpc } = ctx;
+  const { rpc } = ctx;
   const { a, d1, d3, now, pubWpId, accBankId, accFoodId, jrnId, staleActId } = state;
   // 13. PR 6: Conflict resolution engine live server checks (new actionId Keep mine, stale Keep mine re-conflict,
   //     accepted_deletion journal reinstatement with audit event, budget tombstone monotonic reinstatement, and audit replay dedupe).
@@ -15,7 +15,6 @@ export async function runConflictChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         {
           actionId: staleActId,
@@ -48,7 +47,6 @@ export async function runConflictChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         {
           actionId: keepMineAct1,
@@ -100,7 +98,6 @@ export async function runConflictChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d1.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         {
           actionId: randomUUID(),
@@ -150,7 +147,6 @@ export async function runConflictChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         {
           actionId: randomUUID(),
@@ -185,7 +181,6 @@ export async function runConflictChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         {
           actionId: randomUUID(),
@@ -254,7 +249,6 @@ export async function runConflictChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         {
           actionId: randomUUID(),
@@ -299,7 +293,6 @@ export async function runConflictChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d1.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         {
           actionId: randomUUID(),

@@ -2932,7 +2932,6 @@ create function public.push_workplace_actions(
   p_contract_version text,
   p_workplace_id uuid,
   p_origin_device_id uuid,
-  p_client_schema_version integer,
   p_actions jsonb
 ) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -2947,10 +2946,7 @@ declare
   v_last_seq bigint;
   v_now_ms bigint := (extract(epoch from clock_timestamp()) * 1000)::bigint;
 begin
-  if p_client_schema_version is null then
-    raise exception using errcode = '22023', message = 'INVALID_ACTION_PAYLOAD: clientSchemaVersion invalid';
-  end if;
-  perform sync_internal.assert_sync_client_compatibility(p_contract_version, p_client_schema_version);
+  perform sync_internal.assert_sync_client_compatibility(p_contract_version);
   if p_actions is null or jsonb_typeof(p_actions) <> 'array' or jsonb_array_length(p_actions) = 0 then
     raise exception using errcode = '22023', message = 'INVALID_ACTION_PAYLOAD: actions must be a non-empty array';
   end if;
@@ -3113,12 +3109,12 @@ revoke all on all tables in schema sync_internal from public, anon, authenticate
 revoke all on all functions in schema sync_internal from public, anon, authenticated;
 
 revoke all on function
-  public.push_workplace_actions(text, uuid, uuid, integer, jsonb),
+  public.push_workplace_actions(text, uuid, uuid, jsonb),
   public.pull_workplace_changes(text, uuid, uuid, bigint, integer)
 from public, anon;
 
 grant execute on function
-  public.push_workplace_actions(text, uuid, uuid, integer, jsonb),
+  public.push_workplace_actions(text, uuid, uuid, jsonb),
   public.pull_workplace_changes(text, uuid, uuid, bigint, integer)
 to authenticated;
 

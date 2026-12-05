@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 export async function runSnapshotChecks(ctx, state) {
-  const { clientSchemaVersion, rpc } = ctx;
+  const { rpc } = ctx;
   const { a, b, d1, d2, db, now, listArgs } = state;
   // 11. PR 4: Staged publish, incomplete upload invisibility, idempotent retry, duplicate rejection, excluded payload rejection, and download
   const pubWpId = randomUUID();
@@ -17,9 +17,6 @@ export async function runSnapshotChecks(ctx, state) {
     p_contract_version: 'workplace-sync.v1',
     p_origin_device_id: d1.deviceId,
     p_idempotency_key: pubIdempotencyKey,
-    p_client_schema_version: clientSchemaVersion,
-    p_client_app_version: '1.0.1',
-    p_client_published_at_ms: now,
     p_workplace: {
       id: pubWpId,
       name: 'Published Books',
@@ -41,15 +38,6 @@ export async function runSnapshotChecks(ctx, state) {
     },
     p_expected_chunk_count: 5,
   };
-  const preRolloutPublish = await rpc(
-    a.session,
-    'begin_workplace_publish',
-    { ...beginArgs, p_client_schema_version: 44 },
-    d1.deviceId,
-  );
-  assert.equal(preRolloutPublish.status, 400);
-  assert.equal(preRolloutPublish.value.message, 'CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=45');
-
   const beginRes = await rpc(a.session, 'begin_workplace_publish', beginArgs, d1.deviceId);
   assert.equal(beginRes.status, 200);
   assert.equal(beginRes.value.status, 'staging');
@@ -351,9 +339,6 @@ export async function runSnapshotChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_origin_device_id: d1.deviceId,
       p_idempotency_key: `pub-${randomUUID()}`,
-      p_client_schema_version: clientSchemaVersion,
-      p_client_app_version: '1.0.1',
-      p_client_published_at_ms: now,
       p_workplace: {
         id: pubWpId,
         name: 'Attempted Overwrite',

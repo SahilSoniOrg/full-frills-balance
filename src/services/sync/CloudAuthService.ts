@@ -15,7 +15,6 @@ import {
   parseDeviceEnrollmentResponse,
   parseOwnedWorkplacesResponse,
   parseWorkplaceAccessAuthorizationResponse,
-  SYNC_CLIENT_SCHEMA_VERSION,
   SYNC_CONTRACT_VERSION,
   SyncAccessDeniedError,
   SyncAuthRequiredError,
@@ -23,7 +22,6 @@ import {
   type DeviceEnrollment,
 } from './contracts';
 
-const throwSyncError = throwSyncRpcError;
 export class CloudAuthService {
   constructor(private readonly providedClient?: SupabaseClient) {}
   private get client(): SupabaseClient {
@@ -32,19 +30,19 @@ export class CloudAuthService {
   async signUpWithEmail(credentials: { email: string; password: string }) {
     clearDeviceEnrollment();
     const { data, error } = await this.client.auth.signUp(credentials);
-    if (error) throwSyncError(error);
+    if (error) throwSyncRpcError(error);
     return data;
   }
   async signInWithEmail(credentials: { email: string; password: string }) {
     clearDeviceEnrollment();
     const { data, error } = await this.client.auth.signInWithPassword(credentials);
-    if (error) throwSyncError(error);
+    if (error) throwSyncRpcError(error);
     return data;
   }
   async signOut(): Promise<void> {
     try {
       const { error } = await this.client.auth.signOut();
-      if (error) throwSyncError(error);
+      if (error) throwSyncRpcError(error);
     } finally {
       clearDeviceEnrollment();
     }
@@ -60,7 +58,7 @@ export class CloudAuthService {
   }
   async getSession(): Promise<Session | null> {
     const { data, error } = await this.client.auth.getSession();
-    if (error) throwSyncError(error);
+    if (error) throwSyncRpcError(error);
     return data.session;
   }
   onAuthStateChange(callback: (event: AuthChangeEvent, session: Session | null) => void) {
@@ -73,7 +71,7 @@ export class CloudAuthService {
   async ensureUserIdentity() {
     await this.requireSession();
     const { data, error } = await this.client.rpc('resolve_current_user');
-    if (error) throwSyncError(error);
+    if (error) throwSyncRpcError(error);
     return parseCloudIdentityResponse(data);
   }
   async enrollCurrentDevice() {
@@ -88,7 +86,7 @@ export class CloudAuthService {
       p_platform: platform,
       p_app_version: AppConfig.appVersion,
     });
-    if (error) throwSyncError(error);
+    if (error) throwSyncRpcError(error);
     const enrollment = parseDeviceEnrollmentResponse(data);
     if (enrollment.installationKey !== installationKey)
       throw new Error('Unexpected installation key');
@@ -102,10 +100,8 @@ export class CloudAuthService {
     const { data, error } = await this.client.rpc('list_owned_workplaces', {
       p_contract_version: SYNC_CONTRACT_VERSION,
       p_origin_device_id: enrollment.deviceId,
-      p_client_schema_version: SYNC_CLIENT_SCHEMA_VERSION,
-      p_client_app_version: AppConfig.appVersion,
     });
-    if (error) throwSyncError(error);
+    if (error) throwSyncRpcError(error);
     return parseOwnedWorkplacesResponse(data);
   }
   async authorizeWorkplaceAccess(workplaceId: WorkplaceId, providedEnrollment?: DeviceEnrollment) {
@@ -117,7 +113,7 @@ export class CloudAuthService {
       p_workplace_id: workplaceId,
       p_origin_device_id: enrollment.deviceId,
     });
-    if (error) throwSyncError(error);
+    if (error) throwSyncRpcError(error);
     const authorization = parseWorkplaceAccessAuthorizationResponse(data);
     if (
       authorization.workplaceId !== workplaceId ||

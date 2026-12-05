@@ -26,13 +26,6 @@
         "APP_VARIANT": "preview"
       }
     },
-    "staging": {
-      "extends": "preview",
-      "env": {
-        "APP_VARIANT": "preview",
-        "EXPO_PUBLIC_APP_ENV": "staging"
-      }
-    },
     "production": {
       "autoIncrement": true,
       "cache": {

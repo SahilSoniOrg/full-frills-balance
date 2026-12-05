@@ -18,7 +18,6 @@ import {
   parseDownloadSnapshotResponse,
   parsePublishWorkplaceResponse,
   parseUploadChunkResponse,
-  SYNC_CLIENT_SCHEMA_VERSION,
   SYNC_CONTRACT_VERSION,
   SyncAuthRequiredError,
   SyncContractValidationError,
@@ -30,7 +29,6 @@ import {
   type DeviceEnrollment,
   type SyncPublishWorkplaceResponse,
 } from './contracts';
-import { validateSyncContractVersion, type SyncPublishRequestPayload } from './contractValidator';
 import {
   clearPendingPublishIntent,
   getOrCreatePendingPublishIntent,
@@ -133,32 +131,19 @@ export class WorkplaceSnapshotSyncService {
     const { snapshot, maxOutboxSequenceNum } =
       await workplaceSnapshotRepository.readLocalWorkplaceSnapshot(workplaceId);
 
-    const publishRequest: SyncPublishRequestPayload = {
-      contractVersion: SYNC_CONTRACT_VERSION,
-      clientSchemaVersion: SYNC_CLIENT_SCHEMA_VERSION,
-      clientAppVersion: AppConfig.appVersion,
-      idempotencyKey: pendingIntent.idempotencyKey,
-      originDeviceId: enrollment.deviceId,
-      clientPublishedAt: pendingIntent.clientPublishedAt,
-      snapshot,
-    };
-    validateSyncContractVersion(publishRequest.contractVersion);
-    validateSyncSnapshotIntegrity(publishRequest.snapshot);
+    validateSyncSnapshotIntegrity(snapshot);
 
     const chunks = chunkSyncWorkplaceSnapshot(
-      publishRequest.snapshot,
+      snapshot,
       options.chunkSize ?? DEFAULT_SYNC_SNAPSHOT_CHUNK_SIZE,
     );
 
     const beginRes = await this.client.rpc('begin_workplace_publish', {
       p_contract_version: SYNC_CONTRACT_VERSION,
       p_origin_device_id: enrollment.deviceId,
-      p_idempotency_key: publishRequest.idempotencyKey,
-      p_client_schema_version: publishRequest.clientSchemaVersion,
-      p_client_app_version: publishRequest.clientAppVersion,
-      p_client_published_at_ms: publishRequest.clientPublishedAt,
-      p_workplace: publishRequest.snapshot.workplace,
-      p_workplace_settings: publishRequest.snapshot.workplaceSettings,
+      p_idempotency_key: pendingIntent.idempotencyKey,
+      p_workplace: snapshot.workplace,
+      p_workplace_settings: snapshot.workplaceSettings,
       p_expected_chunk_count: chunks.length,
     });
     if (beginRes.error) throwSnapshotRpcError(beginRes.error);

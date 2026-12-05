@@ -139,6 +139,5 @@ test('rejects unsupported contracts, unknown fields, and invalid configuration',
   expect(parseSupabaseConfig({ url: 'https://example.test', anonKey: 'public' })).toEqual({
     url: 'https://example.test',
     anonKey: 'public',
-    appEnv: 'development',
   });
 });

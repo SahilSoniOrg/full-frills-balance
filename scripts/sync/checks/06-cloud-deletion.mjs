@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 export async function runCloudDeletionChecks(ctx, state) {
-  const { clientSchemaVersion, admin, rpc, table } = ctx;
+  const { admin, rpc, table } = ctx;
   const { a, b, d1, d2, d3, db, now, listArgs, pubWpId } = state;
   // 15. PR 9b: Cloud Workplace deletion lifecycle, 30-day retention lock, Owner restore before deadline,
-  //     post-deadline restore rejection, scheduled pg_cron job, and idempotent permanent purge.
+  //     post-deadline restore rejection and idempotent permanent purge.
 
   // 15a. Non-owner (User B) and revoked Device (d2) cannot request deletion
   const bReqDel = await rpc(
@@ -162,7 +162,6 @@ export async function runCloudDeletionChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         {
           actionId: randomUUID(),
@@ -202,9 +201,6 @@ export async function runCloudDeletionChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_origin_device_id: d3.deviceId,
       p_idempotency_key: `pub-${randomUUID()}`,
-      p_client_schema_version: clientSchemaVersion,
-      p_client_app_version: '1.0.1',
-      p_client_published_at_ms: now + 700,
       p_workplace: {
         id: pubWpId,
         name: 'Locked',
@@ -386,18 +382,8 @@ export async function runCloudDeletionChecks(ctx, state) {
   assert.equal(statusAfterPurge.status, 200);
   assert.equal(statusAfterPurge.value.lifecycleStatus, 'not_found');
 
-  // Verify automatic pg_cron purge job is scheduled, active, and documents bounded 60-minute delay
-  const scheduleStatus = await admin.rpc('get_workplace_purge_schedule_status');
-  assert.ifError(scheduleStatus.error);
-  assert.equal(scheduleStatus.data.scheduled, true);
-  assert.equal(scheduleStatus.data.active, true);
-  assert.equal(scheduleStatus.data.jobName, 'purge-expired-cloud-workplaces');
-  assert.equal(scheduleStatus.data.schedule, '15 * * * *');
-  assert.equal(scheduleStatus.data.retentionDays, 30);
-  assert.equal(scheduleStatus.data.maxPurgeDelayMinutes, 60);
-
   console.log(
-    'PR 9b live cloud Workplace deletion, idempotent lock, Owner restore, deadline enforcement, scheduled pg_cron job (<=60m bounded purge delay), and permanent purge checks passed.',
+    'Cloud Workplace deletion, restore, deadline enforcement, and permanent purge checks passed.',
   );
 
   return state;

@@ -3,22 +3,12 @@ import type { Brand, WorkplaceId } from '@/src/types/ids';
 export type CloudUserId = Brand<string, 'CloudUserId'>;
 export type DeviceEnrollmentId = Brand<string, 'DeviceEnrollmentId'>;
 export const SYNC_CONTRACT_VERSION = 'workplace-sync.v1';
-export const SYNC_MIN_SUPPORTED_CLIENT_SCHEMA_VERSION = 45;
-export const SYNC_CLIENT_SCHEMA_VERSION = 45;
 export const CLOUD_WORKPLACE_DELETION_RETENTION_DAYS = 30;
 export const CLOUD_WORKPLACE_DELETION_RETENTION_MS =
   CLOUD_WORKPLACE_DELETION_RETENTION_DAYS * 24 * 60 * 60 * 1000;
-/**
- * Server enforces exact expiry (blocking restore and sync at `deletion_expires_at <= now()`).
- * Physical cascade purge runs hourly via `pg_cron` (`15 * * * *`), bounding physical removal delay to <= 60 minutes.
- */
-export const CLOUD_WORKPLACE_PURGE_MAX_DELAY_MINUTES = 60;
 
 export function isUnsupportedSyncContractErrorMessage(message: string): boolean {
-  return (
-    message.includes('CONTRACT_VERSION_UNSUPPORTED') ||
-    message.includes('CLIENT_SCHEMA_VERSION_UNSUPPORTED')
-  );
+  return message.includes('CONTRACT_VERSION_UNSUPPORTED');
 }
 export type DevicePlatform = 'ios' | 'android' | 'web' | 'unknown';
 export interface CloudIdentity {
@@ -54,7 +44,6 @@ export interface WorkplaceAccessAuthorization {
 export interface SupabaseConfig {
   url: string;
   anonKey: string;
-  appEnv: string;
 }
 export class SyncNotConfiguredError extends Error {}
 export class SyncAuthRequiredError extends Error {}
@@ -343,7 +332,6 @@ export function parseWorkplaceAccessAuthorizationResponse(
 export function parseSupabaseConfig(value: {
   url?: string;
   anonKey?: string;
-  appEnv?: string;
 }): SupabaseConfig | null {
   const url = value.url?.trim();
   const anonKey = value.anonKey?.trim();
@@ -354,7 +342,7 @@ export function parseSupabaseConfig(value: {
   } catch {
     return null;
   }
-  return { url, anonKey, appEnv: value.appEnv?.trim() || 'development' };
+  return { url, anonKey };
 }
 
 function positiveInteger(value: unknown): number {

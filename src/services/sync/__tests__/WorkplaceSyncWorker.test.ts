@@ -148,7 +148,10 @@ describe('WorkplaceSyncWorker', () => {
 
     // Explicit Sync now triggers immediately with forceRetry: true
     await worker.syncNow(WP_ID);
-    expect(syncWorkplace).toHaveBeenLastCalledWith(WP_ID, { forceRetry: true });
+    expect(syncWorkplace).toHaveBeenLastCalledWith(WP_ID, {
+      forceRetry: true,
+      retryUnsupportedContract: true,
+    });
     expect(syncWorkplace).toHaveBeenCalledTimes(5);
 
     stop();

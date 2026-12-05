@@ -2,27 +2,15 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 export async function runCompatibilityAndRealtimeChecks(ctx, state) {
-  const { clientSchemaVersion, admin, rpc, table } = ctx;
+  const { admin, rpc, table } = ctx;
   const { a, b, d1, workplaceId, now } = state;
-  // 16. Compatibility at the schema 45 rollout floor.
-  const compatMatrix = await rpc(a.session, 'get_sync_compatibility_matrix', {}, d1.deviceId);
-  assert.equal(compatMatrix.status, 200);
-  assert.equal(compatMatrix.value.currentContractVersion, 'workplace-sync.v1');
-  assert.deepEqual(compatMatrix.value.supportedContractVersions, ['workplace-sync.v1']);
-  assert.equal(compatMatrix.value.minSupportedClientSchemaVersion, 45);
-  assert.equal(compatMatrix.value.currentClientSchemaVersion, 45);
-  assert.equal(compatMatrix.value.retentionDays, 30);
-  assert.equal(compatMatrix.value.maxPurgeDelayMinutes, 60);
-
-  // Schema 45 can list, push and pull using workplace-sync.v1.
+  // Verify the supported protocol and reject unknown versions.
   const v45List = await rpc(
     a.session,
     'list_owned_workplaces',
     {
       p_contract_version: 'workplace-sync.v1',
       p_origin_device_id: d1.deviceId,
-      p_client_schema_version: clientSchemaVersion,
-      p_client_app_version: '1.0.0',
     },
     d1.deviceId,
   );
@@ -40,7 +28,6 @@ export async function runCompatibilityAndRealtimeChecks(ctx, state) {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: workplaceId,
       p_origin_device_id: d1.deviceId,
-      p_client_schema_version: clientSchemaVersion,
       p_actions: [
         {
           actionId: randomUUID(),
@@ -87,45 +74,6 @@ export async function runCompatibilityAndRealtimeChecks(ctx, state) {
   assert.equal(v45Pull.status, 200);
   assert.equal(v45Pull.value.entries[0].actionId, v45Push.value.results[0].actionId);
 
-  // Schema 44 is immediately below the floor. An unknown protocol is also rejected.
-  const v44List = await rpc(
-    a.session,
-    'list_owned_workplaces',
-    {
-      p_contract_version: 'workplace-sync.v1',
-      p_origin_device_id: d1.deviceId,
-      p_client_schema_version: 44,
-    },
-    d1.deviceId,
-  );
-  assert.equal(v44List.status, 400);
-  assert.equal(v44List.value.message, 'CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=45');
-
-  const v44Push = await rpc(
-    a.session,
-    'push_workplace_actions',
-    {
-      p_contract_version: 'workplace-sync.v1',
-      p_workplace_id: workplaceId,
-      p_origin_device_id: d1.deviceId,
-      p_client_schema_version: 44,
-      p_actions: [
-        {
-          actionId: randomUUID(),
-          kind: 'audit.append',
-          clientEditedAt: now + 910,
-          baseRevisions: {},
-          dependencies: [],
-          payload: { auditEvents: [] },
-          auditEvents: [],
-        },
-      ],
-    },
-    d1.deviceId,
-  );
-  assert.equal(v44Push.status, 400);
-  assert.equal(v44Push.value.message, 'CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=45');
-
   const v2Pull = await rpc(
     a.session,
     'pull_workplace_changes',
@@ -142,7 +90,7 @@ export async function runCompatibilityAndRealtimeChecks(ctx, state) {
   assert.equal(v2Pull.value.message, 'CONTRACT_VERSION_UNSUPPORTED');
 
   console.log(
-    'Schema 45 compatibility, sync and unsupported schema/protocol rejection checks passed.',
+    'Sync and unsupported protocol rejection checks passed.',
   );
 
   // 17. Realtime uses a data-free hint table; the full event feed still requires the enrolled Device header.

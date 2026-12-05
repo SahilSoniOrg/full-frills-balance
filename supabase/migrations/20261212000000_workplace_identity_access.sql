@@ -125,17 +125,13 @@ begin
 end $$;
 
 create function sync_internal.assert_sync_client_compatibility(
-  p_contract_version text,
-  p_client_schema_version integer default null
+  p_contract_version text
 ) returns void language plpgsql immutable security definer set search_path = '' as $$
 begin
   if p_contract_version is distinct from 'workplace-sync.v1' then
     raise exception using errcode = '22023', message = 'CONTRACT_VERSION_UNSUPPORTED';
   end if;
 
-  if p_client_schema_version is not null and p_client_schema_version < 45 then
-    raise exception using errcode = '22023', message = 'CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=45';
-  end if;
 end $$;
 
 revoke all on all functions in schema sync_internal from public, anon, authenticated;
@@ -215,15 +211,13 @@ end $$;
 
 create function public.list_owned_workplaces(
   p_contract_version text,
-  p_origin_device_id uuid,
-  p_client_schema_version integer default null,
-  p_client_app_version text default null
+  p_origin_device_id uuid
 ) returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare
   v_user_id uuid;
   v_workplaces jsonb;
 begin
-  perform sync_internal.assert_sync_client_compatibility(p_contract_version, p_client_schema_version);
+  perform sync_internal.assert_sync_client_compatibility(p_contract_version);
   v_user_id := sync_internal.require_enrolled_device(p_origin_device_id);
 
   select coalesce(
@@ -271,20 +265,5 @@ begin
   );
 end $$;
 
-revoke all on function public.resolve_current_user(), public.enroll_device(uuid,text,text,text), public.list_owned_workplaces(text,uuid,integer,text), public.authorize_workplace_access(text,uuid,uuid) from public, anon;
-grant execute on function public.resolve_current_user(), public.enroll_device(uuid,text,text,text), public.list_owned_workplaces(text,uuid,integer,text), public.authorize_workplace_access(text,uuid,uuid) to authenticated;
-
-create function public.get_sync_compatibility_matrix()
-returns jsonb language sql immutable security definer set search_path = '' as $$
-  select jsonb_build_object(
-    'currentContractVersion', 'workplace-sync.v1',
-    'supportedContractVersions', jsonb_build_array('workplace-sync.v1'),
-    'minSupportedClientSchemaVersion', 45,
-    'currentClientSchemaVersion', 45,
-    'retentionDays', 30,
-    'maxPurgeDelayMinutes', 60
-  )
-$$;
-
-revoke all on function public.get_sync_compatibility_matrix() from public, anon;
-grant execute on function public.get_sync_compatibility_matrix() to authenticated, service_role;
+revoke all on function public.resolve_current_user(), public.enroll_device(uuid,text,text,text), public.list_owned_workplaces(text,uuid), public.authorize_workplace_access(text,uuid,uuid) from public, anon;
+grant execute on function public.resolve_current_user(), public.enroll_device(uuid,text,text,text), public.list_owned_workplaces(text,uuid), public.authorize_workplace_access(text,uuid,uuid) to authenticated;

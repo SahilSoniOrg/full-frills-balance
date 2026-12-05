@@ -8,7 +8,6 @@ const DISCLOSURE_ACCEPTED_KEY = 'cloud_sync_plaintext_disclosure_accepted_v1';
 export interface PendingWorkplacePublishIntent {
   workplaceId: WorkplaceId;
   idempotencyKey: string;
-  clientPublishedAt: number;
 }
 
 function keyFor(workplaceId: WorkplaceId): string {
@@ -17,7 +16,6 @@ function keyFor(workplaceId: WorkplaceId): string {
 
 export function getOrCreatePendingPublishIntent(
   workplaceId: WorkplaceId,
-  nowMs = Date.now(),
 ): PendingWorkplacePublishIntent {
   const raw = storage.getString(keyFor(workplaceId));
   if (raw) {
@@ -27,14 +25,11 @@ export function getOrCreatePendingPublishIntent(
         parsed &&
         parsed.workplaceId === workplaceId &&
         typeof parsed.idempotencyKey === 'string' &&
-        parsed.idempotencyKey.length > 0 &&
-        typeof parsed.clientPublishedAt === 'number' &&
-        Number.isSafeInteger(parsed.clientPublishedAt)
+        parsed.idempotencyKey.length > 0
       ) {
         return {
           workplaceId,
           idempotencyKey: parsed.idempotencyKey,
-          clientPublishedAt: parsed.clientPublishedAt,
         };
       }
     } catch {
@@ -44,7 +39,6 @@ export function getOrCreatePendingPublishIntent(
   const intent: PendingWorkplacePublishIntent = {
     workplaceId,
     idempotencyKey: `pub-${generator()}`,
-    clientPublishedAt: nowMs,
   };
   storage.set(keyFor(workplaceId), JSON.stringify(intent));
   return intent;
@@ -61,13 +55,11 @@ export function getPendingPublishIntent(
       parsed &&
       parsed.workplaceId === workplaceId &&
       typeof parsed.idempotencyKey === 'string' &&
-      parsed.idempotencyKey.length > 0 &&
-      typeof parsed.clientPublishedAt === 'number'
+      parsed.idempotencyKey.length > 0
     ) {
       return {
         workplaceId,
         idempotencyKey: parsed.idempotencyKey,
-        clientPublishedAt: parsed.clientPublishedAt,
       };
     }
   } catch {

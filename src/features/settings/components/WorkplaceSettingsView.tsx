@@ -70,10 +70,7 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
   const isCloudExpired = vm.syncPausedReason === 'cloud_expired';
   const showSyncSection = Boolean(vm.isWorkplaceSynced) || isCloudExpired || openConflictCount > 0;
   const canRetrySync =
-    Boolean(vm.isWorkplaceSynced) &&
-    vm.syncMode === 'automatic' &&
-    vm.syncPausedReason !== 'update_required' &&
-    !vm.isSyncing;
+    Boolean(vm.isWorkplaceSynced) && vm.syncMode === 'automatic' && !vm.isSyncing;
   const busyDeleting = vm.deletingWorkplaceId !== null;
   const formattedDeadline =
     vm.cloudDeletionExpiresAt != null

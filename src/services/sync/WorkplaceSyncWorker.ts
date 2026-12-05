@@ -262,6 +262,7 @@ export class WorkplaceSyncWorker {
     const runRes = await this.syncService.syncWorkplace(workplaceId, {
       ...options,
       forceRetry: true,
+      retryUnsupportedContract: true,
     });
     this.reconcileRealtimeAfterRun(workplaceId, state, runRes);
     return runRes;

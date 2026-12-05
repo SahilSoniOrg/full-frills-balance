@@ -209,10 +209,7 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
                 const isPublished = workplace.cloudWorkplaceId !== null;
                 const isDeletionPending = workplace.syncPausedReason === 'deletion_pending';
                 const isCloudExpired = workplace.syncPausedReason === 'cloud_expired';
-                const canSyncNow =
-                  isPublished &&
-                  workplace.syncMode === 'automatic' &&
-                  workplace.syncPausedReason !== 'update_required';
+                const canSyncNow = isPublished && workplace.syncMode === 'automatic';
                 return (
                   <ListRow
                     key={workplace.workplaceId}
