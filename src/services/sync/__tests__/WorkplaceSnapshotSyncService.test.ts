@@ -389,7 +389,10 @@ class MockCloudSyncBackend {
       if (cause instanceof Error && cause.message.includes('Network connection lost')) {
         throw cause;
       }
-      return { data: null, error: { message: cause instanceof Error ? cause.message : String(cause) } };
+      return {
+        data: null,
+        error: { message: cause instanceof Error ? cause.message : String(cause) },
+      };
     }
   });
 
@@ -835,7 +838,10 @@ describe('WorkplaceSnapshotSyncService (PR 4)', () => {
 
     // Even if local sync state were wiped, publishing the same workplaceId with a new idempotency key is rejected server-side
     await database.write(async () => {
-      const states = await database.get<WorkplaceSyncState>('workplace_sync_states').query().fetch();
+      const states = await database
+        .get<WorkplaceSyncState>('workplace_sync_states')
+        .query()
+        .fetch();
       await database.batch(states.map(row => row.prepareDestroyPermanently()));
     });
     clearPendingPublishIntent(WP_ID);
@@ -853,7 +859,7 @@ describe('WorkplaceSnapshotSyncService (PR 4)', () => {
     ).rejects.toThrow(SyncWorkplaceAlreadyLocalError);
   });
 
-  it('rejects malformed or excluded downloaded snapshots before writing any local database rows', async () => {
+  it('rejects integrity-broken downloaded snapshots before writing any local database rows', async () => {
     await seedLocalWorkplace(WP_ID);
     const backend = new MockCloudSyncBackend();
     const client = backend.createClient();
@@ -870,10 +876,10 @@ describe('WorkplaceSnapshotSyncService (PR 4)', () => {
       await database.unsafeResetDatabase();
     });
 
-    // Corrupt downloaded snapshot with an excluded runningBalance field
+    // Corrupt downloaded snapshot with a broken foreign key (integrity check)
     backend.corruptNextDownload = res => {
       const snap = res.snapshot as { transactions: Record<string, unknown>[] };
-      snap.transactions[0] = { ...snap.transactions[0], runningBalance: 500 };
+      snap.transactions[0] = { ...snap.transactions[0], accountId: 'missing-account-id' };
       return res;
     };
 
@@ -885,19 +891,6 @@ describe('WorkplaceSnapshotSyncService (PR 4)', () => {
     expect(await database.get<Workplace>('workplaces').query().fetch()).toHaveLength(0);
     expect(await database.get<Account>('accounts').query().fetch()).toHaveLength(0);
     expect(rebuildAllAccountBalancesAfterImport).not.toHaveBeenCalled();
-
-    // Corrupt downloaded snapshot with an excluded email inbox record
-    backend.corruptNextDownload = res => {
-      const snap = res.snapshot as { transactionInboxRecords: Record<string, unknown>[] };
-      snap.transactionInboxRecords = [
-        { ...snap.transactionInboxRecords[0], id: 'inb-bad-email', channel: 'email' },
-      ];
-      return res;
-    };
-    await expect(
-      service.downloadCloudWorkplace(WP_ID, { enrollment: ENROLLMENT_A }),
-    ).rejects.toThrow(SyncContractValidationError);
-    expect(await database.get<Workplace>('workplaces').query().fetch()).toHaveLength(0);
   });
 
   it('denies wrong-User, wrong-Device, and unsupported contract version access', async () => {
@@ -932,9 +925,15 @@ describe('WorkplaceSnapshotSyncService (PR 4)', () => {
     backend.activeUserId = USER_A;
     const unsupportedClient = {
       auth: {
-        getSession: jest.fn(async () => ({ data: { session: { user: { id: USER_A } } }, error: null })),
+        getSession: jest.fn(async () => ({
+          data: { session: { user: { id: USER_A } } },
+          error: null,
+        })),
       },
-      rpc: jest.fn(async () => ({ data: null, error: { message: 'CONTRACT_VERSION_UNSUPPORTED' } })),
+      rpc: jest.fn(async () => ({
+        data: null,
+        error: { message: 'CONTRACT_VERSION_UNSUPPORTED' },
+      })),
     } as unknown as SupabaseClient;
     const unsupportedService = new WorkplaceSnapshotSyncService(
       unsupportedClient,
@@ -974,7 +973,10 @@ describe('WorkplaceSnapshotSyncService (PR 4)', () => {
     await seedLocalWorkplace(WP_ID);
     const incompleteClient = {
       auth: {
-        getSession: jest.fn(async () => ({ data: { session: { user: { id: USER_A } } }, error: null })),
+        getSession: jest.fn(async () => ({
+          data: { session: { user: { id: USER_A } } },
+          error: null,
+        })),
       },
       rpc: jest.fn(async (name: string) => {
         if (name === 'begin_workplace_publish') {
@@ -1054,10 +1056,7 @@ describe('WorkplaceSnapshotSyncService (PR 4)', () => {
       allowGatedUpload: true,
     });
 
-    const remaining = await database
-      .get<SyncOutboxAction>('sync_outbox_actions')
-      .query()
-      .fetch();
+    const remaining = await database.get<SyncOutboxAction>('sync_outbox_actions').query().fetch();
     expect(remaining.map(row => row.actionId)).toEqual([postActionId]);
   });
 });

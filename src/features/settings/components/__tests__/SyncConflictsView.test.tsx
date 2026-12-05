@@ -130,8 +130,8 @@ describe('SyncConflictsView', () => {
       'Blue Tokai Coffee',
     );
     expect(screen.getByText('Coffee')).toBeTruthy();
-    expect(screen.getByText('INR 250')).toBeTruthy();
-    expect(screen.getByText('INR 300')).toBeTruthy();
+    expect(screen.getByText('250')).toBeTruthy();
+    expect(screen.getByText('300')).toBeTruthy();
     expect(
       screen.getByText(/Unrelated pending edits are preserved and continue syncing/i),
     ).toBeTruthy();

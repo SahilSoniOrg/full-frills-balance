@@ -5,6 +5,7 @@ import {
   type SyncConflictEntityType,
 } from '@/src/services/sync/conflictEntityTypes';
 import type { SyncConflictReason } from '@/src/services/sync/contracts';
+import { isExcludedRawSyncKey } from '@/src/services/sync/journalSyncPayload';
 import { splitSyncAggregateKey, type SyncActionKind } from '@/src/services/sync/outboxContracts';
 import type {
   InvalidatedDependentAction,
@@ -49,6 +50,55 @@ type UnknownRecord = Record<string, unknown>;
 
 const UNSET_VALUE = '—';
 
+/** Keys that should never render in conflict UI (secrets / bulky blobs). */
+const HIDDEN_COMPARE_KEYS = new Set([
+  'metadataJson',
+  'definitionJson',
+  'changes',
+  'rawBody',
+  'rawSmsBody',
+  'id',
+  'workplaceId',
+  'createdAt',
+  'updatedAt',
+]);
+
+const ENTITY_LOOKUP: Record<
+  SyncConflictEntityType,
+  { singular: string; plural: string; titleKeys: string[] }
+> = {
+  workplace: { singular: 'workplace', plural: 'workplaces', titleKeys: ['name'] },
+  workplace_settings: {
+    singular: 'workplaceSettings',
+    plural: 'workplaceSettings',
+    titleKeys: [],
+  },
+  account: { singular: 'account', plural: 'accounts', titleKeys: ['name'] },
+  account_matcher: {
+    singular: 'accountMatcher',
+    plural: 'accountMatchers',
+    titleKeys: ['conditionsKey'],
+  },
+  budget: { singular: 'budget', plural: 'budgets', titleKeys: ['name'] },
+  planned_payment: {
+    singular: 'plannedPayment',
+    plural: 'plannedPayments',
+    titleKeys: ['name'],
+  },
+  journal: { singular: 'journal', plural: 'journals', titleKeys: ['description'] },
+  person: { singular: 'person', plural: 'people', titleKeys: ['name'] },
+  person_account: {
+    singular: 'personAccount',
+    plural: 'personAccounts',
+    titleKeys: ['personId', 'accountId'],
+  },
+  inbox_record: {
+    singular: 'inboxRecord',
+    plural: 'inboxRecords',
+    titleKeys: ['parsedMerchant'],
+  },
+};
+
 function isRecord(value: unknown): value is UnknownRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -59,10 +109,6 @@ function asString(value: unknown): string | null {
 
 function asNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-function asBoolean(value: unknown): boolean | null {
-  return typeof value === 'boolean' ? value : null;
 }
 
 function shortRef(id: string): string {
@@ -79,20 +125,6 @@ function formatDateMs(ms: unknown): string {
   }
 }
 
-function formatAmount(amount: unknown, currencyCode: unknown): string {
-  const num = asNumber(amount);
-  if (num === null) return UNSET_VALUE;
-  const code = asString(currencyCode);
-  const formatted = Number.isInteger(num) ? String(num) : num.toFixed(2);
-  return code ? `${code} ${formatted}` : formatted;
-}
-
-function formatBool(value: unknown, trueLabel = 'On', falseLabel = 'Off'): string {
-  const bool = asBoolean(value);
-  if (bool === null) return UNSET_VALUE;
-  return bool ? trueLabel : falseLabel;
-}
-
 function formatEnumLabel(value: unknown): string {
   const raw = asString(value);
   if (!raw) return UNSET_VALUE;
@@ -103,17 +135,8 @@ function formatEnumLabel(value: unknown): string {
     .join(' ');
 }
 
-function formatRecurrence(intervalN: unknown, intervalType: unknown): string {
-  const n = asNumber(intervalN);
-  const type = asString(intervalType);
-  if (n === null && !type) return UNSET_VALUE;
-  const unit = type ? type.toLowerCase() : 'period';
-  if (n === null || n === 1) return `Every ${unit}`;
-  return `Every ${n} ${unit}s`;
-}
-
 function formatActionKindLabel(kind: SyncActionKind): string {
-  const labels: Record<SyncActionKind, string> = {
+  const labels: Partial<Record<SyncActionKind, string>> = {
     'workplace.publish': 'Publish space',
     'workplace.update': 'Update space details',
     'workplace_settings.update': 'Update space settings',
@@ -193,53 +216,64 @@ function isLocalDeletionAction(
   return isRecordDeleted(payload, entity);
 }
 
-function pushComparison(
-  list: ConflictFieldComparison[],
-  key: string,
-  label: string,
-  cloudValue: string,
-  localValue: string,
-): void {
-  if (cloudValue === UNSET_VALUE && localValue === UNSET_VALUE) return;
-  list.push({
-    key,
-    label,
-    cloudValue,
-    localValue,
-    changed: cloudValue !== localValue,
-  });
+function formatCompareValue(value: unknown): string {
+  if (value === null || value === undefined) return UNSET_VALUE;
+  if (typeof value === 'string') return value.length > 0 ? value : UNSET_VALUE;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (Array.isArray(value)) return `${value.length} items`;
+  return 'object';
 }
 
-function summarizeMatcherDefinition(definitionJson: unknown): string {
-  const raw = asString(definitionJson);
-  if (!raw) return UNSET_VALUE;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed)) return UNSET_VALUE;
-    const parts: string[] = [];
-    const flow = asString(parsed.flow);
-    if (flow) parts.push(`Flow: ${formatEnumLabel(flow)}`);
-    if (isRecord(parsed.sender) && asString(parsed.sender.pattern)) {
-      parts.push(`Sender rule set`);
-    }
-    if (isRecord(parsed.body) && asString(parsed.body.pattern)) {
-      parts.push(`Body rule set`);
-    }
-    return parts.length > 0 ? parts.join(' · ') : 'Custom rule';
-  } catch {
-    return 'Custom rule';
+function labelForKey(key: string): string {
+  return key
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, ch => ch.toUpperCase());
+}
+
+function shouldCompareKey(key: string): boolean {
+  if (HIDDEN_COMPARE_KEYS.has(key)) return false;
+  if (isExcludedRawSyncKey(key)) return false;
+  if (/json$/i.test(key)) return false;
+  return true;
+}
+
+/** ponytail: walk the two entity payloads and list keys that differ. */
+function diffRecords(
+  cloud: UnknownRecord | null,
+  local: UnknownRecord | null,
+): ConflictFieldComparison[] {
+  const keys = new Set<string>([...Object.keys(cloud ?? {}), ...Object.keys(local ?? {})]);
+  const comparisons: ConflictFieldComparison[] = [];
+  for (const key of [...keys].sort()) {
+    if (!shouldCompareKey(key)) continue;
+    const cloudValue = formatCompareValue(cloud?.[key]);
+    const localValue = formatCompareValue(local?.[key]);
+    if (cloudValue === UNSET_VALUE && localValue === UNSET_VALUE) continue;
+    if (cloudValue === localValue) continue;
+    comparisons.push({
+      key,
+      label: labelForKey(key),
+      cloudValue,
+      localValue,
+      changed: true,
+    });
   }
+  return comparisons;
 }
 
-function countActiveLines(container: UnknownRecord, journalId: string): number | null {
-  const tx = container.transactions;
-  if (!Array.isArray(tx)) return null;
-  return tx.filter(
-    item =>
-      isRecord(item) &&
-      (item.journalId === undefined || item.journalId === journalId) &&
-      (item.deletedAt === null || item.deletedAt === undefined),
-  ).length;
+function titleFromEntity(
+  entityType: SyncConflictEntityType,
+  local: UnknownRecord | null,
+  cloud: UnknownRecord | null,
+  entityId: string,
+): string {
+  const keys = ENTITY_LOOKUP[entityType].titleKeys;
+  for (const key of keys) {
+    const value = asString(local?.[key]) ?? asString(cloud?.[key]);
+    if (value) return value;
+  }
+  return `${SYNC_CONFLICTS_STRINGS.entityLabels[entityType]} ${shortRef(entityId)}`;
 }
 
 function buildEntityPresentation(
@@ -252,505 +286,49 @@ function buildEntityPresentation(
   isCloudDeleted: boolean;
   comparisons: ConflictFieldComparison[];
 } {
-  const comparisons: ConflictFieldComparison[] = [];
-  const entityId = conflict.entityId;
+  const lookup = ENTITY_LOOKUP[entityType];
+  const cloud =
+    entityType === 'workplace_settings'
+      ? isRecord(accepted.workplaceSettings)
+        ? accepted.workplaceSettings
+        : null
+      : findEntityInContainer(accepted, lookup.singular, lookup.plural, conflict.entityId);
+  const local =
+    entityType === 'workplace_settings'
+      ? isRecord(payload.workplaceSettings)
+        ? payload.workplaceSettings
+        : null
+      : findEntityInContainer(payload, lookup.singular, lookup.plural, conflict.entityId);
 
-  switch (entityType) {
-    case 'workplace': {
-      const cloud = findEntityInContainer(accepted, 'workplace', 'workplaces', entityId);
-      const local = findEntityInContainer(payload, 'workplace', 'workplaces', entityId);
-      const isCloudDeleted = isRecordDeleted(accepted, cloud);
-      const recordTitle =
-        asString(local?.name) ?? asString(cloud?.name) ?? `Space ${shortRef(entityId)}`;
+  const isCloudDeleted =
+    conflict.conflictReason === 'accepted_deletion' || isRecordDeleted(accepted, cloud);
+  const isLocalDeleted = isLocalDeletionAction(conflict.proposedActionKind, payload, local);
+  const comparisons = diffRecords(cloud, local);
 
-      pushComparison(
-        comparisons,
-        'name',
-        'Name',
-        asString(cloud?.name) ?? UNSET_VALUE,
-        asString(local?.name) ?? UNSET_VALUE,
-      );
-      pushComparison(
-        comparisons,
-        'currency',
-        'Default currency',
-        asString(cloud?.defaultCurrencyCode) ?? UNSET_VALUE,
-        asString(local?.defaultCurrencyCode) ?? UNSET_VALUE,
-      );
-      pushComparison(
-        comparisons,
-        'icon',
-        'Icon',
-        formatEnumLabel(cloud?.icon),
-        formatEnumLabel(local?.icon),
-      );
-      return { recordTitle, isCloudDeleted, comparisons };
-    }
-
-    case 'workplace_settings': {
-      const cloud = isRecord(accepted.workplaceSettings) ? accepted.workplaceSettings : null;
-      const local = isRecord(payload.workplaceSettings) ? payload.workplaceSettings : null;
-      const cloudDays = asNumber(cloud?.safeToSpendDays);
-      const localDays = asNumber(local?.safeToSpendDays);
-      pushComparison(
-        comparisons,
-        'safeToSpendDays',
-        'Safe to Spend horizon',
-        cloudDays !== null ? `${cloudDays} days` : UNSET_VALUE,
-        localDays !== null ? `${localDays} days` : UNSET_VALUE,
-      );
-      pushComparison(
-        comparisons,
-        'autoSettlePeopleBalances',
-        'Auto-settle People balances',
-        formatBool(cloud?.autoSettlePeopleBalances),
-        formatBool(local?.autoSettlePeopleBalances),
-      );
-      const cloudCapture = isRecord(cloud?.automaticTransactionCapture)
-        ? cloud.automaticTransactionCapture
-        : null;
-      const localCapture = isRecord(local?.automaticTransactionCapture)
-        ? local.automaticTransactionCapture
-        : null;
-      pushComparison(
-        comparisons,
-        'automaticCapture',
-        'Automatic capture',
-        formatBool(cloudCapture?.enabled),
-        formatBool(localCapture?.enabled),
-      );
-      const cloudDefaults = Array.isArray(cloud?.captureCategoryDefaults)
-        ? `${cloud.captureCategoryDefaults.length} saved`
-        : UNSET_VALUE;
-      const localDefaults = Array.isArray(local?.captureCategoryDefaults)
-        ? `${local.captureCategoryDefaults.length} saved`
-        : UNSET_VALUE;
-      pushComparison(
-        comparisons,
-        'captureCategoryDefaults',
-        'Category defaults',
-        cloudDefaults,
-        localDefaults,
-      );
-      return {
-        recordTitle: SYNC_CONFLICTS_STRINGS.entityLabels.workplace_settings,
-        isCloudDeleted: false,
-        comparisons,
-      };
-    }
-
-    case 'account': {
-      const cloud = findEntityInContainer(accepted, 'account', 'accounts', entityId);
-      const local = findEntityInContainer(payload, 'account', 'accounts', entityId);
-      const isCloudDeleted =
-        conflict.conflictReason === 'accepted_deletion' || isRecordDeleted(accepted, cloud);
-      const isLocalDeleted = isLocalDeletionAction(conflict.proposedActionKind, payload, local);
-      const recordTitle =
-        asString(local?.name) ?? asString(cloud?.name) ?? `Account ${shortRef(entityId)}`;
-
-      if (isCloudDeleted || isLocalDeleted) {
-        pushComparison(
-          comparisons,
-          'status',
-          'Status',
-          isCloudDeleted ? SYNC_CONFLICTS_STRINGS.cloudDeletedBadge : 'Active',
-          isLocalDeleted ? 'Delete account' : 'Keep / edit account',
-        );
-      }
-      pushComparison(
-        comparisons,
-        'name',
-        'Name',
-        isCloudDeleted ? 'Deleted' : (asString(cloud?.name) ?? UNSET_VALUE),
-        asString(local?.name) ?? UNSET_VALUE,
-      );
-      pushComparison(
-        comparisons,
-        'type',
-        'Type',
-        isCloudDeleted ? 'Deleted' : formatEnumLabel(cloud?.accountType),
-        formatEnumLabel(local?.accountType),
-      );
-      pushComparison(
-        comparisons,
-        'currency',
-        'Currency',
-        isCloudDeleted ? 'Deleted' : (asString(cloud?.currencyCode) ?? UNSET_VALUE),
-        asString(local?.currencyCode) ?? UNSET_VALUE,
-      );
-      pushComparison(
-        comparisons,
-        'description',
-        'Description',
-        isCloudDeleted ? 'Deleted' : (asString(cloud?.description) ?? UNSET_VALUE),
-        asString(local?.description) ?? UNSET_VALUE,
-      );
-      return { recordTitle, isCloudDeleted, comparisons };
-    }
-
-    case 'account_matcher': {
-      const cloud = findEntityInContainer(accepted, 'accountMatcher', 'accountMatchers', entityId);
-      const local = findEntityInContainer(payload, 'accountMatcher', 'accountMatchers', entityId);
-      const isCloudDeleted =
-        conflict.conflictReason === 'accepted_deletion' || isRecordDeleted(accepted, cloud);
-      const isLocalDeleted = isLocalDeletionAction(conflict.proposedActionKind, payload, local);
-      const tombSummary = isRecord(payload.tombstone)
-        ? asString(payload.tombstone.lastKnownSummary)
-        : null;
-      const recordTitle = tombSummary ?? `Matcher ${shortRef(entityId)}`;
-
-      pushComparison(
-        comparisons,
-        'state',
-        'Status',
-        isCloudDeleted
-          ? SYNC_CONFLICTS_STRINGS.cloudDeletedBadge
-          : formatBool(cloud?.isEnabled, 'Enabled', 'Disabled'),
-        isLocalDeleted ? 'Delete matcher' : formatBool(local?.isEnabled, 'Enabled', 'Disabled'),
-      );
-      pushComparison(
-        comparisons,
-        'rule',
-        'Rule',
-        isCloudDeleted ? 'Deleted' : summarizeMatcherDefinition(cloud?.definitionJson),
-        isLocalDeleted ? 'Deleted' : summarizeMatcherDefinition(local?.definitionJson),
-      );
-      pushComparison(
-        comparisons,
-        'provenance',
-        'Source',
-        isCloudDeleted ? 'Deleted' : formatEnumLabel(cloud?.provenance),
-        isLocalDeleted ? 'Deleted' : formatEnumLabel(local?.provenance),
-      );
-      return { recordTitle, isCloudDeleted, comparisons };
-    }
-
-    case 'budget': {
-      const cloud = findEntityInContainer(accepted, 'budget', 'budgets', entityId);
-      const local = findEntityInContainer(payload, 'budget', 'budgets', entityId);
-      const isCloudDeleted =
-        conflict.conflictReason === 'accepted_deletion' || isRecordDeleted(accepted, cloud);
-      const isLocalDeleted = isLocalDeletionAction(conflict.proposedActionKind, payload, local);
-      const tombSummary = isRecord(payload.tombstone)
-        ? asString(payload.tombstone.lastKnownSummary)
-        : null;
-      const recordTitle =
-        asString(local?.name) ??
-        asString(cloud?.name) ??
-        tombSummary ??
-        `Budget ${shortRef(entityId)}`;
-
-      if (isCloudDeleted || isLocalDeleted) {
-        pushComparison(
-          comparisons,
-          'status',
-          'Status',
-          isCloudDeleted ? SYNC_CONFLICTS_STRINGS.cloudDeletedBadge : 'Active',
-          isLocalDeleted ? 'Delete budget' : 'Keep / edit budget',
-        );
-      }
-      pushComparison(
-        comparisons,
-        'name',
-        'Name',
-        isCloudDeleted ? 'Deleted' : (asString(cloud?.name) ?? UNSET_VALUE),
-        isLocalDeleted ? 'Deleted' : (asString(local?.name) ?? UNSET_VALUE),
-      );
-      pushComparison(
-        comparisons,
-        'amount',
-        'Limit',
-        isCloudDeleted ? 'Deleted' : formatAmount(cloud?.amount, cloud?.currencyCode),
-        isLocalDeleted ? 'Deleted' : formatAmount(local?.amount, local?.currencyCode),
-      );
-      pushComparison(
-        comparisons,
-        'period',
-        'Cycle',
-        isCloudDeleted ? 'Deleted' : formatRecurrence(cloud?.intervalN, cloud?.intervalType),
-        isLocalDeleted ? 'Deleted' : formatRecurrence(local?.intervalN, local?.intervalType),
-      );
-      const cloudScopeCount = Array.isArray(accepted.budgetScopes)
-        ? `${accepted.budgetScopes.length} categories`
-        : UNSET_VALUE;
-      const localScopeCount = Array.isArray(payload.budgetScopes)
-        ? `${payload.budgetScopes.length} categories`
-        : UNSET_VALUE;
-      pushComparison(
-        comparisons,
-        'scopes',
-        'Included categories',
-        isCloudDeleted ? 'Deleted' : cloudScopeCount,
-        isLocalDeleted ? 'Deleted' : localScopeCount,
-      );
-      return { recordTitle, isCloudDeleted, comparisons };
-    }
-
-    case 'planned_payment': {
-      const cloud = findEntityInContainer(accepted, 'plannedPayment', 'plannedPayments', entityId);
-      const local = findEntityInContainer(payload, 'plannedPayment', 'plannedPayments', entityId);
-      const isCloudDeleted =
-        conflict.conflictReason === 'accepted_deletion' || isRecordDeleted(accepted, cloud);
-      const isLocalDeleted = isLocalDeletionAction(conflict.proposedActionKind, payload, local);
-      const recordTitle =
-        asString(local?.name) ?? asString(cloud?.name) ?? `Planned payment ${shortRef(entityId)}`;
-
-      if (isCloudDeleted || isLocalDeleted) {
-        pushComparison(
-          comparisons,
-          'deleted',
-          'Record state',
-          isCloudDeleted ? SYNC_CONFLICTS_STRINGS.cloudDeletedBadge : 'Active',
-          isLocalDeleted ? 'Delete planned payment' : 'Keep / edit planned payment',
-        );
-      }
-      pushComparison(
-        comparisons,
-        'name',
-        'Name',
-        isCloudDeleted ? 'Deleted' : (asString(cloud?.name) ?? UNSET_VALUE),
-        asString(local?.name) ?? UNSET_VALUE,
-      );
-      pushComparison(
-        comparisons,
-        'amount',
-        'Amount',
-        isCloudDeleted ? 'Deleted' : formatAmount(cloud?.amount, cloud?.currencyCode),
-        formatAmount(local?.amount, local?.currencyCode),
-      );
-      pushComparison(
-        comparisons,
-        'schedule',
-        'Repeat',
-        isCloudDeleted ? 'Deleted' : formatRecurrence(cloud?.intervalN, cloud?.intervalType),
-        formatRecurrence(local?.intervalN, local?.intervalType),
-      );
-      pushComparison(
-        comparisons,
-        'nextOccurrence',
-        'Next date',
-        isCloudDeleted ? 'Deleted' : formatDateMs(cloud?.nextOccurrence),
-        formatDateMs(local?.nextOccurrence),
-      );
-      pushComparison(
-        comparisons,
-        'status',
-        'Status',
-        isCloudDeleted ? 'Deleted' : formatEnumLabel(cloud?.status),
-        formatEnumLabel(local?.status),
-      );
-      return { recordTitle, isCloudDeleted, comparisons };
-    }
-
-    case 'journal': {
-      const cloud = findEntityInContainer(accepted, 'journal', 'journals', entityId);
-      const local = findEntityInContainer(payload, 'journal', 'journals', entityId);
-      const isCloudDeleted =
-        conflict.conflictReason === 'accepted_deletion' || isRecordDeleted(accepted, cloud);
-      const isLocalDeleted = isLocalDeletionAction(conflict.proposedActionKind, payload, local);
-      const recordTitle =
-        asString(local?.description) ??
-        asString(cloud?.description) ??
-        `Transaction ${shortRef(entityId)}`;
-
-      if (isCloudDeleted || isLocalDeleted) {
-        pushComparison(
-          comparisons,
-          'recordState',
-          'Record state',
-          isCloudDeleted
-            ? `${SYNC_CONFLICTS_STRINGS.cloudDeletedBadge}${cloud?.deletedAt ? ` (${formatDateMs(cloud.deletedAt)})` : ''}`
-            : 'Active',
-          isLocalDeleted ? 'Delete transaction' : 'Keep / reinstate transaction',
-        );
-      }
-      pushComparison(
-        comparisons,
-        'description',
-        'Description',
-        isCloudDeleted ? 'Deleted' : (asString(cloud?.description) ?? UNSET_VALUE),
-        asString(local?.description) ?? UNSET_VALUE,
-      );
-      pushComparison(
-        comparisons,
-        'amount',
-        'Amount',
-        isCloudDeleted ? 'Deleted' : formatAmount(cloud?.totalAmount, cloud?.currencyCode),
-        formatAmount(local?.totalAmount, local?.currencyCode),
-      );
-      pushComparison(
-        comparisons,
-        'date',
-        'Date',
-        isCloudDeleted ? 'Deleted' : formatDateMs(cloud?.journalDate),
-        formatDateMs(local?.journalDate),
-      );
-      pushComparison(
-        comparisons,
-        'status',
-        'Status',
-        isCloudDeleted ? 'Deleted' : formatEnumLabel(cloud?.status),
-        formatEnumLabel(local?.status),
-      );
-      const cloudLines = countActiveLines(accepted, entityId) ?? asNumber(cloud?.transactionCount);
-      const localLines = countActiveLines(payload, entityId) ?? asNumber(local?.transactionCount);
-      pushComparison(
-        comparisons,
-        'lines',
-        'Entries',
-        isCloudDeleted ? 'Deleted' : cloudLines !== null ? `${cloudLines} lines` : UNSET_VALUE,
-        localLines !== null ? `${localLines} lines` : UNSET_VALUE,
-      );
-      pushComparison(
-        comparisons,
-        'notes',
-        'Notes',
-        isCloudDeleted ? 'Deleted' : (asString(cloud?.notes) ?? UNSET_VALUE),
-        asString(local?.notes) ?? UNSET_VALUE,
-      );
-      return { recordTitle, isCloudDeleted, comparisons };
-    }
-
-    case 'person': {
-      const cloud = findEntityInContainer(accepted, 'person', 'people', entityId);
-      const local = findEntityInContainer(payload, 'person', 'people', entityId);
-      const isCloudDeleted =
-        conflict.conflictReason === 'accepted_deletion' || isRecordDeleted(accepted, cloud);
-      const isLocalDeleted = isLocalDeletionAction(conflict.proposedActionKind, payload, local);
-      const recordTitle =
-        asString(local?.name) ?? asString(cloud?.name) ?? `Person ${shortRef(entityId)}`;
-
-      if (isCloudDeleted || isLocalDeleted) {
-        pushComparison(
-          comparisons,
-          'recordState',
-          'Record state',
-          isCloudDeleted ? SYNC_CONFLICTS_STRINGS.cloudDeletedBadge : 'Active',
-          isLocalDeleted ? 'Delete person' : 'Keep / edit person',
-        );
-      }
-      pushComparison(
-        comparisons,
-        'name',
-        'Name',
-        isCloudDeleted ? 'Deleted' : (asString(cloud?.name) ?? UNSET_VALUE),
-        asString(local?.name) ?? UNSET_VALUE,
-      );
-      pushComparison(
-        comparisons,
-        'email',
-        'Email',
-        isCloudDeleted ? 'Deleted' : (asString(cloud?.email) ?? UNSET_VALUE),
-        asString(local?.email) ?? UNSET_VALUE,
-      );
-      pushComparison(
-        comparisons,
-        'phone',
-        'Phone',
-        isCloudDeleted ? 'Deleted' : (asString(cloud?.phone) ?? UNSET_VALUE),
-        asString(local?.phone) ?? UNSET_VALUE,
-      );
-      pushComparison(
-        comparisons,
-        'notes',
-        'Notes',
-        isCloudDeleted ? 'Deleted' : (asString(cloud?.notes) ?? UNSET_VALUE),
-        asString(local?.notes) ?? UNSET_VALUE,
-      );
-      return { recordTitle, isCloudDeleted, comparisons };
-    }
-
-    case 'person_account': {
-      const cloud = findEntityInContainer(accepted, 'personAccount', 'personAccounts', entityId);
-      const local = findEntityInContainer(payload, 'personAccount', 'personAccounts', entityId);
-      const isCloudDeleted =
-        conflict.conflictReason === 'accepted_deletion' || isRecordDeleted(accepted, cloud);
-      const isLocalDeleted = isLocalDeletionAction(conflict.proposedActionKind, payload, local);
-      const recordTitle = `Person link ${shortRef(entityId)}`;
-
-      pushComparison(
-        comparisons,
-        'linkState',
-        'Link status',
-        isCloudDeleted ? SYNC_CONFLICTS_STRINGS.cloudDeletedBadge : 'Linked',
-        isLocalDeleted ? 'Unlink account' : 'Link account',
-      );
-      pushComparison(
-        comparisons,
-        'person',
-        'Person',
-        isCloudDeleted
-          ? 'Deleted'
-          : asString(cloud?.personId)
-            ? shortRef(asString(cloud?.personId)!)
-            : UNSET_VALUE,
-        asString(local?.personId) ? shortRef(asString(local?.personId)!) : UNSET_VALUE,
-      );
-      pushComparison(
-        comparisons,
-        'account',
-        'Account',
-        isCloudDeleted
-          ? 'Deleted'
-          : asString(cloud?.accountId)
-            ? shortRef(asString(cloud?.accountId)!)
-            : UNSET_VALUE,
-        asString(local?.accountId) ? shortRef(asString(local?.accountId)!) : UNSET_VALUE,
-      );
-      return { recordTitle, isCloudDeleted, comparisons };
-    }
-
-    case 'inbox_record': {
-      const cloud = findEntityInContainer(accepted, 'inboxRecord', 'inboxRecords', entityId);
-      const local = findEntityInContainer(payload, 'inboxRecord', 'inboxRecords', entityId);
-      const isCloudDeleted = isRecordDeleted(accepted, cloud);
-      const recordTitle =
-        asString(local?.parsedMerchant) ??
-        asString(cloud?.parsedMerchant) ??
-        `Inbox record ${shortRef(entityId)}`;
-
-      pushComparison(
-        comparisons,
-        'processingStatus',
-        'Review status',
-        formatEnumLabel(cloud?.processingStatus),
-        formatEnumLabel(local?.processingStatus),
-      );
-      pushComparison(
-        comparisons,
-        'merchant',
-        'Merchant',
-        asString(cloud?.parsedMerchant) ?? UNSET_VALUE,
-        asString(local?.parsedMerchant) ?? UNSET_VALUE,
-      );
-      pushComparison(
-        comparisons,
-        'amount',
-        'Amount',
-        formatAmount(cloud?.parsedAmount, cloud?.parsedCurrencyCode),
-        formatAmount(local?.parsedAmount, local?.parsedCurrencyCode),
-      );
-      pushComparison(
-        comparisons,
-        'channel',
-        'Channel',
-        formatEnumLabel(cloud?.channel),
-        formatEnumLabel(local?.channel),
-      );
-      pushComparison(
-        comparisons,
-        'linked',
-        'Linked transaction',
-        asString(cloud?.linkedJournalId) ? 'Linked' : cloud ? 'Unlinked' : UNSET_VALUE,
-        asString(local?.linkedJournalId) ? 'Linked' : local ? 'Unlinked' : UNSET_VALUE,
-      );
-      return { recordTitle, isCloudDeleted, comparisons };
-    }
+  if (isCloudDeleted || isLocalDeleted) {
+    comparisons.unshift({
+      key: 'recordState',
+      label: 'Status',
+      cloudValue: isCloudDeleted ? SYNC_CONFLICTS_STRINGS.cloudDeletedBadge : 'Active',
+      localValue: isLocalDeleted
+        ? `Delete ${SYNC_CONFLICTS_STRINGS.entityLabels[entityType].toLowerCase()}`
+        : `Keep / reinstate ${SYNC_CONFLICTS_STRINGS.entityLabels[entityType].toLowerCase()}`,
+      changed: true,
+    });
   }
+
+  return {
+    recordTitle:
+      entityType === 'workplace_settings'
+        ? SYNC_CONFLICTS_STRINGS.entityLabels.workplace_settings
+        : titleFromEntity(entityType, local, cloud, conflict.entityId),
+    isCloudDeleted,
+    comparisons,
+  };
 }
 
 /**
- * Projects a persisted `SyncConflictRecord` into a safe, allowlisted UI model.
+ * Projects a persisted `SyncConflictRecord` into a safe UI model.
  * Returns `null` for non-conflict-eligible records such as append-only `audit` logs.
  */
 export function presentSyncConflict(conflict: SyncConflictRecord): PresentedSyncConflict | null {

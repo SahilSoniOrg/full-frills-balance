@@ -122,12 +122,12 @@ describe('syncConflictPresentation', () => {
     expect(presented?.recordTitle).toBe('Blue Tokai Coffee');
     expect(presented?.isCloudDeleted).toBe(false);
 
-    const amountRow = presented?.comparisons.find(c => c.key === 'amount');
+    const amountRow = presented?.comparisons.find(c => c.key === 'totalAmount');
     expect(amountRow).toEqual({
-      key: 'amount',
-      label: 'Amount',
-      cloudValue: 'INR 250',
-      localValue: 'INR 300',
+      key: 'totalAmount',
+      label: 'Total Amount',
+      cloudValue: '250',
+      localValue: '300',
       changed: true,
     });
 

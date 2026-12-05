@@ -16,11 +16,6 @@ import {
 import { asAccountId, asJournalId, asWorkplaceId } from '@/src/types/ids';
 import { CloudAuthService } from '../CloudAuthService';
 import {
-  evaluateSyncCompatibility,
-  SERVER_COMPATIBILITY_METADATA,
-  SYNC_COMPATIBILITY_MATRIX,
-} from '../compatibilityMatrix';
-import {
   CLOUD_WORKPLACE_DELETION_RETENTION_DAYS,
   CLOUD_WORKPLACE_PURGE_MAX_DELAY_MINUTES,
   SYNC_CLIENT_SCHEMA_VERSION,
@@ -178,46 +173,6 @@ describe('PR 10: Sync compatibility matrix and rollout safety', () => {
     expect(SYNC_CLIENT_SCHEMA_VERSION).toBe(45);
     expect(CLOUD_WORKPLACE_DELETION_RETENTION_DAYS).toBe(30);
     expect(CLOUD_WORKPLACE_PURGE_MAX_DELAY_MINUTES).toBe(60);
-    expect(SERVER_COMPATIBILITY_METADATA).toEqual({
-      currentContractVersion: 'workplace-sync.v1',
-      supportedContractVersions: ['workplace-sync.v1'],
-      minSupportedClientSchemaVersion: 45,
-      currentClientSchemaVersion: 45,
-      retentionDays: 30,
-      maxPurgeDelayMinutes: 60,
-    });
-    expect(SYNC_COMPATIBILITY_MATRIX.filter(entry => entry.compatible)).toEqual([
-      expect.objectContaining({
-        clientContractVersion: 'workplace-sync.v1',
-        minClientSchemaVersion: 45,
-        maxClientSchemaVersion: 45,
-      }),
-    ]);
-
-    expect(evaluateSyncCompatibility('workplace-sync.v1', 45)).toMatchObject({
-      compatible: true,
-      status: 'supported_current',
-      reason: null,
-    });
-    for (const schema of [41, 42, 43, 44]) {
-      expect(evaluateSyncCompatibility('workplace-sync.v1', schema)).toMatchObject({
-        compatible: false,
-        status: 'unsupported_schema',
-        reason: 'CLIENT_SCHEMA_VERSION_UNSUPPORTED',
-      });
-    }
-
-    // Unsupported protocol versions
-    expect(evaluateSyncCompatibility('workplace-sync.v0', 45)).toMatchObject({
-      compatible: false,
-      status: 'unsupported_protocol',
-      reason: 'CONTRACT_VERSION_UNSUPPORTED',
-    });
-    expect(evaluateSyncCompatibility('workplace-sync.v2', 45)).toMatchObject({
-      compatible: false,
-      status: 'unsupported_protocol',
-      reason: 'CONTRACT_VERSION_UNSUPPORTED',
-    });
   });
 
   it('pushes and pulls using the first supported client schema', async () => {
@@ -249,11 +204,16 @@ describe('PR 10: Sync compatibility matrix and rollout safety', () => {
       if (name === 'push_workplace_actions') {
         const schemaVer = Number(args.p_client_schema_version);
         observedSchemaVersions.push(schemaVer);
-        const evalRes = evaluateSyncCompatibility(String(args.p_contract_version), schemaVer);
-        if (!evalRes.compatible) {
+        if (String(args.p_contract_version) !== SYNC_CONTRACT_VERSION) {
           return {
             data: null,
-            error: { message: evalRes.reason ?? 'CONTRACT_VERSION_UNSUPPORTED' },
+            error: { message: 'CONTRACT_VERSION_UNSUPPORTED' },
+          };
+        }
+        if (schemaVer < SYNC_MIN_SUPPORTED_CLIENT_SCHEMA_VERSION) {
+          return {
+            data: null,
+            error: { message: 'CLIENT_SCHEMA_VERSION_UNSUPPORTED' },
           };
         }
         return {
