@@ -184,10 +184,14 @@ describe('CloudSignOutService (PR 9a)', () => {
       payload: makeAccountUpsertPayload(WP_SYNCED_PUB),
       clientEditedAt: NOW + 1,
     });
-    await syncOutboxRepository.acknowledgeValidationFailure(WP_SYNCED_PUB, ACTION_2, {
-      code: 'INVALID_ACTION_PAYLOAD',
-      message: 'Malformed payload',
-    });
+    await syncOutboxRepository.applyBatchTransitions(WP_SYNCED_PUB, [
+      {
+        kind: 'validation_failure',
+        actionId: ACTION_2,
+        code: 'INVALID_ACTION_PAYLOAD',
+        message: 'Malformed payload',
+      },
+    ]);
 
     await database.write(async () => {
       await database.batch(
@@ -224,9 +228,9 @@ describe('CloudSignOutService (PR 9a)', () => {
     // Simulating user cancellation: do not call confirmSignOutAndReset; verify all local data remains intact.
     expect(await database.get<Workplace>('workplaces').query().fetch()).toHaveLength(3);
     expect(await database.get<Account>('accounts').query().fetch()).toHaveLength(2);
-    expect(await database.get<SyncOutboxAction>('sync_outbox_actions').query().fetch()).toHaveLength(
-      2,
-    );
+    expect(
+      await database.get<SyncOutboxAction>('sync_outbox_actions').query().fetch(),
+    ).toHaveLength(2);
     expect(getCachedDeviceEnrollment()).toEqual(ENROLLMENT);
   });
 
@@ -299,7 +303,8 @@ describe('CloudSignOutService (PR 9a)', () => {
       }
       if (name === 'pull_workplace_changes') {
         const afterSeq = Number(args.p_after_seq ?? 0);
-        const nextSeq = pushMode === 'success' && args.p_workplace_id === WP_SYNCED_PUB ? 6 : afterSeq;
+        const nextSeq =
+          pushMode === 'success' && args.p_workplace_id === WP_SYNCED_PUB ? 6 : afterSeq;
         return {
           data: {
             contractVersion: SYNC_CONTRACT_VERSION,
@@ -318,7 +323,10 @@ describe('CloudSignOutService (PR 9a)', () => {
 
     const client = {
       auth: {
-        getSession: jest.fn(async () => ({ data: { session: { user: { id: USER_ID } } }, error: null })),
+        getSession: jest.fn(async () => ({
+          data: { session: { user: { id: USER_ID } } },
+          error: null,
+        })),
         signOut: jest.fn(async () => ({ error: null })),
       },
       rpc,
@@ -385,7 +393,10 @@ describe('CloudSignOutService (PR 9a)', () => {
     });
     const client = {
       auth: {
-        getSession: jest.fn(async () => ({ data: { session: { user: { id: USER_ID } } }, error: null })),
+        getSession: jest.fn(async () => ({
+          data: { session: { user: { id: USER_ID } } },
+          error: null,
+        })),
         signOut,
       },
       rpc,

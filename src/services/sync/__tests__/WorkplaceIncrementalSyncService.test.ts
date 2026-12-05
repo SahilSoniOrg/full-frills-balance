@@ -805,11 +805,14 @@ describe('WorkplaceIncrementalSyncService (PR 5)', () => {
         inboxRecords: [],
       },
     });
-    await syncOutboxRepository.acknowledgeApplied(WP_ID, {
-      actionId: ownEarlierActionId,
-      serverSeq: 2,
-      newRevisions: { [`journal:${JRN_EXISTING}`]: 2 },
-    });
+    await syncOutboxRepository.applyBatchTransitions(WP_ID, [
+      {
+        kind: 'applied',
+        actionId: ownEarlierActionId,
+        serverSeq: 2,
+        newRevisions: { [`journal:${JRN_EXISTING}`]: 2 },
+      },
+    ]);
     await database.write(async () => {
       const [jrn] = await database.get<Journal>('journals').query().fetch();
       await jrn.update(row => {

@@ -293,24 +293,6 @@ export class SyncOutboxRepository {
       .query(Q.where('workplace_id', id), Q.where('status', Q.oneOf(pendingStatuses)))
       .observeCount(false);
   }
-  async markInFlight(
-    id: WorkplaceId,
-    actionId: SyncActionId,
-    nowMs = Date.now(),
-  ): Promise<{ claimed: boolean; action: SyncOutboxActionRecord | null }> {
-    return database.write(async () => {
-      const row = await this.findRow(id, actionId);
-      if (!row || row.status !== 'pending')
-        return { claimed: false, action: row ? record(row) : null };
-      await row.update(item => {
-        item.status = 'in_flight';
-        item.attemptCount++;
-        item.lastAttemptAt = nowMs;
-        item.nextRetryAt = undefined;
-      });
-      return { claimed: true, action: record(row) };
-    });
-  }
   async markBatchInFlight(
     id: WorkplaceId,
     actionIds: readonly SyncActionId[],
@@ -375,104 +357,6 @@ export class SyncOutboxRepository {
   }
   releaseHeld(id: WorkplaceId, ids?: readonly SyncActionId[]) {
     return this.moveMany(id, 'held', 'pending', ids);
-  }
-  private async transition(
-    id: WorkplaceId,
-    actionId: SyncActionId,
-    allowed: readonly SyncOutboxActionStatus[],
-    update: (row: SyncOutboxAction) => void,
-  ): Promise<SyncOutboxActionRecord | null> {
-    return database.write(async () => {
-      const row = await this.findRow(id, actionId);
-      if (!row) return null;
-      if (!allowed.includes(parseSyncOutboxActionStatus(row.status)))
-        throw new Error('Sync outbox terminal status regression');
-      await row.update(update);
-      return record(row);
-    });
-  }
-  markRetryableFailure(
-    id: WorkplaceId,
-    actionId: SyncActionId,
-    error: { code?: string; message?: string; nextRetryAt?: number | null },
-  ) {
-    return this.transition(id, actionId, ['pending', 'in_flight'], row => {
-      row.status = 'pending';
-      row.nextRetryAt = error.nextRetryAt ?? undefined;
-      row.lastErrorCode = error.code;
-      row.lastErrorMessage = error.message;
-    });
-  }
-  markHeld(id: WorkplaceId, actionId: SyncActionId, reason?: { code?: string; message?: string }) {
-    return this.transition(id, actionId, ['pending', 'in_flight', 'held'], row => {
-      row.status = 'held';
-      row.lastErrorCode = reason?.code;
-      row.lastErrorMessage = reason?.message;
-    });
-  }
-  acknowledgeConflict(
-    id: WorkplaceId,
-    actionId: SyncActionId,
-    error: { code?: string; message?: string },
-  ) {
-    return this.transition(id, actionId, ['pending', 'in_flight', 'held', 'conflicted'], row => {
-      row.status = 'conflicted';
-      row.lastErrorCode = error.code;
-      row.lastErrorMessage = error.message;
-      row.nextRetryAt = undefined;
-    });
-  }
-  acknowledgeValidationFailure(
-    id: WorkplaceId,
-    actionId: SyncActionId,
-    error: { code?: string; message?: string },
-  ) {
-    return this.transition(
-      id,
-      actionId,
-      ['pending', 'in_flight', 'held', 'failed_validation'],
-      row => {
-        row.status = 'failed_validation';
-        row.lastErrorCode = error.code;
-        row.lastErrorMessage = error.message;
-        row.nextRetryAt = undefined;
-      },
-    );
-  }
-  async acknowledgeApplied(
-    id: WorkplaceId,
-    ack: {
-      actionId: SyncActionId;
-      serverSeq: number;
-      serverAcceptedAt?: number;
-      newRevisions?: Readonly<Record<string, number>>;
-    },
-  ): Promise<SyncOutboxActionRecord | null> {
-    if (!Number.isSafeInteger(ack.serverSeq) || ack.serverSeq < 1)
-      throw new Error('Invalid server sequence');
-    return database.write(async () => {
-      const row = await this.findRow(id, ack.actionId);
-      if (!row) return null;
-      if (!['pending', 'in_flight', 'held', 'applied'].includes(row.status))
-        throw new Error('Sync outbox terminal status regression');
-      const prepare = await workplaceSyncStateRepository.prepareEntityRevisionUpserts(
-        id,
-        ack.newRevisions ?? {},
-        ack.serverSeq,
-      );
-      await database.batch([
-        row.prepareUpdate(item => {
-          item.status = 'applied';
-          item.serverSeq = Math.max(item.serverSeq ?? 0, ack.serverSeq);
-          item.serverAcceptedAt = ack.serverAcceptedAt ?? item.serverAcceptedAt;
-          item.nextRetryAt = undefined;
-          item.lastErrorCode = undefined;
-          item.lastErrorMessage = undefined;
-        }),
-        ...prepare(),
-      ]);
-      return record(row);
-    });
   }
   async discardActions(id: WorkplaceId, ids: readonly SyncActionId[]): Promise<number> {
     validateWorkplaceId(id);

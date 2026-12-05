@@ -1,4 +1,5 @@
 import { database } from '@/src/data/database/Database';
+import SyncOutboxAction from '@/src/data/models/SyncOutboxAction';
 import { databaseRepository } from '@/src/data/repositories/DatabaseRepository';
 import { syncOutboxRepository as outbox } from '@/src/data/repositories/SyncOutboxRepository';
 import { workplaceSyncStateRepository as state } from '@/src/data/repositories/WorkplaceSyncStateRepository';
@@ -50,8 +51,10 @@ describe('sync outbox', () => {
         { ...input, actionId: repeated, kind: 'account.delete' },
       ]),
     ).rejects.toThrow('actionId conflict');
-    await outbox.markInFlight(wp, rows[0].actionId, 10);
-    await outbox.markRetryableFailure(wp, rows[0].actionId, { nextRetryAt: 100 });
+    await outbox.markBatchInFlight(wp, [rows[0].actionId], 10);
+    await outbox.applyBatchTransitions(wp, [
+      { kind: 'retryable_failure', actionId: rows[0].actionId, nextRetryAt: 100 },
+    ]);
     expect((await outbox.listReadyActions(wp, 99)).map(row => row.sequenceNum)).toEqual([1, 3, 4]);
     expect((await outbox.listReadyActions(wp, 100)).map(row => row.sequenceNum)).toEqual([
       1, 2, 3, 4,
@@ -67,7 +70,9 @@ describe('sync outbox', () => {
     );
     await expect(state.advanceCheckpoint(wp, 9)).rejects.toThrow();
     expect((await state.findState(wp))?.lastAcceptedCheckpoint).toBe(10);
-    await outbox.acknowledgeApplied(wp, { actionId: row.actionId, serverSeq: 11 });
+    await outbox.applyBatchTransitions(wp, [
+      { kind: 'applied', actionId: row.actionId, serverSeq: 11 },
+    ]);
     await state.advanceCheckpoint(wp, 11, { pruneAppliedActions: true });
     expect(await outbox.findByActionId(wp, row.actionId)).toBeNull();
   });
@@ -82,31 +87,50 @@ describe('sync outbox', () => {
     );
     const row = await outbox.enqueue(input);
     await pendingSeen;
-    expect((await outbox.markInFlight(wp, row.actionId, 1)).claimed).toBe(true);
-    expect((await outbox.markInFlight(wp, row.actionId, 2)).claimed).toBe(false);
+    expect(await outbox.markBatchInFlight(wp, [row.actionId], 1)).toHaveLength(1);
+    expect(await outbox.markBatchInFlight(wp, [row.actionId], 2)).toHaveLength(0);
     expect((await outbox.requeueInFlight(wp))[0].attemptCount).toBe(1);
-    await outbox.markHeld(wp, row.actionId, { code: 'hold' });
+    await outbox.applyBatchTransitions(wp, [
+      { kind: 'held', actionId: row.actionId, code: 'hold' },
+    ]);
     expect(await outbox.listReadyActions(wp)).toHaveLength(0);
     await outbox.releaseHeld(wp);
     await state.upsertState(wp, { lastAcceptedCheckpoint: 2 });
-    await outbox.acknowledgeApplied(wp, {
-      actionId: row.actionId,
-      serverSeq: 8,
-      newRevisions: { [key]: 5 },
-    });
-    await outbox.acknowledgeApplied(wp, {
-      actionId: row.actionId,
-      serverSeq: 8,
-      newRevisions: { [key]: 3 },
-    });
+    await outbox.applyBatchTransitions(wp, [
+      {
+        kind: 'applied',
+        actionId: row.actionId,
+        serverSeq: 8,
+        newRevisions: { [key]: 5 },
+      },
+    ]);
+    await outbox.applyBatchTransitions(wp, [
+      {
+        kind: 'applied',
+        actionId: row.actionId,
+        serverSeq: 8,
+        newRevisions: { [key]: 3 },
+      },
+    ]);
     expect((await state.getEntityRevisions(wp))[key]).toBe(5);
     expect((await state.findState(wp))?.lastAcceptedCheckpoint).toBe(2);
-    await expect(outbox.markRetryableFailure(wp, row.actionId, {})).rejects.toThrow();
+    await expect(
+      outbox.applyBatchTransitions(wp, [{ kind: 'retryable_failure', actionId: row.actionId }]),
+    ).rejects.toThrow();
     expect(await outbox.pruneAppliedUpToCheckpoint(wp, 7)).toBe(0);
     expect(await outbox.pruneAppliedUpToCheckpoint(wp, 8)).toBe(1);
     const [conflict, invalid] = await outbox.enqueueBatch([input, input]);
-    await outbox.acknowledgeConflict(wp, conflict.actionId, { code: 'conflict' });
-    await outbox.acknowledgeValidationFailure(wp, invalid.actionId, { message: 'invalid' });
+    await database.write(async () => {
+      const rows = await database.get<SyncOutboxAction>('sync_outbox_actions').query().fetch();
+      const conflictRow = rows.find(item => item.actionId === conflict.actionId);
+      if (!conflictRow) throw new Error('Missing conflict fixture');
+      await conflictRow.update(item => {
+        item.status = 'conflicted';
+      });
+    });
+    await outbox.applyBatchTransitions(wp, [
+      { kind: 'validation_failure', actionId: invalid.actionId, message: 'invalid' },
+    ]);
     expect(await outbox.countActionsByStatus(wp)).toMatchObject({
       conflicted: 1,
       failed_validation: 1,
