@@ -16,10 +16,8 @@ import {
   buildOccurrenceIdentityKey,
   extractOccurrenceDay,
   mergeNonConflictingJournalMetadata,
-  reconcilePlannedOccurrencesBatch,
   reconcilePlannedPaymentCursor,
   rewriteOutboxActionJournalId,
-  type BatchOccurrenceRecord,
   type PlannedPaymentCursorState,
 } from '@/src/services/planned-payment/plannedOccurrenceConvergence';
 import { normalizeToStartOfDay } from '@/src/services/planned-payment/plannedPaymentRecurrence';
@@ -61,6 +59,10 @@ import type {
 import { formatSyncAggregateKey, parseSyncActionId } from '../outboxContracts';
 import { WorkplaceConflictResolutionService } from '../WorkplaceConflictResolutionService';
 import { WorkplaceIncrementalSyncService } from '../WorkplaceIncrementalSyncService';
+import {
+  reconcilePlannedOccurrencesBatch,
+  type BatchOccurrenceRecord,
+} from './plannedOccurrenceBatch.helpers';
 
 jest.mock('@/src/services/RebuildQueueService', () => ({
   rebuildQueueService: {
