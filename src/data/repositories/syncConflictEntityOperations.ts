@@ -37,11 +37,13 @@ import {
   checkAggregateExistsActive,
   createEmptyEntityIdCollection,
   loadTargetedSyncEntities,
+  prepareSyncedWorkplaceSettingsUpsert,
+  prepareSyncedWorkplaceUpdate,
   type LoadedSyncEntities,
   type SyncEntityIdCollection,
 } from '@/src/data/repositories/syncEntityStore';
 import { createJournalConflictOperation } from '@/src/data/repositories/syncConflictJournalOperations';
-import { workplaceSettingsRepository } from '@/src/data/repositories/WorkplaceSettingsRepository';
+import { isRecord as isObject } from '@/src/services/sync/payloadUtils';
 import type {
   SyncAccountMatcherPayload,
   SyncAccountMetadataPayload,
@@ -74,10 +76,7 @@ import type {
   SyncPersonAccountPayload,
   SyncPersonPayload,
 } from '@/src/services/sync/personSyncPayload';
-import {
-  normalizeSyncedWorkplaceSettings,
-  type SyncWorkplaceSettingsPayload,
-} from '@/src/services/sync/workplaceSettingsSyncPayload';
+import type { SyncWorkplaceSettingsPayload } from '@/src/services/sync/workplaceSettingsSyncPayload';
 import type { WorkplaceId } from '@/src/types/ids';
 import type { Model } from '@nozbe/watermelondb';
 
@@ -155,15 +154,11 @@ export interface SyncConflictEntityOperation {
   ): LocalApplySideEffects;
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function cloneJson<T>(value: T): T {
+export function cloneJson<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-function emptySideEffects(): LocalApplySideEffects {
+export function emptySideEffects(): LocalApplySideEffects {
   return {
     ops: [],
     stagedActiveOverrides: new Map(),
@@ -297,14 +292,7 @@ function stageWorkplaceFromObject(
   const fx = emptySideEffects();
   const wp = source.workplace ? validateSyncWorkplacePayload(source.workplace) : undefined;
   if (wp && loaded.workplace) {
-    fx.ops.push(
-      loaded.workplace.prepareUpdate(row => {
-        row.name = wp.name;
-        row.icon = wp.icon;
-        row.defaultCurrencyCode = wp.defaultCurrencyCode;
-        setTimestamps(row, { updatedAt: wp.updatedAt });
-      }),
-    );
+    fx.ops.push(prepareSyncedWorkplaceUpdate(loaded.workplace, wp));
     fx.stagedActiveOverrides.set(formatSyncAggregateKey('workplace', workplaceId), true);
   }
   return fx;
@@ -321,16 +309,7 @@ function stageWorkplaceSettingsFromObject(
     : undefined;
   if (ws) {
     fx.updatedSettings = ws;
-    fx.ops.push(
-      workplaceSettingsRepository.prepareUpsertSync(
-        workplaceId,
-        loaded.workplaceSettings,
-        normalizeSyncedWorkplaceSettings({
-          ...ws,
-          automaticTransactionCapture: ws.automaticTransactionCapture ?? undefined,
-        }),
-      ),
-    );
+    fx.ops.push(prepareSyncedWorkplaceSettingsUpsert(workplaceId, loaded.workplaceSettings, ws));
     fx.stagedActiveOverrides.set(formatSyncAggregateKey('workplace_settings', workplaceId), true);
   }
   return fx;

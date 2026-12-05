@@ -30,32 +30,18 @@ import {
   type SyncAggregateKey,
   type SyncAuditEventPayload,
 } from '@/src/services/sync/outboxContracts';
+import { isRecord as isObject } from '@/src/services/sync/payloadUtils';
 import { AuditAction, JournalStatus, TransactionType } from '@/src/types/enums';
 import type { WorkplaceId } from '@/src/types/ids';
 import { generator } from '@/src/utils/idGenerator';
-import type {
-  ConflictResolutionContextSnapshot,
-  LocalApplySideEffects,
-  PreparedKeepMineProposal,
-  SyncConflictEntityOperation,
+import {
+  cloneJson,
+  emptySideEffects,
+  type ConflictResolutionContextSnapshot,
+  type LocalApplySideEffects,
+  type PreparedKeepMineProposal,
+  type SyncConflictEntityOperation,
 } from './syncConflictEntityOperations';
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function cloneJson<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T;
-}
-
-function emptySideEffects(): LocalApplySideEffects {
-  return {
-    ops: [],
-    stagedActiveOverrides: new Map(),
-    updatedSettings: null,
-    rebuildRequests: [],
-  };
-}
 
 function assertPostedJournalBalanced(
   journal: SyncJournalPayload,

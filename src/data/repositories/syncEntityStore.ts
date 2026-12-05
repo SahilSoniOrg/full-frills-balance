@@ -487,6 +487,33 @@ export function stageIdempotentAuditLogs(
   return createdIds;
 }
 
+export function prepareSyncedWorkplaceUpdate(
+  workplace: Workplace,
+  payload: SyncWorkplacePayload,
+): Model {
+  return workplace.prepareUpdate(row => {
+    row.name = payload.name;
+    row.icon = payload.icon;
+    row.defaultCurrencyCode = payload.defaultCurrencyCode;
+    setTimestamps(row, { updatedAt: payload.updatedAt });
+  });
+}
+
+export function prepareSyncedWorkplaceSettingsUpsert(
+  workplaceId: WorkplaceId,
+  existing: WorkplaceSettings | null,
+  payload: SyncWorkplaceSettingsPayload,
+): Model {
+  return workplaceSettingsRepository.prepareUpsertSync(
+    workplaceId,
+    existing,
+    normalizeSyncedWorkplaceSettings({
+      ...payload,
+      automaticTransactionCapture: payload.automaticTransactionCapture ?? undefined,
+    }),
+  );
+}
+
 export function applyPulledEntryEntities(params: {
   workplaceId: WorkplaceId;
   entry: SyncPullChangeEntry;
@@ -500,16 +527,7 @@ export function applyPulledEntryEntities(params: {
 
   if (ent.workplace && typeof ent.workplace === 'object' && loaded.workplace) {
     const wp = ent.workplace as SyncWorkplacePayload;
-    stageOp(
-      'workplaces',
-      wp.id,
-      loaded.workplace.prepareUpdate(row => {
-        row.name = wp.name;
-        row.icon = wp.icon;
-        row.defaultCurrencyCode = wp.defaultCurrencyCode;
-        setTimestamps(row, { updatedAt: wp.updatedAt });
-      }),
-    );
+    stageOp('workplaces', wp.id, prepareSyncedWorkplaceUpdate(loaded.workplace, wp));
   }
 
   if (ent.workplaceSettings && typeof ent.workplaceSettings === 'object') {
@@ -518,14 +536,7 @@ export function applyPulledEntryEntities(params: {
     stageOp(
       'workplace_settings',
       workplaceId,
-      workplaceSettingsRepository.prepareUpsertSync(
-        workplaceId,
-        loaded.workplaceSettings,
-        normalizeSyncedWorkplaceSettings({
-          ...ws,
-          automaticTransactionCapture: ws.automaticTransactionCapture ?? undefined,
-        }),
-      ),
+      prepareSyncedWorkplaceSettingsUpsert(workplaceId, loaded.workplaceSettings, ws),
     );
   }
 
