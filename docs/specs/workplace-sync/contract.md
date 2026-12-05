@@ -15,16 +15,16 @@ It implements the settled product decisions in [the Workplace sync spec](spec.md
 ## 1. Contract invariants and compatibility
 
 1. **Explicit allowlist.** Only entities and fields explicitly listed as **Synced** in §2 may leave the Device or be accepted by the server. Unknown entities, unknown fields, excluded local fields, Gmail/email message data, or raw SMS content MUST be rejected by schema validation on both publish and incremental push. The explicitly allowlisted `Person.email` contact field is not email message data.
-2. **Protocol versioning & compatibility matrix.** Every request and response carries `contractVersion: "workplace-sync.v1"`. Clients also send `clientSchemaVersion` (integer, currently `45`, minimum supported `45`) and `clientAppVersion` for diagnostics and minimum-version enforcement. Authoritative server metadata is exposed via `public.get_sync_compatibility_matrix()` and mirrored in `src/services/sync/compatibilityMatrix.ts`.
-   - When the server does not accept a client's `contractVersion` or `clientSchemaVersion`, it rejects requests with `CONTRACT_VERSION_UNSUPPORTED` or `CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=45`, without modifying cloud books.
-   - On either error, the client pauses sync for that Workplace (`syncPausedReason = 'update_required'`), shows **Update required to sync**, preserves `lastAcceptedCheckpoint`, all local outbox/conflict rows, and local books, and allows continued offline editing until upgraded.
+2. **Protocol versioning & compatibility matrix.** Every request and response carries `contractVersion: "workplace-sync.v1"`. Clients send `clientSchemaVersion` (integer, currently `45`, minimum supported `45`) to RPCs that enforce the minimum-version check; `clientAppVersion` is diagnostic metadata. Authoritative server metadata is exposed via `public.get_sync_compatibility_matrix()` and mirrored in `src/services/sync/compatibilityMatrix.ts`.
+   - Version-gated RPCs reject an unsupported `contractVersion` or supplied `clientSchemaVersion` with `CONTRACT_VERSION_UNSUPPORTED` or `CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=45`, without modifying cloud books.
+   - When the client receives either error, it pauses sync for that Workplace (`syncPausedReason = 'update_required'`), shows **Update required to sync**, preserves `lastAcceptedCheckpoint`, all local outbox/conflict rows, and local books, and allows continued offline editing until upgraded. `pull_workplace_changes` currently has no `clientSchemaVersion` argument, so it is not itself a minimum-version enforcement point.
 
 ### 1.1 Compatibility matrix (`workplace-sync.v1`)
 
 | Server Contract | Client Contract | Client Schema Version | Status | Behavior |
 | --- | --- | --- | --- | --- |
 | `workplace-sync.v1` | `workplace-sync.v1` | `45` (current) | **Supported** | Full Phase 1 sync, including legacy budget interval repair and 30-day cloud deletion metadata. |
-| `workplace-sync.v1` | `workplace-sync.v1` | `< 45` | **Unsupported** | Server rejects with `CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=45`; client pauses sync (`update_required`) and retains checkpoint, outbox, and local data. |
+| `workplace-sync.v1` | `workplace-sync.v1` | `< 45` | **Unsupported** | Version-gated RPCs reject with `CLIENT_SCHEMA_VERSION_UNSUPPORTED:min=45`; the client pauses when it receives that error and retains checkpoint, outbox, and local data. `pull_workplace_changes` has no schema-version argument and is not a rejection point. |
 | `workplace-sync.v1` | Other (`v0`, `v2+`) | Any | **Unsupported** | Server rejects with `CONTRACT_VERSION_UNSUPPORTED`; client pauses sync (`update_required`) and retains checkpoint, outbox, and local data. |
 3. **Auth, ownership, and device binding.**
    - `actingUserId` is always derived server-side from the authenticated Supabase Auth session (`auth.uid()`), never trusted from a client payload.

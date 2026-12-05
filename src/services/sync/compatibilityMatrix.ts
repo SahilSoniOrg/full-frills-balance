@@ -54,7 +54,7 @@ export const SYNC_COMPATIBILITY_MATRIX: readonly SyncCompatibilityMatrixEntry[] 
     status: 'unsupported_schema',
     compatible: false,
     notes:
-      'Schemas before the first rollout receive CLIENT_SCHEMA_VERSION_UNSUPPORTED and pause sync.',
+      'Version-gated RPCs reject schemas before the first rollout; clients pause sync after receiving CLIENT_SCHEMA_VERSION_UNSUPPORTED.',
   },
   {
     serverContractVersion: SYNC_CONTRACT_VERSION,
