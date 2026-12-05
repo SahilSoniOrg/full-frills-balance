@@ -155,13 +155,12 @@ export async function runCompatibilityAndRealtimeChecks(ctx, state) {
   });
 
   async function subscribeToHints(client, channelName, onInsert) {
-    let channel;
-    await new Promise((resolve, reject) => {
+    return new Promise((resolve, reject) => {
       const timeout = setTimeout(
-        () => reject(new Error('Realtime hint subscription timed out')),
+        () => reject(new Error(`Postgres Changes subscription timed out: ${channelName}`)),
         10_000,
       );
-      channel = client
+      client
         .channel(channelName)
         .on(
           'postgres_changes',
@@ -173,37 +172,38 @@ export async function runCompatibilityAndRealtimeChecks(ctx, state) {
           },
           onInsert,
         )
-        .subscribe(status => {
-          if (status === 'SUBSCRIBED') {
+        .on('system', {}, payload => {
+          // The channel can join before Postgres is ready to deliver changes.
+          if (payload.extension !== 'postgres_changes') return;
+          if (payload.status === 'ok') {
             clearTimeout(timeout);
             resolve();
-          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          } else if (payload.status === 'error') {
             clearTimeout(timeout);
-            reject(new Error(`Realtime hint subscription failed: ${status}`));
+            reject(new Error(`Postgres Changes subscription failed: ${payload.message}`));
+          }
+        })
+        .subscribe((status, error) => {
+          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            clearTimeout(timeout);
+            reject(
+              new Error(`Realtime hint subscription failed: ${error?.message ?? status}`),
+            );
           }
         });
     });
-    return channel;
   }
 
-  const ownerHintChannel = await subscribeToHints(
-    a.client,
-    `sync-hints-owner:${workplaceId}`,
-    payload => {
+  try {
+    await subscribeToHints(a.client, `sync-hints-owner:${workplaceId}`, payload => {
       if (expectedHintSeq !== null && Number(payload.new.server_seq) === expectedHintSeq) {
         resolveOwnerHint(payload);
       }
-    },
-  );
-  const nonOwnerHintChannel = await subscribeToHints(
-    b.client,
-    `sync-hints-non-owner:${workplaceId}`,
-    () => {
+    });
+    await subscribeToHints(b.client, `sync-hints-non-owner:${workplaceId}`, () => {
       nonOwnerReceivedHint = true;
-    },
-  );
+    });
 
-  try {
     const { data: latestEvent, error: latestEventError } = await admin
       .from('workplace_sync_events')
       .select('server_seq')
@@ -273,10 +273,7 @@ export async function runCompatibilityAndRealtimeChecks(ctx, state) {
     assert.equal(nonOwnerHints.value.length, 0);
   } finally {
     clearTimeout(ownerHintTimeout);
-    await Promise.all([
-      a.client.removeChannel(ownerHintChannel),
-      b.client.removeChannel(nonOwnerHintChannel),
-    ]);
+    await Promise.all([a.client.removeAllChannels(), b.client.removeAllChannels()]);
   }
 
   console.log(
