@@ -138,7 +138,7 @@ describe('PlannedPaymentCard rendered row', () => {
     expect(StyleSheet.flatten(record.props.style)?.minHeight).toBeGreaterThanOrEqual(44);
     const pill = record
       .findAllByType(View)
-      .find(view => StyleSheet.flatten(view.props.style)?.borderRadius === Shape.radius.full);
+      .find(view => StyleSheet.flatten(view.props.style)?.borderRadius === Shape.radius.md);
     expect(pill).toBeTruthy();
   });
 

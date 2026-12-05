@@ -1,5 +1,6 @@
 import {
   stageJournalCaptureMetadataWrite,
+  stageJournalSyncIntent,
   stageModelWrite,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
@@ -263,6 +264,11 @@ export async function stagePut(
     expectedCurrent,
   );
   stageModelWrite(session, prepared.ops);
+  stageJournalSyncIntent(session, {
+    kind: 'journal.upsert',
+    workplaceId,
+    journalId: prepared.result.journal.id,
+  });
   return prepared.result;
 }
 
@@ -357,6 +363,11 @@ export async function stagePost(
     ),
     preparePostAuditLog({ journalId, originalPlannedDate, postedAt, workplaceId, auditMetadata }),
   ]);
+  stageJournalSyncIntent(session, {
+    kind: 'journal.upsert',
+    workplaceId,
+    journalId,
+  });
   return {
     journal,
     affectedAccountIds: new Set(transactions.map(transaction => transaction.accountId)),
@@ -433,6 +444,12 @@ export async function stageReverse(
       workplaceId,
     }),
   ]);
+  stageJournalSyncIntent(session, {
+    kind: 'journal.reverse',
+    workplaceId,
+    originalJournalId,
+    reversingJournalId,
+  });
   return {
     ...prepared.result,
     affectedAccountIds: new Set([
@@ -479,5 +496,12 @@ export async function stageRename(
       }),
     ]),
   );
+  for (const { journal } of renamed) {
+    stageJournalSyncIntent(session, {
+      kind: 'journal.upsert',
+      workplaceId,
+      journalId: journal.id,
+    });
+  }
   return previousDescriptions;
 }

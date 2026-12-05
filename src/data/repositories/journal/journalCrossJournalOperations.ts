@@ -1,6 +1,7 @@
 import {
-  stageModelWrite,
   stageJournalCaptureMetadataWrite,
+  stageJournalSyncIntent,
+  stageModelWrite,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
 import Journal from '@/src/data/models/Journal';
@@ -246,6 +247,14 @@ export async function stageMerge(
       }),
     ),
   ]);
+  stageJournalSyncIntent(session, {
+    kind: 'journal.merge',
+    workplaceId,
+    mergedJournalId,
+    sourceJournalIds,
+    retargetedMetadataIds: sourceMetadata.map(metadata => metadata.id),
+    inboxRecordIds: sourceInboxRecords.map(inboxRecord => inboxRecord.id),
+  });
 
   return {
     ...prepared.result,
@@ -258,6 +267,20 @@ export async function stageMerge(
       ...orderedJournals.map(journal => journal.journalDate),
       ...sourceTransactions.map(transaction => transaction.transactionDate),
     ),
+  };
+}
+
+function captureAccountReferences(
+  capture: {
+    allocations: readonly { accountId: AccountId }[];
+    uncategorizedAccountIds?: readonly AccountId[];
+  } | null,
+): { allocations: { accountId: AccountId }[]; uncategorizedAccountIds: AccountId[] } {
+  return {
+    allocations: (capture?.allocations ?? []).map(allocation => ({
+      accountId: allocation.accountId,
+    })),
+    uncategorizedAccountIds: [...(capture?.uncategorizedAccountIds ?? [])],
   };
 }
 
@@ -335,7 +358,12 @@ export async function stageReassignAccounts(
     if (!transition.ok || !transition.capture)
       throw new Error('Capture categories could not be updated during account reassignment.');
     return [
-      { metadata, metadataJson: withCaptureMetadata(metadata.metadataJson, transition.capture) },
+      {
+        metadata,
+        metadataJson: withCaptureMetadata(metadata.metadataJson, transition.capture),
+        beforeCapture: capture,
+        afterCapture: transition.capture,
+      },
     ];
   });
   for (const { metadata, metadataJson } of captureUpdates) {
@@ -354,6 +382,55 @@ export async function stageReassignAccounts(
       ],
     );
   }
+  const linesByJournal = groupTransactionsByJournal(journalTransactions);
+  const retargetAudits = journals.flatMap(journal => {
+    const lines = linesByJournal.get(journal.id) ?? [];
+    const beforeTransactions = lines.map(line => mapTransactionToAudit(line));
+    const afterTransactions = lines.map(line =>
+      mapTransactionToAudit({
+        accountId: replacements.get(line.id) ?? line.accountId,
+        amount: line.amount,
+        transactionType: line.transactionType,
+        notes: line.notes,
+        exchangeRate: line.exchangeRate,
+        currencyCode: line.currencyCode,
+      }),
+    );
+    const captureRows = captureUpdates.filter(update => update.metadata.journalId === journal.id);
+    const beforeCapture = captureAccountReferences(null);
+    const afterCapture = captureAccountReferences(null);
+    for (const row of captureRows) {
+      const rowBefore = captureAccountReferences(row.beforeCapture);
+      const rowAfter = captureAccountReferences(row.afterCapture);
+      beforeCapture.allocations.push(...rowBefore.allocations);
+      beforeCapture.uncategorizedAccountIds.push(...rowBefore.uncategorizedAccountIds);
+      afterCapture.allocations.push(...rowAfter.allocations);
+      afterCapture.uncategorizedAccountIds.push(...rowAfter.uncategorizedAccountIds);
+    }
+    const captureChanged =
+      captureRows.length > 0 && JSON.stringify(beforeCapture) !== JSON.stringify(afterCapture);
+    const transactionsChanged =
+      JSON.stringify(beforeTransactions) !== JSON.stringify(afterTransactions);
+    if (!transactionsChanged && !captureChanged) return [];
+    const snapshot = mapJournalSnapshotForAudit(journal);
+    return [
+      {
+        journalId: journal.id,
+        changes: {
+          before: {
+            ...snapshot,
+            transactions: beforeTransactions,
+            ...(captureChanged ? beforeCapture : {}),
+          },
+          after: {
+            ...snapshot,
+            transactions: afterTransactions,
+            ...(captureChanged ? afterCapture : {}),
+          },
+        },
+      },
+    ];
+  });
   stageModelWrite(session, () => [
     ...transactions.map(transaction => {
       const accountId = replacements.get(transaction.id)!;
@@ -369,7 +446,28 @@ export async function stageReassignAccounts(
         record.updatedAt = now;
       }),
     ),
+    ...retargetAudits.map(audit =>
+      auditRepository.prepareLog(
+        {
+          entityType: 'journal',
+          entityId: audit.journalId,
+          eventType: 'journal.accounts_retargeted',
+          action: AuditAction.UPDATE,
+          source: 'app',
+          changes: audit.changes,
+          undoable: false,
+        },
+        workplaceId,
+      ),
+    ),
   ]);
+  for (const journal of journals) {
+    stageJournalSyncIntent(session, {
+      kind: 'journal.upsert',
+      workplaceId,
+      journalId: journal.id,
+    });
+  }
 
   const impact = rebuildImpactFor(journals, transactions);
   return {

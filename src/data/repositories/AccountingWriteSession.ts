@@ -1,9 +1,17 @@
 import { database } from '@/src/data/database/Database';
 import Account from '@/src/data/models/Account';
-import type PersonAccount from '@/src/data/models/PersonAccount';
-import type OpenItem from '@/src/data/models/OpenItem';
-import type SettlementAllocation from '@/src/data/models/SettlementAllocation';
-import { AccountId, JournalId, WorkplaceId } from '@/src/types/ids';
+import AccountMatcher from '@/src/data/models/AccountMatcher';
+import AccountMetadata from '@/src/data/models/AccountMetadata';
+import Budget from '@/src/data/models/Budget';
+import BudgetScope from '@/src/data/models/BudgetScope';
+import Journal from '@/src/data/models/Journal';
+import Person from '@/src/data/models/Person';
+import PersonAccount from '@/src/data/models/PersonAccount';
+import PlannedPayment from '@/src/data/models/PlannedPayment';
+import OpenItem from '@/src/data/models/OpenItem';
+import SettlementAllocation from '@/src/data/models/SettlementAllocation';
+import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
+import { AccountId, JournalId, PlannedPaymentId, WorkplaceId } from '@/src/types/ids';
 import type { Model } from '@nozbe/watermelondb';
 import {
   balanceRebuildIntentRepository,
@@ -15,6 +23,52 @@ import {
   mergeCaptureSources,
   withCaptureSources,
 } from '@/src/domain/transaction-intelligence/captureMetadata';
+import {
+  buildJournalOutboxInputsByWorkplaceSync,
+  preloadJournalOutboxJournals,
+  type JournalSyncIntent,
+} from '@/src/data/repositories/journal/journalOutbox';
+import {
+  buildAccountOutboxInputsByWorkplaceSync,
+  preloadAccountOutboxData,
+  type AccountSyncIntent,
+} from '@/src/data/repositories/account/accountOutbox';
+import {
+  buildAccountMatcherOutboxInputsByWorkplaceSync,
+  type AccountMatcherSyncIntent,
+} from '@/src/data/repositories/accountMatcherOutbox';
+import {
+  buildBudgetOutboxInputsByWorkplaceSync,
+  preloadBudgetOutboxData,
+  type BudgetSyncIntent,
+} from '@/src/data/repositories/budget/budgetOutbox';
+import {
+  buildPersonOutboxInputsByWorkplaceSync,
+  type PersonSyncIntent,
+} from '@/src/data/repositories/people/personOutbox';
+import {
+  buildPlannedPaymentOutboxInputsByWorkplaceSync,
+  type PlannedPaymentSyncIntent,
+} from '@/src/data/repositories/plannedPaymentOutbox';
+import { buildInboxRecordOutboxInputsByWorkplaceSync } from '@/src/data/repositories/transactionInbox/inboxOutbox';
+import { prepareOutboxBatchesByWorkplaceSync } from '@/src/data/repositories/syncOutboxBatch';
+import {
+  syncOutboxRepository,
+  type EnqueueSyncOutboxActionInput,
+} from '@/src/data/repositories/SyncOutboxRepository';
+import {
+  parseWorkplaceSettingsRow,
+  workplaceSettingsRepository,
+  type WorkplaceSettingsUpdater,
+} from '@/src/data/repositories/WorkplaceSettingsRepository';
+import { preferences } from '@/src/services/preferences';
+import { serializeSyncAuditEvent } from '@/src/services/sync/journalSyncPayload';
+import {
+  buildWorkplaceSettingsOutboxInput,
+  normalizeSyncedWorkplaceSettings,
+  sanitizeSyncedWorkplaceSettings,
+  type SyncedWorkplaceSettings,
+} from '@/src/services/sync/workplaceSettingsSyncPayload';
 
 declare const accountingWriteSessionBrand: unique symbol;
 
@@ -25,6 +79,7 @@ export interface AccountingWriteSession {
 
 interface SessionState {
   operations: (Model | (() => readonly Model[]))[];
+  syncOutboxPreloadTargets: SyncOutboxPreloadTarget[];
   createdAccounts: Account[];
   createdPersonAccounts: PersonAccount[];
   stagedOpenItems: Map<string, OpenItem>;
@@ -36,12 +91,25 @@ interface SessionState {
   deletedOpenItemIds: Set<string>;
   captureMetadata: Map<JournalId, CaptureMetadataMutation>;
   rebuildIntents: Map<string, BalanceRebuildRequest>;
+  accountSyncIntents: AccountSyncIntent[];
+  accountMatcherSyncIntents: AccountMatcherSyncIntent[];
+  budgetSyncIntents: BudgetSyncIntent[];
+  personSyncIntents: PersonSyncIntent[];
+  plannedPaymentSyncIntents: PlannedPaymentSyncIntent[];
+  journalSyncIntents: JournalSyncIntent[];
+  workplaceSettingsPatches: Map<WorkplaceId, WorkplaceSettingsUpdater[]>;
   closed: boolean;
+}
+
+interface SyncOutboxPreloadTarget {
+  workplaceId: WorkplaceId;
+  journalIds?: readonly JournalId[];
 }
 
 interface CaptureMetadataMutation {
   workplaceId: WorkplaceId;
   sources: CaptureSourceObservation[];
+  hasNonEmailWrite: boolean;
   writers: Map<
     string,
     {
@@ -61,6 +129,138 @@ function getOpenState(session: AccountingWriteSession): SessionState {
   return state;
 }
 
+function collectPreloadTargets(
+  state: SessionState,
+  eagerOperations: readonly Model[],
+): {
+  workplaceIds: WorkplaceId[];
+  journalIdsByWorkplace: Map<WorkplaceId, Set<JournalId>>;
+  emailOnlyCaptureJournalIds: Set<JournalId>;
+} {
+  const workplaceIds = new Set<WorkplaceId>();
+  const journalIdsByWorkplace = new Map<WorkplaceId, Set<JournalId>>();
+  const emailOnlyCaptureJournalIds = new Set<JournalId>();
+
+  const addJournalId = (workplaceId: WorkplaceId, journalId: JournalId) => {
+    workplaceIds.add(workplaceId);
+    let ids = journalIdsByWorkplace.get(workplaceId);
+    if (!ids) {
+      ids = new Set();
+      journalIdsByWorkplace.set(workplaceId, ids);
+    }
+    ids.add(journalId);
+  };
+
+  for (const target of state.syncOutboxPreloadTargets) {
+    workplaceIds.add(target.workplaceId);
+    for (const journalId of target.journalIds ?? []) {
+      addJournalId(target.workplaceId, journalId);
+    }
+  }
+
+  for (const intent of state.accountSyncIntents) {
+    workplaceIds.add(intent.workplaceId);
+  }
+  for (const intent of state.accountMatcherSyncIntents) {
+    workplaceIds.add(intent.workplaceId);
+  }
+  for (const intent of state.budgetSyncIntents) {
+    workplaceIds.add(intent.workplaceId);
+  }
+  for (const intent of state.personSyncIntents) {
+    workplaceIds.add(intent.workplaceId);
+  }
+  for (const intent of state.plannedPaymentSyncIntents) {
+    workplaceIds.add(intent.workplaceId);
+  }
+  for (const workplaceId of state.workplaceSettingsPatches.keys()) {
+    workplaceIds.add(workplaceId);
+  }
+  for (const intent of state.journalSyncIntents) {
+    workplaceIds.add(intent.workplaceId);
+    switch (intent.kind) {
+      case 'journal.upsert':
+        addJournalId(intent.workplaceId, intent.journalId);
+        break;
+      case 'journal.reverse':
+        addJournalId(intent.workplaceId, intent.originalJournalId);
+        addJournalId(intent.workplaceId, intent.reversingJournalId);
+        break;
+      case 'journal.merge':
+        addJournalId(intent.workplaceId, intent.mergedJournalId);
+        for (const id of intent.sourceJournalIds) addJournalId(intent.workplaceId, id);
+        break;
+      case 'journal.plan_attach':
+        addJournalId(intent.workplaceId, intent.captureJournalId);
+        addJournalId(intent.workplaceId, intent.retiredPlannedJournalId);
+        break;
+      case 'journal.undo_plan_attach':
+        addJournalId(intent.workplaceId, intent.captureJournalId);
+        addJournalId(intent.workplaceId, intent.restoredPlannedJournalId);
+        break;
+      case 'journal.delete':
+      case 'journal.recover':
+      case 'journal.status_update':
+        for (const id of intent.journalIds) addJournalId(intent.workplaceId, id);
+        break;
+      case 'planned_payment.occurrence_settle':
+        if (intent.journalId) addJournalId(intent.workplaceId, intent.journalId);
+        if (intent.retiredPlannedJournalId) {
+          addJournalId(intent.workplaceId, intent.retiredPlannedJournalId);
+        }
+        for (const id of intent.skippedJournalIds ?? []) addJournalId(intent.workplaceId, id);
+        break;
+    }
+  }
+  for (const [journalId, mutation] of state.captureMetadata) {
+    if (!mutation.hasNonEmailWrite && mutation.writers.size > 0) {
+      emailOnlyCaptureJournalIds.add(journalId);
+    } else if (mutation.hasNonEmailWrite) {
+      addJournalId(mutation.workplaceId, journalId);
+    }
+  }
+  for (const model of eagerOperations) {
+    if (
+      model instanceof Account ||
+      model instanceof AccountMatcher ||
+      model instanceof AccountMetadata ||
+      model instanceof Budget ||
+      model instanceof BudgetScope ||
+      model instanceof Person ||
+      model instanceof PersonAccount ||
+      model instanceof PlannedPayment
+    ) {
+      workplaceIds.add(model.workplaceId);
+    } else if (model instanceof Journal) {
+      addJournalId(model.workplaceId, model.id);
+    } else if (model instanceof OpenItem) {
+      addJournalId(model.workplaceId, model.originatingJournalId);
+    } else if (model instanceof SettlementAllocation) {
+      addJournalId(model.workplaceId, model.settlementJournalId);
+    } else if (model instanceof TransactionInboxRecord && model.channel !== 'email') {
+      workplaceIds.add(model.workplaceId);
+      if (model.linkedJournalId) {
+        addJournalId(model.workplaceId, model.linkedJournalId);
+      }
+    }
+  }
+  for (const { item } of state.openItemPatches.values()) {
+    addJournalId(item.workplaceId, item.originatingJournalId);
+  }
+  for (const item of state.stagedOpenItems.values()) {
+    addJournalId(item.workplaceId, item.originatingJournalId);
+  }
+  for (const allocation of state.stagedAllocations.values()) {
+    addJournalId(allocation.workplaceId, allocation.settlementJournalId);
+  }
+
+  return {
+    workplaceIds: [...workplaceIds],
+    journalIdsByWorkplace,
+    emailOnlyCaptureJournalIds,
+  };
+}
+
 /**
  * Runs typed repository operations in one WatermelonDB writer. Repositories stage
  * deferred model-operation factories so preparation happens synchronously just
@@ -73,6 +273,7 @@ export async function runAccountingWriteSession<T>(
     const session = Object.freeze({}) as AccountingWriteSession;
     const state: SessionState = {
       operations: [],
+      syncOutboxPreloadTargets: [],
       createdAccounts: [],
       createdPersonAccounts: [],
       stagedOpenItems: new Map(),
@@ -83,26 +284,213 @@ export async function runAccountingWriteSession<T>(
       deletedOpenItemIds: new Set(),
       captureMetadata: new Map(),
       rebuildIntents: new Map(),
+      accountSyncIntents: [],
+      accountMatcherSyncIntents: [],
+      budgetSyncIntents: [],
+      personSyncIntents: [],
+      plannedPaymentSyncIntents: [],
+      journalSyncIntents: [],
+      workplaceSettingsPatches: new Map(),
       closed: false,
     };
     sessionStates.set(session, state);
 
     try {
       const result = await work(session);
-      const prepareIntents = state.rebuildIntents.size
-        ? await balanceRebuildIntentRepository.prepareUpserts([...state.rebuildIntents.values()])
-        : undefined;
+      const eagerOperations = state.operations.filter(
+        (operation): operation is Model => typeof operation !== 'function',
+      );
+      const { workplaceIds, journalIdsByWorkplace, emailOnlyCaptureJournalIds } =
+        collectPreloadTargets(state, eagerOperations);
+
+      const settingsWorkplaceIds = [...state.workplaceSettingsPatches.keys()];
+      const [
+        prepareIntents,
+        preloadedAccountsByWorkplace,
+        preloadedBudgetsByWorkplace,
+        preloadedJournalsByWorkplace,
+        preloadedSettingsByWorkplace,
+        outboxContext,
+      ] = await Promise.all([
+        state.rebuildIntents.size
+          ? balanceRebuildIntentRepository.prepareUpserts([...state.rebuildIntents.values()])
+          : Promise.resolve(undefined),
+        workplaceIds.length > 0
+          ? preloadAccountOutboxData({
+              intents: state.accountSyncIntents,
+              eagerOperations,
+            })
+          : Promise.resolve(new Map()),
+        workplaceIds.length > 0
+          ? preloadBudgetOutboxData({
+              intents: state.budgetSyncIntents,
+              eagerOperations,
+            })
+          : Promise.resolve(new Map()),
+        journalIdsByWorkplace.size > 0
+          ? preloadJournalOutboxJournals(journalIdsByWorkplace)
+          : Promise.resolve(new Map()),
+        settingsWorkplaceIds.length > 0
+          ? workplaceSettingsRepository.findRowsByWorkplaceIds(settingsWorkplaceIds)
+          : Promise.resolve(new Map()),
+        workplaceIds.length > 0
+          ? syncOutboxRepository.preloadEnqueueContext(workplaceIds)
+          : Promise.resolve(new Map()),
+      ]);
+
+      // All async reads have settled. From here through database.batch(), model
+      // preparation and outbox serialization run synchronously without awaiting.
       const operations = state.operations.flatMap(operation =>
         typeof operation === 'function' ? operation() : [operation],
       );
       for (const mutation of state.captureMetadata.values()) {
-        for (const writer of mutation.writers.values())
+        for (const writer of mutation.writers.values()) {
           operations.push(
             ...writer.write(withCaptureSources(writer.metadataJson, mutation.sources)),
           );
+        }
+      }
+      const { inputsByWorkplace: personInputs, claimedAccountIds: personClaimedAccountIds } =
+        buildPersonOutboxInputsByWorkplaceSync({
+          intents: state.personSyncIntents,
+          operations,
+        });
+      const {
+        inputsByWorkplace: accountInputs,
+        claimedJournalIds: accountClaimedJournalIds,
+        claimedPlannedPaymentIds: accountClaimedPlannedPaymentIds,
+        claimedBudgetIds: accountClaimedBudgetIds,
+        claimedAccountMatcherIds: accountClaimedAccountMatcherIds,
+      } = buildAccountOutboxInputsByWorkplaceSync({
+        intents: state.accountSyncIntents,
+        operations,
+        preloadedByWorkplace: preloadedAccountsByWorkplace,
+        outboxContextByWorkplace: outboxContext,
+        claimedAccountIds: personClaimedAccountIds,
+      });
+      const accountMatcherInputs = buildAccountMatcherOutboxInputsByWorkplaceSync({
+        intents: state.accountMatcherSyncIntents,
+        operations,
+        claimedAccountMatcherIds: accountClaimedAccountMatcherIds,
+      });
+      const budgetInputs = buildBudgetOutboxInputsByWorkplaceSync({
+        intents: state.budgetSyncIntents,
+        operations,
+        preloadedByWorkplace: preloadedBudgetsByWorkplace,
+        claimedBudgetIds: accountClaimedBudgetIds,
+      });
+      const claimedPlannedPaymentIds = new Set<PlannedPaymentId>(accountClaimedPlannedPaymentIds);
+      for (const intent of state.journalSyncIntents) {
+        if (intent.kind === 'planned_payment.occurrence_settle') {
+          claimedPlannedPaymentIds.add(intent.plannedPaymentId);
+        }
+      }
+      const {
+        inputsByWorkplace: plannedPaymentInputs,
+        bundledDeletedJournalIds: plannedPaymentBundledDeletedJournalIds,
+      } = buildPlannedPaymentOutboxInputsByWorkplaceSync({
+        intents: state.plannedPaymentSyncIntents,
+        operations,
+        claimedPlannedPaymentIds,
+      });
+      const claimedJournalIds = new Set<JournalId>([
+        ...accountClaimedJournalIds,
+        ...plannedPaymentBundledDeletedJournalIds,
+      ]);
+      const journalInputs = buildJournalOutboxInputsByWorkplaceSync({
+        intents: state.journalSyncIntents,
+        operations,
+        emailOnlyCaptureJournalIds,
+        claimedJournalIds,
+        preloadedJournalsByWorkplace,
+      });
+      const claimedInboxRecordIds = new Set<string>();
+      for (const inputs of journalInputs.values()) {
+        for (const input of inputs) {
+          for (const key of input.aggregateKeys ?? []) {
+            if (key.startsWith('inbox_record:')) {
+              claimedInboxRecordIds.add(key.slice('inbox_record:'.length));
+            }
+          }
+          const payload = input.payload as { inboxRecords?: readonly { id: string }[] } | null;
+          for (const row of payload?.inboxRecords ?? []) {
+            claimedInboxRecordIds.add(row.id);
+          }
+        }
+      }
+      const inboxRecordInputs = buildInboxRecordOutboxInputsByWorkplaceSync({
+        operations,
+        claimedInboxRecordIds,
+      });
+      const combinedInputs = new Map<WorkplaceId, EnqueueSyncOutboxActionInput[]>();
+      for (const [workplaceId, inputs] of accountInputs) {
+        combinedInputs.set(workplaceId, [...inputs]);
+      }
+      for (const [workplaceId, inputs] of accountMatcherInputs) {
+        combinedInputs.set(workplaceId, [...(combinedInputs.get(workplaceId) ?? []), ...inputs]);
+      }
+      for (const [workplaceId, inputs] of budgetInputs) {
+        combinedInputs.set(workplaceId, [...(combinedInputs.get(workplaceId) ?? []), ...inputs]);
+      }
+      for (const [workplaceId, inputs] of personInputs) {
+        combinedInputs.set(workplaceId, [...(combinedInputs.get(workplaceId) ?? []), ...inputs]);
+      }
+      for (const [workplaceId, inputs] of plannedPaymentInputs) {
+        combinedInputs.set(workplaceId, [...(combinedInputs.get(workplaceId) ?? []), ...inputs]);
+      }
+      for (const [workplaceId, inputs] of journalInputs) {
+        combinedInputs.set(workplaceId, [...(combinedInputs.get(workplaceId) ?? []), ...inputs]);
+      }
+      for (const [workplaceId, inputs] of inboxRecordInputs) {
+        combinedInputs.set(workplaceId, [...(combinedInputs.get(workplaceId) ?? []), ...inputs]);
+      }
+      const projectedSettings: {
+        workplaceId: WorkplaceId;
+        settings: SyncedWorkplaceSettings;
+      }[] = [];
+      for (const [workplaceId, updaters] of state.workplaceSettingsPatches) {
+        const existingRow = preloadedSettingsByWorkplace.get(workplaceId);
+        let current = parseWorkplaceSettingsRow(
+          existingRow,
+          preferences.workplace.getSnapshot(workplaceId),
+        );
+        const previous = current;
+        let mutated = false;
+        for (const updater of updaters) {
+          const patch = typeof updater === 'function' ? updater(current) : updater;
+          if (!patch) continue;
+          current = normalizeSyncedWorkplaceSettings({
+            ...current,
+            ...sanitizeSyncedWorkplaceSettings(patch),
+          });
+          mutated = true;
+        }
+        const serialized = JSON.stringify(current);
+        if (!mutated || (existingRow && existingRow.settingsJson === serialized)) continue;
+        const auditLog = workplaceSettingsRepository.prepareSettingsAuditLog(
+          workplaceId,
+          previous,
+          current,
+          !existingRow,
+        );
+        operations.push(
+          workplaceSettingsRepository.prepareUpsertSync(workplaceId, existingRow, current),
+          auditLog,
+        );
+        combinedInputs.set(workplaceId, [
+          ...(combinedInputs.get(workplaceId) ?? []),
+          buildWorkplaceSettingsOutboxInput(workplaceId, current, {
+            auditEvents: [serializeSyncAuditEvent(auditLog)],
+          }),
+        ]);
+        projectedSettings.push({ workplaceId, settings: current });
       }
       if (prepareIntents) operations.push(...prepareIntents());
+      operations.push(...prepareOutboxBatchesByWorkplaceSync(combinedInputs, outboxContext));
       if (operations.length) await database.batch(...operations);
+      for (const { workplaceId, settings } of projectedSettings) {
+        preferences.workplace.projectSyncedSettings(workplaceId, settings);
+      }
       return result;
     } finally {
       state.closed = true;
@@ -253,7 +641,7 @@ function captureMutationFor(
   const state = getOpenState(session);
   let mutation = state.captureMetadata.get(journalId);
   if (!mutation) {
-    mutation = { workplaceId, sources: [], writers: new Map() };
+    mutation = { workplaceId, sources: [], hasNonEmailWrite: false, writers: new Map() };
     state.captureMetadata.set(journalId, mutation);
   }
   if (mutation.workplaceId !== workplaceId)
@@ -269,6 +657,9 @@ export function addJournalCaptureSources(
   sources: readonly CaptureSourceObservation[],
 ): void {
   const mutation = captureMutationFor(session, workplaceId, journalId);
+  if (sources.some(source => source.channel !== 'email')) {
+    mutation.hasNonEmailWrite = true;
+  }
   mutation.sources = mergeCaptureSources(mutation.sources, sources);
 }
 
@@ -291,11 +682,72 @@ export function stageJournalCaptureMetadataWrite(
   writerKey: string,
   metadataJson: string | undefined,
   writer: (metadataJson: string | undefined) => readonly Model[],
+  options?: { syncEligible?: boolean },
 ): void {
-  captureMutationFor(session, workplaceId, journalId).writers.set(writerKey, {
+  const mutation = captureMutationFor(session, workplaceId, journalId);
+  if (options?.syncEligible !== false) {
+    mutation.hasNonEmailWrite = true;
+  }
+  mutation.writers.set(writerKey, {
     metadataJson,
     write: writer,
   });
+}
+
+/** @internal Stages a durable account sync outbox intent for flush with this session's batch. */
+export function stageAccountSyncIntent(
+  session: AccountingWriteSession,
+  intent: AccountSyncIntent,
+): void {
+  getOpenState(session).accountSyncIntents.push(intent);
+}
+
+export function stageAccountMatcherSyncIntent(
+  session: AccountingWriteSession,
+  intent: AccountMatcherSyncIntent,
+): void {
+  getOpenState(session).accountMatcherSyncIntents.push(intent);
+}
+
+export function stageBudgetSyncIntent(
+  session: AccountingWriteSession,
+  intent: BudgetSyncIntent,
+): void {
+  getOpenState(session).budgetSyncIntents.push(intent);
+}
+
+export function stagePersonSyncIntent(
+  session: AccountingWriteSession,
+  intent: PersonSyncIntent,
+): void {
+  getOpenState(session).personSyncIntents.push(intent);
+}
+
+export function stagePlannedPaymentSyncIntent(
+  session: AccountingWriteSession,
+  intent: PlannedPaymentSyncIntent,
+): void {
+  getOpenState(session).plannedPaymentSyncIntents.push(intent);
+}
+
+/** @internal Stages a durable journal sync outbox intent for flush with this session's batch. */
+export function stageJournalSyncIntent(
+  session: AccountingWriteSession,
+  intent: JournalSyncIntent,
+): void {
+  getOpenState(session).journalSyncIntents.push(intent);
+}
+
+/** Stages an allowlisted workplace_settings update + outbox action in the same batch. */
+export function stageWorkplaceSettingsPatch(
+  session: AccountingWriteSession,
+  workplaceId: WorkplaceId,
+  updater: WorkplaceSettingsUpdater,
+): void {
+  const patches = getOpenState(session).workplaceSettingsPatches;
+  const existing = patches.get(workplaceId);
+  if (existing) existing.push(updater);
+  else patches.set(workplaceId, [updater]);
 }
 
 /** @internal Called by account persistence after preparing account rows. */
@@ -316,8 +768,10 @@ export function stageAccountCreation(
 export function stageModelWrite(
   session: AccountingWriteSession,
   operations: readonly Model[] | (() => readonly Model[]),
+  syncOutboxPreloadTargets: readonly SyncOutboxPreloadTarget[] = [],
 ): void {
   const state = getOpenState(session);
+  state.syncOutboxPreloadTargets.push(...syncOutboxPreloadTargets);
   if (typeof operations === 'function') state.operations.push(operations);
   else state.operations.push(...operations);
 }

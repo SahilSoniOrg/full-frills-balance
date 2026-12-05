@@ -10,6 +10,7 @@ import {
 } from '@/src/data/repositories/inboxAuditState';
 import {
   runAccountingWriteSession,
+  stageJournalSyncIntent,
   stageModelWrite,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
@@ -244,7 +245,15 @@ export async function stageInboxUpsertInSession(
       stageModelWrite(
         session,
         () => prepareInboxUpsert(write.data, write.existing, write.audit).ops,
+        safeData.channel === 'email' ? [] : [{ workplaceId: safeData.workplaceId }],
       );
+    }
+    if (safeData.channel !== 'email' && safeData.linkedJournalId) {
+      stageJournalSyncIntent(session, {
+        kind: 'journal.upsert',
+        workplaceId: safeData.workplaceId,
+        journalId: safeData.linkedJournalId,
+      });
     }
   }
 }
@@ -271,6 +280,14 @@ export async function stageInboxLinkByIdInSession(
   if (record.channel !== 'sms') {
     const model = await inboxCollection().find(record.id);
     stageModelWrite(session, () => [prepareInboxLink(model, journalId, disposition)]);
+    if (record.channel !== 'email') {
+      stageJournalSyncIntent(session, {
+        kind: 'journal.upsert',
+        workplaceId,
+        journalId,
+        inboxRecordIds: [model.id],
+      });
+    }
     return;
   }
   await stageInboxUpsertInSession(
@@ -299,7 +316,10 @@ export async function persistInboxLink(
   });
 }
 
-export async function persistInboxUnlink(workplaceId: WorkplaceId, recordId: string): Promise<void> {
+export async function persistInboxUnlink(
+  workplaceId: WorkplaceId,
+  recordId: string,
+): Promise<void> {
   await runAccountingWriteSession(async session => {
     const record = await findInboxRecord(workplaceId, recordId);
     if (!record) throw new Error('Inbox record not found');
@@ -322,6 +342,14 @@ export async function persistInboxUnlink(workplaceId: WorkplaceId, recordId: str
     }
     if (!model) throw new Error('Inbox record not found');
     stageModelWrite(session, () => [prepareInboxUnlink(model)]);
+    if (record.channel !== 'email') {
+      stageJournalSyncIntent(session, {
+        kind: 'journal.upsert',
+        workplaceId,
+        journalId,
+        inboxRecordIds: [model.id],
+      });
+    }
   });
 }
 
@@ -337,7 +365,11 @@ export async function persistInboxStatus(
       throw new Error('A linked observation cannot be returned to the pending inbox');
     if (record.channel !== 'sms') {
       const model = await inboxCollection().find(record.id);
-      stageModelWrite(session, () => [prepareInboxStatus(model, status)]);
+      stageModelWrite(
+        session,
+        () => [prepareInboxStatus(model, status)],
+        record.channel === 'email' ? [] : [{ workplaceId }],
+      );
       return;
     }
     await stageInboxUpsertInSession(

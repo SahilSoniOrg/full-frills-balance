@@ -11,6 +11,7 @@ import type {
   JournalRebuildImpact,
 } from '@/src/data/repositories/journal/journalPersistenceTypes';
 import { plannedPaymentRepository } from '@/src/data/repositories/PlannedPaymentRepository';
+import { accountWriteRepository } from '@/src/data/repositories/account';
 import { workplaceRepository } from '@/src/data/repositories/WorkplaceRepository';
 import { journalLegTypesForSignedAmount } from '@/src/services/accounts/accountRules';
 import { journalPersistenceService } from '@/src/services/journal/JournalPersistenceService';
@@ -231,39 +232,50 @@ export async function publishCashClarityBooks(
         name: workplaceName,
         icon: plan.workplace.icon,
         defaultCurrencyCode: plan.workplace.defaultCurrencyCode,
-        accounts: plan.workplace.accounts.map(account => ({ ...account, workplaceId: operationId })),
+        accounts: plan.workplace.accounts.map(account => ({
+          ...account,
+          workplaceId: operationId,
+        })),
       });
 
       const openingId = asAccountId(`${operationId}:system:opening-balances`);
       const journalResults: JournalPersistenceResult[] = [];
+      let bundledOpeningAccount = false;
       for (const balance of plan.openingBalances) {
         const legTypes = journalLegTypesForSignedAmount(balance.accountType, balance.signedAmount);
-        journalResults.push(
-          await journalPersistenceService.putInSession(
-            session,
-            {
-              createJournalId: balance.journalId,
-              journalDate: Date.now(),
-              description: balance.description,
-              currencyCode: plan.workplace.defaultCurrencyCode,
-              status: JournalStatus.POSTED,
-              transactions: [
-                {
-                  accountId: balance.accountId,
-                  amount: Math.abs(balance.signedAmount),
-                  transactionType: legTypes.accountTxType,
-                },
-                {
-                  accountId: openingId,
-                  amount: Math.abs(balance.signedAmount),
-                  transactionType: legTypes.balancingTxType,
-                },
-              ],
-            },
-            operationId,
-            { source: 'system', eventType: 'journal.opening_balance_created', undoable: false },
-          ),
+        const openingJournal = await journalPersistenceService.putInSession(
+          session,
+          {
+            createJournalId: balance.journalId,
+            journalDate: Date.now(),
+            description: balance.description,
+            currencyCode: plan.workplace.defaultCurrencyCode,
+            status: JournalStatus.POSTED,
+            transactions: [
+              {
+                accountId: balance.accountId,
+                amount: Math.abs(balance.signedAmount),
+                transactionType: legTypes.accountTxType,
+              },
+              {
+                accountId: openingId,
+                amount: Math.abs(balance.signedAmount),
+                transactionType: legTypes.balancingTxType,
+              },
+            ],
+          },
+          operationId,
+          { source: 'system', eventType: 'journal.opening_balance_created', undoable: false },
         );
+        journalResults.push(openingJournal);
+        accountWriteRepository.attachOpeningBalanceInSession(
+          session,
+          operationId,
+          balance.accountId,
+          openingJournal.journal.id,
+          bundledOpeningAccount ? undefined : openingId,
+        );
+        bundledOpeningAccount = true;
       }
 
       for (const payment of plan.plannedPayments) {

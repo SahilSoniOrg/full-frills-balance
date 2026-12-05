@@ -34,6 +34,49 @@ export class WorkplacePreferencesStore {
     this.persist(workplaceId, next);
   }
 
+  /** Updates only device-local / UI navigation keys in MMKV without touching SQLite sync state. */
+  updateLocal(
+    workplaceId: WorkplaceId,
+    patch: Pick<
+      Partial<WorkplacePreferences>,
+      | 'historicalSmsCaptureBackfillVersion'
+      | 'historicalSmsMerchantRepairVersion'
+      | 'accountMatcherRefreshPending'
+      | 'lastSelectedAccountId'
+      | 'lastDateRange'
+      | 'lastUsedSourceAccountId'
+      | 'lastUsedDestinationAccountId'
+    >,
+  ): void {
+    this.update(workplaceId, patch);
+  }
+
+  /**
+   * Projects canonical SQLite-committed allowlisted settings into the synchronous
+   * in-memory + MMKV read cache while preserving device-local keys.
+   */
+  projectSyncedSettings(
+    workplaceId: WorkplaceId,
+    settings: Pick<
+      Partial<WorkplacePreferences>,
+      | 'autoSettlePeopleBalances'
+      | 'automaticTransactionCapture'
+      | 'openCaptureMerchants'
+      | 'captureDescriptionDefaults'
+      | 'captureCategoryDefaults'
+      | 'dismissedPatternIds'
+      | 'accountMatcherSuppressions'
+      | 'safeToSpendDays'
+    >,
+  ): void {
+    const current = this.getSnapshot(workplaceId);
+    const next: WorkplacePreferences = {
+      ...current,
+      ...this.sanitize(settings),
+    };
+    this.persist(workplaceId, next);
+  }
+
   replace(workplaceId: WorkplaceId, value: Partial<WorkplacePreferences>): void {
     // A restored Workplace must reconnect explicitly on this device.
     storage.remove(gmailBindingKey(workplaceId));

@@ -19,7 +19,7 @@ import { resetDatabase } from '@/src/testing/resetDatabase';
 import { runMigrationSqlFixture } from './migrationSqlHarness';
 
 const LOKI_SCHEMA_VERSION_KEY = '_loki_schema_version';
-const EXPECTED_SCHEMA_VERSION = 40;
+const EXPECTED_SCHEMA_VERSION = 44;
 
 function assertSchemaStructureMatches(actual: AppSchema, expected: AppSchema): void {
   expect(actual.version).toBe(expected.version);
@@ -95,6 +95,61 @@ print(json.dumps(dict(
         'updated_at',
         'workplace_id',
         'people_settlement_journal_date',
+      ]),
+    });
+  });
+
+  it('upgrades v40 with sync tables, constraints, and preserved rows', () => {
+    const migration = migrations.sortedMigrations.find(step => step.toVersion === 41);
+    expect(migration?.steps.filter(step => step.type === 'create_table')).toHaveLength(3);
+    const result = runMigrationSqlFixture(
+      `
+db.execute("CREATE TABLE people (id TEXT PRIMARY KEY, name TEXT)")
+db.execute("INSERT INTO people VALUES ('p1', 'Pri')")
+apply_steps(payload['steps'])
+names = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'index', 'trigger')")]
+print(json.dumps(dict(names=names, people=db.execute("SELECT * FROM people").fetchall())))
+`,
+      { steps: migration?.steps },
+    );
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      names: expect.arrayContaining([
+        'workplace_sync_states',
+        'sync_outbox_actions',
+        'sync_entity_revisions',
+        'idx_workplace_sync_states_workplace',
+        'idx_sync_outbox_actions_wp_action',
+        'idx_sync_outbox_actions_wp_seq',
+        'idx_sync_outbox_actions_wp_status_seq',
+        'idx_sync_entity_revisions_wp_aggregate',
+        'trg_workplace_sync_states_workplace_id_check',
+        'trg_sync_outbox_actions_workplace_id_check',
+        'trg_sync_entity_revisions_workplace_id_check',
+      ]),
+      people: [['p1', 'Pri']],
+    });
+  });
+
+  it('upgrades v41 with workplace_settings table, unique index, and trigger', () => {
+    const migration = migrations.sortedMigrations.find(step => step.toVersion === 42);
+    expect(migration?.steps.filter(step => step.type === 'create_table')).toHaveLength(1);
+    const result = runMigrationSqlFixture(
+      `
+apply_steps(payload['steps'])
+names = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'index', 'trigger')")]
+print(json.dumps(dict(names=names)))
+`,
+      { steps: migration?.steps },
+    );
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      names: expect.arrayContaining([
+        'workplace_settings',
+        'idx_workplace_settings_workplace',
+        'trg_workplace_settings_workplace_id_check',
       ]),
     });
   });

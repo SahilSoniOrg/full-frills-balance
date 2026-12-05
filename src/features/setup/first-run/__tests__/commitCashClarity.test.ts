@@ -20,6 +20,7 @@ const mockFindBalanceRebuildImpact = jest.fn();
 
 jest.mock('@/src/data/repositories/AccountingWriteSession', () => ({
   runAccountingWriteSession: (...args: unknown[]) => mockRunSession(...args),
+  stageAccountSyncIntent: jest.fn(),
   stageBalanceRebuildIntents: (...args: unknown[]) => mockStageRebuild(...args),
   stageModelWrite: (...args: unknown[]) => mockStageModelWrite(...args),
 }));

@@ -257,6 +257,13 @@ async function moveAccountsCore(
         beforeLists,
         afterLists,
       },
+      syncIntents: [
+        {
+          kind: 'account.tree_update',
+          workplaceId,
+          accountIds: changedAccountPlacements.map(item => item.changedAccount.id),
+        },
+      ],
     };
   });
   return receipt;
@@ -372,7 +379,20 @@ async function saveAccountTreeDraftCore(
         ).ops;
       });
 
-    return { prepareOps, result: undefined };
+    return {
+      prepareOps,
+      result: undefined,
+      syncIntents:
+        changedAccounts.length > 0
+          ? [
+              {
+                kind: 'account.tree_update',
+                workplaceId,
+                accountIds: changedAccounts.map(account => account.id),
+              },
+            ]
+          : [],
+    };
   });
 }
 
@@ -442,7 +462,20 @@ async function restoreAccountTreeMoveCore(
       }
       return ops;
     };
-    return { prepareOps, result: undefined };
+    return {
+      prepareOps,
+      result: undefined,
+      syncIntents:
+        beforeTargets.length > 0
+          ? [
+              {
+                kind: 'account.tree_update',
+                workplaceId,
+                accountIds: beforeTargets.map(item => item.account.id),
+              },
+            ]
+          : [],
+    };
   });
 }
 

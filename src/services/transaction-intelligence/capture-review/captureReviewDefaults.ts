@@ -1,6 +1,6 @@
 import type { AccountId, JournalId, WorkplaceId } from '@/src/types/ids';
 import { preferences } from '@/src/services/preferences';
-import { workplaceWriteCoordinator } from '@/src/services/preferences/WorkplaceWriteCoordinator';
+import { workplaceSettingsRepository } from '@/src/data/repositories/WorkplaceSettingsRepository';
 import { accountQueryRepository } from '@/src/data/repositories/account';
 import {
   categoryDefaultKey,
@@ -88,18 +88,17 @@ export async function saveCaptureCategoryDefault(
   journalId: JournalId,
   choice: CaptureCategoryDefault,
 ): Promise<void> {
-  await workplaceWriteCoordinator.run(workplaceId, async () => {
-    if (choice.merchant.length > 200) {
-      throw new Error('This merchant name is too long to save as a category default.');
-    }
-    const item = (await captureItems(workplaceId)).find(row => row.journalId === journalId);
-    if (
-      !item?.suggestedDefault ||
-      categoryDefaultKey(item.suggestedDefault) !== categoryDefaultKey(choice) ||
-      item.suggestedDefault.categoryAccountId !== choice.categoryAccountId
-    )
-      throw new Error('The suggested category changed. Review this entry again.');
-    const snapshot = preferences.workplace.getSnapshot(workplaceId);
+  if (choice.merchant.length > 200) {
+    throw new Error('This merchant name is too long to save as a category default.');
+  }
+  const item = (await captureItems(workplaceId)).find(row => row.journalId === journalId);
+  if (
+    !item?.suggestedDefault ||
+    categoryDefaultKey(item.suggestedDefault) !== categoryDefaultKey(choice) ||
+    item.suggestedDefault.categoryAccountId !== choice.categoryAccountId
+  )
+    throw new Error('The suggested category changed. Review this entry again.');
+  await workplaceSettingsRepository.patch(workplaceId, snapshot => {
     if (
       snapshot.automaticTransactionCapture?.uncategorizedAccountIds[
         `${choice.kind}:${choice.currencyCode}`
@@ -116,12 +115,12 @@ export async function saveCaptureCategoryDefault(
     ) {
       throw new CategoryDefaultConflictError();
     }
-    preferences.workplace.update(workplaceId, {
+    return {
       captureCategoryDefaults: [
         ...current.filter(value => categoryDefaultKey(value) !== key),
         choice,
       ],
-    });
+    };
   });
 }
 
@@ -129,11 +128,11 @@ export async function removeCaptureCategoryDefault(
   workplaceId: WorkplaceId,
   key: string,
 ): Promise<void> {
-  await workplaceWriteCoordinator.run(workplaceId, async () => {
-    const current = preferences.workplace.getSnapshot(workplaceId).captureCategoryDefaults ?? [];
-    preferences.workplace.update(workplaceId, {
+  await workplaceSettingsRepository.patch(workplaceId, snapshot => {
+    const current = snapshot.captureCategoryDefaults ?? [];
+    return {
       captureCategoryDefaults: current.filter(value => categoryDefaultKey(value) !== key),
-    });
+    };
   });
 }
 
@@ -143,8 +142,8 @@ export async function resolveCaptureCategoryDefaultConflict(
   key: string,
   categoryAccountId: AccountId,
 ): Promise<void> {
-  await workplaceWriteCoordinator.run(workplaceId, async () => {
-    const snapshot = preferences.workplace.getSnapshot(workplaceId);
+  const accounts = await accountQueryRepository.findAll(workplaceId);
+  await workplaceSettingsRepository.patch(workplaceId, snapshot => {
     const current = snapshot.captureCategoryDefaults ?? [];
     const conflicted = current.find(value => categoryDefaultKey(value) === key);
     const choices = conflicted
@@ -152,7 +151,6 @@ export async function resolveCaptureCategoryDefaultConflict(
       : [];
     if (!conflicted || choices.length < 2 || !choices.includes(categoryAccountId))
       throw new Error('This category default is no longer conflicted. Review it again.');
-    const accounts = await accountQueryRepository.findAll(workplaceId);
     const config = snapshot.automaticTransactionCapture;
     const accountIndex = createCaptureAccountIndex(accounts, config?.uncategorizedAccountIds);
     if (
@@ -165,12 +163,12 @@ export async function resolveCaptureCategoryDefaultConflict(
       )
     )
       throw new Error('The selected account is no longer available. Review this default again.');
-    preferences.workplace.update(workplaceId, {
+    return {
       captureCategoryDefaults: [
         ...current.filter(value => categoryDefaultKey(value) !== key),
         { ...conflicted, categoryAccountId, conflictingCategoryAccountIds: undefined },
       ],
-    });
+    };
   });
 }
 
@@ -179,13 +177,11 @@ export async function setCaptureDescriptionDefault(
   key: string,
   description?: string,
 ): Promise<void> {
-  await workplaceWriteCoordinator.run(workplaceId, async () => {
-    const defaults = {
-      ...preferences.workplace.getSnapshot(workplaceId).captureDescriptionDefaults,
-    };
+  await workplaceSettingsRepository.patch(workplaceId, snapshot => {
+    const defaults = { ...snapshot.captureDescriptionDefaults };
     if (description?.trim()) defaults[key] = description.trim().slice(0, 200);
     else delete defaults[key];
-    preferences.workplace.update(workplaceId, { captureDescriptionDefaults: defaults });
+    return { captureDescriptionDefaults: defaults };
   });
 }
 
@@ -198,15 +194,13 @@ export async function setCaptureMerchantsOpen(
     ...new Set(merchantsToChange.map(merchant => merchant.trim().toLowerCase())),
   ].filter(Boolean);
   if (keys.length === 0) return;
-  await workplaceWriteCoordinator.run(workplaceId, async () => {
-    const merchants = new Set(
-      preferences.workplace.getSnapshot(workplaceId).openCaptureMerchants ?? [],
-    );
+  await workplaceSettingsRepository.patch(workplaceId, snapshot => {
+    const merchants = new Set(snapshot.openCaptureMerchants ?? []);
     for (const key of keys) {
       if (open) merchants.add(key);
       else merchants.delete(key);
     }
-    preferences.workplace.update(workplaceId, { openCaptureMerchants: [...merchants] });
+    return { openCaptureMerchants: [...merchants] };
   });
 }
 

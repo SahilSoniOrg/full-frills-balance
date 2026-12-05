@@ -224,6 +224,7 @@ export const nativePlugin: ImportPlugin = {
       account_matcher: accountMatcherMap,
       transaction_inbox_record: inboxRecordMap,
       workplace: new Map(),
+      workplace_settings: new Map(),
       person: personMap,
       open_item: openItemMap,
       settlement_allocation: settlementAllocationMap,

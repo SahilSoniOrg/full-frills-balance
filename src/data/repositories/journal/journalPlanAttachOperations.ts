@@ -1,6 +1,7 @@
 import { MetadataKeys } from '@/src/constants/ledger-constants';
 import {
   stageJournalCaptureMetadataWrite,
+  stageJournalSyncIntent,
   stageModelWrite,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
@@ -413,6 +414,14 @@ export async function stagePlanAttach(
     ];
     return ops;
   });
+  stageJournalSyncIntent(session, {
+    kind: 'journal.plan_attach',
+    workplaceId,
+    captureJournalId: captureJournal.id,
+    plannedPaymentId: input.plannedPaymentId,
+    retiredPlannedJournalId: plannedJournal.id,
+    mintedPlannedTwinInSession: Boolean(input.stagedPlannedJournal),
+  });
 
   const affected = new Set<AccountId>([
     ...captureTransactions.map(transaction => transaction.accountId),
@@ -688,6 +697,13 @@ export async function stageUndoPlanAttach(
       workplaceId,
     ),
   ]);
+  stageJournalSyncIntent(session, {
+    kind: 'journal.undo_plan_attach',
+    workplaceId,
+    captureJournalId,
+    restoredPlannedJournalId: retiredId,
+    plannedPaymentId: plannedJournal.plannedPaymentId,
+  });
 
   return {
     journal: captureJournal,

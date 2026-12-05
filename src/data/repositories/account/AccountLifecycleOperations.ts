@@ -83,6 +83,7 @@ export async function deleteAccount(
         account: currentAccount,
         commitFacts: { balanceRebuildAccountIds: [] },
       },
+      syncIntents: [{ kind: 'account.delete', workplaceId, accountId: currentAccount.id }],
     };
   });
 }
@@ -133,6 +134,7 @@ export async function recoverAccount(
         account: currentAccount,
         commitFacts: { balanceRebuildAccountIds: [] },
       },
+      syncIntents: [{ kind: 'account.recover', workplaceId, accountId: currentAccount.id }],
     };
   });
 }

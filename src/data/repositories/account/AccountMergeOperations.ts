@@ -1,5 +1,6 @@
 import { database } from '@/src/data/database/Database';
 import {
+  stageAccountSyncIntent,
   stageModelWrite,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
@@ -236,5 +237,11 @@ export async function stageAccountMergeInSession(
         workplaceId,
       ),
     ];
+  });
+  stageAccountSyncIntent(session, {
+    kind: 'account.merge',
+    workplaceId,
+    targetAccountId,
+    sourceAccountIds,
   });
 }

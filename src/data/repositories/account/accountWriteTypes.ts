@@ -4,6 +4,7 @@ import type { AuditEntry } from '@/src/data/repositories/AuditRepository';
 import { AccountId, WorkplaceId } from '@/src/types/ids';
 import { Model } from '@nozbe/watermelondb';
 import type { AccountPersistenceInput } from './types';
+import type { AccountSyncIntent } from './accountOutbox';
 
 export type AccountAuditContribution = Omit<AuditEntry, 'entityType' | 'entityId'>;
 
@@ -31,4 +32,5 @@ export interface PreparedAccountMutation<T> {
   prepareOps: () => readonly Model[];
   result: T;
   rebuildRequest?: { workplaceId: WorkplaceId; accountIds: readonly AccountId[]; fromDate: number };
+  syncIntents?: readonly AccountSyncIntent[];
 }

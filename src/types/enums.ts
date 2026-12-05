@@ -93,6 +93,7 @@ export const AUDIT_ENTITY_TYPES = [
   'account_matcher',
   'transaction_inbox_record',
   'workplace',
+  'workplace_settings',
   'person',
   'open_item',
   'settlement_allocation',

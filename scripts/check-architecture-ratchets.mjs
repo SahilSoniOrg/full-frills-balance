@@ -27,6 +27,10 @@ const PERSISTENCE_SEAMS = [
 ];
 const MODEL_ACCESS_SEAMS = [...PERSISTENCE_SEAMS, 'src/services/import/'];
 const WORKPLACE_TABLES = new Set([
+  'workplace_sync_states',
+  'sync_outbox_actions',
+  'sync_entity_revisions',
+
   'account_metadata',
   'accounts',
   'audit_logs',

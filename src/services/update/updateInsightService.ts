@@ -1,3 +1,4 @@
+import { workplaceSettingsRepository } from '@/src/data/repositories/WorkplaceSettingsRepository';
 import { preferences } from '@/src/services/preferences';
 import type { Insight } from '@/src/services/insight/insightTypes';
 import type { WorkplaceId } from '@/src/types/ids';
@@ -33,13 +34,21 @@ class UpdateInsightService {
     return previous;
   }
 
-  dismiss(workplaceId: WorkplaceId, id: string): void {
-    preferences.insights.dismissPattern(workplaceId, id);
+  async dismiss(workplaceId: WorkplaceId, id: string): Promise<void> {
+    await workplaceSettingsRepository.patch(workplaceId, current => {
+      if (current.dismissedPatternIds.includes(id)) return null;
+      return { dismissedPatternIds: [...current.dismissedPatternIds, id] };
+    });
     this.notify();
   }
 
-  restore(workplaceId: WorkplaceId, id: string): void {
-    preferences.insights.undismissPattern(workplaceId, id);
+  async restore(workplaceId: WorkplaceId, id: string): Promise<void> {
+    await workplaceSettingsRepository.patch(workplaceId, current => {
+      if (!current.dismissedPatternIds.includes(id)) return null;
+      return {
+        dismissedPatternIds: current.dismissedPatternIds.filter(patternId => patternId !== id),
+      };
+    });
     this.notify();
   }
 

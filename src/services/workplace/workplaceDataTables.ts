@@ -25,6 +25,11 @@ export const WORKPLACE_DATA_TABLES: readonly WorkplaceDataTableTask[] = [
   { name: 'Journal Metadata', table: 'journal_metadata' },
   { name: 'Inbox', table: 'transaction_inbox_records' },
   { name: 'Balance Snapshots', table: 'balance_snapshots' },
+  { name: 'Workplace Sync States', table: 'workplace_sync_states', purgeOnly: true },
+  { name: 'Sync Outbox Actions', table: 'sync_outbox_actions', purgeOnly: true },
+  { name: 'Sync Entity Revisions', table: 'sync_entity_revisions', purgeOnly: true },
+  { name: 'Sync Conflicts', table: 'sync_conflicts', purgeOnly: true },
+  { name: 'Workplace Settings', table: 'workplace_settings', purgeOnly: true },
   { name: 'Pending Balance Rebuilds', table: 'balance_rebuild_intents', purgeOnly: true },
 ] as const;
 

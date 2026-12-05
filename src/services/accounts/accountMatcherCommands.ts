@@ -1,12 +1,15 @@
 import AccountMatcher from '@/src/data/models/AccountMatcher';
-import { runAccountingWriteSession } from '@/src/data/repositories/AccountingWriteSession';
+import {
+  runAccountingWriteSession,
+  stageWorkplaceSettingsPatch,
+} from '@/src/data/repositories/AccountingWriteSession';
 import { accountQueryRepository } from '@/src/data/repositories/account';
 import {
   AccountMatcherConflictError,
   AccountMatcherProposalUnavailableError,
   accountMatcherRepository,
 } from '@/src/data/repositories/AccountMatcherRepository';
-import { preferences } from '@/src/services/preferences';
+import { unionSuppressions } from '@/src/services/preferences/workplaceTypes';
 import type { AccountMatcherDefinitionV1 } from '@/src/types/accountMatcher';
 import { AccountId, WorkplaceId } from '@/src/types/ids';
 import { loadAccountMatcherDiscovery } from '@/src/services/accounts/accountMatcherDiscoveryQueries';
@@ -75,21 +78,6 @@ async function findOwnedMatcher(
   return matcher;
 }
 
-function restoreForgottenSuppressions(
-  workplaceId: WorkplaceId,
-  input: SaveAccountMatcherInput,
-  definition: AccountMatcherDefinitionV1,
-): void {
-  const keys = new Set([
-    conditionsKeyFor(definition),
-    conditionsKeyFor({ ...definition, flow: undefined }),
-  ]);
-  for (const item of preferences.accountMatchers.list(workplaceId, input.accountId)) {
-    if (item.reason !== 'forgotten' || !keys.has(item.conditionsKey)) continue;
-    preferences.accountMatchers.restore(workplaceId, input.accountId, item.conditionsKey);
-  }
-}
-
 async function saveAccountMatcherCore(
   workplaceId: WorkplaceId,
   input: SaveAccountMatcherInput,
@@ -113,7 +101,7 @@ async function saveAccountMatcherCore(
         throw new AccountMatcherProposalUnavailableError();
       }
     }
-    return accountMatcherRepository.saveInSession(
+    const created = await accountMatcherRepository.saveInSession(
       session,
       workplaceId,
       {
@@ -126,6 +114,25 @@ async function saveAccountMatcherCore(
       existing,
       moving,
     );
+    if (!input.id && input.provenance === 'selected_message') {
+      const keys = new Set([
+        conditionsKeyFor(definition),
+        conditionsKeyFor({ ...definition, flow: undefined }),
+      ]);
+      stageWorkplaceSettingsPatch(session, workplaceId, current => {
+        const suppressions = current.accountMatcherSuppressions ?? [];
+        const next = suppressions.filter(
+          item =>
+            !(
+              item.accountId === input.accountId &&
+              item.reason === 'forgotten' &&
+              keys.has(item.conditionsKey)
+            ),
+        );
+        return next.length !== suppressions.length ? { accountMatcherSuppressions: next } : null;
+      });
+    }
+    return created;
   });
   return saved;
 }
@@ -153,21 +160,31 @@ async function forgetAccountMatcherCore(
 ): Promise<void> {
   await runAccountingWriteSession(async session => {
     const current = await findOwnedMatcher(workplaceId, matcherId);
-    // Persist suppression first. A failed batch leaves recognition unchanged and only
-    // suppresses future suggestions. Read the owner inside the writer to avoid a move race.
-    preferences.accountMatchers.forget(workplaceId, current.accountId, current.conditionsKey);
+    const toForget = [
+      {
+        accountId: current.accountId,
+        conditionsKey: current.conditionsKey,
+        reason: 'forgotten' as const,
+      },
+    ];
     // A definition that does not parse still forgets from the saved conditions key above.
     const storedDefinition = parseStoredMatcherDefinition(current.definitionJson);
     const result = validateAccountMatcherDefinition(storedDefinition);
     if (result.valid && result.definition?.flow) {
       // Discovery proposes text patterns without asserting a transfer role. Forgetting a
       // role-annotated matcher must suppress that same pattern as well.
-      preferences.accountMatchers.forget(
-        workplaceId,
-        current.accountId,
-        conditionsKeyFor({ ...result.definition, flow: undefined }),
-      );
+      toForget.push({
+        accountId: current.accountId,
+        conditionsKey: conditionsKeyFor({ ...result.definition, flow: undefined }),
+        reason: 'forgotten',
+      });
     }
+    stageWorkplaceSettingsPatch(session, workplaceId, settings => ({
+      accountMatcherSuppressions: unionSuppressions([
+        ...(settings.accountMatcherSuppressions ?? []),
+        ...toForget,
+      ]),
+    }));
     accountMatcherRepository.forgetInSession(session, workplaceId, current);
   });
 }
@@ -184,10 +201,6 @@ export async function saveAccountMatcher(
       : {}),
     enabled: saved.isEnabled,
   });
-  if (!input.id && input.provenance === 'selected_message') {
-    // The matcher row is the source of truth if the process dies before this preference update.
-    restoreForgottenSuppressions(args[0], input, validateDefinition(input.definition).definition);
-  }
   return saved;
 }
 export async function setAccountMatcherEnabled(

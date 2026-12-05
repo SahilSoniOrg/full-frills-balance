@@ -1,3 +1,15 @@
+import {
+  workplaceSyncStatesColumns,
+  workplaceSyncStatesSql,
+  syncOutboxActionsColumns,
+  syncOutboxActionsSql,
+  syncEntityRevisionsColumns,
+  syncEntityRevisionsSql,
+  workplaceSettingsColumns,
+  workplaceSettingsSql,
+  syncConflictsColumns,
+  syncConflictsSql,
+} from './workplaceSyncSchema';
 import { AppConfig } from '@/src/constants';
 import { deviceSmsInboxColumns } from './deviceSmsInboxSchema';
 import { CREATE_LEDGER_READ_INDEXES_SQL } from './ledgerReadIndexes';
@@ -1251,6 +1263,43 @@ CREATE TRIGGER IF NOT EXISTS trg_settlement_allocations_workplace_id_check BEFOR
 CREATE UNIQUE INDEX IF NOT EXISTS person_accounts_active_wp_account ON person_accounts (workplace_id, account_id) WHERE deleted_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS open_items_active_wp_journal_account ON open_items (workplace_id, originating_journal_id, account_id) WHERE deleted_at IS NULL;
 `),
+      ],
+    },
+    {
+      toVersion: 41,
+      steps: [
+        createTable({ name: 'workplace_sync_states', columns: workplaceSyncStatesColumns }),
+        createTable({ name: 'sync_outbox_actions', columns: syncOutboxActionsColumns }),
+        createTable({ name: 'sync_entity_revisions', columns: syncEntityRevisionsColumns }),
+        unsafeExecuteSql(workplaceSyncStatesSql),
+        unsafeExecuteSql(syncOutboxActionsSql),
+        unsafeExecuteSql(syncEntityRevisionsSql),
+      ],
+    },
+    {
+      toVersion: 42,
+      steps: [
+        createTable({ name: 'workplace_settings', columns: workplaceSettingsColumns }),
+        unsafeExecuteSql(workplaceSettingsSql),
+      ],
+    },
+    {
+      toVersion: 43,
+      steps: [
+        createTable({ name: 'sync_conflicts', columns: syncConflictsColumns }),
+        unsafeExecuteSql(syncConflictsSql),
+      ],
+    },
+    {
+      toVersion: 44,
+      steps: [
+        addColumns({
+          table: 'workplace_sync_states',
+          columns: [
+            { name: 'cloud_deletion_requested_at', type: 'number', isOptional: true },
+            { name: 'cloud_deletion_expires_at', type: 'number', isOptional: true },
+          ],
+        }),
       ],
     },
   ],

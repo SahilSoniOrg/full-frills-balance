@@ -3,6 +3,7 @@ import Account from '@/src/data/models/Account';
 import Budget from '@/src/data/models/Budget';
 import { auditRepository } from '@/src/data/repositories/AuditRepository';
 import { restoreAuditFieldsFromRevert } from '@/src/data/repositories/auditRevertSupport';
+import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import { stableAuditJson } from '@/src/domain/audit/stableAuditJson';
 import {
   parseFundingAccountIds,
@@ -10,9 +11,10 @@ import {
 } from '@/src/domain/budget/fundingAccountIds';
 import { AuditAction } from '@/src/types/enums';
 import { AccountId, BudgetId, WorkplaceId } from '@/src/types/ids';
-import { Q } from '@nozbe/watermelondb';
+import { Model, Q } from '@nozbe/watermelondb';
 import type { BudgetAuditSnapshot } from './budgetTypes';
 import { budgetsCollection, budgetScopesCollection } from './budgetCollections';
+import { prepareBudgetOutboxOperationsSync } from './budgetOutbox';
 
 const BUDGET_AUDIT_FIELDS = [
   'name',
@@ -177,7 +179,11 @@ export async function revertBudgetAuditEntry(
           throw new Error(BUDGET_REVERT_CONFLICT);
         }
       }
-      await database.batch(
+      const outboxContextByWorkplace = await syncOutboxRepository.preloadEnqueueContext([
+        workplaceId,
+      ]);
+      const now = new Date();
+      const operations: Model[] = [
         ...scopes.map(scope => scope.prepareDestroyPermanently()),
         budget.prepareDestroyPermanently(),
         auditRepository.prepareLog(
@@ -189,11 +195,27 @@ export async function revertBudgetAuditEntry(
             source: 'app',
             revertsLogId: auditLogId,
             undoable: false,
-            changes: { before: current, after: { deletedAt: new Date() } },
+            changes: { before: current, after: { deletedAt: now } },
           },
           workplaceId,
         ),
-      );
+      ];
+      const outboxOps = prepareBudgetOutboxOperationsSync({
+        intents: [{ kind: 'budget.delete', workplaceId, budgetId }],
+        operations,
+        preloadedByWorkplace: new Map([
+          [
+            workplaceId,
+            {
+              budgetsById: new Map([[budget.id, budget]]),
+              budgetScopesByBudgetId: new Map([[budget.id, scopes]]),
+            },
+          ],
+        ]),
+        outboxContextByWorkplace,
+        clientEditedAt: now.getTime(),
+      });
+      await database.batch(...operations, ...outboxOps);
       return;
     }
 
@@ -204,24 +226,28 @@ export async function revertBudgetAuditEntry(
       const orphanScopes = await budgetScopes.query(Q.where('budget_id', budgetId)).fetchCount();
       if (idCollision > 0 || orphanScopes > 0) throw new Error(BUDGET_REVERT_CONFLICT);
       await assertBudgetReferences(workplaceId, snapshot);
+      const outboxContextByWorkplace = await syncOutboxRepository.preloadEnqueueContext([
+        workplaceId,
+      ]);
+      const now = new Date();
 
       const restored = budgets.prepareCreate(record => {
         record._raw.id = budgetId;
         record.workplaceId = workplaceId;
         assignBudgetSnapshot(record, snapshot);
-        record.createdAt = new Date();
-        record.updatedAt = new Date();
+        record.createdAt = now;
+        record.updatedAt = now;
       });
       const restoredScopes = [...new Set(snapshot.scopedAccountIds)].map(accountId =>
         budgetScopes.prepareCreate(scope => {
           scope.workplaceId = workplaceId;
           scope.budget.set(restored);
           scope.accountId = accountId as AccountId;
-          scope.createdAt = new Date();
-          scope.updatedAt = new Date();
+          scope.createdAt = now;
+          scope.updatedAt = now;
         }),
       );
-      await database.batch(
+      const operations: Model[] = [
         restored,
         ...restoredScopes,
         auditRepository.prepareLog(
@@ -237,7 +263,14 @@ export async function revertBudgetAuditEntry(
           },
           workplaceId,
         ),
-      );
+      ];
+      const outboxOps = prepareBudgetOutboxOperationsSync({
+        intents: [{ kind: 'budget.upsert', workplaceId, budgetId }],
+        operations,
+        outboxContextByWorkplace,
+        clientEditedAt: now.getTime(),
+      });
+      await database.batch(...operations, ...outboxOps);
       return;
     }
 
@@ -263,6 +296,10 @@ export async function revertBudgetAuditEntry(
     );
     const restoredSnapshot = readBudgetSnapshot(restoredValues);
     await assertBudgetReferences(workplaceId, restoredSnapshot);
+    const outboxContextByWorkplace = await syncOutboxRepository.preloadEnqueueContext([
+      workplaceId,
+    ]);
+    const now = new Date();
 
     const currentScopeIds = new Set(scopes.map(scope => scope.accountId));
     const restoredScopeIds = new Set(restoredSnapshot.scopedAccountIds as AccountId[]);
@@ -273,16 +310,15 @@ export async function revertBudgetAuditEntry(
           scope.workplaceId = workplaceId;
           scope.budget.set(budget);
           scope.accountId = accountId;
-          scope.createdAt = new Date();
-          scope.updatedAt = new Date();
+          scope.createdAt = now;
+          scope.updatedAt = now;
         }),
       );
     const removedScopes = scopes
       .filter(scope => !restoredScopeIds.has(scope.accountId))
       .map(scope => scope.prepareDestroyPermanently());
-    const now = new Date();
 
-    await database.batch(
+    const operations: Model[] = [
       budget.prepareUpdate(record => {
         assignBudgetSnapshot(record, restoredSnapshot);
         record.updatedAt = now;
@@ -302,6 +338,22 @@ export async function revertBudgetAuditEntry(
         },
         workplaceId,
       ),
-    );
+    ];
+    const outboxOps = prepareBudgetOutboxOperationsSync({
+      intents: [{ kind: 'budget.upsert', workplaceId, budgetId }],
+      operations,
+      preloadedByWorkplace: new Map([
+        [
+          workplaceId,
+          {
+            budgetsById: new Map([[budget.id, budget]]),
+            budgetScopesByBudgetId: new Map([[budget.id, scopes]]),
+          },
+        ],
+      ]),
+      outboxContextByWorkplace,
+      clientEditedAt: now.getTime(),
+    });
+    await database.batch(...operations, ...outboxOps);
   });
 }

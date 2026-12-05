@@ -424,6 +424,18 @@ async function saveAccountCore(
         accountIds: plannedDetail.commitFacts.balanceRebuildAccountIds,
         fromDate: 0,
       },
+      syncIntents: [
+        { kind: 'account.upsert', workplaceId, accountId },
+        ...(siblingChanges.length > 0
+          ? [
+              {
+                kind: 'account.tree_update' as const,
+                workplaceId,
+                accountIds: siblingChanges.map(item => item.sibling.id),
+              },
+            ]
+          : []),
+      ],
     };
   });
 
@@ -502,6 +514,11 @@ async function updateAccountsCore(
         ),
       ],
       result: updates,
+      syncIntents: updates.map(({ context }) => ({
+        kind: 'account.upsert' as const,
+        workplaceId,
+        accountId: context.account.id,
+      })),
     };
   });
 

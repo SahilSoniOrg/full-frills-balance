@@ -10,6 +10,7 @@ import {
   getSessionDeletedOpenItemIds,
   stageModelWrite,
   stagePersonAccountCreation,
+  stagePersonSyncIntent,
   stageOpenItem,
   stageOpenItemUpdate,
   stageOpenItemDeletion,
@@ -136,6 +137,7 @@ export class PersonWriteRepository {
         w,
       ),
     ]);
+    stagePersonSyncIntent(s, { kind: 'person.upsert', workplaceId: w, personId: x.id });
     return x;
   }
   async updatePersonInSession(
@@ -181,6 +183,7 @@ export class PersonWriteRepository {
         w,
       ),
     ]);
+    stagePersonSyncIntent(s, { kind: 'person.upsert', workplaceId: w, personId: id });
     return x;
   }
   async setPersonArchivedInSession(
@@ -200,6 +203,7 @@ export class PersonWriteRepository {
         w,
       ),
     ]);
+    stagePersonSyncIntent(s, { kind: 'person.upsert', workplaceId: w, personId: id });
     return x;
   }
   async linkAccountInSession(
@@ -229,7 +233,23 @@ export class PersonWriteRepository {
       r.createdAt = new Date();
       r.updatedAt = new Date();
     });
-    stagePersonAccountCreation(s, x, [x]);
+    stagePersonAccountCreation(s, x, [
+      x,
+      auditRepository.prepareLog(
+        {
+          entityType: 'person',
+          entityId: p,
+          action: AuditAction.UPDATE,
+          changes: { linkedAccountId: a },
+        },
+        w,
+      ),
+    ]);
+    stagePersonSyncIntent(s, {
+      kind: 'person_account.link',
+      workplaceId: w,
+      personAccountId: x.id,
+    });
     return x;
   }
   async unlinkAccountInSession(
@@ -265,6 +285,11 @@ export class PersonWriteRepository {
         w,
       ),
     ]);
+    stagePersonSyncIntent(s, {
+      kind: 'person_account.unlink',
+      workplaceId: w,
+      personAccountId: link.id,
+    });
     return link;
   }
   async upsertOpenItemInSession(
@@ -377,13 +402,21 @@ export class PersonWriteRepository {
         Q.where('deleted_at', Q.eq(null)),
       )
       .fetch();
-    stageModelWrite(s, () =>
-      xs.map(x =>
-        x.prepareUpdate(r => {
-          r.isActive = false;
-          r.updatedAt = deactivatedAt;
-        }),
-      ),
+    stageModelWrite(
+      s,
+      () =>
+        xs.map(x =>
+          x.prepareUpdate(r => {
+            r.isActive = false;
+            r.updatedAt = deactivatedAt;
+          }),
+        ),
+      [
+        {
+          workplaceId: w,
+          journalIds: [...new Set(xs.map(x => x.settlementJournalId))],
+        },
+      ],
     );
   }
 }

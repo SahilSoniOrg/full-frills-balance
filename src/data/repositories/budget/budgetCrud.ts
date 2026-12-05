@@ -1,21 +1,24 @@
 import { database } from '@/src/data/database/Database';
 import {
+  stageBudgetSyncIntent,
   stageModelWrite,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
 import Budget from '@/src/data/models/Budget';
 import { observeQueryWithModelChanges } from '@/src/data/repositories/observeQueryWithModelChanges';
 import { auditRepository } from '@/src/data/repositories/AuditRepository';
+import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import {
   parseFundingAccountIds,
   persistFundingAccountIds,
 } from '@/src/domain/budget/fundingAccountIds';
 import { AuditAction } from '@/src/types/enums';
 import { AccountId, BudgetId, WorkplaceId } from '@/src/types/ids';
-import { Q } from '@nozbe/watermelondb';
+import { Model, Q } from '@nozbe/watermelondb';
 import { map } from 'rxjs/operators';
 import { auditBudgetState } from './budgetAudit';
 import { budgetsCollection, budgetScopesCollection } from './budgetCollections';
+import { prepareBudgetOutboxOperationsSync } from './budgetOutbox';
 import type { BudgetInput } from './budgetTypes';
 
 export function observeAllActiveBudgets(workplaceId: WorkplaceId) {
@@ -84,6 +87,10 @@ export async function createBudget(
   const budgetScopes = budgetScopesCollection();
   return await database.write(async () => {
     await validateReferences?.();
+    const outboxContextByWorkplace = await syncOutboxRepository.preloadEnqueueContext([
+      workplaceId,
+    ]);
+    const now = new Date();
     const budget = budgets.prepareCreate(record => {
       record.workplaceId = workplaceId;
       record.name = data.name;
@@ -98,8 +105,8 @@ export async function createBudget(
       record.active = data.active ?? true;
       if (data.assetAccountIds)
         record.assetAccountIds = persistFundingAccountIds(data.assetAccountIds);
-      record.createdAt = new Date();
-      record.updatedAt = new Date();
+      record.createdAt = now;
+      record.updatedAt = now;
     });
 
     const scopeCreates = accountIds.map(accountId =>
@@ -107,12 +114,12 @@ export async function createBudget(
         scope.workplaceId = workplaceId;
         scope.budget.set(budget);
         scope.accountId = accountId;
-        scope.createdAt = new Date();
-        scope.updatedAt = new Date();
+        scope.createdAt = now;
+        scope.updatedAt = now;
       }),
     );
 
-    await database.batch(
+    const operations: Model[] = [
       budget,
       ...scopeCreates,
       auditRepository.prepareLog(
@@ -126,7 +133,14 @@ export async function createBudget(
         },
         workplaceId,
       ),
-    );
+    ];
+    const outboxOps = prepareBudgetOutboxOperationsSync({
+      intents: [{ kind: 'budget.upsert', workplaceId, budgetId: budget.id }],
+      operations,
+      outboxContextByWorkplace,
+      clientEditedAt: now.getTime(),
+    });
+    await database.batch(...operations, ...outboxOps);
     return budget;
   });
 }
@@ -187,6 +201,11 @@ export async function createBudgetInSession(
       workplaceId,
     ),
   ]);
+  stageBudgetSyncIntent(session, {
+    kind: 'budget.upsert',
+    workplaceId,
+    budgetId: id,
+  });
   return budget;
 }
 
@@ -208,6 +227,10 @@ export async function updateBudget(
     if (!existingBudget) {
       throw new Error('Budget not found');
     }
+    const outboxContextByWorkplace = await syncOutboxRepository.preloadEnqueueContext([
+      workplaceId,
+    ]);
+    const now = new Date();
     const before = auditBudgetState(
       existingBudget,
       existingScopes.map(scope => scope.accountId),
@@ -225,7 +248,7 @@ export async function updateBudget(
       if (updates.active !== undefined) record.active = updates.active;
       if (updates.assetAccountIds !== undefined)
         record.assetAccountIds = persistFundingAccountIds(updates.assetAccountIds);
-      record.updatedAt = new Date();
+      record.updatedAt = now;
     });
 
     const existingAccountIdsSet = new Set(existingScopes.map(s => s.accountId));
@@ -236,17 +259,17 @@ export async function updateBudget(
     const addOps = toAdd.map(accountId =>
       budgetScopes.prepareCreate(scope => {
         scope.workplaceId = workplaceId;
-        scope.budget.set(budget);
+        scope.budget.set(existingBudget);
         scope.accountId = accountId;
-        scope.createdAt = new Date();
-        scope.updatedAt = new Date();
+        scope.createdAt = now;
+        scope.updatedAt = now;
       }),
     );
 
     const removeOps = toRemove.map(scope => scope.prepareDestroyPermanently());
 
     const after = auditBudgetState(existingBudget, accountIds);
-    await database.batch(
+    const operations: Model[] = [
       updateOp,
       ...addOps,
       ...removeOps,
@@ -261,7 +284,23 @@ export async function updateBudget(
         },
         workplaceId,
       ),
-    );
+    ];
+    const outboxOps = prepareBudgetOutboxOperationsSync({
+      intents: [{ kind: 'budget.upsert', workplaceId, budgetId: existingBudget.id }],
+      operations,
+      preloadedByWorkplace: new Map([
+        [
+          workplaceId,
+          {
+            budgetsById: new Map([[existingBudget.id, existingBudget]]),
+            budgetScopesByBudgetId: new Map([[existingBudget.id, existingScopes]]),
+          },
+        ],
+      ]),
+      outboxContextByWorkplace,
+      clientEditedAt: now.getTime(),
+    });
+    await database.batch(...operations, ...outboxOps);
     return budget;
   });
 }
@@ -276,9 +315,13 @@ export async function deleteBudget(workplaceId: WorkplaceId, budget: Budget): Pr
     const scopes = await budgetScopes
       .query(Q.where('workplace_id', workplaceId), Q.where('budget_id', budget.id))
       .fetch();
+    const outboxContextByWorkplace = await syncOutboxRepository.preloadEnqueueContext([
+      workplaceId,
+    ]);
+    const now = new Date();
     const removeScopes = scopes.map(s => s.prepareDestroyPermanently());
     const removeBudget = existingBudget.prepareDestroyPermanently();
-    await database.batch(
+    const operations: Model[] = [
       ...removeScopes,
       removeBudget,
       auditRepository.prepareLog(
@@ -297,6 +340,22 @@ export async function deleteBudget(workplaceId: WorkplaceId, budget: Budget): Pr
         },
         workplaceId,
       ),
-    );
+    ];
+    const outboxOps = prepareBudgetOutboxOperationsSync({
+      intents: [{ kind: 'budget.delete', workplaceId, budgetId: existingBudget.id }],
+      operations,
+      preloadedByWorkplace: new Map([
+        [
+          workplaceId,
+          {
+            budgetsById: new Map([[existingBudget.id, existingBudget]]),
+            budgetScopesByBudgetId: new Map([[existingBudget.id, scopes]]),
+          },
+        ],
+      ]),
+      outboxContextByWorkplace,
+      clientEditedAt: now.getTime(),
+    });
+    await database.batch(...operations, ...outboxOps);
   });
 }

@@ -15,6 +15,17 @@ const enableAnalyticsInDev = process.env.EXPO_PUBLIC_ENABLE_ANALYTICS_IN_DEV ===
 const analyticsEnabled = !isDevelopmentBuild || enableAnalyticsInDev;
 
 export const AppConfig = {
+  supabase: {
+    get url() {
+      return process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
+    },
+    get anonKey() {
+      return process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
+    },
+    get appEnv() {
+      return process.env.EXPO_PUBLIC_APP_ENV ?? 'development';
+    },
+  },
   // Default currency for new accounts
   defaultCurrency: DEFAULT_CURRENCY_CODE,
 
@@ -77,6 +88,11 @@ export const AppConfig = {
 
   features: {
     accountMatchers: true,
+    /**
+     * Real-user cloud Workplace upload stays gated until PR 9 updates PRIVACY.MD
+     * for Phase 1 plaintext cloud sync.
+     */
+    cloudWorkplaceUploadEnabled: process.env.EXPO_PUBLIC_ENABLE_CLOUD_WORKPLACE_UPLOAD === '1',
     enableSentry: analyticsEnabled && process.env.EXPO_PUBLIC_E2E !== '1',
     enablePostHog: analyticsEnabled && process.env.EXPO_PUBLIC_E2E !== '1',
     debug: {
@@ -127,7 +143,7 @@ export const AppConfig = {
 
   // Legal document versions used for local acknowledgement records
   legal: {
-    privacyPolicyVersion: '2026-11-12',
+    privacyPolicyVersion: '2026-12-04',
   },
 
   // Business Logic Constants

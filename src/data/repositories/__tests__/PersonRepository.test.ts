@@ -1,15 +1,33 @@
 import { database } from '@/src/data/database/Database';
+import Journal from '@/src/data/models/Journal';
 import { runAccountingWriteSession } from '@/src/data/repositories/AccountingWriteSession';
 import { personObserveQueries } from '@/src/data/repositories/people/PersonObserveQueries';
 import { personQueryRepository } from '@/src/data/repositories/people/PersonQueryRepository';
 import { personWriteRepository } from '@/src/data/repositories/people/PersonWriteRepository';
 import { observeAfterInitial } from '@/src/testing/observeAfterInitial';
 import { resetDatabase } from '@/src/testing/resetDatabase';
+import { JournalDisplayType, JournalStatus } from '@/src/types/enums';
 import type { AccountId, JournalId, WorkplaceId } from '@/src/types/ids';
 
 const wp = 'wp-1' as WorkplaceId;
 const account = 'account-1' as AccountId;
-const journal = 'journal-1' as JournalId;
+
+async function seedJournal(): Promise<JournalId> {
+  return database.write(async () => {
+    const journal = await database.collections.get<Journal>('journals').create(record => {
+      record.workplaceId = wp;
+      record.journalDate = 1;
+      record.currencyCode = 'USD';
+      record.status = JournalStatus.POSTED;
+      record.totalAmount = 20;
+      record.transactionCount = 2;
+      record.displayType = JournalDisplayType.MIXED;
+      record.createdAt = new Date(1);
+      record.updatedAt = new Date(1);
+    });
+    return journal.id;
+  });
+}
 
 describe('PersonRepository', () => {
   beforeEach(async () => resetDatabase());
@@ -56,6 +74,7 @@ describe('PersonRepository', () => {
   });
 
   it('upserts open items by journal and account', async () => {
+    const originatingJournalId = await seedJournal();
     const a = await runAccountingWriteSession(session =>
       personWriteRepository.createPersonInSession(session, wp, { name: 'A' }),
     );
@@ -64,7 +83,7 @@ describe('PersonRepository', () => {
     );
     const input = {
       personId: a.id,
-      originatingJournalId: journal,
+      originatingJournalId,
       accountId: account,
       direction: 'receivable' as const,
       originalAmount: 100,
@@ -81,13 +100,15 @@ describe('PersonRepository', () => {
   });
 
   it('creates and deactivates settlement allocations', async () => {
+    const originatingJournalId = await seedJournal();
+    const settlementJournalId = await seedJournal();
     const person = await runAccountingWriteSession(session =>
       personWriteRepository.createPersonInSession(session, wp, { name: 'A' }),
     );
     const item = await runAccountingWriteSession(session =>
       personWriteRepository.upsertOpenItemInSession(session, wp, {
         personId: person.id,
-        originatingJournalId: journal,
+        originatingJournalId,
         accountId: account,
         direction: 'receivable',
         originalAmount: 20,
@@ -99,7 +120,7 @@ describe('PersonRepository', () => {
         {
           personId: person.id,
           openItemId: item.id,
-          settlementJournalId: 'journal-2' as JournalId,
+          settlementJournalId,
           accountId: account,
           allocationKind: 'repayment',
           amount: 10,

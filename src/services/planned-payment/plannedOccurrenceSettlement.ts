@@ -1,4 +1,7 @@
-import type { AccountingWriteSession } from '@/src/data/repositories/AccountingWriteSession';
+import {
+  stageJournalSyncIntent,
+  type AccountingWriteSession,
+} from '@/src/data/repositories/AccountingWriteSession';
 import { journalPlannedQueries } from '@/src/data/repositories/journal/JournalPlannedQueries';
 import { requirePlannedPayment } from '@/src/services/planned-payment/plannedPaymentWorkplace';
 import { PlannedPaymentStatus } from '@/src/types/enums';
@@ -77,8 +80,19 @@ export async function settlePlannedOccurrence(
   // An automatic request that did not post or attach cannot consume the cursor.
   if (action.kind === 'autoPostDue' && !applied.journal)
     return { journal: null, nextOccurrence: payment.nextOccurrence, completed: false };
+  const advanced = await advanceSchedule(session, payment, day.dayStart, correlationId);
+  stageJournalSyncIntent(session, {
+    kind: 'planned_payment.occurrence_settle',
+    workplaceId,
+    plannedPaymentId: payment.id,
+    occurrenceDay: day.dayStart,
+    journalId: applied.journal?.journal.id,
+    retiredPlannedJournalId: applied.retiredPlannedJournalId,
+    skippedJournalIds: applied.skippedJournalIds,
+    correlationId,
+  });
   return {
     journal: applied.journal,
-    ...(await advanceSchedule(session, payment, day.dayStart, correlationId)),
+    ...advanced,
   };
 }

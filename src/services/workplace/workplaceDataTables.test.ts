@@ -14,11 +14,21 @@ describe('workplaceDataTables', () => {
     }
   });
 
-  it('purges internal rebuild intents without exporting them', () => {
-    expect(WORKPLACE_SCOPED_TABLE_NAMES).toContain('balance_rebuild_intents');
-    expect(exportTableNames).not.toContain('balance_rebuild_intents');
+  it('purges internal rebuild intents and sync tables without exporting them', () => {
+    const purgeOnlyTables = [
+      'balance_rebuild_intents',
+      'workplace_sync_states',
+      'sync_outbox_actions',
+      'sync_entity_revisions',
+      'sync_conflicts',
+      'workplace_settings',
+    ];
+    for (const table of purgeOnlyTables) {
+      expect(WORKPLACE_SCOPED_TABLE_NAMES).toContain(table);
+      expect(exportTableNames).not.toContain(table);
+    }
     expect(
-      WORKPLACE_SCOPED_TABLE_NAMES.filter(table => table !== 'balance_rebuild_intents').sort(),
+      WORKPLACE_SCOPED_TABLE_NAMES.filter(table => !purgeOnlyTables.includes(table)).sort(),
     ).toEqual(exportTableNames.sort());
   });
 });

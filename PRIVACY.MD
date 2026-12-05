@@ -1,24 +1,24 @@
 Privacy Policy for Full Frills Balance
 
-Effective Date: November 12, 2026
+Effective Date: December 4, 2026
 
-Last Updated: November 12, 2026
+Last Updated: December 4, 2026
 
 Public copy: https://fullfrills.sahilsoni.in/privacy.html
 
 Welcome to Full Frills Balance. This Privacy Policy explains how Full Frills Balance handles your information and protects your privacy.
 
-Policy update (November 12, 2026): This update explains that Apple Speech Recognition may receive iOS voice audio, that Android's selected speech service may process audio online, and that an applied transcript is saved in the local transaction note. It also discloses PostHog's collection of request IP addresses and approximate location, and makes Gmail data-protection, retention, and deletion safeguards explicit.
+Policy update (December 4, 2026): This update documents optional Phase 1 cloud sync for explicitly selected Workplaces. Phase 1 cloud sync uploads synced financial records without client-side encryption, meaning the service can read synced books. It also identifies synced Person contact email addresses (`Person.email`), confirms that Gmail messages, email inbox records, and raw email content stay excluded from cloud sync, and documents per-Device pause controls, full local Factory Reset on explicit cloud sign-out, and cloud Workplace deletion with a 30-day locked retention and Owner restore window before permanent server deletion.
 
 1. Overview
 
-Full Frills Balance is designed primarily as an offline personal money management application. It does not connect to bank accounts; financial records are based on information you enter, SMS messages you choose to import, files you choose to import, or transaction emails you choose to connect.
+Full Frills Balance is designed primarily as a local-first personal money management application. It does not connect to bank accounts; financial records are based on information you enter, SMS messages you choose to import, files you choose to import, or transaction emails you choose to connect.
 
-Most financial data entered or generated inside the app remains stored locally on your device and is not uploaded to external servers.
+By default, financial data entered or generated inside the app remains stored locally on your device and is not uploaded to external servers. If you choose to sign in to a cloud account and explicitly enable Phase 1 cloud sync for a Workplace, allowlisted records for that Workplace are synced through our cloud backend (Supabase) as described in Section 12.
 
 2. Financial Data Stored Locally
 
-The following data is stored only on your device:
+Unless you explicitly enable optional Phase 1 cloud sync for a Workplace, the following data is stored only on your device:
 
 income and expense entries
 
@@ -36,7 +36,7 @@ imported transaction records, including selected details from matched Gmail mess
 
 rule-based tagging preferences
 
-We do not store this financial data on our own servers.
+For Workplaces where you do not enable cloud sync, we do not store this financial data on our servers.
 
 The app may also store the version of this Privacy Policy you acknowledged and the acknowledgement time. That local record is the app's acknowledgement state and remains on your device. If product analytics is enabled, the app may send a best-effort pseudonymous acknowledgement event to PostHog with the policy version as its event-specific data, alongside the standard analytics and device context described below. This telemetry is not a signed legal record. It does not send the policy text, a signature, or your financial records.
 
@@ -66,7 +66,7 @@ SMS review notifications are optional and scheduled locally on your device. Thei
 
 SMS permissions are optional, and the app remains usable without granting SMS access or enabling automatic import. Android inbox scanning and arrival-triggered import require Android's SMS read and receive permissions.
 
-We do not intentionally upload full SMS content, sender details, or message bodies to external servers.
+We do not intentionally upload full SMS content, sender details, or message bodies to external servers, including when Phase 1 cloud sync is enabled.
 
 Retained SMS source content has no automatic expiry. Importing, auto-posting, dismissing a message, or disabling automatic import does not delete it. It remains until you clear the app data, use Factory Reset, or uninstall the app. Privacy Mode hides the original SMS body in journal details. Backups you explicitly export may include original SMS content associated with the exported workplace records, including older journal source fields; the shared Device pending feed is not part of a workplace backup. These files remain under your control and are not encrypted by the app. Clearing app data does not delete backup files you previously saved or shared. SMS rule configuration may retain conditions you chose.
 
@@ -76,7 +76,7 @@ On supported iOS and Android devices, you may connect a Google account and grant
 
 When Gmail is connected, the app checks Inbox messages received after you connect Gmail for a Workplace. It may inspect messages unrelated to transactions to decide whether they match. The app reads message sender, subject, received time, message identifiers, and message text for this on-device check. For a matched transaction email, it processes the content on your device to identify transaction direction, amount, currency, merchant, reference number, and possible account. A transaction goes to the local inbox for review unless you separately enable automatic capture and the message meets the app's verification and matching requirements. Automatic capture applies only to eligible messages received after you enable it.
 
-The app does not send Gmail message content or your financial records to Full Frills Balance servers. Email parsing and transaction matching happen on your device. The app does not save the full email body as a transaction record. For a matched email, it stores selected details locally: sender, subject, received time, Gmail message identifiers, parsed transaction fields, processing status, and account-recognition details used for matching. These details are kept in the local transaction inbox and may also be present in related journal records and exported backups. Disconnecting Gmail or dismissing an inbox item does not delete its saved details. Gmail inbox items have no separate delete control; to remove those local records from this device, use Factory Reset or clear app data, which also removes other local app data. Enabled Apple or Android device backups may retain a copy of app data, including these details. Workplace backups you explicitly export may include saved transaction inbox and journal details; the app does not encrypt exported backups. Unmatched messages are not saved by the app. Message content temporarily fetched for parsing, previews, or signature checks is processed in memory and is not intentionally written to the app database, logs, or analytics.
+The app does not send Gmail messages, email inbox records, or raw email content to Full Frills Balance servers, including when optional Phase 1 cloud sync is enabled. Email parsing and transaction matching happen on your device. The app does not save the full email body as a transaction record. For a matched email, it stores selected details locally: sender, subject, received time, Gmail message identifiers, parsed transaction fields, processing status, and account-recognition details used for matching. These details are kept in the local transaction inbox and may also be present in related journal records and exported backups. Disconnecting Gmail or dismissing an inbox item does not delete its saved details. Gmail inbox items have no separate delete control; to remove those local records from this device, use Factory Reset or clear app data, which also removes other local app data. Enabled Apple or Android device backups may retain a copy of app data, including these details. Workplace backups you explicitly export may include saved transaction inbox and journal details; the app does not encrypt exported backups. Unmatched messages are not saved by the app. Message content temporarily fetched for parsing, previews, or signature checks is processed in memory and is not intentionally written to the app database, logs, or analytics.
 
 Google processes sign-in and Gmail API requests under Google's own terms and privacy policy. The app uses Google's sign-in components and Gmail API directly from your device; analytics and crash-reporting providers do not receive Gmail bodies, sender details, subjects, access tokens, or parsed transaction content. Google's sign-in components provide and cache access credentials; the app does not write tokens to transaction records, logs, analytics, or exported backups. If you enable verified automatic capture, the app queries Google Public DNS with the sender domain and DKIM key selector to look up a public signing key; it does not send email content in that DNS request. The app stores a local association between the selected Workplace and Google account identifier, along with the Gmail history cursor and local capture settings.
 
@@ -156,6 +156,8 @@ using Apple Speech Recognition on iOS or the selected system speech-recognition 
 
 looking up email signature keys through Google Public DNS when verified Gmail automatic capture is enabled (sender domain and DKIM key selector only)
 
+authenticating your optional cloud account, enrolling your device, and syncing explicitly chosen Workplaces through Supabase when you use Phase 1 cloud sync
+
 Exchange-rate requests do not include your transaction history or personal financial records.
 
 8. Export and Backup
@@ -170,7 +172,7 @@ If iCloud Backup or Android device backup is enabled, Apple or Android may inclu
 
 9. No Required App Account
 
-Full Frills Balance does not require an app account or sign-in for ordinary local use. Gmail capture is optional and requires you to connect a Google account and grant Gmail read-only access. The app does not require:
+Full Frills Balance does not require an app account or sign-in for ordinary local use. Gmail capture is optional and requires you to connect a Google account and grant Gmail read-only access. Phase 1 cloud sync is optional and requires you to create or sign in to a cloud account (email and password through Supabase Auth) and explicitly opt in per Workplace. Local-only use does not require:
 
 login
 
@@ -184,7 +186,9 @@ cloud account
 
 We do not sell personal data.
 
-Limited technical analytics may be processed by PostHog and Sentry strictly for app improvement and reliability. PostHog receives the network IP address sent with analytics requests; the current project does not discard it and may infer approximate location such as country, region, and city. If you connect Gmail, Google processes sign-in and Gmail API requests so the app can read messages you authorize. When verified Gmail automatic capture is enabled, Google Public DNS receives the sender domain and DKIM key selector so the app can look up the email's public signing key; this lookup contains no email body or parsed transaction data. Full Frills Balance does not send Gmail message content or parsed transactions to its own servers or analytics providers.
+Limited technical analytics may be processed by PostHog and Sentry strictly for app improvement and reliability. PostHog receives the network IP address sent with analytics requests; the current project does not discard it and may infer approximate location such as country, region, and city. If you connect Gmail, Google processes sign-in and Gmail API requests so the app can read messages you authorize. When verified Gmail automatic capture is enabled, Google Public DNS receives the sender domain and DKIM key selector so the app can look up the email's public signing key; this lookup contains no email body or parsed transaction data. Full Frills Balance does not send Gmail messages, email inbox records, or raw email content to its own servers or analytics providers.
+
+If you sign in to a cloud account and enable Phase 1 cloud sync for a Workplace, Supabase hosts authentication, device enrollment, and your allowlisted synced Workplace records so your enrolled devices can exchange changes.
 
 When you use voice entry, Apple Speech Recognition on iOS may receive captured audio for processing on Apple's servers. On Android, the selected system speech-recognition service may process audio online. The app parses the returned transcript locally and does not store audio recordings.
 
@@ -204,26 +208,42 @@ storage access for export and backup
 
 Permissions are optional where possible and used only for app functionality.
 
-12. Planned Future Online Features (Not Currently Available)
+12. Optional Phase 1 Cloud Sync
 
-The current app does not offer account registration, online sync, or cloud backup. Future versions may offer optional encrypted backup or multi-device sync. If introduced, the intended privacy principles are:
+Full Frills Balance offers optional Phase 1 multi-device cloud sync for Workplaces you explicitly choose to publish or download. Declining cloud sync keeps local-only use available. Signing in and enrolling a device do not upload any local books until you explicitly publish a Workplace after reviewing the first-upload disclosure.
 
-- sync requires a separate, clear opt-in after a notice explains what categories of data would be uploaded and why
-- declining sync keeps local use available
-- financial records are encrypted on your device before upload; the service is designed to store ciphertext without the keys needed to read the financial content
-- sync uses encrypted operations or snapshots rather than uploading the raw local database; balances, reports, and other derived views are rebuilt locally
-- sync is limited to the workspace you choose, but the service may still process account, device, membership, operation-size, timing, and security metadata needed to authenticate, authorize, route, and operate the service
-- recovery methods, device enrollment and revocation, key changes, retention, and deletion are explained before sync is activated
-- encryption and recovery keys are intended to remain under your control; losing your devices and recovery method may make synced books unrecoverable
-- raw SMS text is not uploaded or parsed on the server, and server-side tax, legal, or financial-reporting workflows are not part of the planned sync design
+**Unencrypted client-side storage (readable by the service):** Phase 1 cloud sync does **not** use client-side encryption. Synced financial records are transmitted over HTTPS and stored in our Supabase backend in plaintext form, which means the service and its operators can read your synced books. Client-side encryption is not part of Phase 1.
 
-If online sync is introduced, this Privacy Policy and the in-app disclosure will be updated before the feature is enabled. Stopping sync would stop future uploads, but it would not automatically recall data already downloaded to a device or delete a server backup unless a separate deletion process is completed.
+**What Phase 1 cloud sync uploads (explicit allowlist):** When you enable cloud sync for a Workplace, only allowlisted records for that Workplace leave your device:
+
+- Workplace name, icon, and default currency
+- accounts, account metadata, and account matchers
+- budgets and budget scopes
+- planned payments and schedules
+- journals, transaction lines (excluding derived running balances), and sanitized journal metadata
+- People records, including synced Person contact email addresses (`Person.email`), phone numbers, payment handles, person-account links, open items, and settlement allocations
+- sanitized SMS and voice transaction inbox records (parsed fields and one-way hashes only, without raw message bodies or senders)
+- eligible Workplace settings (such as Safe to Spend horizon, auto-settle preference, and capture defaults)
+- append-only sanitized audit history and cloud attribution metadata (authenticated User ID, enrolled Device ID, and edit/acceptance timestamps)
+
+**What stays local-only and is excluded from Phase 1 cloud sync:**
+
+- Gmail messages, email inbox records, raw email content, email subjects, and email capture provenance
+- raw SMS message bodies, SMS sender addresses, and the shared Device SMS inbox
+- derived balances, balance snapshots, and reports (rebuilt locally on each device)
+- Device preferences, App Lock settings, Setup drafts, and User appearance preferences
+
+**Pausing sync on a device:** Each synced Workplace has a per-Device **Automatic** and **Off** control. Switching a Workplace to **Off** stops both uploads and downloads on that device while allowing offline edits and preserving the local sync checkpoint and pending outbox. Switching back to **Automatic** resumes catch-up in both directions.
+
+**Signing out and Factory Reset:** Explicit cloud-account sign-out runs the app's full local Factory Reset on this device. Before resetting, the app shows counts of local-only Workplaces, pending edits, conflicts, and failed uploads, offers backup export and **Sync before signing out**, and requires explicit confirmation. Canceling preserves all local data. Confirming sign-out clears downloaded cloud Workplaces, local books, pending edits, conflicts, sync state, and cached cloud identity from this device. Signing out does **not** delete your accepted cloud Workplaces from the server, so you can download them again after signing back in.
+
+**Removing a synced Workplace or requesting cloud deletion:** Synced Workplaces offer two distinct removal choices. **Remove from this Device** deletes only the local copy and local sync state on this device while leaving the cloud Workplace and other devices untouched. **Delete from cloud and this Device** requires explicit confirmation after showing the 30-day deletion deadline and local pending edit/conflict counts; it immediately locks cloud uploads and downloads for that Workplace, hides it from normal new-device selection, removes this device's local copy once confirmed by the server, and pauses sync on other devices while preserving their local copies. As the Owner, you can restore a pending-deletion cloud Workplace from an enrolled device before the 30-day server deadline. At or after the exact 30-day server deadline, restoration and sync are immediately blocked and an automated hourly server purge permanently deletes the cloud Workplace and all Workplace-owned cloud data within up to 1 hour of expiry; any offline device that reconnects after expiry keeps its local copy as local-only without automatically republishing, merging, or erasing it.
 
 13. Security
 
-Your financial records and Gmail-derived transaction details remain on your own device.
+Local financial records and Gmail-derived transaction details stored on your device have no separate app-level encryption; you are responsible for securing your device and exported backup files.
 
-You are responsible for securing your device and exported backup files.
+For Workplaces where you opt in to Phase 1 cloud sync, data is transmitted over HTTPS and access is restricted on the server to your authenticated User account and enrolled Devices. Because Phase 1 synced records are not encrypted client-side, they are readable by the service.
 
 14. Children’s Privacy
 
@@ -231,9 +251,9 @@ Full Frills Balance is not directed to children. If you are below the age at whi
 
 15. Privacy Requests and Contact
 
-Your local financial records and Gmail-derived transaction details are stored on your device, so we generally cannot access or recover them from our servers. Use the app’s Settings controls for export, restore, factory reset, and Gmail disconnection. Disconnecting stops future checks but does not delete transaction records already saved locally. You can revoke Google access in your Google Account settings.
+Local-only financial records and Gmail-derived transaction details are stored on your device, so we generally cannot access or recover them from our servers. Use the app’s Settings controls for export, restore, factory reset, sync pause, cloud sign-out, and Gmail disconnection. Disconnecting Gmail stops future checks but does not delete transaction records already saved locally. You can revoke Google access in your Google Account settings.
 
-For data processed by Full Frills Balance or its service providers, you may contact us about privacy questions or requests such as access, correction, deletion, or withdrawal of consent where applicable. We may need to verify a request and may retain information where required by law.
+For data processed by Full Frills Balance or its service providers — including synced Phase 1 cloud Workplace records — you may contact us about privacy questions or requests such as access, correction, deletion, or withdrawal of consent where applicable. We may need to verify a request and may retain information where required by law.
 
 Sahil Soni
 
@@ -245,8 +265,8 @@ This Privacy Policy may be updated when app features or data practices change. W
 
 Update history:
 
+- December 4, 2026 — documented optional Phase 1 cloud sync via Supabase, stating that synced financial records are not encrypted client-side and are readable by the service; named synced Person contact email addresses (`Person.email`); confirmed Gmail messages, email inbox records, and raw email content remain excluded from cloud sync; documented per-Device Automatic/Off controls, full local Factory Reset on explicit cloud sign-out, and cloud Workplace deletion with a 30-day locked retention and Owner restore window before permanent server deletion.
 - November 12, 2026 — disclosed possible Apple server processing of iOS speech audio, Android system speech-provider processing, local storage of an applied transcript, and PostHog's IP-based approximate location; clarified Gmail data protection and retention.
-
 - November 9, 2026 — documented optional Google sign-in and Gmail read-only access, on-device Inbox checks and transaction parsing, locally retained matched-email details, optional automatic and background capture, the effect of disconnecting, dismissing, Factory Reset, and clearing app data, and adherence to Google's Limited Use requirements.
 - October 4, 2026 — documented optional automatic SMS import on Android at startup and on new-message arrival; documented retention of original transaction SMS for journal details and user-controlled backups, privacy maintenance, and allowlisted diagnostics and analytics.
 - September 7, 2026 — clarified current local-first and no-bank behavior, export files, analytics and crash reporting, and planned privacy principles for optional encrypted sync. No sync feature was enabled by this update.

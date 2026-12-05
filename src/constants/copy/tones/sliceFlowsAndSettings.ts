@@ -221,6 +221,7 @@ export const FRIENDLY_FLOWS_SETTINGS = {
       transaction: 'Lines',
       account_matcher: 'Message rules',
       workplace: 'Spaces',
+      workplace_settings: 'Space settings',
       open_item: 'Amounts owed',
       settlement_allocation: 'Payment allocations',
     },
@@ -233,6 +234,7 @@ export const FRIENDLY_FLOWS_SETTINGS = {
       transaction: 'Line',
       account_matcher: 'Message rule',
       workplace: 'Space',
+      workplace_settings: 'Space setting',
       open_item: 'Amount owed',
       settlement_allocation: 'Payment allocation',
     },
@@ -247,6 +249,7 @@ export const FRIENDLY_FLOWS_SETTINGS = {
       parseReason: 'Reading reason',
       linkedJournalId: 'Linked transaction',
       restoredHistoryEntries: 'Restored history changes',
+      accountMatcherSuppressions: 'Suppressed transaction rules',
     },
     eventLabels: {
       'account.reconciled': 'Balance checked',
@@ -274,6 +277,9 @@ export const PLAYFUL_FLOWS_SETTINGS = {
   audit: {
     emptyLogs: 'No recorded changes yet',
     emptyFilteredLogs: 'No changes match this filter',
+    filters: { workplace_settings: 'Space settings' },
+    entityLabels: { workplace_settings: 'Space setting' },
+    fieldLabels: { accountMatcherSuppressions: 'Suppressed transaction rules' },
   },
   settings: { workplacePicker: { createSubtitle: 'Make a little room for new records' } },
 } satisfies CopyOverrides<FlowsAndSettings>;
@@ -327,6 +333,9 @@ export const MINIMAL_FLOWS_SETTINGS = {
     emptyLogs: 'No changes yet',
     emptyFilteredLogs: 'No matching changes',
     exportingHistory: 'Preparing history…',
+    filters: { workplace_settings: 'Space settings' },
+    entityLabels: { workplace_settings: 'Settings change' },
+    fieldLabels: { accountMatcherSuppressions: 'Rule exclusions' },
   },
   maintenance: { seedMockComplete: 'Demo space ready' },
 } satisfies CopyOverrides<FlowsAndSettings>;

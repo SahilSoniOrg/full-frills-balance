@@ -109,6 +109,13 @@ async function disbandAccountGroupCore(workplaceId: WorkplaceId, accountId: Acco
           workplaceId,
         ),
       ],
+      syncIntents: [
+        {
+          kind: 'account.tree_update',
+          workplaceId,
+          accountIds: [accountId, ...changedAccounts.map(item => item.account.id)],
+        },
+      ],
     };
   });
 }

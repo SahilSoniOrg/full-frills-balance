@@ -26,6 +26,11 @@ import {
 } from '@/src/domain/transaction-intelligence/captureAccountEligibility';
 import type { AccountDisplay } from '@/src/types/plainDtos';
 import { toCaptureAccountDisplay } from '@/src/data/repositories/journal/captureAccountDisplay';
+import {
+  preloadJournalOutboxJournals,
+  prepareHistoricalMetadataOutboxOperationsSync,
+} from '@/src/data/repositories/journal/journalOutbox';
+import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 
 export interface HistoricalCategoryPattern {
   key: string;
@@ -344,9 +349,17 @@ export class JournalHistoricalCaptureQueries {
             }),
       ),
     ];
-    for (let index = 0; index < prepareOperations.length; index += 100) {
-      const operations = prepareOperations.slice(index, index + 100).map(prepare => prepare());
-      await database.batch(...operations);
+    const journalById = new Map(journals.map(journal => [journal.id, journal]));
+    for (let index = 0; index < prepareOperations.length; index += 50) {
+      const outboxContext = await syncOutboxRepository.preloadEnqueueContext([workplaceId]);
+      const operations = prepareOperations.slice(index, index + 50).map(prepare => prepare());
+      const outboxOps = prepareHistoricalMetadataOutboxOperationsSync(
+        workplaceId,
+        operations,
+        journalById,
+        outboxContext,
+      );
+      await database.batch(...operations, ...outboxOps);
     }
     return updates.length + creates.length;
   }
@@ -383,9 +396,24 @@ export class JournalHistoricalCaptureQueries {
         );
       }
 
-      for (let index = 0; index < prepareUpdates.length; index += 100) {
-        const operations = prepareUpdates.slice(index, index + 100).map(prepare => prepare());
-        await database.batch(...operations);
+      const journalIds = new Set(rows.map(row => row.journalId));
+      const preloadedJournals =
+        prepareUpdates.length > 0 && journalIds.size > 0
+          ? ((await preloadJournalOutboxJournals(new Map([[workplaceId, journalIds]]))).get(
+              workplaceId,
+            ) ?? new Map())
+          : new Map<JournalId, Journal>();
+
+      for (let index = 0; index < prepareUpdates.length; index += 50) {
+        const outboxContext = await syncOutboxRepository.preloadEnqueueContext([workplaceId]);
+        const operations = prepareUpdates.slice(index, index + 50).map(prepare => prepare());
+        const outboxOps = prepareHistoricalMetadataOutboxOperationsSync(
+          workplaceId,
+          operations,
+          preloadedJournals,
+          outboxContext,
+        );
+        await database.batch(...operations, ...outboxOps);
       }
       return repairedSources.size;
     });

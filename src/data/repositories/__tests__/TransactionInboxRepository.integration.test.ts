@@ -1,8 +1,14 @@
 import { database } from '@/src/data/database/Database';
 import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
+import { createJournalFixture } from '@/src/testing/journalFixtures';
 import { runAccountingWriteSession } from '@/src/data/repositories/AccountingWriteSession';
 import { TransactionInboxRepository } from '@/src/data/repositories/TransactionInboxRepository';
-import { InboxParseStatus, InboxProcessingStatus, TransactionDirection } from '@/src/types/enums';
+import {
+  InboxParseStatus,
+  InboxProcessingStatus,
+  JournalStatus,
+  TransactionDirection,
+} from '@/src/types/enums';
 import { JournalId, WorkplaceId } from '@/src/types/ids';
 import { resetDatabase } from '@/src/testing/resetDatabase';
 
@@ -71,6 +77,18 @@ describe('TransactionInboxRepository integration', () => {
   });
 
   describe('raw SMS retention', () => {
+    const seedJournal = async (id: string) =>
+      createJournalFixture(
+        {
+          id: id as JournalId,
+          journalDate: 1_700_000_000_000,
+          currencyCode: 'INR',
+          status: JournalStatus.POSTED,
+          transactions: [],
+        },
+        workplaceId,
+      );
+
     const seed = async (deviceSourceId: string, channel: 'sms' | 'voice' = 'sms') => {
       const record = await database.write(() =>
         database.collections
@@ -109,6 +127,7 @@ describe('TransactionInboxRepository integration', () => {
       expect(restored?.senderAddress).toBe('HDFCBK');
       expect(restored?.rawBody).toBe('Debited INR 500 at SWIGGY');
 
+      await seedJournal('journal-imported');
       await repository.persistLink(
         workplaceId,
         recordId,
@@ -134,6 +153,7 @@ describe('TransactionInboxRepository integration', () => {
 
     it('unlinks a linked inbox item back to pending', async () => {
       const recordId = await seed('sms-unlink');
+      await seedJournal('journal-unlink');
       await repository.persistLink(
         workplaceId,
         recordId,
@@ -162,6 +182,7 @@ describe('TransactionInboxRepository integration', () => {
 
     it('does not apply SMS cleanup to voice records', async () => {
       const recordId = await seed('voice-imported', 'voice');
+      await seedJournal('journal-voice');
       await repository.persistStatus(workplaceId, recordId, InboxProcessingStatus.IMPORTED);
       await repository.persistLink(
         workplaceId,
@@ -306,7 +327,10 @@ describe('TransactionInboxRepository integration', () => {
         parsedMerchant: 'Coffee',
         direction: TransactionDirection.DEBIT,
         processingStatus: InboxProcessingStatus.PENDING,
-        metadataJson: JSON.stringify({ emailSubject: 'Debit alert', gmailMessageId: 'msg-session' }),
+        metadataJson: JSON.stringify({
+          emailSubject: 'Debit alert',
+          gmailMessageId: 'msg-session',
+        }),
         firstSeenAt: 1_700_000_000_000,
         lastScannedAt: 1_700_000_000_000,
       };

@@ -1,5 +1,6 @@
 import {
   runAccountingWriteSession,
+  stageAccountSyncIntent,
   stageBalanceRebuildIntents,
   stageModelWrite,
 } from '@/src/data/repositories/AccountingWriteSession';
@@ -12,6 +13,9 @@ export async function commitAccountMutationPlan<T>(
   return runAccountingWriteSession(async session => {
     const plan = await prepare();
     stageModelWrite(session, plan.prepareOps);
+    for (const intent of plan.syncIntents ?? []) {
+      stageAccountSyncIntent(session, intent);
+    }
     if (plan.rebuildRequest)
       stageBalanceRebuildIntents(
         session,
