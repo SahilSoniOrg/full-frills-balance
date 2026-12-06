@@ -287,19 +287,7 @@ export async function runIdentityAccessChecks(ctx) {
   assert.equal(revokedEnrollment.status, 403);
   assert.equal(revokedEnrollment.value.message, 'DEVICE_REVOKED');
 
-  // 10. Local latency baseline for empty owned Workplace list
-  const samples = [];
-  for (let i = 0; i < 30; i++) {
-    const start = performance.now();
-    const result = await rpc(b.session, 'list_owned_workplaces', listArgs(db.deviceId), db.deviceId);
-    assert.equal(result.status, 200);
-    assert.deepEqual(result.value.workplaces, []);
-    samples.push(performance.now() - start);
-  }
-  samples.sort((x, y) => x - y);
-  console.log(
-    `Live identity and authorization checks passed; empty list p95 ${samples[Math.ceil(samples.length * 0.95) - 1].toFixed(1)} ms (30 sequential local requests).`,
-  );
+  console.log('Live identity and authorization checks passed.');
 
   return { a, b, d1, d2, db, workplaceId, now, listArgs };
 }

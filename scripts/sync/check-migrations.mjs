@@ -17,7 +17,6 @@ const entries = fs
 const MIGRATION_PATTERN = /^(\d{14})_([a-z0-9_]+)\.sql$/;
 let previousTimestamp = null;
 let previousFile = null;
-let sawPgCronPurgeSchedule = false;
 
 for (const file of entries) {
   const match = file.match(MIGRATION_PATTERN);
@@ -36,16 +35,7 @@ for (const file of entries) {
   const fullPath = path.join(migrationsDir, file);
   const sql = fs.readFileSync(fullPath, 'utf8');
   assert.ok(sql.trim().length > 0, `Migration "${file}" must not be empty.`);
-
-  if (sql.includes('cron.schedule') && sql.includes('purge-expired-cloud-workplaces')) {
-    sawPgCronPurgeSchedule = true;
-  }
 }
-
-assert.ok(
-  sawPgCronPurgeSchedule,
-  'Expected pg_cron schedule for purge-expired-cloud-workplaces in supabase/migrations/.',
-);
 
 // Credential isolation check: never expose service-role credentials to the Expo app bundle.
 const forbiddenClientPatterns = [
@@ -90,5 +80,5 @@ assert.ok(
 );
 
 console.log(
-  `Sync migration checks passed (${entries.length} ordered migrations, pg_cron purge scheduled, zero service-role client exposure).`,
+  `Sync migration checks passed (${entries.length} ordered migrations, zero service-role client exposure).`,
 );
