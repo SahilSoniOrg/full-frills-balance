@@ -1,14 +1,16 @@
-import type {
-  AccountMatcherSuppression,
-  AutomaticTransactionCapturePreferences,
+import {
+  DEFAULT_SAFE_TO_SPEND_DAYS,
+  unionSuppressions,
+  type AccountMatcherSuppression,
+  type AutomaticTransactionCapturePreferences,
 } from '@/src/types/syncedWorkplacePreferences';
-import { AppConfig } from '@/src/constants/app-config';
 import { AccountId } from '@/src/types/ids';
 import type { CaptureCategoryDefault } from '@/src/domain/transaction-intelligence/categoryDefaults';
 export type {
   AccountMatcherSuppression,
   AutomaticTransactionCapturePreferences,
 } from '@/src/types/syncedWorkplacePreferences';
+export { unionSuppressions };
 
 /** Settings that change what a workplace's books mean or write. */
 export interface WorkplacePreferences {
@@ -33,23 +35,10 @@ export interface WorkplacePreferences {
   safeToSpendDays: number;
 }
 
-/** Same account and conditions collapse to one row. Forgotten beats dismissed. */
-export function unionSuppressions(
-  suppressions: readonly AccountMatcherSuppression[],
-): AccountMatcherSuppression[] {
-  const byKey = new Map<string, AccountMatcherSuppression>();
-  for (const suppression of suppressions) {
-    const key = JSON.stringify([suppression.accountId, suppression.conditionsKey]);
-    const existing = byKey.get(key);
-    if (!existing || suppression.reason === 'forgotten') byKey.set(key, suppression);
-  }
-  return [...byKey.values()];
-}
-
 export const DEFAULT_WORKPLACE_PREFERENCES: WorkplacePreferences = {
   dismissedPatternIds: [],
   accountMatcherRefreshPending: true,
-  safeToSpendDays: AppConfig.defaults.safeToSpendDays,
+  safeToSpendDays: DEFAULT_SAFE_TO_SPEND_DAYS,
 };
 
 export const WORKPLACE_PREFERENCE_KEYS = [

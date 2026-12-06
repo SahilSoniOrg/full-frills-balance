@@ -28,6 +28,7 @@ const REALTIME_HINT_DEBOUNCE_MS = 250;
 export class WorkplaceSyncWorker {
   private readonly syncService: WorkplaceIncrementalSyncService;
   private running = false;
+  private stopping = false;
   private appState: AppStateStatus = AppState.currentState;
   private appStateSub: { remove: () => void } | null = null;
   private outboxCleanup: (() => void) | null = null;
@@ -35,6 +36,8 @@ export class WorkplaceSyncWorker {
   private readonly channelsByWorkplace = new Map<WorkplaceId, RealtimeChannel>();
   private readonly hintTimersByWorkplace = new Map<WorkplaceId, ReturnType<typeof setTimeout>>();
   private readonly retryTimersByWorkplace = new Map<WorkplaceId, ReturnType<typeof setTimeout>>();
+  private readonly activeCatchUps = new Set<Promise<unknown>>();
+  private readonly pendingRetryLookups = new Set<Promise<void>>();
 
   constructor(
     private readonly providedClient?: SupabaseClient,
@@ -56,6 +59,7 @@ export class WorkplaceSyncWorker {
   /** Starts startup, foreground, reconnect, and Realtime hint listeners. Returns a stop callback. */
   start(): () => void {
     if (this.running) return () => this.stop();
+    this.stopping = false;
     this.running = true;
     this.outboxCleanup = syncOutboxRepository.subscribeToCommittedEnqueues(workplaceId => {
       if (this.appState === 'active') this.handleRealtimeHint(workplaceId);
@@ -89,36 +93,40 @@ export class WorkplaceSyncWorker {
 
   /** Tears down listeners and waits for in-flight sync passes to finish. */
   async stop(): Promise<void> {
-    if (!this.running) {
-      await this.syncService.waitForIdle();
-      return;
-    }
-    this.running = false;
-    this.outboxCleanup?.();
-    this.outboxCleanup = null;
-    this.appStateSub?.remove();
-    this.appStateSub = null;
-    this.onlineCleanup?.();
-    this.onlineCleanup = null;
-    for (const timer of this.hintTimersByWorkplace.values()) {
-      clearTimeout(timer);
-    }
-    this.hintTimersByWorkplace.clear();
-    for (const timer of this.retryTimersByWorkplace.values()) {
-      clearTimeout(timer);
-    }
-    this.retryTimersByWorkplace.clear();
-    const client = this.client;
-    for (const channel of this.channelsByWorkplace.values()) {
-      try {
-        if (client) void client.removeChannel(channel);
-        else void channel.unsubscribe();
-      } catch {
-        // Ignore teardown errors
+    this.stopping = true;
+    try {
+      if (this.running) {
+        this.running = false;
+        this.outboxCleanup?.();
+        this.outboxCleanup = null;
+        this.appStateSub?.remove();
+        this.appStateSub = null;
+        this.onlineCleanup?.();
+        this.onlineCleanup = null;
+        for (const timer of this.hintTimersByWorkplace.values()) {
+          clearTimeout(timer);
+        }
+        this.hintTimersByWorkplace.clear();
+        for (const timer of this.retryTimersByWorkplace.values()) {
+          clearTimeout(timer);
+        }
+        this.retryTimersByWorkplace.clear();
+        const client = this.client;
+        for (const channel of this.channelsByWorkplace.values()) {
+          try {
+            if (client) void client.removeChannel(channel);
+            else void channel.unsubscribe();
+          } catch {
+            // Ignore teardown errors
+          }
+        }
+        this.channelsByWorkplace.clear();
       }
+      await Promise.allSettled([...this.activeCatchUps, ...this.pendingRetryLookups]);
+      await this.syncService.waitForIdle?.();
+    } finally {
+      this.stopping = false;
     }
-    this.channelsByWorkplace.clear();
-    await this.syncService.waitForIdle();
   }
 
   /** Triggered when a Realtime wake-up hint arrives; debounced and always pulls via cursor. */
@@ -248,26 +256,34 @@ export class WorkplaceSyncWorker {
     reason: 'startup' | 'foreground' | 'reconnect' | 'manual',
     options: IncrementalSyncOptions = {},
   ): Promise<IncrementalSyncRunResult[]> {
-    if (!this.running || (!this.providedClient && !isSupabaseConfigured())) return [];
-    const states = await workplaceSyncStateRepository.listSyncedStates();
-    const results: IncrementalSyncRunResult[] = [];
-    for (const state of states) {
-      if (!this.running) break;
-      if (state.syncMode !== 'automatic' || state.syncPausedReason === 'cloud_expired') {
-        this.pauseWorkplace(state.workplaceId);
-        continue;
+    if (this.stopping || (!this.providedClient && !isSupabaseConfigured())) return [];
+    const run = (async () => {
+      const states = await workplaceSyncStateRepository.listSyncedStates();
+      const results: IncrementalSyncRunResult[] = [];
+      for (const state of states) {
+        if (this.stopping) break;
+        if (state.syncMode !== 'automatic' || state.syncPausedReason === 'cloud_expired') {
+          this.pauseWorkplace(state.workplaceId);
+          continue;
+        }
+        try {
+          results.push(await this.runAutomatic(state.workplaceId, state, options));
+        } catch (error) {
+          logger.warn('[WorkplaceSyncWorker] Catch-up failed', {
+            workplaceId: state.workplaceId,
+            reason,
+            error,
+          });
+        }
       }
-      try {
-        results.push(await this.runAutomatic(state.workplaceId, state, options));
-      } catch (error) {
-        logger.warn('[WorkplaceSyncWorker] Catch-up failed', {
-          workplaceId: state.workplaceId,
-          reason,
-          error,
-        });
-      }
+      return results;
+    })();
+    this.activeCatchUps.add(run);
+    try {
+      return await run;
+    } finally {
+      this.activeCatchUps.delete(run);
     }
-    return results;
   }
 
   private async runAutomatic(
@@ -285,15 +301,9 @@ export class WorkplaceSyncWorker {
     } else {
       this.pauseWorkplace(workplaceId);
     }
-    if (!this.running) {
-      return emptyIncrementalSyncRunResult(workplaceId, 'sync_off', {
-        checkpoint: (await workplaceSyncStateRepository.findState(workplaceId))
-          ?.lastAcceptedCheckpoint,
-      });
-    }
     const runRes = await this.runTrackedSync(workplaceId, options, forceRetry);
     this.reconcileRealtimeAfterRun(workplaceId, state, runRes);
-  void this.scheduleOutboxRetry(workplaceId, runRes);
+    this.enqueueOutboxRetryLookup(workplaceId, runRes);
     return runRes;
   }
 
@@ -308,22 +318,29 @@ export class WorkplaceSyncWorker {
     });
   }
 
-  private async scheduleOutboxRetry(
+  private enqueueOutboxRetryLookup(
     workplaceId: WorkplaceId,
     runRes: IncrementalSyncRunResult,
-  ): Promise<void> {
-    if (!this.running || runRes.skippedReason !== null) {
+  ): void {
+    if (!this.running || this.stopping || runRes.skippedReason !== null) {
       this.clearOutboxRetryTimer(workplaceId);
       return;
     }
+    const lookup = this.scheduleOutboxRetry(workplaceId).finally(() => {
+      this.pendingRetryLookups.delete(lookup);
+    });
+    this.pendingRetryLookups.add(lookup);
+  }
+
+  private async scheduleOutboxRetry(workplaceId: WorkplaceId): Promise<void> {
     const nowMs = Date.now();
     const nextRetryAt = await syncOutboxRepository.findEarliestNextRetryAt(workplaceId, nowMs);
     this.clearOutboxRetryTimer(workplaceId);
-    if (nextRetryAt == null) return;
+    if (!this.running || this.stopping || nextRetryAt == null) return;
     const delayMs = Math.max(0, nextRetryAt - nowMs);
     const timer = setTimeout(() => {
       this.retryTimersByWorkplace.delete(workplaceId);
-      if (!this.running) return;
+      if (!this.running || this.stopping) return;
       void this.syncNow(workplaceId).catch(error => {
         logger.warn('[WorkplaceSyncWorker] Scheduled outbox retry failed', { workplaceId, error });
       });

@@ -1,13 +1,28 @@
 import type { SyncWorkplaceSettingsPayload } from '@/src/domain/sync/rows';
-import { AppConfig } from '@/src/constants/app-config';
-import { parseCategoryDefaults } from '@/src/domain/transaction-intelligence/categoryDefaults';
 import {
+  parseCategoryDefaults,
+  type CaptureCategoryDefault,
+} from '@/src/domain/transaction-intelligence/categoryDefaults';
+import {
+  DEFAULT_SAFE_TO_SPEND_DAYS,
   unionSuppressions,
-  type WorkplacePreferences,
-} from '@/src/services/preferences/workplaceTypes';
+  type AccountMatcherSuppression,
+  type AutomaticTransactionCapturePreferences,
+} from '@/src/types/syncedWorkplacePreferences';
 import { formatSyncAggregateKey, type SyncAggregateKey } from '@/src/domain/sync/keys';
 import type { WorkplaceId } from '@/src/types/ids';
 export type { SyncWorkplaceSettingsPayload } from '@/src/domain/sync/rows';
+
+export interface SyncedWorkplaceSettings {
+  autoSettlePeopleBalances?: boolean;
+  automaticTransactionCapture?: AutomaticTransactionCapturePreferences;
+  openCaptureMerchants?: string[];
+  captureDescriptionDefaults?: Record<string, string>;
+  captureCategoryDefaults?: CaptureCategoryDefault[];
+  dismissedPatternIds: string[];
+  accountMatcherSuppressions?: AccountMatcherSuppression[];
+  safeToSpendDays: number;
+}
 
 export const SYNCED_WORKPLACE_PREFERENCE_KEYS = [
   'autoSettlePeopleBalances',
@@ -20,16 +35,13 @@ export const SYNCED_WORKPLACE_PREFERENCE_KEYS = [
   'safeToSpendDays',
 ] as const;
 
-type SyncedWorkplacePreferenceKey = (typeof SYNCED_WORKPLACE_PREFERENCE_KEYS)[number];
-export type SyncedWorkplaceSettings = Pick<WorkplacePreferences, SyncedWorkplacePreferenceKey>;
-
 const DEFAULT_SYNCED_WORKPLACE_SETTINGS: SyncedWorkplaceSettings = {
   dismissedPatternIds: [],
-  safeToSpendDays: AppConfig.defaults.safeToSpendDays,
+  safeToSpendDays: DEFAULT_SAFE_TO_SPEND_DAYS,
 };
 
 function pickSyncedWorkplaceSettings(
-  input: Partial<WorkplacePreferences>,
+  input: Record<string, unknown>,
 ): Partial<SyncedWorkplaceSettings> {
   const picked: Partial<SyncedWorkplaceSettings> = {};
   for (const key of SYNCED_WORKPLACE_PREFERENCE_KEYS) {
@@ -40,14 +52,16 @@ function pickSyncedWorkplaceSettings(
   return picked;
 }
 
-export function hasSyncedWorkplacePreferenceValues(input: Partial<WorkplacePreferences>): boolean {
+export function hasSyncedWorkplacePreferenceValues(
+  input: Partial<SyncedWorkplaceSettings>,
+): boolean {
   return SYNCED_WORKPLACE_PREFERENCE_KEYS.some(key => key in input);
 }
 
 export function sanitizeSyncedWorkplaceSettings(
-  input: Partial<WorkplacePreferences>,
+  input: Partial<SyncedWorkplaceSettings>,
 ): Partial<SyncedWorkplaceSettings> {
-  const sanitized = pickSyncedWorkplaceSettings(input);
+  const sanitized = pickSyncedWorkplaceSettings(input as Record<string, unknown>);
 
   if ('autoSettlePeopleBalances' in sanitized) {
     sanitized.autoSettlePeopleBalances =
@@ -136,7 +150,7 @@ export function sanitizeSyncedWorkplaceSettings(
       : [];
   }
   if ('safeToSpendDays' in sanitized && ![30, 60, 90].includes(sanitized.safeToSpendDays ?? 0)) {
-    sanitized.safeToSpendDays = AppConfig.defaults.safeToSpendDays;
+    sanitized.safeToSpendDays = DEFAULT_SAFE_TO_SPEND_DAYS;
   }
 
   return sanitized;
@@ -159,7 +173,7 @@ export function toProjectableSyncedSettings(
 }
 
 export function normalizeSyncedWorkplaceSettings(
-  input: Partial<WorkplacePreferences>,
+  input: Partial<SyncedWorkplaceSettings>,
 ): SyncedWorkplaceSettings {
   return {
     ...DEFAULT_SYNCED_WORKPLACE_SETTINGS,
