@@ -2,7 +2,6 @@ import {
   parseDeviceEnrollmentResponse,
   parseOwnedWorkplacesResponse,
   parseSupabaseConfig,
-  SyncContractValidationError,
   SyncContractVersionUnsupportedError,
 } from '../contracts';
 
@@ -22,7 +21,7 @@ test('validates device boundaries', () => {
       isNew: false,
     }).deviceId,
   ).toBe(deviceId);
-  expect(() =>
+  expect(
     parseDeviceEnrollmentResponse({
       userId,
       deviceId,
@@ -32,7 +31,14 @@ test('validates device boundaries', () => {
       isNew: false,
       rawBody: 'leak',
     }),
-  ).toThrow(SyncContractValidationError);
+  ).toEqual({
+    userId,
+    deviceId,
+    installationKey,
+    platform: 'ios',
+    enrolledAt: '2026-12-01T00:00:00Z',
+    isNew: false,
+  });
   expect(() =>
     parseDeviceEnrollmentResponse({
       userId,
@@ -44,18 +50,18 @@ test('validates device boundaries', () => {
     }),
   ).toThrow();
 });
-test('rejects unsupported contracts, unknown fields, and invalid configuration', () => {
+test('rejects unsupported contracts and invalid configuration; skips additive fields', () => {
   expect(() =>
     parseOwnedWorkplacesResponse({ contractVersion: 'v2', workplaces: [], futureField: 1 }),
   ).toThrow(SyncContractVersionUnsupportedError);
-  expect(() =>
+  expect(
     parseOwnedWorkplacesResponse({
       contractVersion: 'workplace-sync.v1',
       workplaces: [],
       unexpected: true,
-    }),
-  ).toThrow(SyncContractValidationError);
-  expect(() =>
+    }).workplaces,
+  ).toEqual([]);
+  expect(
     parseOwnedWorkplacesResponse({
       contractVersion: 'workplace-sync.v1',
       workplaces: [
@@ -70,8 +76,18 @@ test('rejects unsupported contracts, unknown fields, and invalid configuration',
           _status: 'synced',
         },
       ],
-    }),
-  ).toThrow(SyncContractValidationError);
+    }).workplaces,
+  ).toEqual([
+    {
+      workplaceId,
+      name: 'Personal',
+      icon: 'briefcase',
+      defaultCurrencyCode: 'INR',
+      updatedAt: 100,
+      currentCheckpoint: 1,
+      publishedAt: 100,
+    },
+  ]);
   expect(
     parseOwnedWorkplacesResponse({ contractVersion: 'workplace-sync.v1', workplaces: [] })
       .workplaces,

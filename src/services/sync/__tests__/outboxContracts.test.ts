@@ -63,8 +63,8 @@ describe('sync outbox boundary contracts', () => {
     ).toThrow();
     expect(() => parseSyncHardDeleteTombstone(kind, { ...tombstone, workplaceId: '' })).toThrow();
     expect(() => parseSyncHardDeleteTombstone(kind, { ...tombstone, deletedAt: -1 })).toThrow();
-    expect(() =>
-      parseSyncHardDeleteTombstone(kind, { ...tombstone, rawBody: 'leak' }),
-    ).toThrow();
+    expect(parseSyncHardDeleteTombstone(kind, { ...tombstone, rawBody: 'leak' })).toEqual(
+      tombstone,
+    );
   });
 });

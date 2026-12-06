@@ -191,15 +191,15 @@ function object(value: unknown, allowedKeys?: readonly string[]): Record<string,
   if (typeof value !== 'object' || value === null || Array.isArray(value))
     throw new SyncContractValidationError('Invalid sync response');
   const record = value as Record<string, unknown>;
-  if (allowedKeys) {
-    const allowed = new Set(allowedKeys);
-    for (const key of Object.keys(record)) {
-      if (!allowed.has(key)) {
-        throw new SyncContractValidationError(`Unexpected field "${key}" in sync response`);
-      }
+  if (!allowedKeys) return record;
+  // Additive wire evolution: keep known fields, skip unrecognized additions.
+  const picked: Record<string, unknown> = {};
+  for (const key of allowedKeys) {
+    if (Object.prototype.hasOwnProperty.call(record, key)) {
+      picked[key] = record[key];
     }
   }
-  return record;
+  return picked;
 }
 function versionedObject(value: unknown, allowedKeys: readonly string[]): Record<string, unknown> {
   const raw = object(value);
