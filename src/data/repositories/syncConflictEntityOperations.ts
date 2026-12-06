@@ -1,26 +1,13 @@
 import {
-  isRowSoftDeleted,
-  prepareSyncedAccount,
-  prepareSyncedAccountMatcher,
-  prepareSyncedAccountMetadata,
-  prepareSyncedBudget,
-  prepareSyncedBudgetScope,
-  prepareSyncedInboxRecord,
-  prepareSyncedJournal,
-  prepareSyncedJournalMetadata,
-  prepareSyncedPerson,
-  prepareSyncedPersonAccount,
-  prepareSyncedPlannedPayment,
-  prepareSyncedTransaction,
-  setTimestamps,
-} from '@/src/data/repositories/syncEntityRowPrep';
+  applySyncEntityBundle,
+  type SyncEntityBundle,
+} from '@/src/data/repositories/applySyncEntityBundle';
+import { isRowSoftDeleted, setTimestamps } from '@/src/data/repositories/syncEntityRowPrep';
 import {
   addAggregateKeyToIdCollection,
   checkAggregateExistsActive,
   createEmptyEntityIdCollection,
   loadTargetedSyncEntities,
-  prepareSyncedWorkplaceSettingsUpsert,
-  prepareSyncedWorkplaceUpdate,
   type LoadedSyncEntities,
   type SyncEntityIdCollection,
 } from '@/src/data/repositories/syncEntityStore';
@@ -35,6 +22,8 @@ import {
 } from '@/src/data/repositories/syncConflictOperationTypes';
 import { isRecord as isObject } from '@/src/services/sync/payloadUtils';
 import type {
+  SyncAccountMatcherPayload,
+  SyncAccountMetadataPayload,
   SyncAccountPayload,
   SyncBudgetPayload,
   SyncBudgetScopePayload,
@@ -46,6 +35,8 @@ import {
   type SyncConflictEntityType,
 } from '@/src/services/sync/conflictEntityTypes';
 import type {
+  SyncInboxRecordPayload,
+  SyncJournalMetadataPayload,
   SyncJournalPayload,
   SyncTransactionPayload,
 } from '@/src/services/sync/journalSyncPayload';
@@ -214,6 +205,35 @@ function applyAcceptedSoftDeletable<T extends { id: string }, M extends Model>(p
 
 // --- Entity staging helpers ---
 
+function stageBundle(
+  workplaceId: WorkplaceId,
+  bundle: SyncEntityBundle,
+  loaded: LoadedSyncEntities,
+  fx: LocalApplySideEffects,
+): void {
+  const applied = applySyncEntityBundle({
+    workplaceId,
+    bundle,
+    loaded,
+    onTransaction: (tx, existing) => {
+      fx.rebuildRequests.push({
+        workplaceId,
+        accountId: tx.accountId,
+        fromDate: tx.transactionDate,
+      });
+      if (existing && existing.accountId !== tx.accountId) {
+        fx.rebuildRequests.push({
+          workplaceId,
+          accountId: existing.accountId,
+          fromDate: existing.transactionDate,
+        });
+      }
+    },
+  });
+  fx.ops.push(...applied.ops);
+  if (applied.updatedSettings) fx.updatedSettings = applied.updatedSettings;
+}
+
 function stageWorkplaceFromObject(
   workplaceId: WorkplaceId,
   source: Record<string, unknown>,
@@ -222,7 +242,7 @@ function stageWorkplaceFromObject(
   const fx = emptySideEffects();
   const wp = source.workplace ? decodeSyncWorkplace(source.workplace) : undefined;
   if (wp && loaded.workplace) {
-    fx.ops.push(prepareSyncedWorkplaceUpdate(loaded.workplace, wp));
+    stageBundle(workplaceId, { workplace: wp }, loaded, fx);
     fx.stagedActiveOverrides.set(formatSyncAggregateKey('workplace', workplaceId), true);
   }
   return fx;
@@ -238,8 +258,7 @@ function stageWorkplaceSettingsFromObject(
     ? decodeSyncWorkplaceSettings(source.workplaceSettings)
     : undefined;
   if (ws) {
-    fx.updatedSettings = ws;
-    fx.ops.push(prepareSyncedWorkplaceSettingsUpsert(workplaceId, loaded.workplaceSettings, ws));
+    stageBundle(workplaceId, { workplaceSettings: ws }, loaded, fx);
     fx.stagedActiveOverrides.set(formatSyncAggregateKey('workplace_settings', workplaceId), true);
   }
   return fx;
@@ -251,8 +270,27 @@ function stageAccountPayload(
   loaded: LoadedSyncEntities,
   fx: LocalApplySideEffects,
 ): void {
-  fx.ops.push(prepareSyncedAccount(loaded.accountsById.get(acc.id), workplaceId, acc));
+  stageBundle(workplaceId, { accounts: [acc] }, loaded, fx);
   fx.stagedActiveOverrides.set(formatSyncAggregateKey('account', acc.id), acc.deletedAt === null);
+}
+
+function stageAccountMetadataPayload(
+  workplaceId: WorkplaceId,
+  meta: SyncAccountMetadataPayload,
+  loaded: LoadedSyncEntities,
+  fx: LocalApplySideEffects,
+): void {
+  stageBundle(workplaceId, { accountMetadata: [meta] }, loaded, fx);
+}
+
+function stageAccountMatcherPayload(
+  workplaceId: WorkplaceId,
+  matcher: SyncAccountMatcherPayload,
+  loaded: LoadedSyncEntities,
+  fx: LocalApplySideEffects,
+): void {
+  stageBundle(workplaceId, { accountMatchers: [matcher] }, loaded, fx);
+  fx.stagedActiveOverrides.set(formatSyncAggregateKey('account_matcher', matcher.id), true);
 }
 
 function stageJournalPayload(
@@ -261,8 +299,17 @@ function stageJournalPayload(
   loaded: LoadedSyncEntities,
   fx: LocalApplySideEffects,
 ): void {
-  fx.ops.push(prepareSyncedJournal(loaded.journalsById.get(jrn.id), workplaceId, jrn));
+  stageBundle(workplaceId, { journals: [jrn] }, loaded, fx);
   fx.stagedActiveOverrides.set(formatSyncAggregateKey('journal', jrn.id), jrn.deletedAt === null);
+}
+
+function stageJournalMetadataPayload(
+  workplaceId: WorkplaceId,
+  meta: SyncJournalMetadataPayload,
+  loaded: LoadedSyncEntities,
+  fx: LocalApplySideEffects,
+): void {
+  stageBundle(workplaceId, { journalMetadata: [meta] }, loaded, fx);
 }
 
 function stageTransactionPayload(
@@ -271,16 +318,56 @@ function stageTransactionPayload(
   loaded: LoadedSyncEntities,
   fx: LocalApplySideEffects,
 ): void {
-  const existing = loaded.txById.get(tx.id);
-  fx.rebuildRequests.push({ workplaceId, accountId: tx.accountId, fromDate: tx.transactionDate });
-  if (existing && existing.accountId !== tx.accountId) {
-    fx.rebuildRequests.push({
-      workplaceId,
-      accountId: existing.accountId,
-      fromDate: existing.transactionDate,
-    });
-  }
-  fx.ops.push(prepareSyncedTransaction(existing, workplaceId, tx));
+  stageBundle(workplaceId, { transactions: [tx] }, loaded, fx);
+}
+
+function stagePlannedPaymentPayload(
+  workplaceId: WorkplaceId,
+  plan: SyncPlannedPaymentPayload,
+  loaded: LoadedSyncEntities,
+  fx: LocalApplySideEffects,
+): void {
+  stageBundle(workplaceId, { plannedPayments: [plan] }, loaded, fx);
+  fx.stagedActiveOverrides.set(
+    formatSyncAggregateKey('planned_payment', plan.id),
+    plan.deletedAt === null,
+  );
+}
+
+function stagePersonPayload(
+  workplaceId: WorkplaceId,
+  person: SyncPersonPayload,
+  loaded: LoadedSyncEntities,
+  fx: LocalApplySideEffects,
+): void {
+  stageBundle(workplaceId, { people: [person] }, loaded, fx);
+  fx.stagedActiveOverrides.set(
+    formatSyncAggregateKey('person', person.id),
+    person.deletedAt === null,
+  );
+}
+
+function stagePersonAccountPayload(
+  workplaceId: WorkplaceId,
+  link: SyncPersonAccountPayload,
+  loaded: LoadedSyncEntities,
+  fx: LocalApplySideEffects,
+): void {
+  stageBundle(workplaceId, { personAccounts: [link] }, loaded, fx);
+  fx.stagedActiveOverrides.set(
+    formatSyncAggregateKey('person_account', link.id),
+    link.deletedAt === null,
+  );
+}
+
+function stageInboxRecordPayload(
+  workplaceId: WorkplaceId,
+  inbox: SyncInboxRecordPayload,
+  loaded: LoadedSyncEntities,
+  fx: LocalApplySideEffects,
+): void {
+  stageBundle(workplaceId, { inboxRecords: [inbox] }, loaded, fx);
+  fx.stagedActiveOverrides.set(formatSyncAggregateKey('inbox_record', inbox.id), true);
 }
 
 function stageBudgetAndScopes(
@@ -290,7 +377,7 @@ function stageBudgetAndScopes(
   loaded: LoadedSyncEntities,
   fx: LocalApplySideEffects,
 ): void {
-  fx.ops.push(prepareSyncedBudget(loaded.budgetsById.get(budget.id), workplaceId, budget));
+  stageBundle(workplaceId, { budgets: [budget] }, loaded, fx);
   fx.stagedActiveOverrides.set(formatSyncAggregateKey('budget', budget.id), true);
 
   const incomingScopeIds = new Set(scopes.map(s => s.id));
@@ -299,496 +386,472 @@ function stageBudgetAndScopes(
       fx.ops.push(oldScope.prepareDestroyPermanently());
     }
   }
-  for (const scope of scopes) {
-    fx.ops.push(
-      prepareSyncedBudgetScope(loaded.budgetScopesById.get(scope.id), workplaceId, scope),
-    );
+  if (scopes.length > 0) {
+    stageBundle(workplaceId, { budgetScopes: scopes }, loaded, fx);
   }
 }
 
 // --- Typed Operation Map covering every synced entity aggregate ---
 
-const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<
-  SyncConflictEntityType,
-  SyncConflictEntityOperation
-> = {
-  workplace: {
-    entityType: 'workplace',
-    collectTargetIds(_conflict, ids) {
-      ids.needWorkplace = true;
+const SYNC_CONFLICT_ENTITY_OPERATIONS: Record<SyncConflictEntityType, SyncConflictEntityOperation> =
+  {
+    workplace: {
+      entityType: 'workplace',
+      collectTargetIds(_conflict, ids) {
+        ids.needWorkplace = true;
+      },
+      prepareKeepMineProposal(conflict, _loaded, knownRevisions, nowMs) {
+        return baseProposalFields(conflict, knownRevisions, nowMs);
+      },
+      prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
+        return stageWorkplaceFromObject(workplaceId, proposal.payload, loaded);
+      },
+      prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
+        return stageWorkplaceFromObject(workplaceId, conflict.acceptedState, loaded);
+      },
     },
-    prepareKeepMineProposal(conflict, _loaded, knownRevisions, nowMs) {
-      return baseProposalFields(conflict, knownRevisions, nowMs);
-    },
-    prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
-      return stageWorkplaceFromObject(workplaceId, proposal.payload, loaded);
-    },
-    prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
-      return stageWorkplaceFromObject(workplaceId, conflict.acceptedState, loaded);
-    },
-  },
 
-  workplace_settings: {
-    entityType: 'workplace_settings',
-    collectTargetIds(_conflict, ids) {
-      ids.needSettings = true;
+    workplace_settings: {
+      entityType: 'workplace_settings',
+      collectTargetIds(_conflict, ids) {
+        ids.needSettings = true;
+      },
+      prepareKeepMineProposal(conflict, _loaded, knownRevisions, nowMs) {
+        return baseProposalFields(conflict, knownRevisions, nowMs);
+      },
+      prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
+        return stageWorkplaceSettingsFromObject(workplaceId, proposal.payload, loaded);
+      },
+      prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
+        return stageWorkplaceSettingsFromObject(workplaceId, conflict.acceptedState, loaded);
+      },
     },
-    prepareKeepMineProposal(conflict, _loaded, knownRevisions, nowMs) {
-      return baseProposalFields(conflict, knownRevisions, nowMs);
-    },
-    prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
-      return stageWorkplaceSettingsFromObject(workplaceId, proposal.payload, loaded);
-    },
-    prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
-      return stageWorkplaceSettingsFromObject(workplaceId, conflict.acceptedState, loaded);
-    },
-  },
 
-  account: {
-    entityType: 'account',
-    collectTargetIds(conflict, ids) {
-      ids.accountIds.add(conflict.entityId);
-      ids.accountMetaAccountIds.add(conflict.entityId);
-      const payload = conflict.proposedAction.payload;
-      if (isObject(payload.account) && typeof payload.account.id === 'string') {
-        ids.accountIds.add(payload.account.id);
-        ids.accountMetaAccountIds.add(payload.account.id);
-      }
-      if (Array.isArray(payload.accounts)) {
-        for (const a of payload.accounts) {
-          if (isObject(a) && typeof a.id === 'string') ids.accountIds.add(a.id);
+    account: {
+      entityType: 'account',
+      collectTargetIds(conflict, ids) {
+        ids.accountIds.add(conflict.entityId);
+        ids.accountMetaAccountIds.add(conflict.entityId);
+        const payload = conflict.proposedAction.payload;
+        if (isObject(payload.account) && typeof payload.account.id === 'string') {
+          ids.accountIds.add(payload.account.id);
+          ids.accountMetaAccountIds.add(payload.account.id);
         }
-      }
-      if (isObject(payload.openingJournal) && typeof payload.openingJournal.id === 'string') {
-        ids.journalIds.add(payload.openingJournal.id);
-        ids.journalChildrenJournalIds.add(payload.openingJournal.id);
-      }
-    },
-    prepareKeepMineProposal(conflict, _loaded, knownRevisions, nowMs) {
-      return prepareSoftDeleteReinstateProposal(conflict, knownRevisions, nowMs, 'account');
-    },
-    prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
-      const fx = emptySideEffects();
-      const p = proposal.payload;
-      if (isObject(p.account)) {
-        const acc = decodeSyncAccount(p.account);
-        stageAccountPayload(workplaceId, acc, loaded, fx);
-        if (isObject(p.metadata)) {
-          const meta = decodeSyncAccountMetadata(p.metadata);
-          fx.ops.push(
-            prepareSyncedAccountMetadata(loaded.accountMetaById.get(meta.id), workplaceId, meta),
-          );
-        } else if ('metadata' in p && p.metadata === null) {
-          for (const meta of loaded.accountMetaByAccountId.get(acc.id) ?? []) {
-            fx.ops.push(meta.prepareDestroyPermanently());
+        if (Array.isArray(payload.accounts)) {
+          for (const a of payload.accounts) {
+            if (isObject(a) && typeof a.id === 'string') ids.accountIds.add(a.id);
           }
         }
-      }
-      if (Array.isArray(p.accounts)) {
-        for (const acc of p.accounts.map(decodeSyncAccount)) {
+        if (isObject(payload.openingJournal) && typeof payload.openingJournal.id === 'string') {
+          ids.journalIds.add(payload.openingJournal.id);
+          ids.journalChildrenJournalIds.add(payload.openingJournal.id);
+        }
+      },
+      prepareKeepMineProposal(conflict, _loaded, knownRevisions, nowMs) {
+        return prepareSoftDeleteReinstateProposal(conflict, knownRevisions, nowMs, 'account');
+      },
+      prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
+        const fx = emptySideEffects();
+        const p = proposal.payload;
+        if (isObject(p.account)) {
+          const acc = decodeSyncAccount(p.account);
           stageAccountPayload(workplaceId, acc, loaded, fx);
+          if (isObject(p.metadata)) {
+            stageAccountMetadataPayload(
+              workplaceId,
+              decodeSyncAccountMetadata(p.metadata),
+              loaded,
+              fx,
+            );
+          } else if ('metadata' in p && p.metadata === null) {
+            for (const meta of loaded.accountMetaByAccountId.get(acc.id) ?? []) {
+              fx.ops.push(meta.prepareDestroyPermanently());
+            }
+          }
         }
-      }
-      if (isObject(p.openingBalancesAccount)) {
-        stageAccountPayload(workplaceId, decodeSyncAccount(p.openingBalancesAccount), loaded, fx);
-      }
-      if (isObject(p.openingJournal)) {
-        stageJournalPayload(workplaceId, decodeSyncJournal(p.openingJournal), loaded, fx);
-      }
-      if (Array.isArray(p.openingTransactions)) {
-        for (const tx of p.openingTransactions.map(decodeSyncTransaction)) {
-          stageTransactionPayload(workplaceId, tx, loaded, fx);
+        if (Array.isArray(p.accounts)) {
+          for (const acc of p.accounts.map(decodeSyncAccount)) {
+            stageAccountPayload(workplaceId, acc, loaded, fx);
+          }
         }
-      }
-      return fx;
+        if (isObject(p.openingBalancesAccount)) {
+          stageAccountPayload(workplaceId, decodeSyncAccount(p.openingBalancesAccount), loaded, fx);
+        }
+        if (isObject(p.openingJournal)) {
+          stageJournalPayload(workplaceId, decodeSyncJournal(p.openingJournal), loaded, fx);
+        }
+        if (Array.isArray(p.openingTransactions)) {
+          for (const tx of p.openingTransactions.map(decodeSyncTransaction)) {
+            stageTransactionPayload(workplaceId, tx, loaded, fx);
+          }
+        }
+        return fx;
+      },
+      prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
+        return applyAcceptedSoftDeletable({
+          workplaceId,
+          conflict,
+          singularKey: 'account',
+          decode: decodeSyncAccount,
+          pluralKey: 'accounts',
+          existingById: loaded.accountsById,
+          stage: (wpId, acc: SyncAccountPayload, fx) => stageAccountPayload(wpId, acc, loaded, fx),
+          deletedAtOverride: conflict.acceptedRevision > 0 ? Date.now() : null,
+        });
+      },
     },
-    prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
-      return applyAcceptedSoftDeletable({
-        workplaceId,
-        conflict,
-        singularKey: 'account',
-        decode: decodeSyncAccount,
-        pluralKey: 'accounts',
-        existingById: loaded.accountsById,
-        stage: (wpId, acc: SyncAccountPayload, fx) => stageAccountPayload(wpId, acc, loaded, fx),
-        deletedAtOverride: conflict.acceptedRevision > 0 ? Date.now() : null,
-      });
-    },
-  },
 
-  account_matcher: {
-    entityType: 'account_matcher',
-    collectTargetIds(conflict, ids) {
-      ids.matcherIds.add(conflict.entityId);
-      const payload = conflict.proposedAction.payload;
-      if (
-        isObject(payload.accountMatcher) &&
-        typeof payload.accountMatcher.accountId === 'string'
-      ) {
-        ids.accountIds.add(payload.accountMatcher.accountId);
-      }
-    },
-    prepareKeepMineProposal(conflict, loaded, knownRevisions, nowMs) {
-      const payload = cloneJson(conflict.proposedAction.payload);
-      if (isObject(payload.accountMatcher)) {
-        const accountId = payload.accountMatcher.accountId as string;
-        const account = loaded.accountsById.get(accountId);
-        if (!account || isRowSoftDeleted(account)) {
-          throw new SyncConflictInvariantError(
-            `Cannot reinstate or apply account matcher ${conflict.entityId}: account ${accountId} is missing or deleted`,
+    account_matcher: {
+      entityType: 'account_matcher',
+      collectTargetIds(conflict, ids) {
+        ids.matcherIds.add(conflict.entityId);
+        const payload = conflict.proposedAction.payload;
+        if (
+          isObject(payload.accountMatcher) &&
+          typeof payload.accountMatcher.accountId === 'string'
+        ) {
+          ids.accountIds.add(payload.accountMatcher.accountId);
+        }
+      },
+      prepareKeepMineProposal(conflict, loaded, knownRevisions, nowMs) {
+        const payload = cloneJson(conflict.proposedAction.payload);
+        if (isObject(payload.accountMatcher)) {
+          const accountId = payload.accountMatcher.accountId as string;
+          const account = loaded.accountsById.get(accountId);
+          if (!account || isRowSoftDeleted(account)) {
+            throw new SyncConflictInvariantError(
+              `Cannot reinstate or apply account matcher ${conflict.entityId}: account ${accountId} is missing or deleted`,
+            );
+          }
+          payload.accountMatcher.updatedAt = nowMs;
+        }
+        return baseProposalFields(conflict, knownRevisions, nowMs, payload);
+      },
+      prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
+        const fx = emptySideEffects();
+        const p = proposal.payload;
+        if (proposal.kind === 'account_matcher.delete') {
+          const id = (p.tombstone as { entityId?: string } | undefined)?.entityId;
+          if (id) {
+            const existing = loaded.matchersById.get(id);
+            if (existing) fx.ops.push(existing.prepareDestroyPermanently());
+            fx.stagedActiveOverrides.set(formatSyncAggregateKey('account_matcher', id), false);
+          }
+        } else if (isObject(p.accountMatcher)) {
+          stageAccountMatcherPayload(
+            workplaceId,
+            decodeSyncAccountMatcher(p.accountMatcher),
+            loaded,
+            fx,
           );
         }
-        payload.accountMatcher.updatedAt = nowMs;
-      }
-      return baseProposalFields(conflict, knownRevisions, nowMs, payload);
-    },
-    prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
-      const fx = emptySideEffects();
-      const p = proposal.payload;
-      if (proposal.kind === 'account_matcher.delete') {
-        const id = (p.tombstone as { entityId?: string } | undefined)?.entityId;
-        if (id) {
-          const existing = loaded.matchersById.get(id);
-          if (existing) fx.ops.push(existing.prepareDestroyPermanently());
-          fx.stagedActiveOverrides.set(formatSyncAggregateKey('account_matcher', id), false);
-        }
-      } else if (isObject(p.accountMatcher)) {
-        const matcher = decodeSyncAccountMatcher(p.accountMatcher);
-        fx.ops.push(
-          prepareSyncedAccountMatcher(loaded.matchersById.get(matcher.id), workplaceId, matcher),
-        );
-        fx.stagedActiveOverrides.set(formatSyncAggregateKey('account_matcher', matcher.id), true);
-      }
-      return fx;
-    },
-    prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
-      const fx = emptySideEffects();
-      if (conflict.acceptedState.deleted === true) {
-        const existing = loaded.matchersById.get(conflict.entityId);
-        if (existing) fx.ops.push(existing.prepareDestroyPermanently());
-        fx.stagedActiveOverrides.set(conflict.aggregateKey, false);
         return fx;
-      }
-      const matcher = findAcceptedPayload(
-        conflict.acceptedState,
-        'accountMatcher',
-        'accountMatchers',
-        conflict.entityId,
-        decodeSyncAccountMatcher,
-      );
-      if (matcher) {
-        fx.ops.push(
-          prepareSyncedAccountMatcher(loaded.matchersById.get(matcher.id), workplaceId, matcher),
-        );
-        fx.stagedActiveOverrides.set(formatSyncAggregateKey('account_matcher', matcher.id), true);
-      }
-      return fx;
-    },
-  },
-
-  budget: {
-    entityType: 'budget',
-    collectTargetIds(conflict, ids) {
-      ids.budgetIds.add(conflict.entityId);
-      ids.budgetScopeBudgetIds.add(conflict.entityId);
-      const payload = conflict.proposedAction.payload;
-      if (isObject(payload.budget) && Array.isArray(payload.budget.assetAccountIds)) {
-        for (const id of payload.budget.assetAccountIds) {
-          if (typeof id === 'string') ids.accountIds.add(id);
-        }
-      }
-      if (Array.isArray(payload.budgetScopes)) {
-        for (const s of payload.budgetScopes) {
-          if (isObject(s) && typeof s.accountId === 'string') ids.accountIds.add(s.accountId);
-        }
-      }
-    },
-    prepareKeepMineProposal(conflict, _loaded, knownRevisions, nowMs) {
-      const payload = cloneJson(conflict.proposedAction.payload);
-      if (isObject(payload.budget)) {
-        payload.budget.updatedAt = nowMs;
-      }
-      return baseProposalFields(conflict, knownRevisions, nowMs, payload);
-    },
-    prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
-      const fx = emptySideEffects();
-      const p = proposal.payload;
-      if (proposal.kind === 'budget.delete') {
-        const id = (p.tombstone as { entityId?: string } | undefined)?.entityId;
-        if (id) {
-          const existing = loaded.budgetsById.get(id);
+      },
+      prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
+        const fx = emptySideEffects();
+        if (conflict.acceptedState.deleted === true) {
+          const existing = loaded.matchersById.get(conflict.entityId);
           if (existing) fx.ops.push(existing.prepareDestroyPermanently());
-          for (const scope of loaded.budgetScopesByBudgetId.get(id) ?? []) {
+          fx.stagedActiveOverrides.set(conflict.aggregateKey, false);
+          return fx;
+        }
+        const matcher = findAcceptedPayload(
+          conflict.acceptedState,
+          'accountMatcher',
+          'accountMatchers',
+          conflict.entityId,
+          decodeSyncAccountMatcher,
+        );
+        if (matcher) {
+          stageAccountMatcherPayload(workplaceId, matcher, loaded, fx);
+        }
+        return fx;
+      },
+    },
+
+    budget: {
+      entityType: 'budget',
+      collectTargetIds(conflict, ids) {
+        ids.budgetIds.add(conflict.entityId);
+        ids.budgetScopeBudgetIds.add(conflict.entityId);
+        const payload = conflict.proposedAction.payload;
+        if (isObject(payload.budget) && Array.isArray(payload.budget.assetAccountIds)) {
+          for (const id of payload.budget.assetAccountIds) {
+            if (typeof id === 'string') ids.accountIds.add(id);
+          }
+        }
+        if (Array.isArray(payload.budgetScopes)) {
+          for (const s of payload.budgetScopes) {
+            if (isObject(s) && typeof s.accountId === 'string') ids.accountIds.add(s.accountId);
+          }
+        }
+      },
+      prepareKeepMineProposal(conflict, _loaded, knownRevisions, nowMs) {
+        const payload = cloneJson(conflict.proposedAction.payload);
+        if (isObject(payload.budget)) {
+          payload.budget.updatedAt = nowMs;
+        }
+        return baseProposalFields(conflict, knownRevisions, nowMs, payload);
+      },
+      prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
+        const fx = emptySideEffects();
+        const p = proposal.payload;
+        if (proposal.kind === 'budget.delete') {
+          const id = (p.tombstone as { entityId?: string } | undefined)?.entityId;
+          if (id) {
+            const existing = loaded.budgetsById.get(id);
+            if (existing) fx.ops.push(existing.prepareDestroyPermanently());
+            for (const scope of loaded.budgetScopesByBudgetId.get(id) ?? []) {
+              fx.ops.push(scope.prepareDestroyPermanently());
+            }
+            fx.stagedActiveOverrides.set(formatSyncAggregateKey('budget', id), false);
+          }
+        } else if (isObject(p.budget)) {
+          stageBudgetAndScopes(
+            workplaceId,
+            decodeSyncBudget(p.budget),
+            Array.isArray(p.budgetScopes) ? p.budgetScopes.map(decodeSyncBudgetScope) : [],
+            loaded,
+            fx,
+          );
+        }
+        return fx;
+      },
+      prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
+        const fx = emptySideEffects();
+        const accepted = conflict.acceptedState;
+        if (accepted.deleted === true) {
+          const existing = loaded.budgetsById.get(conflict.entityId);
+          if (existing) fx.ops.push(existing.prepareDestroyPermanently());
+          for (const scope of loaded.budgetScopesByBudgetId.get(conflict.entityId) ?? []) {
             fx.ops.push(scope.prepareDestroyPermanently());
           }
-          fx.stagedActiveOverrides.set(formatSyncAggregateKey('budget', id), false);
+          fx.stagedActiveOverrides.set(conflict.aggregateKey, false);
+          return fx;
         }
-      } else if (isObject(p.budget)) {
-        stageBudgetAndScopes(
-          workplaceId,
-          decodeSyncBudget(p.budget),
-          Array.isArray(p.budgetScopes) ? p.budgetScopes.map(decodeSyncBudgetScope) : [],
-          loaded,
-          fx,
+        const budget = findAcceptedPayload(
+          accepted,
+          'budget',
+          'budgets',
+          conflict.entityId,
+          decodeSyncBudget,
         );
-      }
-      return fx;
-    },
-    prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
-      const fx = emptySideEffects();
-      const accepted = conflict.acceptedState;
-      if (accepted.deleted === true) {
-        const existing = loaded.budgetsById.get(conflict.entityId);
-        if (existing) fx.ops.push(existing.prepareDestroyPermanently());
-        for (const scope of loaded.budgetScopesByBudgetId.get(conflict.entityId) ?? []) {
-          fx.ops.push(scope.prepareDestroyPermanently());
+        if (budget) {
+          const scopes = Array.isArray(accepted.budgetScopes)
+            ? accepted.budgetScopes.map(decodeSyncBudgetScope)
+            : [];
+          stageBudgetAndScopes(workplaceId, budget, scopes, loaded, fx);
         }
-        fx.stagedActiveOverrides.set(conflict.aggregateKey, false);
         return fx;
-      }
-      const budget = findAcceptedPayload(
-        accepted,
-        'budget',
-        'budgets',
-        conflict.entityId,
-        decodeSyncBudget,
-      );
-      if (budget) {
-        const scopes = Array.isArray(accepted.budgetScopes)
-          ? accepted.budgetScopes.map(decodeSyncBudgetScope)
-          : [];
-        stageBudgetAndScopes(workplaceId, budget, scopes, loaded, fx);
-      }
-      return fx;
+      },
     },
-  },
 
-  planned_payment: {
-    entityType: 'planned_payment',
-    collectTargetIds(conflict, ids) {
-      ids.planIds.add(conflict.entityId);
-      const payload = conflict.proposedAction.payload;
-      if (isObject(payload.plannedPayment)) {
-        if (typeof payload.plannedPayment.fromAccountId === 'string') {
-          ids.accountIds.add(payload.plannedPayment.fromAccountId);
+    planned_payment: {
+      entityType: 'planned_payment',
+      collectTargetIds(conflict, ids) {
+        ids.planIds.add(conflict.entityId);
+        const payload = conflict.proposedAction.payload;
+        if (isObject(payload.plannedPayment)) {
+          if (typeof payload.plannedPayment.fromAccountId === 'string') {
+            ids.accountIds.add(payload.plannedPayment.fromAccountId);
+          }
+          if (typeof payload.plannedPayment.toAccountId === 'string') {
+            ids.accountIds.add(payload.plannedPayment.toAccountId);
+          }
         }
-        if (typeof payload.plannedPayment.toAccountId === 'string') {
-          ids.accountIds.add(payload.plannedPayment.toAccountId);
-        }
-      }
-    },
-    prepareKeepMineProposal(conflict, _loaded, knownRevisions, nowMs) {
-      return prepareSoftDeleteReinstateProposal(conflict, knownRevisions, nowMs, 'plannedPayment');
-    },
-    prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
-      const fx = emptySideEffects();
-      if (isObject(proposal.payload.plannedPayment)) {
-        const plan = decodeSyncPlannedPayment(proposal.payload.plannedPayment);
-        fx.ops.push(prepareSyncedPlannedPayment(loaded.plansById.get(plan.id), workplaceId, plan));
-        fx.stagedActiveOverrides.set(
-          formatSyncAggregateKey('planned_payment', plan.id),
-          plan.deletedAt === null,
+      },
+      prepareKeepMineProposal(conflict, _loaded, knownRevisions, nowMs) {
+        return prepareSoftDeleteReinstateProposal(
+          conflict,
+          knownRevisions,
+          nowMs,
+          'plannedPayment',
         );
-      }
-      return fx;
-    },
-    prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
-      return applyAcceptedSoftDeletable({
-        workplaceId,
-        conflict,
-        singularKey: 'plannedPayment',
-        decode: decodeSyncPlannedPayment,
-        pluralKey: 'plannedPayments',
-        existingById: loaded.plansById,
-        stage: (wpId, plan: SyncPlannedPaymentPayload, fx) => {
-          fx.ops.push(prepareSyncedPlannedPayment(loaded.plansById.get(plan.id), wpId, plan));
-          fx.stagedActiveOverrides.set(
-            formatSyncAggregateKey('planned_payment', plan.id),
-            plan.deletedAt === null,
-          );
-        },
-      });
-    },
-  },
-
-  journal: createJournalConflictOperation({
-    baseProposalFields,
-    stageJournalPayload,
-    stageTransactionPayload,
-  }),
-
-  person: {
-    entityType: 'person',
-    collectTargetIds(conflict, ids) {
-      ids.personIds.add(conflict.entityId);
-      const p = conflict.proposedAction.payload;
-      if (isObject(p.personAccount) && typeof p.personAccount.id === 'string') {
-        ids.personAccountIds.add(p.personAccount.id);
-      }
-      if (isObject(p.account) && typeof p.account.id === 'string') {
-        ids.accountIds.add(p.account.id);
-      }
-    },
-    prepareKeepMineProposal(conflict, _loaded, knownRevisions, nowMs) {
-      return prepareSoftDeleteReinstateProposal(conflict, knownRevisions, nowMs, 'person');
-    },
-    prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
-      const fx = emptySideEffects();
-      const p = proposal.payload;
-      if (isObject(p.account)) {
-        stageAccountPayload(workplaceId, decodeSyncAccount(p.account), loaded, fx);
-      }
-      if (isObject(p.person)) {
-        const person = decodeSyncPerson(p.person);
-        fx.ops.push(prepareSyncedPerson(loaded.peopleById.get(person.id), workplaceId, person));
-        fx.stagedActiveOverrides.set(
-          formatSyncAggregateKey('person', person.id),
-          person.deletedAt === null,
-        );
-      }
-      if (isObject(p.personAccount)) {
-        const link = decodeSyncPersonAccount(p.personAccount);
-        fx.ops.push(
-          prepareSyncedPersonAccount(loaded.personAccountsById.get(link.id), workplaceId, link),
-        );
-        fx.stagedActiveOverrides.set(
-          formatSyncAggregateKey('person_account', link.id),
-          link.deletedAt === null,
-        );
-      }
-      return fx;
-    },
-    prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
-      return applyAcceptedSoftDeletable({
-        workplaceId,
-        conflict,
-        singularKey: 'person',
-        decode: decodeSyncPerson,
-        pluralKey: 'people',
-        existingById: loaded.peopleById,
-        stage: (wpId, person: SyncPersonPayload, fx) => {
-          fx.ops.push(prepareSyncedPerson(loaded.peopleById.get(person.id), wpId, person));
-          fx.stagedActiveOverrides.set(
-            formatSyncAggregateKey('person', person.id),
-            person.deletedAt === null,
-          );
-        },
-      });
-    },
-  },
-
-  person_account: {
-    entityType: 'person_account',
-    collectTargetIds(conflict, ids) {
-      ids.personAccountIds.add(conflict.entityId);
-      const p = conflict.proposedAction.payload;
-      if (isObject(p.personAccount)) {
-        if (typeof p.personAccount.personId === 'string') {
-          ids.personIds.add(p.personAccount.personId);
-        }
-        if (typeof p.personAccount.accountId === 'string') {
-          ids.accountIds.add(p.personAccount.accountId);
-        }
-      }
-    },
-    prepareKeepMineProposal(conflict, _loaded, knownRevisions, nowMs) {
-      return prepareSoftDeleteReinstateProposal(conflict, knownRevisions, nowMs, 'personAccount');
-    },
-    prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
-      const fx = emptySideEffects();
-      if (isObject(proposal.payload.personAccount)) {
-        const link = decodeSyncPersonAccount(proposal.payload.personAccount);
-        fx.ops.push(
-          prepareSyncedPersonAccount(loaded.personAccountsById.get(link.id), workplaceId, link),
-        );
-        fx.stagedActiveOverrides.set(
-          formatSyncAggregateKey('person_account', link.id),
-          link.deletedAt === null,
-        );
-      }
-      return fx;
-    },
-    prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
-      return applyAcceptedSoftDeletable({
-        workplaceId,
-        conflict,
-        singularKey: 'personAccount',
-        decode: decodeSyncPersonAccount,
-        pluralKey: 'personAccounts',
-        existingById: loaded.personAccountsById,
-        stage: (wpId, link: SyncPersonAccountPayload, fx) => {
-          fx.ops.push(
-            prepareSyncedPersonAccount(loaded.personAccountsById.get(link.id), wpId, link),
-          );
-          fx.stagedActiveOverrides.set(
-            formatSyncAggregateKey('person_account', link.id),
-            link.deletedAt === null,
-          );
-        },
-      });
-    },
-  },
-
-  inbox_record: {
-    entityType: 'inbox_record',
-    collectTargetIds(conflict, ids) {
-      ids.inboxIds.add(conflict.entityId);
-      const p = conflict.proposedAction.payload;
-      if (isObject(p.inboxRecord) && typeof p.inboxRecord.linkedJournalId === 'string') {
-        ids.journalIds.add(p.inboxRecord.linkedJournalId);
-      }
-    },
-    prepareKeepMineProposal(conflict, _loaded, knownRevisions, nowMs) {
-      return baseProposalFields(conflict, knownRevisions, nowMs);
-    },
-    prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
-      const fx = emptySideEffects();
-      const p = proposal.payload;
-      if (isObject(p.inboxRecord)) {
-        const inbox = decodeSyncInboxRecord(p.inboxRecord);
-        fx.ops.push(prepareSyncedInboxRecord(loaded.inboxById.get(inbox.id), workplaceId, inbox));
-        fx.stagedActiveOverrides.set(formatSyncAggregateKey('inbox_record', inbox.id), true);
-      }
-      if (isObject(p.journalMetadata)) {
-        const meta = decodeSyncJournalMetadata(p.journalMetadata);
-        fx.ops.push(
-          prepareSyncedJournalMetadata(loaded.journalMetaById.get(meta.id), workplaceId, meta),
-        );
-      }
-      return fx;
-    },
-    prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
-      const fx = emptySideEffects();
-      const accepted = conflict.acceptedState;
-      const rawInbox = isObject(accepted.inboxRecord)
-        ? accepted.inboxRecord
-        : Array.isArray(accepted.inboxRecords)
-          ? accepted.inboxRecords.find(item => isObject(item) && item.id === conflict.entityId)
-          : undefined;
-      if (rawInbox && 'deviceSourceId' in rawInbox) {
-        const inbox = decodeSyncInboxRecord(rawInbox);
-        fx.ops.push(prepareSyncedInboxRecord(loaded.inboxById.get(inbox.id), workplaceId, inbox));
-        fx.stagedActiveOverrides.set(formatSyncAggregateKey('inbox_record', inbox.id), true);
-      } else if (rawInbox) {
-        const inbox = decodeSyncInboxPatch(rawInbox);
-        if (inbox.id !== conflict.entityId) {
-          throw new SyncConflictInvariantError('Inbox id mismatch');
-        }
-        const existing = loaded.inboxById.get(conflict.entityId);
-        if (existing) {
-          fx.ops.push(
-            existing.prepareUpdate(row => {
-              row.processingStatus = inbox.processingStatus;
-              row.linkedJournalId = inbox.linkedJournalId ?? undefined;
-              setTimestamps(row, { updatedAt: inbox.updatedAt });
-            }),
+      },
+      prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
+        const fx = emptySideEffects();
+        if (isObject(proposal.payload.plannedPayment)) {
+          stagePlannedPaymentPayload(
+            workplaceId,
+            decodeSyncPlannedPayment(proposal.payload.plannedPayment),
+            loaded,
+            fx,
           );
         }
-      }
-      return fx;
+        return fx;
+      },
+      prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
+        return applyAcceptedSoftDeletable({
+          workplaceId,
+          conflict,
+          singularKey: 'plannedPayment',
+          decode: decodeSyncPlannedPayment,
+          pluralKey: 'plannedPayments',
+          existingById: loaded.plansById,
+          stage: (wpId, plan: SyncPlannedPaymentPayload, fx) => {
+            stagePlannedPaymentPayload(wpId, plan, loaded, fx);
+          },
+        });
+      },
     },
-  },
-};
+
+    journal: createJournalConflictOperation({
+      baseProposalFields,
+      stageJournalPayload,
+      stageTransactionPayload,
+    }),
+
+    person: {
+      entityType: 'person',
+      collectTargetIds(conflict, ids) {
+        ids.personIds.add(conflict.entityId);
+        const p = conflict.proposedAction.payload;
+        if (isObject(p.personAccount) && typeof p.personAccount.id === 'string') {
+          ids.personAccountIds.add(p.personAccount.id);
+        }
+        if (isObject(p.account) && typeof p.account.id === 'string') {
+          ids.accountIds.add(p.account.id);
+        }
+      },
+      prepareKeepMineProposal(conflict, _loaded, knownRevisions, nowMs) {
+        return prepareSoftDeleteReinstateProposal(conflict, knownRevisions, nowMs, 'person');
+      },
+      prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
+        const fx = emptySideEffects();
+        const p = proposal.payload;
+        if (isObject(p.account)) {
+          stageAccountPayload(workplaceId, decodeSyncAccount(p.account), loaded, fx);
+        }
+        if (isObject(p.person)) {
+          stagePersonPayload(workplaceId, decodeSyncPerson(p.person), loaded, fx);
+        }
+        if (isObject(p.personAccount)) {
+          stagePersonAccountPayload(
+            workplaceId,
+            decodeSyncPersonAccount(p.personAccount),
+            loaded,
+            fx,
+          );
+        }
+        return fx;
+      },
+      prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
+        return applyAcceptedSoftDeletable({
+          workplaceId,
+          conflict,
+          singularKey: 'person',
+          decode: decodeSyncPerson,
+          pluralKey: 'people',
+          existingById: loaded.peopleById,
+          stage: (wpId, person: SyncPersonPayload, fx) => {
+            stagePersonPayload(wpId, person, loaded, fx);
+          },
+        });
+      },
+    },
+
+    person_account: {
+      entityType: 'person_account',
+      collectTargetIds(conflict, ids) {
+        ids.personAccountIds.add(conflict.entityId);
+        const p = conflict.proposedAction.payload;
+        if (isObject(p.personAccount)) {
+          if (typeof p.personAccount.personId === 'string') {
+            ids.personIds.add(p.personAccount.personId);
+          }
+          if (typeof p.personAccount.accountId === 'string') {
+            ids.accountIds.add(p.personAccount.accountId);
+          }
+        }
+      },
+      prepareKeepMineProposal(conflict, _loaded, knownRevisions, nowMs) {
+        return prepareSoftDeleteReinstateProposal(conflict, knownRevisions, nowMs, 'personAccount');
+      },
+      prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
+        const fx = emptySideEffects();
+        if (isObject(proposal.payload.personAccount)) {
+          stagePersonAccountPayload(
+            workplaceId,
+            decodeSyncPersonAccount(proposal.payload.personAccount),
+            loaded,
+            fx,
+          );
+        }
+        return fx;
+      },
+      prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
+        return applyAcceptedSoftDeletable({
+          workplaceId,
+          conflict,
+          singularKey: 'personAccount',
+          decode: decodeSyncPersonAccount,
+          pluralKey: 'personAccounts',
+          existingById: loaded.personAccountsById,
+          stage: (wpId, link: SyncPersonAccountPayload, fx) => {
+            stagePersonAccountPayload(wpId, link, loaded, fx);
+          },
+        });
+      },
+    },
+
+    inbox_record: {
+      entityType: 'inbox_record',
+      collectTargetIds(conflict, ids) {
+        ids.inboxIds.add(conflict.entityId);
+        const p = conflict.proposedAction.payload;
+        if (isObject(p.inboxRecord) && typeof p.inboxRecord.linkedJournalId === 'string') {
+          ids.journalIds.add(p.inboxRecord.linkedJournalId);
+        }
+      },
+      prepareKeepMineProposal(conflict, _loaded, knownRevisions, nowMs) {
+        return baseProposalFields(conflict, knownRevisions, nowMs);
+      },
+      prepareLocalApplyForProposal(workplaceId, proposal, loaded) {
+        const fx = emptySideEffects();
+        const p = proposal.payload;
+        if (isObject(p.inboxRecord)) {
+          stageInboxRecordPayload(workplaceId, decodeSyncInboxRecord(p.inboxRecord), loaded, fx);
+        }
+        if (isObject(p.journalMetadata)) {
+          stageJournalMetadataPayload(
+            workplaceId,
+            decodeSyncJournalMetadata(p.journalMetadata),
+            loaded,
+            fx,
+          );
+        }
+        return fx;
+      },
+      prepareLocalApplyForAcceptedState(workplaceId, conflict, loaded) {
+        const fx = emptySideEffects();
+        const accepted = conflict.acceptedState;
+        const rawInbox = isObject(accepted.inboxRecord)
+          ? accepted.inboxRecord
+          : Array.isArray(accepted.inboxRecords)
+            ? accepted.inboxRecords.find(item => isObject(item) && item.id === conflict.entityId)
+            : undefined;
+        if (rawInbox && 'deviceSourceId' in rawInbox) {
+          stageInboxRecordPayload(workplaceId, decodeSyncInboxRecord(rawInbox), loaded, fx);
+        } else if (rawInbox) {
+          const inbox = decodeSyncInboxPatch(rawInbox);
+          if (inbox.id !== conflict.entityId) {
+            throw new SyncConflictInvariantError('Inbox id mismatch');
+          }
+          const existing = loaded.inboxById.get(conflict.entityId);
+          if (existing) {
+            fx.ops.push(
+              existing.prepareUpdate(row => {
+                row.processingStatus = inbox.processingStatus;
+                row.linkedJournalId = inbox.linkedJournalId ?? undefined;
+                setTimestamps(row, { updatedAt: inbox.updatedAt });
+              }),
+            );
+          }
+        }
+        return fx;
+      },
+    },
+  };
 
 export function getConflictEntityOperation(
   entityType: SyncEntityType | string,

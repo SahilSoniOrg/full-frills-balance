@@ -17,26 +17,14 @@ import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
 import Workplace from '@/src/data/models/Workplace';
 import WorkplaceSettings from '@/src/data/models/WorkplaceSettings';
 import {
+  applySyncEntityBundle,
+  type SyncEntityBundle,
+} from '@/src/data/repositories/applySyncEntityBundle';
+import {
   isRowSoftDeleted,
-  prepareSyncedAccount,
-  prepareSyncedAccountMatcher,
-  prepareSyncedAccountMetadata,
   prepareSyncedAuditLog,
-  prepareSyncedBudget,
-  prepareSyncedBudgetScope,
-  prepareSyncedInboxRecord,
-  prepareSyncedJournal,
-  prepareSyncedJournalMetadata,
-  prepareSyncedOpenItem,
-  prepareSyncedPerson,
-  prepareSyncedPersonAccount,
-  prepareSyncedPlannedPayment,
-  prepareSyncedSettlementAllocation,
-  prepareSyncedTransaction,
   rawOf,
-  setTimestamps,
 } from '@/src/data/repositories/syncEntityRowPrep';
-import { workplaceSettingsRepository } from '@/src/data/repositories/WorkplaceSettingsRepository';
 import type {
   SyncAccountMatcherPayload,
   SyncAccountMetadataPayload,
@@ -64,10 +52,7 @@ import type {
   SyncPersonAccountPayload,
   SyncPersonPayload,
 } from '@/src/services/sync/personSyncPayload';
-import {
-  normalizeSyncedWorkplaceSettings,
-  type SyncWorkplaceSettingsPayload,
-} from '@/src/services/sync/workplaceSettingsSyncPayload';
+import type { SyncWorkplaceSettingsPayload } from '@/src/services/sync/workplaceSettingsSyncPayload';
 import type { SyncWorkplacePayload } from '@/src/services/sync/workplaceSyncPayload';
 import type { AccountId, WorkplaceId } from '@/src/types/ids';
 import { Model, Q } from '@nozbe/watermelondb';
@@ -75,6 +60,12 @@ import { Model, Q } from '@nozbe/watermelondb';
 export function arrayField<T>(obj: Record<string, unknown>, key: string): T[] {
   const val = obj[key];
   return Array.isArray(val) ? (val as T[]) : [];
+}
+
+function recordField<T>(obj: Record<string, unknown>, key: string): T | undefined {
+  const value = obj[key];
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  return value as T;
 }
 
 export interface SyncEntityIdCollection {
@@ -487,33 +478,6 @@ export function stageIdempotentAuditLogs(
   return createdIds;
 }
 
-export function prepareSyncedWorkplaceUpdate(
-  workplace: Workplace,
-  payload: SyncWorkplacePayload,
-): Model {
-  return workplace.prepareUpdate(row => {
-    row.name = payload.name;
-    row.icon = payload.icon;
-    row.defaultCurrencyCode = payload.defaultCurrencyCode;
-    setTimestamps(row, { updatedAt: payload.updatedAt });
-  });
-}
-
-export function prepareSyncedWorkplaceSettingsUpsert(
-  workplaceId: WorkplaceId,
-  existing: WorkplaceSettings | null,
-  payload: SyncWorkplaceSettingsPayload,
-): Model {
-  return workplaceSettingsRepository.prepareUpsertSync(
-    workplaceId,
-    existing,
-    normalizeSyncedWorkplaceSettings({
-      ...payload,
-      automaticTransactionCapture: payload.automaticTransactionCapture ?? undefined,
-    }),
-  );
-}
-
 export function applyPulledEntryEntities(params: {
   workplaceId: WorkplaceId;
   entry: SyncPullChangeEntry;
@@ -525,38 +489,26 @@ export function applyPulledEntryEntities(params: {
   const ent = entry.entities;
   let updatedSettings: SyncWorkplaceSettingsPayload | null = null;
 
-  if (ent.workplace && typeof ent.workplace === 'object' && loaded.workplace) {
-    const wp = ent.workplace as SyncWorkplacePayload;
-    stageOp('workplaces', wp.id, prepareSyncedWorkplaceUpdate(loaded.workplace, wp));
-  }
-
-  if (ent.workplaceSettings && typeof ent.workplaceSettings === 'object') {
-    const ws = ent.workplaceSettings as SyncWorkplaceSettingsPayload;
-    updatedSettings = ws;
-    stageOp(
-      'workplace_settings',
+  const stageBundle = (bundle: SyncEntityBundle) => {
+    const applied = applySyncEntityBundle({
       workplaceId,
-      prepareSyncedWorkplaceSettingsUpsert(workplaceId, loaded.workplaceSettings, ws),
-    );
-  }
-
-  const upsertList = <P extends { id: string }, M extends Model>(
-    key: string,
-    table: string,
-    map: Map<string, M>,
-    prepare: (existing: M | undefined, wpId: WorkplaceId, payload: P) => M,
-    onItem?: (payload: P, existing: M | undefined) => void,
-  ) => {
-    for (const item of arrayField<P>(ent, key)) {
-      const existing = map.get(item.id);
-      onItem?.(item, existing);
-      const op = prepare(existing, workplaceId, item);
-      map.set(item.id, op);
-      stageOp(table, item.id, op);
-    }
+      bundle,
+      loaded,
+      rememberPrepared: true,
+      onTransaction: (tx, existing) => {
+        onRebuildAccount(tx.accountId, tx.transactionDate);
+        if (existing) onRebuildAccount(existing.accountId, existing.transactionDate);
+      },
+    });
+    for (const op of applied.ops) stageOp(op.table, op.id, op);
+    if (applied.updatedSettings) updatedSettings = applied.updatedSettings;
   };
 
-  upsertList('accounts', 'accounts', loaded.accountsById, prepareSyncedAccount);
+  stageBundle({
+    workplace: recordField<SyncWorkplacePayload>(ent, 'workplace'),
+    workplaceSettings: recordField<SyncWorkplaceSettingsPayload>(ent, 'workplaceSettings'),
+    accounts: arrayField<SyncAccountPayload>(ent, 'accounts'),
+  });
 
   for (const accId of arrayField<string>(ent, 'clearedAccountMetadataAccountIds')) {
     for (const meta of loaded.accountMetaById.values()) {
@@ -573,19 +525,11 @@ export function applyPulledEntryEntities(params: {
       loaded.accountMetaById.delete(metaId);
     }
   }
-  upsertList(
-    'accountMetadata',
-    'account_metadata',
-    loaded.accountMetaById,
-    prepareSyncedAccountMetadata,
-  );
-  upsertList(
-    'accountMatchers',
-    'account_matchers',
-    loaded.matchersById,
-    prepareSyncedAccountMatcher,
-  );
-  upsertList('budgets', 'budgets', loaded.budgetsById, prepareSyncedBudget);
+  stageBundle({
+    accountMetadata: arrayField<SyncAccountMetadataPayload>(ent, 'accountMetadata'),
+    accountMatchers: arrayField<SyncAccountMatcherPayload>(ent, 'accountMatchers'),
+    budgets: arrayField<SyncBudgetPayload>(ent, 'budgets'),
+  });
 
   const incomingBudgetScopes = arrayField<SyncBudgetScopePayload>(ent, 'budgetScopes');
   const incomingScopeIds = new Set(incomingBudgetScopes.map(scope => scope.id));
@@ -604,47 +548,21 @@ export function applyPulledEntryEntities(params: {
       loaded.budgetScopesById.delete(scopeId);
     }
   }
-  upsertList('budgetScopes', 'budget_scopes', loaded.budgetScopesById, prepareSyncedBudgetScope);
-  upsertList('plannedPayments', 'planned_payments', loaded.plansById, prepareSyncedPlannedPayment);
-  upsertList('journals', 'journals', loaded.journalsById, prepareSyncedJournal);
-  upsertList(
-    'transactions',
-    'transactions',
-    loaded.txById,
-    prepareSyncedTransaction,
-    (tx, existing) => {
-      onRebuildAccount(tx.accountId, tx.transactionDate);
-      if (existing) {
-        onRebuildAccount(existing.accountId, existing.transactionDate);
-      }
-    },
-  );
-  upsertList(
-    'journalMetadata',
-    'journal_metadata',
-    loaded.journalMetaById,
-    prepareSyncedJournalMetadata,
-  );
-  upsertList('people', 'people', loaded.peopleById, prepareSyncedPerson);
-  upsertList(
-    'personAccounts',
-    'person_accounts',
-    loaded.personAccountsById,
-    prepareSyncedPersonAccount,
-  );
-  upsertList('openItems', 'open_items', loaded.openItemsById, prepareSyncedOpenItem);
-  upsertList(
-    'settlementAllocations',
-    'settlement_allocations',
-    loaded.settlementsById,
-    prepareSyncedSettlementAllocation,
-  );
-  upsertList(
-    'inboxRecords',
-    'transaction_inbox_records',
-    loaded.inboxById,
-    prepareSyncedInboxRecord,
-  );
+  stageBundle({
+    budgetScopes: incomingBudgetScopes,
+    plannedPayments: arrayField<SyncPlannedPaymentPayload>(ent, 'plannedPayments'),
+    journals: arrayField<SyncJournalPayload>(ent, 'journals'),
+    transactions: arrayField<SyncTransactionPayload>(ent, 'transactions'),
+    journalMetadata: arrayField<SyncJournalMetadataPayload>(ent, 'journalMetadata'),
+    people: arrayField<SyncPersonPayload>(ent, 'people'),
+    personAccounts: arrayField<SyncPersonAccountPayload>(ent, 'personAccounts'),
+    openItems: arrayField<SyncOpenItemPayload>(ent, 'openItems'),
+    settlementAllocations: arrayField<SyncSettlementAllocationPayload>(
+      ent,
+      'settlementAllocations',
+    ),
+    inboxRecords: arrayField<SyncInboxRecordPayload>(ent, 'inboxRecords'),
+  });
 
   for (const rawTomb of entry.tombstones as SyncHardDeleteTombstone[]) {
     if (rawTomb.entityType === 'budget') {

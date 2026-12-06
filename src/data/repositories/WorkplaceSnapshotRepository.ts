@@ -42,32 +42,13 @@ import {
   serializeSyncPersonAccount,
 } from '@/src/services/sync/personSyncPayload';
 import { isSyncPausedReason, type SyncPausedReason } from '@/src/services/sync/outboxContracts';
-import {
-  normalizeSyncedWorkplaceSettings,
-  serializeSyncWorkplaceSettings,
-} from '@/src/services/sync/workplaceSettingsSyncPayload';
+import { serializeSyncWorkplaceSettings } from '@/src/services/sync/workplaceSettingsSyncPayload';
 import { serializeSyncWorkplace } from '@/src/services/sync/workplaceSyncPayload';
-import type { AuditAction, AuditEntityType } from '@/src/types/enums';
 import type { WorkplaceId } from '@/src/types/ids';
 import { Q, type Model } from '@nozbe/watermelondb';
+import { applySyncEntityBundle } from './applySyncEntityBundle';
 import { balanceRebuildIntentRepository } from './BalanceRebuildIntentRepository';
-import {
-  prepareSyncedAccount,
-  prepareSyncedAccountMatcher,
-  prepareSyncedAccountMetadata,
-  prepareSyncedBudget,
-  prepareSyncedBudgetScope,
-  prepareSyncedInboxRecord,
-  prepareSyncedJournal,
-  prepareSyncedJournalMetadata,
-  prepareSyncedOpenItem,
-  prepareSyncedPerson,
-  prepareSyncedPersonAccount,
-  prepareSyncedPlannedPayment,
-  prepareSyncedSettlementAllocation,
-  prepareSyncedTransaction,
-  setTimestamps,
-} from './syncEntityRowPrep';
+import { prepareSyncedAuditLog } from './syncEntityRowPrep';
 import { workplaceSettingsRepository } from './WorkplaceSettingsRepository';
 import { workplaceSyncStateRepository } from './WorkplaceSyncStateRepository';
 
@@ -365,81 +346,34 @@ export class WorkplaceSnapshotRepository {
 
       const ops: Model[] = [];
 
-      // 1. Workplace shell preserving exact ID and timestamps
+      // Workplace shell, settings, and entity tables. No outbox enqueue.
       ops.push(
-        database.get<Workplace>('workplaces').prepareCreate(row => {
-          row._raw.id = snapshot.workplace.id;
-          row.name = snapshot.workplace.name;
-          row.icon = snapshot.workplace.icon;
-          row.defaultCurrencyCode = snapshot.workplace.defaultCurrencyCode;
-          setTimestamps(row, {
-            createdAt: snapshot.workplace.createdAt,
-            updatedAt: snapshot.workplace.updatedAt,
-          });
-        }),
-      );
-
-      // 2. Canonical workplace_settings without enqueuing an outbox action
-      ops.push(
-        workplaceSettingsRepository.prepareUpsertSync(
+        ...applySyncEntityBundle({
           workplaceId,
-          null,
-          normalizeSyncedWorkplaceSettings({
-            ...snapshot.workplaceSettings,
-            automaticTransactionCapture:
-              snapshot.workplaceSettings.automaticTransactionCapture ?? undefined,
-          }),
-        ),
+          createWorkplaceIfMissing: true,
+          bundle: {
+            workplace: snapshot.workplace,
+            workplaceSettings: snapshot.workplaceSettings,
+            accounts: snapshot.accounts,
+            accountMetadata: snapshot.accountMetadata,
+            accountMatchers: snapshot.accountMatchers,
+            budgets: snapshot.budgets,
+            budgetScopes: snapshot.budgetScopes,
+            plannedPayments: snapshot.plannedPayments,
+            journals: snapshot.journals,
+            transactions: snapshot.transactions,
+            journalMetadata: snapshot.journalMetadata,
+            people: snapshot.people,
+            personAccounts: snapshot.personAccounts,
+            openItems: snapshot.openItems,
+            settlementAllocations: snapshot.settlementAllocations,
+            inboxRecords: snapshot.transactionInboxRecords,
+          },
+        }).ops,
       );
 
-      // 3–10. Entity tables via shared syncEntityRowPrep helpers
-      for (const acc of snapshot.accounts)
-        ops.push(prepareSyncedAccount(undefined, workplaceId, acc));
-      for (const meta of snapshot.accountMetadata)
-        ops.push(prepareSyncedAccountMetadata(undefined, workplaceId, meta));
-      for (const matcher of snapshot.accountMatchers)
-        ops.push(prepareSyncedAccountMatcher(undefined, workplaceId, matcher));
-      for (const budget of snapshot.budgets)
-        ops.push(prepareSyncedBudget(undefined, workplaceId, budget));
-      for (const scope of snapshot.budgetScopes)
-        ops.push(prepareSyncedBudgetScope(undefined, workplaceId, scope));
-      for (const plan of snapshot.plannedPayments)
-        ops.push(prepareSyncedPlannedPayment(undefined, workplaceId, plan));
-      for (const jrn of snapshot.journals)
-        ops.push(prepareSyncedJournal(undefined, workplaceId, jrn));
-      for (const tx of snapshot.transactions)
-        ops.push(prepareSyncedTransaction(undefined, workplaceId, tx));
-      for (const meta of snapshot.journalMetadata)
-        ops.push(prepareSyncedJournalMetadata(undefined, workplaceId, meta));
-      for (const person of snapshot.people)
-        ops.push(prepareSyncedPerson(undefined, workplaceId, person));
-      for (const link of snapshot.personAccounts)
-        ops.push(prepareSyncedPersonAccount(undefined, workplaceId, link));
-      for (const item of snapshot.openItems)
-        ops.push(prepareSyncedOpenItem(undefined, workplaceId, item));
-      for (const alloc of snapshot.settlementAllocations)
-        ops.push(prepareSyncedSettlementAllocation(undefined, workplaceId, alloc));
-      for (const inbox of snapshot.transactionInboxRecords)
-        ops.push(prepareSyncedInboxRecord(undefined, workplaceId, inbox));
-
-      // 11. Audit Logs preserving exact IDs, timestamps, and historical provenance
-      const auditCol = database.get<AuditLog>('audit_logs');
       for (const log of snapshot.auditLogs) {
-        ops.push(
-          auditCol.prepareCreate(row => {
-            row._raw.id = log.id;
-            row.workplaceId = workplaceId;
-            row.entityType = log.entityType as AuditEntityType;
-            row.entityId = log.entityId;
-            row.action = log.action as AuditAction;
-            row.changes = log.changes;
-            row.timestamp = log.timestamp;
-            row.source = log.source;
-            row.eventType = log.eventType;
-            row.correlationId = log.correlationId;
-            setTimestamps(row, { createdAt: log.createdAt });
-          }),
-        );
+        ops.push(prepareSyncedAuditLog(workplaceId, log));
       }
 
       // 12. Local sync state + entity revisions + balance rebuild intents

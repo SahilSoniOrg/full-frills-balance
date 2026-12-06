@@ -1,11 +1,5 @@
-import {
-  isRowSoftDeleted,
-  prepareSyncedInboxRecord,
-  prepareSyncedJournalMetadata,
-  prepareSyncedOpenItem,
-  prepareSyncedSettlementAllocation,
-  setTimestamps,
-} from '@/src/data/repositories/syncEntityRowPrep';
+import { applySyncEntityBundle } from '@/src/data/repositories/applySyncEntityBundle';
+import { isRowSoftDeleted, setTimestamps } from '@/src/data/repositories/syncEntityRowPrep';
 import type { LoadedSyncEntities } from '@/src/data/repositories/syncEntityStore';
 import { SyncConflictInvariantError } from '@/src/services/sync/conflictEntityTypes';
 import {
@@ -543,37 +537,36 @@ export function createJournalConflictOperation(deps: {
           stageTransactionPayload(workplaceId, tx, loaded, fx);
         }
       }
-      if (isObject(p.journalMetadata)) {
-        const meta = decodeSyncJournalMetadata(p.journalMetadata);
-        fx.ops.push(
-          prepareSyncedJournalMetadata(loaded.journalMetaById.get(meta.id), workplaceId, meta),
+      const openItems = Array.isArray(p.openItems) ? p.openItems.map(decodeSyncOpenItem) : [];
+      const settlementAllocations = Array.isArray(p.settlementAllocations)
+        ? p.settlementAllocations.map(decodeSyncSettlementAllocation)
+        : [];
+      const inboxRecords = Array.isArray(p.inboxRecords)
+        ? p.inboxRecords.map(decodeSyncInboxRecord)
+        : [];
+      const journalMetadata = isObject(p.journalMetadata)
+        ? [decodeSyncJournalMetadata(p.journalMetadata)]
+        : [];
+      const applied = applySyncEntityBundle({
+        workplaceId,
+        loaded,
+        bundle: { journalMetadata, openItems, settlementAllocations, inboxRecords },
+      });
+      fx.ops.push(...applied.ops);
+      for (const oi of openItems) {
+        fx.stagedActiveOverrides.set(
+          formatSyncAggregateKey('open_item', oi.id),
+          oi.deletedAt === null,
         );
       }
-      if (Array.isArray(p.openItems)) {
-        for (const oi of p.openItems.map(decodeSyncOpenItem)) {
-          fx.ops.push(prepareSyncedOpenItem(loaded.openItemsById.get(oi.id), workplaceId, oi));
-          fx.stagedActiveOverrides.set(
-            formatSyncAggregateKey('open_item', oi.id),
-            oi.deletedAt === null,
-          );
-        }
+      for (const sa of settlementAllocations) {
+        fx.stagedActiveOverrides.set(
+          formatSyncAggregateKey('settlement_allocation', sa.id),
+          sa.deletedAt === null && sa.isActive,
+        );
       }
-      if (Array.isArray(p.settlementAllocations)) {
-        for (const sa of p.settlementAllocations.map(decodeSyncSettlementAllocation)) {
-          fx.ops.push(
-            prepareSyncedSettlementAllocation(loaded.settlementsById.get(sa.id), workplaceId, sa),
-          );
-          fx.stagedActiveOverrides.set(
-            formatSyncAggregateKey('settlement_allocation', sa.id),
-            sa.deletedAt === null && sa.isActive,
-          );
-        }
-      }
-      if (Array.isArray(p.inboxRecords)) {
-        for (const inb of p.inboxRecords.map(decodeSyncInboxRecord)) {
-          fx.ops.push(prepareSyncedInboxRecord(loaded.inboxById.get(inb.id), workplaceId, inb));
-          fx.stagedActiveOverrides.set(formatSyncAggregateKey('inbox_record', inb.id), true);
-        }
+      for (const inb of inboxRecords) {
+        fx.stagedActiveOverrides.set(formatSyncAggregateKey('inbox_record', inb.id), true);
       }
       return fx;
     },
