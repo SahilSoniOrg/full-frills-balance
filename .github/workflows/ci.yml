@@ -56,10 +56,6 @@ jobs:
         with:
           bun-version-file: .bun-version
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-
       - uses: supabase/setup-cli@v1
         with:
           version: 3.5.0

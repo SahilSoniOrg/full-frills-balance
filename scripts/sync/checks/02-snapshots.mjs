@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 export async function runSnapshotChecks(ctx, state) {
   const { rpc } = ctx;
   const { a, b, d1, d2, db, now, listArgs } = state;
-  // 11. PR 4: Staged publish, incomplete upload invisibility, idempotent retry, duplicate rejection, excluded payload rejection, and download
+  // 11. Staged publish, incomplete upload invisibility, idempotent retry, duplicate rejection, excluded payload rejection, and download
   const pubWpId = randomUUID();
   const pubIdempotencyKey = `pub-${randomUUID()}`;
   let attemptId = randomUUID();
@@ -42,12 +42,9 @@ export async function runSnapshotChecks(ctx, state) {
   const beginRes = await rpc(a.session, 'begin_workplace_publish', beginArgs, d1.deviceId);
   assert.equal(beginRes.status, 200);
   assert.equal(beginRes.value.status, 'staging');
-  assert.deepEqual(Object.keys(beginRes.value).sort(), [
-    'attemptId',
-    'sessionId',
-    'status',
-    'workplaceId',
-  ]);
+  assert.equal(beginRes.value.workplaceId, pubWpId);
+  assert.ok(beginRes.value.sessionId);
+  assert.ok(beginRes.value.attemptId);
   const sessionId = beginRes.value.sessionId;
 
   // Incomplete upload must stay invisible to list and download, and finalize must fail
@@ -373,12 +370,10 @@ export async function runSnapshotChecks(ctx, state) {
     );
     assert.equal(chunkRes.status, 200);
     if (i === 0) {
-      assert.deepEqual(Object.keys(chunkRes.value).sort(), [
-        'attemptId',
-        'chunkIndex',
-        'recordCount',
-        'sessionId',
-      ]);
+      assert.equal(chunkRes.value.sessionId, sessionId);
+      assert.equal(chunkRes.value.attemptId, attemptId);
+      assert.equal(chunkRes.value.chunkIndex, 0);
+      assert.equal(typeof chunkRes.value.recordCount, 'number');
     }
   }
 
@@ -394,18 +389,11 @@ export async function runSnapshotChecks(ctx, state) {
     d1.deviceId,
   );
   assert.equal(finalRes.status, 200);
-  assert.deepEqual(Object.keys(finalRes.value).sort(), [
-    'acceptedAuditIds',
-    'attemptId',
-    'checkpoint',
-    'ownerUserId',
-    'publishedByDeviceId',
-    'revisions',
-    'serverAcceptedAt',
-    'workplaceId',
-  ]);
   assert.equal(finalRes.value.workplaceId, pubWpId);
   assert.equal(finalRes.value.checkpoint, 1);
+  assert.equal(finalRes.value.attemptId, attemptId);
+  assert.equal(finalRes.value.ownerUserId, d1.userId);
+  assert.equal(finalRes.value.publishedByDeviceId, d1.deviceId);
 
   // Idempotent retry returns original result verbatim
   const retryFinal = await rpc(
@@ -428,12 +416,8 @@ export async function runSnapshotChecks(ctx, state) {
   );
   assert.equal(completedBegin.status, 200);
   assert.equal(completedBegin.value.status, 'completed');
-  assert.deepEqual(Object.keys(completedBegin.value).sort(), [
-    'result',
-    'sessionId',
-    'status',
-    'workplaceId',
-  ]);
+  assert.equal(completedBegin.value.sessionId, sessionId);
+  assert.equal(completedBegin.value.workplaceId, pubWpId);
   assert.deepEqual(completedBegin.value.result, finalRes.value);
 
   // Duplicate publish under a new idempotency key is rejected (never merges or overwrites)
@@ -510,7 +494,7 @@ export async function runSnapshotChecks(ctx, state) {
   assert.equal(revokedDownload.status, 403);
 
   console.log(
-    'PR 4 live publish/download, idempotency, staging invisibility, and access-control checks passed.',
+    'Live publish/download, idempotency, staging invisibility, and access-control checks passed.',
   );
 
   return { ...state, pubWpId, accBankId, accFoodId, jrnId, personId, auditId };

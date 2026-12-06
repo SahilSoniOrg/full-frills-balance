@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 export async function runCloudDeletionChecks(ctx, state) {
   const { admin, rpc, table } = ctx;
   const { a, b, d1, d2, d3, db, now, listArgs, pubWpId } = state;
-  // 15. PR 9b: Cloud Workplace deletion lifecycle, 30-day retention lock, Owner restore before deadline,
+  // 15. Cloud Workplace deletion lifecycle, 30-day retention lock, Owner restore before deadline,
   //     post-deadline restore rejection and idempotent permanent purge.
 
   // 15a. Non-owner (User B) and revoked Device (d2) cannot request deletion
@@ -63,7 +63,7 @@ export async function runCloudDeletionChecks(ctx, state) {
   assert.equal(delReq2.value.deletionExpiresAt, delReq1.value.deletionExpiresAt);
 
   // 15c. Hidden from normal new-device selection, visible in Owner pending-deletion listing,
-  //      and locked across RLS + authorize + snapshot + push + pull + publish
+  //      and locked across RLS + snapshot + push + pull + publish
   const listWhilePending = await rpc(
     a.session,
     'list_owned_workplaces',
@@ -101,37 +101,25 @@ export async function runCloudDeletionChecks(ctx, state) {
   assert.equal(bLifecycleStatus.status, 200);
   assert.equal(bLifecycleStatus.value.lifecycleStatus, 'not_found');
 
-  // Direct RLS reads blocked while pending deletion
+  // Direct RLS reads blocked while pending deletion; book tables deny SELECT entirely.
   assert.equal(
     (await table(a.session, `workplaces?id=eq.${pubWpId}`, 'GET', undefined, d1.deviceId)).value
       .length,
     0,
   );
-  assert.equal(
-    (
-      await table(
-        a.session,
-        `workplace_journals?workplace_id=eq.${pubWpId}`,
-        'GET',
-        undefined,
-        d1.deviceId,
-      )
-    ).value.length,
-    0,
+  const journalsLocked = await table(
+    a.session,
+    `workplace_journals?workplace_id=eq.${pubWpId}`,
+    'GET',
+    undefined,
+    d1.deviceId,
+  );
+  assert.ok(
+    journalsLocked.status === 401 || journalsLocked.status === 403,
+    `Expected book-table SELECT to be denied, got ${journalsLocked.status}`,
   );
 
-  // All sync/access/download/publish RPCs rejected with WORKPLACE_DELETION_PENDING
-  const authLocked = await rpc(
-    a.session,
-    'authorize_workplace_access',
-    {
-      p_workplace_id: pubWpId,
-      p_origin_device_id: d3.deviceId,
-    },
-    d3.deviceId,
-  );
-  assert.equal(authLocked.status, 400);
-  assert.ok(authLocked.value.message.startsWith('WORKPLACE_DELETION_PENDING:'));
+  // All sync/download/publish RPCs rejected with WORKPLACE_DELETION_PENDING
   const snapLocked = await rpc(
     a.session,
     'get_workplace_snapshot',

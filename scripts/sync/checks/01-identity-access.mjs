@@ -39,7 +39,7 @@ export async function runIdentityAccessChecks(ctx) {
     2,
   );
 
-  // 3. Seed one Workplace owned by User A (admin-only; no publish API yet)
+  // 3. Seed one Workplace owned by User A
   const workplaceId = randomUUID();
   const now = Date.now();
   assert.ifError(
@@ -76,19 +76,16 @@ export async function runIdentityAccessChecks(ctx) {
   assert.equal(ownerList.status, 200);
   assert.equal(ownerList.value.workplaces[0].workplaceId, workplaceId);
 
-  const ownerAuth = await rpc(
+  const ownerStatus = await rpc(
     a.session,
-    'authorize_workplace_access',
+    'get_workplace_lifecycle_status',
     authArgs(d1.deviceId),
     d1.deviceId,
   );
-  assert.equal(ownerAuth.status, 200);
-  assert.deepEqual(ownerAuth.value, {
-    workplaceId,
-    actingUserId: d1.userId,
-    originDeviceId: d1.deviceId,
-    role: 'owner',
-  });
+  assert.equal(ownerStatus.status, 200);
+  assert.equal(ownerStatus.value.workplaceId, workplaceId);
+  assert.equal(ownerStatus.value.lifecycleStatus, 'active');
+  assert.equal(ownerStatus.value.canRestore, false);
 
   assert.equal(
     (await table(a.session, `workplaces?id=eq.${workplaceId}`, 'GET', undefined, d1.deviceId)).value
@@ -115,7 +112,7 @@ export async function runIdentityAccessChecks(ctx) {
       403,
     );
     assert.equal(
-      (await rpc(a.session, 'authorize_workplace_access', authArgs(d1.deviceId), header)).status,
+      (await rpc(a.session, 'get_workplace_lifecycle_status', authArgs(d1.deviceId), header)).status,
       403,
     );
     assert.equal(
@@ -177,23 +174,23 @@ export async function runIdentityAccessChecks(ctx) {
   assert.equal(bMismatchedList.status, 403);
   assert.equal(bMismatchedList.value.message, 'DEVICE_NOT_ENROLLED');
 
-  const bOwnDeviceAuth = await rpc(
+  const bOwnDeviceStatus = await rpc(
     b.session,
-    'authorize_workplace_access',
+    'get_workplace_lifecycle_status',
     authArgs(db.deviceId),
     db.deviceId,
   );
-  assert.equal(bOwnDeviceAuth.status, 403);
-  assert.equal(bOwnDeviceAuth.value.message, 'WORKPLACE_ACCESS_DENIED');
+  assert.equal(bOwnDeviceStatus.status, 200);
+  assert.equal(bOwnDeviceStatus.value.lifecycleStatus, 'not_found');
 
-  const bSpoofedDeviceAuth = await rpc(
+  const bSpoofedDeviceStatus = await rpc(
     b.session,
-    'authorize_workplace_access',
+    'get_workplace_lifecycle_status',
     authArgs(d1.deviceId),
     d1.deviceId,
   );
-  assert.equal(bSpoofedDeviceAuth.status, 403);
-  assert.equal(bSpoofedDeviceAuth.value.message, 'DEVICE_NOT_ENROLLED');
+  assert.equal(bSpoofedDeviceStatus.status, 403);
+  assert.equal(bSpoofedDeviceStatus.value.message, 'DEVICE_NOT_ENROLLED');
 
   for (const deviceHeader of [db.deviceId, d1.deviceId]) {
     assert.equal(
@@ -218,12 +215,12 @@ export async function runIdentityAccessChecks(ctx) {
   assert.equal((await table(b.session, `user_identities?user_id=eq.${d1.userId}`)).value.length, 0);
   assert.equal((await table(b.session, `devices?user_id=eq.${d1.userId}`)).value.length, 0);
 
-  // 8. Unauthenticated (anon) requests are rejected; responses have no version shim.
+  // 8. Unauthenticated (anon) requests are rejected
   for (const [fn, payload] of [
     ['resolve_current_user', {}],
     ['enroll_device', { p_installation_key: randomUUID(), p_platform: 'web' }],
     ['list_owned_workplaces', listArgs(d1.deviceId)],
-    ['authorize_workplace_access', authArgs(d1.deviceId)],
+    ['get_workplace_lifecycle_status', authArgs(d1.deviceId)],
   ]) {
     const anonResult = await rpc(null, fn, payload, d1.deviceId);
     assert.ok(
@@ -239,8 +236,6 @@ export async function runIdentityAccessChecks(ctx) {
     d1.deviceId,
   );
   assert.ok(anonTable.status === 401 || anonTable.status === 403);
-  assert.equal(Object.hasOwn(ownerList.value, 'contractVersion'), false);
-  assert.equal(Object.hasOwn(ownerAuth.value, 'contractVersion'), false);
 
   // 9. Revoked Device is denied on all endpoints and re-enrollment
   assert.ifError(
@@ -256,7 +251,8 @@ export async function runIdentityAccessChecks(ctx) {
     403,
   );
   assert.equal(
-    (await rpc(a.session, 'authorize_workplace_access', authArgs(d2.deviceId), d2.deviceId)).status,
+    (await rpc(a.session, 'get_workplace_lifecycle_status', authArgs(d2.deviceId), d2.deviceId))
+      .status,
     403,
   );
   assert.equal(

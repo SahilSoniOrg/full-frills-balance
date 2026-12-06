@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 export async function runIncrementalSyncChecks(ctx, state) {
   const { rpc, enroll } = ctx;
   const { a, b, d1, d2, db, now, pubWpId, accBankId, accFoodId, jrnId } = state;
-  // 12. PR 5: Incremental push/pull, idempotent lost-response retry, concurrent conflict + independent progress,
+  // 12. Incremental push/pull, idempotent lost-response retry, concurrent conflict + independent progress,
   //     tombstones, and access/validation rejection.
   const d3 = await enroll(a, randomUUID());
   const jrnDev1 = `jrn-d1-${randomUUID()}`;
@@ -487,7 +487,7 @@ export async function runIncrementalSyncChecks(ctx, state) {
   assert.equal(staleChildOnlyD3.value.results[0].conflict.acceptedRevision, 2);
 
   console.log(
-    'PR 5 live incremental push/pull, idempotency, conflicts, and access/validation denial checks passed.',
+    'Live incremental push/pull, idempotency, conflicts, and access/validation denial checks passed.',
   );
   return {
     ...state,

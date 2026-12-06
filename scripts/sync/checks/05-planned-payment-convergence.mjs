@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 export async function runPlannedPaymentConvergenceChecks(ctx, state) {
   const { admin, rpc } = ctx;
   const { a, d1, d3, now, pubWpId, accBankId, accFoodId } = state;
-  // 14. PR 8: Automatic Workplace Planned Payment occurrence convergence live server checks
+  // 14. Automatic Workplace Planned Payment occurrence convergence live server checks
   const pr8PlanA = `pp-pr8-a-${randomUUID()}`;
   const pr8PlanB = `pp-pr8-b-${randomUUID()}`;
   const pr8Day1 = Date.UTC(2026, 11, 1); // 2026-12-01 UTC start of day
@@ -604,7 +604,7 @@ export async function runPlannedPaymentConvergenceChecks(ctx, state) {
   assert.equal(distinctPlanPush.status, 200);
   assert.equal(distinctPlanPush.value.results[0].status, 'applied');
   console.log(
-    'PR 8 live Planned Payment occurrence convergence, evidence/audit merge, idempotent retry, cursor completion, and distinct-plan checks passed.',
+    'Live Planned Payment occurrence convergence, evidence/audit merge, idempotent retry, cursor completion, and distinct-plan checks passed.',
   );
   return state;
 }

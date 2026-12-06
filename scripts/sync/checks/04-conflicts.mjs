@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 export async function runConflictChecks(ctx, state) {
   const { rpc } = ctx;
   const { a, d1, d3, now, pubWpId, accBankId, accFoodId, jrnId, staleActId } = state;
-  // 13. PR 6: Conflict resolution engine live server checks (new actionId Keep mine, stale Keep mine re-conflict,
+  // 13. Conflict resolution engine live server checks (new actionId Keep mine, stale Keep mine re-conflict,
   //     accepted_deletion journal reinstatement with audit event, budget tombstone monotonic reinstatement, and audit replay dedupe).
 
   // 13a. Reusing staleActId returns stored conflict receipt; Keep mine with NEW actionId at acceptedRevision (1) succeeds -> rev 2.
@@ -251,7 +251,7 @@ export async function runConflictChecks(ctx, state) {
   assert.equal(reinstatePush.value.results[0].status, 'applied');
   assert.equal(reinstatePush.value.results[0].newRevisions[`journal:${jrnId}`], 4);
 
-  // 13c. Replaying the same audit event ID under a new audit.append action deduplicates without error or conflict
+  // 13c. Replaying the same audit event ID under a new action deduplicates without error or conflict
   const replayAuditPush = await rpc(
     a.session,
     'push_workplace_actions',
@@ -401,7 +401,7 @@ export async function runConflictChecks(ctx, state) {
   assert.equal(bdgLifecycle.value.results[2].status, 'applied');
   assert.equal(bdgLifecycle.value.results[2].newRevisions[`budget:${bdgId}`], 3);
   console.log(
-    'PR 6 live conflict resolution, accepted_deletion journal reinstatement, tombstone monotonic revision, and audit dedupe checks passed.',
+    'Live conflict resolution, accepted_deletion journal reinstatement, tombstone monotonic revision, and audit dedupe checks passed.',
   );
   return state;
 }

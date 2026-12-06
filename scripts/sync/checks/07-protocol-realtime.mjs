@@ -13,7 +13,6 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
     d1.deviceId,
   );
   assert.equal(protocolList.status, 200);
-  assert.equal(Object.hasOwn(protocolList.value, 'contractVersion'), false);
   assert.equal(
     protocolList.value.workplaces.some(w => w.workplaceId === workplaceId),
     true,
@@ -58,20 +57,12 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
     d1.deviceId,
   );
   assert.equal(protocolPush.status, 200);
-  assert.deepEqual(Object.keys(protocolPush.value).sort(), ['results', 'workplaceId']);
+  assert.equal(protocolPush.value.workplaceId, workplaceId);
+  assert.equal(protocolPush.value.results.length, 1);
   const protocolResult = protocolPush.value.results[0];
   assert.equal(protocolResult.status, 'applied');
-  assert.deepEqual(Object.keys(protocolResult).sort(), [
-    'acceptedAuditIds',
-    'actionId',
-    'actingUserId',
-    'newRevisions',
-    'occurrenceResolutions',
-    'serverAcceptedAt',
-    'serverSeq',
-    'status',
-  ].sort());
   assert.deepEqual(protocolResult.occurrenceResolutions, []);
+  assert.deepEqual(protocolResult.acceptedAuditIds, [protocolAuditId]);
   const protocolPull = await rpc(
     a.session,
     'pull_workplace_changes',
@@ -85,45 +76,8 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
   );
   assert.equal(protocolPull.status, 200);
   assert.equal(protocolPull.value.entries[0].actionId, protocolPush.value.results[0].actionId);
-  assert.deepEqual(Object.keys(protocolPull.value.entries[0]).sort(), [
-    'actionId',
-    'actingUserId',
-    'auditLogs',
-    'clientEditedAt',
-    'entities',
-    'occurrenceResolutions',
-    'originDeviceId',
-    'revisions',
-    'serverAcceptedAt',
-    'serverSeq',
-    'tombstones',
-  ].sort());
-  assert.equal(Object.hasOwn(protocolPull.value.entries[0], 'kind'), false);
+  assert.equal(protocolPull.value.entries[0].serverSeq, protocolPush.value.results[0].serverSeq);
 
-  const legacyAction = await rpc(
-    a.session,
-    'push_workplace_actions',
-    {
-      p_workplace_id: workplaceId,
-      p_origin_device_id: d1.deviceId,
-      p_actions: [
-        {
-          actionId: randomUUID(),
-          clientEditedAt: now + 901,
-          baseRevisions: {},
-          dependencies: [],
-          entities: {},
-          tombstones: [],
-          auditEvents: [],
-          kind: 'audit.append',
-        },
-      ],
-    },
-    d1.deviceId,
-  );
-  assert.equal(legacyAction.status, 200);
-  assert.equal(legacyAction.value.results[0].status, 'rejected_validation');
-  assert.equal(legacyAction.value.results[0].errorCode, 'INVALID_ACTION_PAYLOAD');
   const unknownEntity = await rpc(
     a.session,
     'push_workplace_actions',

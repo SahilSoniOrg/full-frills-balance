@@ -58,7 +58,7 @@ create table public.workplace_memberships (
 );
 create unique index uq_workplace_single_owner on public.workplace_memberships (workplace_id) where role = 'owner';
 
-create index if not exists idx_workplaces_deletion_expires
+create index idx_workplaces_deletion_expires
   on public.workplaces (deletion_expires_at asc)
   where lifecycle_status = 'deletion_pending';
 
@@ -225,24 +225,8 @@ begin
   return jsonb_build_object('workplaces', v_workplaces);
 end $$;
 
-create function public.authorize_workplace_access(
-  p_workplace_id uuid,
-  p_origin_device_id uuid
-) returns jsonb language plpgsql stable security definer set search_path = '' as $$
-declare
-  v_user_id uuid;
-begin
-  v_user_id := sync_internal.require_active_workplace_owner(p_workplace_id, p_origin_device_id);
-  return jsonb_build_object(
-    'workplaceId', p_workplace_id,
-    'actingUserId', v_user_id,
-    'originDeviceId', p_origin_device_id,
-    'role', 'owner'
-  );
-end $$;
-
-revoke all on function public.resolve_current_user(), public.enroll_device(text,text), public.list_owned_workplaces(uuid), public.authorize_workplace_access(uuid,uuid) from public, anon;
-grant execute on function public.resolve_current_user(), public.enroll_device(text,text), public.list_owned_workplaces(uuid), public.authorize_workplace_access(uuid,uuid) to authenticated;
+revoke all on function public.resolve_current_user(), public.enroll_device(text,text), public.list_owned_workplaces(uuid) from public, anon;
+grant execute on function public.resolve_current_user(), public.enroll_device(text,text), public.list_owned_workplaces(uuid) to authenticated;
 
 -- Cloud book tables, staged publish, checkpoint-pinned downloads, and cloud deletion.
 
@@ -282,9 +266,9 @@ create table public.workplace_account_metadata (
   account_id text not null,
   statement_day integer,
   due_day integer,
-  minimum_payment_amount double precision,
-  minimum_balance_amount double precision,
-  credit_limit_amount double precision,
+  minimum_payment_amount numeric,
+  minimum_balance_amount numeric,
+  credit_limit_amount numeric,
   apr_bps integer,
   emi_day integer,
   loan_tenure_months integer,
@@ -318,7 +302,7 @@ create table public.workplace_budgets (
   workplace_id uuid not null references public.workplaces(id) on delete cascade,
   id text not null,
   name text not null,
-  amount double precision not null,
+  amount numeric not null,
   currency_code text not null,
   start_month text not null,
   interval_type text not null,
@@ -349,10 +333,10 @@ create table public.workplace_planned_payments (
   id text not null,
   name text not null,
   description text,
-  amount double precision not null,
+  amount numeric not null,
   currency_code text not null,
   fx_mode text check (fx_mode is null or fx_mode in ('automatic', 'fixed', 'manual')),
-  destination_amount double precision,
+  destination_amount numeric,
   from_account_id text not null,
   to_account_id text,
   interval_n integer not null check (interval_n >= 1),
@@ -389,8 +373,8 @@ $$;
 
 create function sync_internal.project_planned_payments_row(p_workplace_id uuid, r jsonb)
 returns table (
-  workplace_id uuid, id text, name text, description text, amount double precision,
-  currency_code text, fx_mode text, destination_amount double precision, from_account_id text,
+  workplace_id uuid, id text, name text, description text, amount numeric,
+  currency_code text, fx_mode text, destination_amount numeric, from_account_id text,
   to_account_id text, interval_n integer, interval_type text, start_date_ms bigint,
   end_date_ms bigint, next_occurrence_ms bigint, status text, is_auto_post boolean,
   recurrence_day integer, recurrence_month integer, created_at_ms bigint,
@@ -398,8 +382,8 @@ returns table (
 ) language sql immutable set search_path = '' as $$
   select
     p_workplace_id,
-    r ->> 'id', r ->> 'name', r ->> 'description', (r ->> 'amount')::double precision,
-    r ->> 'currencyCode', r ->> 'fxMode', (r ->> 'destinationAmount')::double precision,
+    r ->> 'id', r ->> 'name', r ->> 'description', (r ->> 'amount')::numeric,
+    r ->> 'currencyCode', r ->> 'fxMode', (r ->> 'destinationAmount')::numeric,
     r ->> 'fromAccountId', r ->> 'toAccountId', (r ->> 'intervalN')::integer, r ->> 'intervalType',
     (r ->> 'startDate')::bigint, (r ->> 'endDate')::bigint, (r ->> 'nextOccurrence')::bigint,
     r ->> 'status', (r ->> 'isAutoPost')::boolean,
@@ -418,7 +402,7 @@ create table public.workplace_journals (
   original_journal_id text,
   reversing_journal_id text,
   planned_payment_id text,
-  total_amount double precision not null,
+  total_amount numeric not null,
   transaction_count integer not null check (transaction_count >= 0),
   display_type text not null,
   created_at_ms bigint not null,
@@ -429,14 +413,14 @@ create table public.workplace_journals (
   primary key (workplace_id, id)
 );
 
-create unique index if not exists uq_workplace_journals_active_posted_occurrence
+create unique index uq_workplace_journals_active_posted_occurrence
   on public.workplace_journals (workplace_id, planned_payment_id, occurrence_day_ms)
   where deleted_at_ms is null
     and status = 'POSTED'
     and planned_payment_id is not null
     and occurrence_day_ms is not null;
 -- Index for fast canonical occurrence lookup per (workplace_id, planned_payment_id, occurrence_day_ms).
-create index if not exists idx_workplace_journals_planned_occurrence
+create index idx_workplace_journals_planned_occurrence
   on public.workplace_journals (workplace_id, planned_payment_id, occurrence_day_ms)
   where planned_payment_id is not null
     and occurrence_day_ms is not null;
@@ -447,12 +431,12 @@ create table public.workplace_transactions (
   id text not null,
   journal_id text not null,
   account_id text not null,
-  amount double precision not null check (amount > 0),
+  amount numeric not null check (amount > 0),
   transaction_type text not null check (transaction_type in ('DEBIT', 'CREDIT')),
   currency_code text not null,
   transaction_date_ms bigint not null,
   notes text,
-  exchange_rate double precision,
+  exchange_rate numeric,
   created_at_ms bigint not null,
   updated_at_ms bigint not null,
   deleted_at_ms bigint,
@@ -516,7 +500,7 @@ create table public.workplace_open_items (
   originating_journal_id text not null,
   account_id text not null,
   direction text not null check (direction in ('receivable', 'payable')),
-  original_amount double precision not null check (original_amount > 0),
+  original_amount numeric not null check (original_amount > 0),
   currency_code text not null,
   created_at_ms bigint not null,
   updated_at_ms bigint not null,
@@ -532,7 +516,7 @@ create table public.workplace_settlement_allocations (
   settlement_journal_id text not null,
   account_id text not null,
   allocation_kind text not null check (allocation_kind in ('repayment', 'write_off', 'auto_settle')),
-  amount double precision not null check (amount > 0),
+  amount numeric not null check (amount > 0),
   is_active boolean not null,
   created_at_ms bigint not null,
   updated_at_ms bigint not null,
@@ -549,7 +533,7 @@ create table public.workplace_transaction_inbox_records (
   input_date_ms bigint not null,
   input_fingerprint text not null,
   parse_status text not null,
-  parsed_amount double precision,
+  parsed_amount numeric,
   parsed_currency_code text,
   parsed_merchant text,
   parsed_account_source text,
@@ -592,7 +576,7 @@ create table public.workplace_audit_logs (
 );
 create index idx_workplace_audit_logs_order on public.workplace_audit_logs (workplace_id, timestamp_ms asc, id asc);
 
--- RLS: owner-only SELECT with active enrolled device; all direct mutations denied.
+-- RLS is enabled as a backstop; book rows are served only through checkpoint-pinned RPCs.
   do $$
 declare v_table text;
 begin
@@ -616,8 +600,6 @@ begin
   ] loop
     execute format('alter table public.%I enable row level security', v_table);
     execute format('revoke all on public.%I from anon, authenticated', v_table);
-    execute format('grant select on public.%I to authenticated', v_table);
-    execute format('create policy owned_read on public.%I for select to authenticated using (public.sync_policy_owned_workplace(workplace_id))', v_table);
   end loop;
 end $$;
 
@@ -1340,7 +1322,7 @@ create function sync_internal.assert_posted_journal_balanced(
 declare
   v_jrn public.workplace_journals%rowtype;
   v_tx_count integer;
-  v_diff double precision;
+  v_diff numeric;
 begin
   select * into v_jrn from public.workplace_journals
   where workplace_id = p_workplace_id and id = p_journal_id;
@@ -1478,8 +1460,8 @@ begin
   select
     v_session.workplace_id,
     r ->> 'id', r ->> 'accountId', (r ->> 'statementDay')::integer, (r ->> 'dueDay')::integer,
-    (r ->> 'minimumPaymentAmount')::double precision, (r ->> 'minimumBalanceAmount')::double precision,
-    (r ->> 'creditLimitAmount')::double precision, (r ->> 'aprBps')::integer,
+    (r ->> 'minimumPaymentAmount')::numeric, (r ->> 'minimumBalanceAmount')::numeric,
+    (r ->> 'creditLimitAmount')::numeric, (r ->> 'aprBps')::integer,
     (r ->> 'emiDay')::integer, (r ->> 'loanTenureMonths')::integer,
     (r ->> 'autopayEnabled')::boolean, (r ->> 'gracePeriodDays')::integer,
     r ->> 'payFromAccountId', (r ->> 'minPaymentOnly')::boolean,
@@ -1509,7 +1491,7 @@ begin
   )
   select
     v_session.workplace_id,
-    r ->> 'id', r ->> 'name', (r ->> 'amount')::double precision, r ->> 'currencyCode',
+    r ->> 'id', r ->> 'name', (r ->> 'amount')::numeric, r ->> 'currencyCode',
     r ->> 'startMonth', r ->> 'intervalType', (r ->> 'intervalN')::integer,
     (r ->> 'startDate')::bigint, (r ->> 'recurrenceDay')::integer, (r ->> 'recurrenceMonth')::integer,
     (r ->> 'active')::boolean, coalesce(r -> 'assetAccountIds', '[]'::jsonb),
@@ -1543,7 +1525,7 @@ begin
 
   insert into public.workplace_journals (
     workplace_id, id, journal_date_ms, description, notes, currency_code, status,
-    original_journal_id, reversing_journal_id, planned_payment_id,
+    original_journal_id, reversing_journal_id, planned_payment_id, occurrence_day_ms,
     total_amount, transaction_count, display_type,
     created_at_ms, updated_at_ms, deleted_at_ms, revision
   )
@@ -1551,7 +1533,13 @@ begin
     v_session.workplace_id,
     r ->> 'id', (r ->> 'journalDate')::bigint, r ->> 'description', r ->> 'notes',
     r ->> 'currencyCode', r ->> 'status', r ->> 'originalJournalId', r ->> 'reversingJournalId',
-    r ->> 'plannedPaymentId', (r ->> 'totalAmount')::double precision,
+    r ->> 'plannedPaymentId',
+    case
+      when r ->> 'plannedPaymentId' is not null then
+        sync_internal.extract_occurrence_day_ms((r ->> 'journalDate')::bigint, null, null)
+      else null
+    end,
+    (r ->> 'totalAmount')::numeric,
     (r ->> 'transactionCount')::integer, r ->> 'displayType',
     (r ->> 'createdAt')::bigint, (r ->> 'updatedAt')::bigint, (r ->> 'deletedAt')::bigint, 1
   from sync_internal.publish_session_chunks c,
@@ -1565,9 +1553,9 @@ begin
   )
   select
     v_session.workplace_id,
-    r ->> 'id', r ->> 'journalId', r ->> 'accountId', (r ->> 'amount')::double precision,
+    r ->> 'id', r ->> 'journalId', r ->> 'accountId', (r ->> 'amount')::numeric,
     r ->> 'transactionType', r ->> 'currencyCode', (r ->> 'transactionDate')::bigint,
-    r ->> 'notes', (r ->> 'exchangeRate')::double precision,
+    r ->> 'notes', (r ->> 'exchangeRate')::numeric,
     (r ->> 'createdAt')::bigint, (r ->> 'updatedAt')::bigint, (r ->> 'deletedAt')::bigint
   from sync_internal.publish_session_chunks c,
        lateral jsonb_array_elements(c.records) r
@@ -1621,7 +1609,7 @@ begin
   select
     v_session.workplace_id,
     r ->> 'id', r ->> 'personId', r ->> 'originatingJournalId', r ->> 'accountId',
-    r ->> 'direction', (r ->> 'originalAmount')::double precision, r ->> 'currencyCode',
+    r ->> 'direction', (r ->> 'originalAmount')::numeric, r ->> 'currencyCode',
     (r ->> 'createdAt')::bigint, (r ->> 'updatedAt')::bigint, (r ->> 'deletedAt')::bigint
   from sync_internal.publish_session_chunks c,
        lateral jsonb_array_elements(c.records) r
@@ -1634,7 +1622,7 @@ begin
   select
     v_session.workplace_id,
     r ->> 'id', r ->> 'personId', r ->> 'openItemId', r ->> 'settlementJournalId',
-    r ->> 'accountId', r ->> 'allocationKind', (r ->> 'amount')::double precision,
+    r ->> 'accountId', r ->> 'allocationKind', (r ->> 'amount')::numeric,
     (r ->> 'isActive')::boolean,
     (r ->> 'createdAt')::bigint, (r ->> 'updatedAt')::bigint, (r ->> 'deletedAt')::bigint
   from sync_internal.publish_session_chunks c,
@@ -1651,7 +1639,7 @@ begin
   select
     v_session.workplace_id,
     r ->> 'id', r ->> 'channel', r ->> 'deviceSourceId', (r ->> 'inputDate')::bigint,
-    r ->> 'inputFingerprint', r ->> 'parseStatus', (r ->> 'parsedAmount')::double precision,
+    r ->> 'inputFingerprint', r ->> 'parseStatus', (r ->> 'parsedAmount')::numeric,
     r ->> 'parsedCurrencyCode', r ->> 'parsedMerchant', r ->> 'parsedAccountSource',
     r ->> 'referenceNumber', r ->> 'direction', r ->> 'processingStatus',
     r ->> 'linkedJournalId', r ->> 'duplicateJournalId',
@@ -2161,15 +2149,7 @@ to service_role;
 create extension if not exists pg_cron with schema pg_catalog;
 
 do $$
-declare
-  v_job_id bigint;
 begin
-  for v_job_id in
-    select jobid from cron.job where jobname = 'purge-expired-cloud-workplaces'
-  loop
-    perform cron.unschedule(v_job_id);
-  end loop;
-
   perform cron.schedule(
     'purge-expired-cloud-workplaces',
     '15 * * * *',
@@ -2203,20 +2183,6 @@ grant select on public.workplace_sync_events to authenticated;
 create policy owned_read on public.workplace_sync_events
   for select to authenticated
   using (public.sync_policy_owned_workplace(workplace_id));
-
-do $$
-begin
-  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
-    if not exists (
-      select 1 from pg_publication_tables
-      where pubname = 'supabase_realtime'
-        and schemaname = 'public'
-        and tablename = 'workplace_sync_events'
-    ) then
-      alter publication supabase_realtime add table public.workplace_sync_events;
-    end if;
-  end if;
-end $$;
 
 -- Internal idempotency receipts and hard-delete tombstones.
 create table sync_internal.workplace_action_receipts (
@@ -2478,8 +2444,8 @@ begin
     created_at_ms, updated_at_ms
   ) values (
     p_workplace_id, r ->> 'id', r ->> 'accountId', (r ->> 'statementDay')::integer, (r ->> 'dueDay')::integer,
-    (r ->> 'minimumPaymentAmount')::double precision, (r ->> 'minimumBalanceAmount')::double precision,
-    (r ->> 'creditLimitAmount')::double precision, (r ->> 'aprBps')::integer,
+    (r ->> 'minimumPaymentAmount')::numeric, (r ->> 'minimumBalanceAmount')::numeric,
+    (r ->> 'creditLimitAmount')::numeric, (r ->> 'aprBps')::integer,
     (r ->> 'emiDay')::integer, (r ->> 'loanTenureMonths')::integer,
     (r ->> 'autopayEnabled')::boolean, (r ->> 'gracePeriodDays')::integer,
     r ->> 'payFromAccountId', (r ->> 'minPaymentOnly')::boolean,
@@ -2565,7 +2531,7 @@ begin
     interval_type, interval_n, start_date_ms, recurrence_day, recurrence_month,
     active, asset_account_ids, created_at_ms, updated_at_ms, revision
   ) values (
-    p_workplace_id, r ->> 'id', r ->> 'name', (r ->> 'amount')::double precision, r ->> 'currencyCode',
+    p_workplace_id, r ->> 'id', r ->> 'name', (r ->> 'amount')::numeric, r ->> 'currencyCode',
     r ->> 'startMonth', r ->> 'intervalType', (r ->> 'intervalN')::integer,
     (r ->> 'startDate')::bigint, (r ->> 'recurrenceDay')::integer, (r ->> 'recurrenceMonth')::integer,
     (r ->> 'active')::boolean, coalesce(r -> 'assetAccountIds', '[]'::jsonb),
@@ -2662,7 +2628,7 @@ begin
   ) values (
     p_workplace_id, r ->> 'id', (r ->> 'journalDate')::bigint, r ->> 'description', r ->> 'notes',
     r ->> 'currencyCode', r ->> 'status', r ->> 'originalJournalId', r ->> 'reversingJournalId',
-    r ->> 'plannedPaymentId', v_occ_day, (r ->> 'totalAmount')::double precision,
+    r ->> 'plannedPaymentId', v_occ_day, (r ->> 'totalAmount')::numeric,
     (r ->> 'transactionCount')::integer, r ->> 'displayType',
     (r ->> 'createdAt')::bigint, (r ->> 'updatedAt')::bigint, (r ->> 'deletedAt')::bigint, 1
   )
@@ -2694,9 +2660,9 @@ begin
     currency_code, transaction_date_ms, notes, exchange_rate,
     created_at_ms, updated_at_ms, deleted_at_ms
   ) values (
-    p_workplace_id, r ->> 'id', r ->> 'journalId', r ->> 'accountId', (r ->> 'amount')::double precision,
+    p_workplace_id, r ->> 'id', r ->> 'journalId', r ->> 'accountId', (r ->> 'amount')::numeric,
     r ->> 'transactionType', r ->> 'currencyCode', (r ->> 'transactionDate')::bigint,
-    r ->> 'notes', (r ->> 'exchangeRate')::double precision,
+    r ->> 'notes', (r ->> 'exchangeRate')::numeric,
     (r ->> 'createdAt')::bigint, (r ->> 'updatedAt')::bigint, (r ->> 'deletedAt')::bigint
   )
   on conflict (workplace_id, id) do update set
@@ -2810,7 +2776,7 @@ begin
     direction, original_amount, currency_code, created_at_ms, updated_at_ms, deleted_at_ms
   ) values (
     p_workplace_id, r ->> 'id', r ->> 'personId', r ->> 'originatingJournalId', r ->> 'accountId',
-    r ->> 'direction', (r ->> 'originalAmount')::double precision, r ->> 'currencyCode',
+    r ->> 'direction', (r ->> 'originalAmount')::numeric, r ->> 'currencyCode',
     (r ->> 'createdAt')::bigint, (r ->> 'updatedAt')::bigint, (r ->> 'deletedAt')::bigint
   )
   on conflict (workplace_id, id) do update set
@@ -2832,7 +2798,7 @@ begin
     allocation_kind, amount, is_active, created_at_ms, updated_at_ms, deleted_at_ms
   ) values (
     p_workplace_id, r ->> 'id', r ->> 'personId', r ->> 'openItemId', r ->> 'settlementJournalId',
-    r ->> 'accountId', r ->> 'allocationKind', (r ->> 'amount')::double precision,
+    r ->> 'accountId', r ->> 'allocationKind', (r ->> 'amount')::numeric,
     (r ->> 'isActive')::boolean,
     (r ->> 'createdAt')::bigint, (r ->> 'updatedAt')::bigint, (r ->> 'deletedAt')::bigint
   )
@@ -2860,7 +2826,7 @@ begin
     first_seen_at_ms, last_scanned_at_ms, processed_at_ms, created_at_ms, updated_at_ms, revision
   ) values (
     p_workplace_id, r ->> 'id', r ->> 'channel', r ->> 'deviceSourceId', (r ->> 'inputDate')::bigint,
-    r ->> 'inputFingerprint', r ->> 'parseStatus', (r ->> 'parsedAmount')::double precision,
+    r ->> 'inputFingerprint', r ->> 'parseStatus', (r ->> 'parsedAmount')::numeric,
     r ->> 'parsedCurrencyCode', r ->> 'parsedMerchant', r ->> 'parsedAccountSource',
     r ->> 'referenceNumber', r ->> 'direction', r ->> 'processingStatus',
     r ->> 'linkedJournalId', r ->> 'duplicateJournalId',
