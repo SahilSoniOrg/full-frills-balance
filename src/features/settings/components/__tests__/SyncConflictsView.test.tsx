@@ -1,9 +1,6 @@
 import { SyncConflictsView } from '@/src/features/settings/components/SyncConflictsView';
 import type { SyncConflictsViewModel } from '@/src/features/settings/hooks/useSyncConflictsViewModel';
-import {
-  presentInvalidatedDependentAction,
-  presentSyncConflict,
-} from '@/src/features/settings/utils/syncConflictPresentation';
+import { presentSyncConflict } from '@/src/features/settings/utils/syncConflictPresentation';
 import { formatSyncAggregateKey, parseSyncActionId } from '@/src/services/sync/outboxContracts';
 import { render } from '@/src/testing/render';
 import { asWorkplaceId } from '@/src/types/ids';
@@ -105,21 +102,16 @@ function makeVm(overrides: Partial<SyncConflictsViewModel> = {}): SyncConflictsV
     notice: null,
     busyConflictId: null,
     busyAction: null,
-    bulkBusy: false,
-    reconflictedConflictId: null,
-    invalidatedActions: [],
     retry: jest.fn(),
     onKeepCloud: jest.fn(),
     onKeepMine: jest.fn(),
-    onDiscardMyConflicts: jest.fn(),
-    onDismissInvalidatedActions: jest.fn(),
     onOpenCloudAccount: jest.fn(),
     ...overrides,
   };
 }
 
 describe('SyncConflictsView', () => {
-  it('renders readable comparisons, triggers Keep cloud/Keep mine/Discard, and never dumps raw JSON', () => {
+  it('renders summary cards, triggers Keep cloud/Keep mine, and never dumps raw JSON', () => {
     const vm = makeVm();
     const screen = render(<SyncConflictsView vm={vm} />);
 
@@ -129,21 +121,15 @@ describe('SyncConflictsView', () => {
     expect(screen.getByTestId('sync-conflict-title-cnf-journal-1').props.children).toBe(
       'Blue Tokai Coffee',
     );
-    expect(screen.getByText('Coffee')).toBeTruthy();
-    expect(screen.getByText('250')).toBeTruthy();
-    expect(screen.getByText('300')).toBeTruthy();
-    expect(
-      screen.getByText(/Unrelated pending edits are preserved and continue syncing/i),
-    ).toBeTruthy();
+    expect(screen.getByText('Upsert')).toBeTruthy();
+    expect(screen.queryByTestId('sync-conflict-comparison-cnf-journal-1')).toBeNull();
+    expect(screen.queryByTestId('sync-conflicts-discard-all')).toBeNull();
 
     fireEvent.press(screen.getByTestId('sync-conflict-keep-cloud-cnf-journal-1'));
     expect(vm.onKeepCloud).toHaveBeenCalledWith('cnf-journal-1');
 
     fireEvent.press(screen.getByTestId('sync-conflict-keep-mine-cnf-journal-1'));
     expect(vm.onKeepMine).toHaveBeenCalledWith('cnf-journal-1');
-
-    fireEvent.press(screen.getByTestId('sync-conflicts-discard-all'));
-    expect(vm.onDiscardMyConflicts).toHaveBeenCalledTimes(1);
 
     const renderedText = screen
       .UNSAFE_getAllByType(Text)
@@ -164,43 +150,6 @@ describe('SyncConflictsView', () => {
     expect(screen.getAllByText('Deleted in cloud').length).toBeGreaterThan(0);
     expect(screen.getByTestId('sync-conflict-cloud-deleted-notice-cnf-deleted-1')).toBeTruthy();
     expect(screen.getByText(/Keeping your version will reinstate it if valid/i)).toBeTruthy();
-  });
-
-  it('shows re-conflicted banner on the updated proposal', () => {
-    const vm = makeVm({
-      reconflictedConflictId: 'cnf-journal-1',
-      notice: {
-        tone: 'warning',
-        message: 'The cloud version changed again. Review the updated proposal below.',
-      },
-    });
-    const screen = render(<SyncConflictsView vm={vm} />);
-
-    expect(screen.getByTestId('sync-conflict-reconflicted-cnf-journal-1')).toBeTruthy();
-    expect(screen.getByText('Cloud version updated again')).toBeTruthy();
-  });
-
-  it('explains DEPENDENCY_MISSING_AFTER_RESOLUTION without silently discarding it', () => {
-    const invalidated = presentInvalidatedDependentAction({
-      actionId: ACT_1,
-      missingDependency: formatSyncAggregateKey('account', 'acc-removed'),
-      errorCode: 'DEPENDENCY_MISSING_AFTER_RESOLUTION',
-      errorMessage: 'Required record account:acc-removed no longer exists',
-    });
-    const vm = makeVm({
-      conflicts: [],
-      openConflictCount: 0,
-      invalidatedActions: [invalidated],
-    });
-    const screen = render(<SyncConflictsView vm={vm} />);
-
-    expect(screen.getByTestId('sync-conflicts-invalidated-actions')).toBeTruthy();
-    expect(screen.getByText('Blocked dependent actions')).toBeTruthy();
-    expect(screen.getByText(/were not silently discarded/i)).toBeTruthy();
-    expect(screen.getByText(/required account/i)).toBeTruthy();
-
-    fireEvent.press(screen.getByText('Dismiss notice'));
-    expect(vm.onDismissInvalidatedActions).toHaveBeenCalledTimes(1);
   });
 
   it('renders error state with retry, empty state, and not-synced state', () => {

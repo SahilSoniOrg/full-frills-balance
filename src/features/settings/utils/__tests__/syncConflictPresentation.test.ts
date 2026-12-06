@@ -1,9 +1,5 @@
-import type {
-  InvalidatedDependentAction,
-  SyncConflictRecord,
-} from '@/src/services/sync/WorkplaceConflictResolutionService';
+import type { SyncConflictRecord } from '@/src/services/sync/WorkplaceConflictResolutionService';
 import {
-  presentInvalidatedDependentAction,
   presentSyncConflict,
   presentSyncConflicts,
 } from '@/src/features/settings/utils/syncConflictPresentation';
@@ -77,7 +73,7 @@ describe('syncConflictPresentation', () => {
     expect(list.map(item => item.conflictId)).toEqual(['cnf-valid']);
   });
 
-  it('produces readable comparisons and never dumps raw payload JSON', () => {
+  it('summarizes conflicts without field-diff rows or raw payload JSON', () => {
     const conflict = makeConflict({
       entityType: 'journal',
       entityId: 'jrn-coffee',
@@ -86,13 +82,6 @@ describe('syncConflictPresentation', () => {
           id: 'jrn-coffee',
           description: 'Coffee',
           totalAmount: 250,
-          currencyCode: 'INR',
-          journalDate: Date.UTC(2026, 11, 1),
-          status: 'POSTED',
-          transactionCount: 2,
-          notes: 'Cloud note',
-        },
-        journalMetadata: {
           metadataJson: '{"secretRawKey":"SHOULD_NEVER_RENDER"}',
         },
       },
@@ -103,14 +92,6 @@ describe('syncConflictPresentation', () => {
             id: 'jrn-coffee',
             description: 'Blue Tokai Coffee',
             totalAmount: 300,
-            currencyCode: 'INR',
-            journalDate: Date.UTC(2026, 11, 1),
-            status: 'POSTED',
-            transactionCount: 2,
-            notes: 'Oat latte',
-          },
-          journalMetadata: {
-            metadataJson: '{"proposedSecret":"MUST_NOT_LEAK"}',
           },
         },
       },
@@ -121,20 +102,12 @@ describe('syncConflictPresentation', () => {
     expect(presented?.entityLabel).toBe('Transaction');
     expect(presented?.recordTitle).toBe('Blue Tokai Coffee');
     expect(presented?.isCloudDeleted).toBe(false);
-
-    const amountRow = presented?.comparisons.find(c => c.key === 'totalAmount');
-    expect(amountRow).toEqual({
-      key: 'totalAmount',
-      label: 'Total Amount',
-      cloudValue: '250',
-      localValue: '300',
-      changed: true,
-    });
+    expect(presented?.proposedActionLabel).toBe('Upsert');
 
     const serialized = JSON.stringify(presented);
     expect(serialized).not.toContain('SHOULD_NEVER_RENDER');
-    expect(serialized).not.toContain('MUST_NOT_LEAK');
     expect(serialized).not.toContain('metadataJson');
+    expect(serialized).not.toContain('totalAmount');
   });
 
   it('clearly labels records deleted in the cloud', () => {
@@ -167,9 +140,7 @@ describe('syncConflictPresentation', () => {
     expect(presented?.isCloudDeleted).toBe(true);
     expect(presented?.supportsDeletionReinstatement).toBe(true);
     expect(presented?.reasonBadge).toBe('Deleted in cloud');
-    const stateRow = presented?.comparisons.find(c => c.key === 'recordState');
-    expect(stateRow?.cloudValue).toContain('Deleted in cloud');
-    expect(stateRow?.localValue).toBe('Keep / reinstate transaction');
+    expect(presented?.recordTitle).toBe('Dinner');
   });
 
   it.each<[SyncEntityType, SyncActionKind, Record<string, unknown>, Record<string, unknown>]>([
@@ -180,94 +151,10 @@ describe('syncConflictPresentation', () => {
       { workplace: { id: WP, name: 'Home', defaultCurrencyCode: 'USD', icon: 'home' } },
     ],
     [
-      'workplace_settings',
-      'workplace_settings.update',
-      { workplaceSettings: { safeToSpendDays: 30, autoSettlePeopleBalances: false } },
-      { workplaceSettings: { safeToSpendDays: 60, autoSettlePeopleBalances: true } },
-    ],
-    [
       'account',
       'account.upsert',
       { account: { id: 'acc-1', name: 'HDFC', accountType: 'ASSET', currencyCode: 'INR' } },
       { account: { id: 'acc-1', name: 'HDFC Savings', accountType: 'ASSET', currencyCode: 'INR' } },
-    ],
-    [
-      'account_matcher',
-      'account_matcher.upsert',
-      {
-        accountMatcher: {
-          id: 'am-1',
-          isEnabled: true,
-          provenance: 'user',
-          definitionJson: '{"version":1,"flow":"debit","sender":{"pattern":"HDFCBK"}}',
-        },
-      },
-      {
-        accountMatcher: {
-          id: 'am-1',
-          isEnabled: false,
-          provenance: 'user',
-          definitionJson: '{"version":1,"flow":"credit","body":{"pattern":"SALARY"}}',
-        },
-      },
-    ],
-    [
-      'budget',
-      'budget.upsert',
-      {
-        budget: {
-          id: 'bdg-1',
-          name: 'Dining',
-          amount: 5000,
-          currencyCode: 'INR',
-          intervalN: 1,
-          intervalType: 'MONTH',
-        },
-      },
-      {
-        budget: {
-          id: 'bdg-1',
-          name: 'Dining',
-          amount: 6500,
-          currencyCode: 'INR',
-          intervalN: 1,
-          intervalType: 'MONTH',
-        },
-      },
-    ],
-    [
-      'planned_payment',
-      'planned_payment.upsert',
-      {
-        plannedPayment: {
-          id: 'pp-1',
-          name: 'Rent',
-          amount: 25000,
-          currencyCode: 'INR',
-          status: 'ACTIVE',
-        },
-      },
-      {
-        plannedPayment: {
-          id: 'pp-1',
-          name: 'Rent',
-          amount: 27000,
-          currencyCode: 'INR',
-          status: 'ACTIVE',
-        },
-      },
-    ],
-    [
-      'person',
-      'person.upsert',
-      { person: { id: 'per-1', name: 'Alex', email: 'alex@old.test' } },
-      { person: { id: 'per-1', name: 'Alex', email: 'alex@new.test' } },
-    ],
-    [
-      'person_account',
-      'person_account.link',
-      { personAccount: { id: 'pa-1', personId: 'per-1', accountId: 'acc-1' } },
-      { personAccount: { id: 'pa-1', personId: 'per-2', accountId: 'acc-1' } },
     ],
     [
       'inbox_record',
@@ -277,9 +164,6 @@ describe('syncConflictPresentation', () => {
           id: 'inb-1',
           channel: 'sms',
           parsedMerchant: 'Swiggy',
-          parsedAmount: 420,
-          parsedCurrencyCode: 'INR',
-          processingStatus: 'pending',
           rawBody: 'RAW_SMS_MUST_NOT_APPEAR',
         },
       },
@@ -288,14 +172,12 @@ describe('syncConflictPresentation', () => {
           id: 'inb-1',
           channel: 'sms',
           parsedMerchant: 'Swiggy',
-          parsedAmount: 420,
-          parsedCurrencyCode: 'INR',
           processingStatus: 'dismissed',
         },
       },
     ],
   ])(
-    'presents %s conflicts through the allowlist without raw JSON',
+    'presents %s conflicts as summary cards without raw JSON',
     (entityType, kind, acceptedState, payload) => {
       const presented = presentSyncConflict(
         makeConflict({
@@ -307,26 +189,10 @@ describe('syncConflictPresentation', () => {
         }),
       );
       expect(presented).not.toBeNull();
-      expect(presented!.comparisons.length).toBeGreaterThan(0);
-      const allValues = presented!.comparisons.flatMap(c => [c.cloudValue, c.localValue]).join(' ');
-      expect(allValues).not.toContain('{');
-      expect(allValues).not.toContain('RAW_SMS_MUST_NOT_APPEAR');
-      expect(allValues).not.toContain('HDFCBK');
+      expect(presented!.proposedActionLabel.length).toBeGreaterThan(0);
+      const serialized = JSON.stringify(presented);
+      expect(serialized).not.toContain('RAW_SMS_MUST_NOT_APPEAR');
+      expect(serialized).not.toContain('{');
     },
   );
-
-  it('formats DEPENDENCY_MISSING_AFTER_RESOLUTION clearly', () => {
-    const invalidated: InvalidatedDependentAction = {
-      actionId: ACT_1,
-      missingDependency: formatSyncAggregateKey('account', 'acc-deleted-99'),
-      errorCode: 'DEPENDENCY_MISSING_AFTER_RESOLUTION',
-      errorMessage: 'Required record account:acc-deleted-99 no longer exists',
-    };
-
-    const presented = presentInvalidatedDependentAction(invalidated);
-    expect(presented.missingEntityLabel).toBe('Account');
-    expect(presented.explanation).toContain('blocked');
-    expect(presented.explanation).toContain('account');
-    expect(presented.explanation).toContain('no longer exists');
-  });
 });

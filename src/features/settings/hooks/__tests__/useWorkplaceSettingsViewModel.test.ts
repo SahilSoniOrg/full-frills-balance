@@ -146,8 +146,8 @@ describe('workplace settings', () => {
     expect(workplaceConflictResolutionService.observeOpenConflictCount).toHaveBeenCalledWith(
       'home',
     );
-    expect(result.current.isWorkplaceSynced).toBe(false);
-    expect(result.current.openConflictCount).toBe(0);
+    expect(result.current.sync.isWorkplaceSynced).toBe(false);
+    expect(result.current.sync.openConflictCount).toBe(0);
 
     act(() => {
       mockSynced$.next(true);
@@ -169,24 +169,24 @@ describe('workplace settings', () => {
       });
     });
 
-    expect(result.current.isWorkplaceSynced).toBe(true);
-    expect(result.current.syncMode).toBe('automatic');
-    expect(result.current.lastSyncedAt).toBe(1796295000000);
-    expect(result.current.lastSyncError).toBe('Network error');
-    expect(result.current.openConflictCount).toBe(4);
+    expect(result.current.sync.isWorkplaceSynced).toBe(true);
+    expect(result.current.sync.syncMode).toBe('automatic');
+    expect(result.current.sync.lastSyncedAt).toBe(1796295000000);
+    expect(result.current.sync.lastSyncError).toBe('Network error');
+    expect(result.current.sync.openConflictCount).toBe(4);
 
     await act(async () => {
-      await result.current.onChangeSyncMode('off');
+      await result.current.sync.onChangeSyncMode('off');
     });
     expect(workplaceSyncWorker.setSyncMode).toHaveBeenCalledWith('home', 'off');
 
     await act(async () => {
-      await result.current.onRetrySync();
+      await result.current.sync.onRetrySync();
     });
     expect(workplaceSyncWorker.syncNow).toHaveBeenCalledWith('home');
 
     act(() => {
-      result.current.onReviewSyncConflicts();
+      result.current.sync.onReviewSyncConflicts();
     });
     expect(AppNavigation.toSyncConflicts).toHaveBeenCalledTimes(1);
   });

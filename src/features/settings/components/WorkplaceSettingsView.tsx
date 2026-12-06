@@ -13,6 +13,7 @@ import { WorkplaceEditorModal } from '@/src/components/workplace/WorkplaceEditor
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { SYNC_CONFLICTS_STRINGS } from '@/src/constants/copy/domains/syncConflictsStrings';
 import { Stack } from '@/src/design-system';
+import { formatSyncPausedSubtitle } from '@/src/features/settings/utils/formatSyncPausedSubtitle';
 import { CurrencySelector } from '@/src/features/accounts';
 import { SettingsLayout } from '@/src/features/settings/components/SettingsLayout';
 import {
@@ -39,42 +40,27 @@ const SYNC_MODE_OPTIONS = [
 ] as const;
 
 function formatSyncStatusSubtitle(vm: WorkplaceSettingsViewModel): string {
-  const parts: string[] = [];
-  if (vm.syncPausedReason === 'deletion_pending') {
-    parts.push(CLOUD_ACCOUNT_STRINGS.deletionPendingStatusLabel);
-  } else if (vm.syncPausedReason === 'cloud_expired') {
-    parts.push(CLOUD_ACCOUNT_STRINGS.cloudExpiredStatusLabel);
-  } else if (vm.syncMode === 'off') {
-    parts.push(CLOUD_ACCOUNT_STRINGS.syncOffStatusLabel);
-  } else if (vm.syncPausedReason === 'update_required') {
-    parts.push(CLOUD_ACCOUNT_STRINGS.updateRequiredToSync);
-  } else if (vm.syncPausedReason === 'auth_required') {
-    parts.push(CLOUD_ACCOUNT_STRINGS.authRequiredToSync);
-  }
-
-  if (vm.lastSyncedAt !== null) {
-    parts.push(CLOUD_ACCOUNT_STRINGS.lastSyncedLabel(new Date(vm.lastSyncedAt).toLocaleString()));
-  } else {
-    parts.push(CLOUD_ACCOUNT_STRINGS.neverSyncedLabel);
-  }
-
-  return parts.join(' · ');
+  return formatSyncPausedSubtitle({
+    syncMode: vm.sync.syncMode,
+    syncPausedReason: vm.sync.syncPausedReason,
+    lastSyncedAt: vm.sync.lastSyncedAt,
+  });
 }
 
 export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
   const strings = useAppStrings();
   const [isEditorVisible, setIsEditorVisible] = useState(false);
-  const { activeWorkplace } = vm;
-  const openConflictCount = vm.openConflictCount ?? 0;
-  const isDeletionPending = vm.syncPausedReason === 'deletion_pending';
-  const isCloudExpired = vm.syncPausedReason === 'cloud_expired';
-  const showSyncSection = Boolean(vm.isWorkplaceSynced) || isCloudExpired || openConflictCount > 0;
+  const { activeWorkplace, sync } = vm;
+  const openConflictCount = sync.openConflictCount ?? 0;
+  const isDeletionPending = sync.syncPausedReason === 'deletion_pending';
+  const isCloudExpired = sync.syncPausedReason === 'cloud_expired';
+  const showSyncSection = Boolean(sync.isWorkplaceSynced) || isCloudExpired || openConflictCount > 0;
   const canRetrySync =
-    Boolean(vm.isWorkplaceSynced) && vm.syncMode === 'automatic' && !vm.isSyncing;
+    Boolean(sync.isWorkplaceSynced) && sync.syncMode === 'automatic' && !sync.isSyncing;
   const busyDeleting = vm.deletingWorkplaceId !== null;
   const formattedDeadline =
-    vm.cloudDeletionExpiresAt != null
-      ? new Date(vm.cloudDeletionExpiresAt).toLocaleDateString()
+    sync.cloudDeletionExpiresAt != null
+      ? new Date(sync.cloudDeletionExpiresAt).toLocaleDateString()
       : null;
 
   return (
@@ -104,7 +90,7 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
                 testID="workplace-cloud-expired-banner"
               />
             )}
-            {vm.isWorkplaceSynced && (
+            {sync.isWorkplaceSynced && (
               <>
                 {isDeletionPending && (
                   <AppCard testID="workplace-deletion-pending-card">
@@ -119,8 +105,8 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
                       />
                       <AppButton
                         variant="secondary"
-                        disabled={vm.isRestoringCloud || vm.isSyncing}
-                        onPress={() => void vm.onRestoreCloudWorkplace()}
+                        disabled={sync.isRestoringCloud || sync.isSyncing}
+                        onPress={() => void sync.onRestoreCloudWorkplace()}
                         testID="workplace-restore-cloud-button"
                       >
                         {CLOUD_ACCOUNT_STRINGS.restoreCloudWorkplace}
@@ -133,15 +119,15 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
                   icon={Icon.Refresh}
                   title={CLOUD_ACCOUNT_STRINGS.syncModeTitle}
                   subtitle={
-                    vm.syncMode === 'automatic'
+                    sync.syncMode === 'automatic'
                       ? CLOUD_ACCOUNT_STRINGS.syncModeAutomaticDesc
                       : CLOUD_ACCOUNT_STRINGS.syncModeOffDesc
                   }
                 >
                   <AppSegmentedControl
                     options={SYNC_MODE_OPTIONS}
-                    value={vm.syncMode}
-                    onChange={mode => void vm.onChangeSyncMode(mode as SyncMode)}
+                    value={sync.syncMode}
+                    onChange={mode => void sync.onChangeSyncMode(mode as SyncMode)}
                     flex
                     size="md"
                     testID="workplace-sync-mode-control"
@@ -149,19 +135,19 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
                 </ListRow>
                 <ListRow
                   focusId="workplace-sync-status"
-                  icon={vm.lastSyncError || isDeletionPending ? Icon.Alert : Icon.Check}
+                  icon={sync.lastSyncError || isDeletionPending ? Icon.Alert : Icon.Check}
                   title={CLOUD_ACCOUNT_STRINGS.syncStatusTitle}
                   subtitle={formatSyncStatusSubtitle(vm)}
                   trailing={
                     <AppButton
                       variant="secondary"
                       disabled={!canRetrySync}
-                      onPress={() => void vm.onRetrySync()}
+                      onPress={() => void sync.onRetrySync()}
                       testID="workplace-sync-retry-button"
                     >
                       {isDeletionPending
                         ? CLOUD_ACCOUNT_STRINGS.refreshDeletionStatus
-                        : vm.lastSyncError
+                        : sync.lastSyncError
                           ? CLOUD_ACCOUNT_STRINGS.retrySync
                           : CLOUD_ACCOUNT_STRINGS.syncNow}
                     </AppButton>
@@ -169,10 +155,10 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
                   disabled
                   testID="workplace-sync-status-row"
                 >
-                  {vm.lastSyncError && (
+                  {sync.lastSyncError && (
                     <NoticeBanner
                       tone="warning"
-                      message={CLOUD_ACCOUNT_STRINGS.syncErrorPrefix(vm.lastSyncError)}
+                      message={CLOUD_ACCOUNT_STRINGS.syncErrorPrefix(sync.lastSyncError)}
                     />
                   )}
                 </ListRow>
@@ -197,7 +183,7 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
                 )
               }
               chevron
-              onPress={vm.onReviewSyncConflicts}
+              onPress={sync.onReviewSyncConflicts}
               testID="workplace-review-sync-conflicts"
             />
           </ListGroup>
@@ -247,7 +233,7 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
           </ListRow>
         </ListGroup>
         <ListGroup variant="plain" header={strings.settings.sections.dangerZone}>
-          {vm.isWorkplaceSynced ? (
+          {sync.isWorkplaceSynced ? (
             <>
               <ListRow
                 focusId="remove-workplace-from-device"

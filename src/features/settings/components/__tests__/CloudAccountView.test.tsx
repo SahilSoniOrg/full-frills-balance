@@ -37,6 +37,7 @@ function makeVm(overrides: Partial<CloudAccountViewModel> = {}): CloudAccountVie
     signOutBusy: false,
     signOutWarning: null,
     loading: false,
+    refreshing: false,
     error: null,
     notice: null,
     retry: jest.fn(),
@@ -53,7 +54,6 @@ function makeVm(overrides: Partial<CloudAccountViewModel> = {}): CloudAccountVie
     downloadCloudWorkplace: jest.fn(),
     restoreCloudWorkplace: jest.fn(),
     syncWorkplaceNow: jest.fn(),
-    setWorkplaceSyncMode: jest.fn(),
     openPrivacyPolicy: jest.fn(),
     ...overrides,
   };
@@ -159,7 +159,7 @@ test('shows confirmation notice banner when provided', () => {
   ).toBeTruthy();
 });
 
-test('shows per-Workplace Automatic/Off controls, last-sync status, error banner, and Retry sync button', () => {
+test('shows last-sync status, error banner, and Retry sync button without per-row sync mode controls', () => {
   const vm = makeVm({
     session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
     localWorkplaces: [
@@ -182,12 +182,7 @@ test('shows per-Workplace Automatic/Off controls, last-sync status, error banner
   const screen = render(<CloudAccountView vm={vm} />);
   expect(screen.getByText(/Last synced/i)).toBeTruthy();
   expect(screen.getByText('Sync error: Network unreachable')).toBeTruthy();
-
-  fireEvent(screen.getByTestId(`cloud-workplace-sync-mode-${CLOUD_WP}`), 'layout', {
-    nativeEvent: { layout: { width: 300, height: 32 } },
-  });
-  fireEvent.press(screen.getByTestId(`cloud-workplace-sync-mode-${CLOUD_WP}-item-off`));
-  expect(vm.setWorkplaceSyncMode).toHaveBeenCalledWith(CLOUD_WP, 'off');
+  expect(screen.queryByTestId(`cloud-workplace-sync-mode-${CLOUD_WP}`)).toBeNull();
 
   fireEvent.press(screen.getByText('Retry sync'));
   expect(vm.syncWorkplaceNow).toHaveBeenCalledWith(CLOUD_WP);

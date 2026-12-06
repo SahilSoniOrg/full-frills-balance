@@ -1,19 +1,14 @@
 import { SYNC_CONFLICTS_STRINGS } from '@/src/constants/copy/domains/syncConflictsStrings';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
-import { confirm } from '@/src/services/feedback/alerts';
 import {
   SyncConflictAlreadyResolvedError,
   SyncConflictInvariantError,
   SyncConflictNotFoundError,
   workplaceConflictResolutionService,
-  type InvalidatedDependentAction,
 } from '@/src/services/sync';
 import {
-  presentInvalidatedDependentAction,
-  presentSyncConflict,
   presentSyncConflicts,
-  type PresentedInvalidatedAction,
   type PresentedSyncConflict,
 } from '@/src/features/settings/utils/syncConflictPresentation';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -24,6 +19,7 @@ interface SyncConflictsNotice {
 }
 
 type SyncConflictBusyAction = 'keep_cloud' | 'keep_mine' | null;
+type ConflictResolutionChoice = 'cloud' | 'mine';
 
 export interface SyncConflictsViewModel {
   workplaceName: string;
@@ -35,14 +31,9 @@ export interface SyncConflictsViewModel {
   notice: SyncConflictsNotice | null;
   busyConflictId: string | null;
   busyAction: SyncConflictBusyAction;
-  bulkBusy: boolean;
-  reconflictedConflictId: string | null;
-  invalidatedActions: PresentedInvalidatedAction[];
   retry: () => void;
   onKeepCloud: (conflictId: string) => void;
   onKeepMine: (conflictId: string) => void;
-  onDiscardMyConflicts: () => void;
-  onDismissInvalidatedActions: () => void;
   onOpenCloudAccount: () => void;
 }
 
@@ -55,6 +46,23 @@ function formatConflictError(cause: unknown, fallback: string): string {
     return cause.message;
   }
   return cause instanceof Error && cause.message ? cause.message : fallback;
+}
+
+function noticeForMineOutcome(
+  outcome: 'applied' | 'queued' | 'reconflicted',
+  invalidatedCount: number,
+): SyncConflictsNotice {
+  if (outcome === 'reconflicted') {
+    return { tone: 'warning', message: SYNC_CONFLICTS_STRINGS.keepMineReconflicted };
+  }
+  const base =
+    outcome === 'applied'
+      ? SYNC_CONFLICTS_STRINGS.keepMineApplied
+      : SYNC_CONFLICTS_STRINGS.keepMineQueued;
+  return {
+    tone: invalidatedCount > 0 ? 'warning' : 'info',
+    message: base,
+  };
 }
 
 export function useSyncConflictsViewModel(): SyncConflictsViewModel {
@@ -73,21 +81,6 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
   const [notice, setNotice] = useState<SyncConflictsNotice | null>(null);
   const [busyConflictId, setBusyConflictId] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<SyncConflictBusyAction>(null);
-  const [bulkBusy, setBulkBusy] = useState(false);
-  const [reconflictedConflictId, setReconflictedConflictId] = useState<string | null>(null);
-  const [invalidatedActions, setInvalidatedActions] = useState<PresentedInvalidatedAction[]>([]);
-
-  const mergeInvalidatedActions = useCallback((incoming: readonly InvalidatedDependentAction[]) => {
-    if (incoming.length === 0) return;
-    const presented = incoming.map(presentInvalidatedDependentAction);
-    setInvalidatedActions(prev => {
-      const byActionId = new Map(prev.map(item => [item.actionId, item]));
-      for (const item of presented) {
-        byActionId.set(item.actionId, item);
-      }
-      return [...byActionId.values()];
-    });
-  }, []);
 
   const loadConflicts = useCallback(async () => {
     try {
@@ -109,7 +102,6 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
     }
   }, [workplaceId]);
 
-  // Subscribe to live sync state and open conflict count for this workplace.
   useEffect(() => {
     const syncedSub = workplaceConflictResolutionService
       .observeIsWorkplaceSynced(workplaceId)
@@ -142,27 +134,34 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
     void loadConflicts();
   }, [loadConflicts]);
 
-  const onKeepCloud = useCallback(
-    (conflictId: string) => {
-      if (busyConflictId !== null || bulkBusy) return;
-      const targetWorkplaceId = workplaceId;
+  const resolveConflict = useCallback(
+    (conflictId: string, choice: ConflictResolutionChoice) => {
+      if (busyConflictId !== null) return;
+      const busy: SyncConflictBusyAction = choice === 'cloud' ? 'keep_cloud' : 'keep_mine';
       setBusyConflictId(conflictId);
-      setBusyAction('keep_cloud');
+      setBusyAction(busy);
       setError(null);
       setNotice(null);
 
-      void workplaceConflictResolutionService
-        .keepCloud(targetWorkplaceId, conflictId)
+      const request =
+        choice === 'cloud'
+          ? workplaceConflictResolutionService.keepCloud(workplaceId, conflictId)
+          : workplaceConflictResolutionService.keepMine(workplaceId, conflictId, {
+              syncImmediately: true,
+            });
+
+      void request
         .then(async result => {
           if (!mountedRef.current) return;
-          if (reconflictedConflictId === conflictId) {
-            setReconflictedConflictId(null);
+          const invalidatedCount = result.invalidatedActions.length;
+          if (choice === 'cloud') {
+            setNotice({
+              tone: invalidatedCount > 0 ? 'warning' : 'info',
+              message: SYNC_CONFLICTS_STRINGS.keepCloudSuccess,
+            });
+          } else if ('outcome' in result) {
+            setNotice(noticeForMineOutcome(result.outcome, invalidatedCount));
           }
-          mergeInvalidatedActions(result.invalidatedActions);
-          setNotice({
-            tone: result.invalidatedActions.length > 0 ? 'warning' : 'info',
-            message: SYNC_CONFLICTS_STRINGS.keepCloudSuccess,
-          });
           await loadConflicts();
         })
         .catch(cause => {
@@ -176,140 +175,18 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
           }
         });
     },
-    [
-      bulkBusy,
-      busyConflictId,
-      loadConflicts,
-      mergeInvalidatedActions,
-      reconflictedConflictId,
-      workplaceId,
-    ],
+    [busyConflictId, loadConflicts, workplaceId],
+  );
+
+  const onKeepCloud = useCallback(
+    (conflictId: string) => resolveConflict(conflictId, 'cloud'),
+    [resolveConflict],
   );
 
   const onKeepMine = useCallback(
-    (conflictId: string) => {
-      if (busyConflictId !== null || bulkBusy) return;
-      const targetWorkplaceId = workplaceId;
-      setBusyConflictId(conflictId);
-      setBusyAction('keep_mine');
-      setError(null);
-      setNotice(null);
-
-      void workplaceConflictResolutionService
-        .keepMine(targetWorkplaceId, conflictId, { syncImmediately: true })
-        .then(async result => {
-          if (!mountedRef.current) return;
-          mergeInvalidatedActions(result.invalidatedActions);
-
-          if (result.outcome === 'reconflicted' && result.newerConflict) {
-            const presentedNewer = presentSyncConflict(result.newerConflict);
-            setReconflictedConflictId(result.newerConflict.conflictId);
-            setNotice({
-              tone: 'warning',
-              message: SYNC_CONFLICTS_STRINGS.keepMineReconflicted,
-            });
-            if (presentedNewer) {
-              setConflicts(prev => {
-                const exists = prev.some(item => item.conflictId === conflictId);
-                if (exists) {
-                  return prev.map(item => (item.conflictId === conflictId ? presentedNewer : item));
-                }
-                return [presentedNewer, ...prev];
-              });
-            }
-            await loadConflicts();
-            return;
-          }
-
-          if (reconflictedConflictId === conflictId) {
-            setReconflictedConflictId(null);
-          }
-
-          setNotice({
-            tone: result.invalidatedActions.length > 0 ? 'warning' : 'info',
-            message:
-              result.outcome === 'applied'
-                ? SYNC_CONFLICTS_STRINGS.keepMineApplied
-                : SYNC_CONFLICTS_STRINGS.keepMineQueued,
-          });
-          await loadConflicts();
-        })
-        .catch(cause => {
-          if (!mountedRef.current) return;
-          setError(formatConflictError(cause, SYNC_CONFLICTS_STRINGS.resolveError));
-        })
-        .finally(() => {
-          if (mountedRef.current) {
-            setBusyConflictId(null);
-            setBusyAction(null);
-          }
-        });
-    },
-    [
-      bulkBusy,
-      busyConflictId,
-      loadConflicts,
-      mergeInvalidatedActions,
-      reconflictedConflictId,
-      workplaceId,
-    ],
+    (conflictId: string) => resolveConflict(conflictId, 'mine'),
+    [resolveConflict],
   );
-
-  const onDiscardMyConflicts = useCallback(() => {
-    if (busyConflictId !== null || bulkBusy || conflicts.length === 0) return;
-    const targetWorkplaceId = workplaceId;
-    const count = conflicts.length;
-
-    confirm.show({
-      title: SYNC_CONFLICTS_STRINGS.discardConfirmTitle,
-      message: SYNC_CONFLICTS_STRINGS.discardConfirmMessage(activeWorkplace.name, count),
-      confirmText: SYNC_CONFLICTS_STRINGS.discardConfirmAction,
-      cancelText: SYNC_CONFLICTS_STRINGS.discardCancelAction,
-      destructive: true,
-      onConfirm: () => {
-        if (!mountedRef.current) return;
-        setBulkBusy(true);
-        setError(null);
-        setNotice(null);
-        void workplaceConflictResolutionService
-          .discardMyConflicts(targetWorkplaceId)
-          .then(async result => {
-            if (!mountedRef.current) return;
-            setReconflictedConflictId(null);
-            mergeInvalidatedActions(result.invalidatedActions);
-            setNotice({
-              tone: result.invalidatedActions.length > 0 ? 'warning' : 'info',
-              message: SYNC_CONFLICTS_STRINGS.discardSuccess(
-                result.discardedConflictIds.length,
-                result.preservedActionIds.length,
-              ),
-            });
-            await loadConflicts();
-          })
-          .catch(cause => {
-            if (!mountedRef.current) return;
-            setError(formatConflictError(cause, SYNC_CONFLICTS_STRINGS.discardError));
-          })
-          .finally(() => {
-            if (mountedRef.current) {
-              setBulkBusy(false);
-            }
-          });
-      },
-    });
-  }, [
-    activeWorkplace.name,
-    bulkBusy,
-    busyConflictId,
-    conflicts.length,
-    loadConflicts,
-    mergeInvalidatedActions,
-    workplaceId,
-  ]);
-
-  const onDismissInvalidatedActions = useCallback(() => {
-    setInvalidatedActions([]);
-  }, []);
 
   const onOpenCloudAccount = useCallback(() => {
     AppNavigation.toCloudAccount();
@@ -325,14 +202,9 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
     notice,
     busyConflictId,
     busyAction,
-    bulkBusy,
-    reconflictedConflictId,
-    invalidatedActions,
     retry,
     onKeepCloud,
     onKeepMine,
-    onDiscardMyConflicts,
-    onDismissInvalidatedActions,
     onOpenCloudAccount,
   };
 }

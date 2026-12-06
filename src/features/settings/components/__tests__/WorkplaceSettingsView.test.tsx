@@ -1,6 +1,7 @@
 import { Icon } from '@/src/components/core';
 import { WorkplaceSettingsView } from '@/src/features/settings/components/WorkplaceSettingsView';
 import type { WorkplaceSettingsViewModel } from '@/src/features/settings/hooks/useWorkplaceSettingsViewModel';
+import type { WorkplaceSyncSettingsSlice } from '@/src/features/settings/hooks/useWorkplaceSyncSettings';
 import { DEFAULT_COPY_TONE_ID, setActiveCopyTone } from '@/src/constants/copy/copyTone';
 import { preferences } from '@/src/services/preferences';
 import { render } from '@/src/testing/render';
@@ -19,6 +20,25 @@ jest.mock('@/src/hooks/reduced-motion-animation', () => ({
   }) => value.setValue(toValue),
 }));
 
+function makeSync(overrides: Partial<WorkplaceSyncSettingsSlice> = {}): WorkplaceSyncSettingsSlice {
+  return {
+    isWorkplaceSynced: false,
+    syncMode: 'off',
+    lastSyncedAt: null,
+    lastSyncError: null,
+    syncPausedReason: null,
+    cloudDeletionExpiresAt: null,
+    openConflictCount: 0,
+    isSyncing: false,
+    isRestoringCloud: false,
+    onChangeSyncMode: jest.fn().mockResolvedValue(undefined),
+    onRetrySync: jest.fn().mockResolvedValue(undefined),
+    onRestoreCloudWorkplace: jest.fn().mockResolvedValue(undefined),
+    onReviewSyncConflicts: jest.fn(),
+    ...overrides,
+  };
+}
+
 const mockVm: WorkplaceSettingsViewModel = {
   activeWorkplace: {
     id: asWorkplaceId('home'),
@@ -33,19 +53,7 @@ const mockVm: WorkplaceSettingsViewModel = {
   setSafeToSpendDays: jest.fn(),
   autoSettlePeopleBalances: false,
   setAutoSettlePeopleBalances: jest.fn(),
-  isWorkplaceSynced: false,
-  syncMode: 'off',
-  lastSyncedAt: null,
-  lastSyncError: null,
-  syncPausedReason: null,
-  cloudDeletionExpiresAt: null,
-  isSyncing: false,
-  isRestoringCloud: false,
-  onChangeSyncMode: jest.fn().mockResolvedValue(undefined),
-  onRetrySync: jest.fn().mockResolvedValue(undefined),
-  onRestoreCloudWorkplace: jest.fn().mockResolvedValue(undefined),
-  openConflictCount: 0,
-  onReviewSyncConflicts: jest.fn(),
+  sync: makeSync(),
   updateWorkplaceDetails: jest.fn(),
   deleteWorkplace: jest.fn(),
   removeFromThisDevice: jest.fn(),
@@ -109,14 +117,16 @@ describe('WorkplaceSettingsView', () => {
       <WorkplaceSettingsView
         vm={{
           ...mockVm,
-          isWorkplaceSynced: true,
-          syncMode: 'automatic',
-          lastSyncedAt: 1796295000000,
-          lastSyncError: 'Connection lost',
-          openConflictCount: 3,
-          onChangeSyncMode,
-          onRetrySync,
-          onReviewSyncConflicts,
+          sync: makeSync({
+            isWorkplaceSynced: true,
+            syncMode: 'automatic',
+            lastSyncedAt: 1796295000000,
+            lastSyncError: 'Connection lost',
+            openConflictCount: 3,
+            onChangeSyncMode,
+            onRetrySync,
+            onReviewSyncConflicts,
+          }),
         }}
       />,
     );
@@ -153,8 +163,7 @@ describe('WorkplaceSettingsView', () => {
       <WorkplaceSettingsView
         vm={{
           ...mockVm,
-          isWorkplaceSynced: true,
-          syncMode: 'automatic',
+          sync: makeSync({ isWorkplaceSynced: true, syncMode: 'automatic' }),
           removeFromThisDevice,
           requestCloudDeletionReview,
           confirmCloudDeletion,
@@ -198,11 +207,13 @@ describe('WorkplaceSettingsView', () => {
       <WorkplaceSettingsView
         vm={{
           ...mockVm,
-          isWorkplaceSynced: true,
-          syncMode: 'automatic',
-          syncPausedReason: 'deletion_pending',
-          cloudDeletionExpiresAt: Date.UTC(2027, 0, 3),
-          onRestoreCloudWorkplace,
+          sync: makeSync({
+            isWorkplaceSynced: true,
+            syncMode: 'automatic',
+            syncPausedReason: 'deletion_pending',
+            cloudDeletionExpiresAt: Date.UTC(2027, 0, 3),
+            onRestoreCloudWorkplace,
+          }),
         }}
       />,
     );
@@ -215,9 +226,7 @@ describe('WorkplaceSettingsView', () => {
       <WorkplaceSettingsView
         vm={{
           ...mockVm,
-          isWorkplaceSynced: false,
-          syncMode: 'off',
-          syncPausedReason: 'cloud_expired',
+          sync: makeSync({ syncPausedReason: 'cloud_expired' }),
         }}
       />,
     );

@@ -1,12 +1,15 @@
 import { AppConfig } from '@/src/constants/app-config';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
-import { useWorkplaceSyncSettings } from '@/src/features/settings/hooks/useWorkplaceSyncSettings';
+import {
+  useWorkplaceSyncSettings,
+  type WorkplaceSyncSettingsSlice,
+} from '@/src/features/settings/hooks/useWorkplaceSyncSettings';
 import { useCurrencies } from '@/src/hooks/use-currencies';
 import { useStsPreferences } from '@/src/hooks/useStsPreferences';
 import { analytics } from '@/src/services/analytics';
 import { confirm, toast } from '@/src/services/feedback/alerts';
 import { preferences } from '@/src/services/preferences';
-import type { SyncMode, SyncPausedReason, WorkplaceRemovalImpact } from '@/src/services/sync';
+import type { WorkplaceRemovalImpact } from '@/src/services/sync';
 import { patchWorkplaceSettings } from '@/src/services/workplace/workplaceSettingsCommands';
 import { workplaceService } from '@/src/services/WorkplaceService';
 import type { IconName } from '@/src/types/domainIcons';
@@ -22,19 +25,7 @@ export interface WorkplaceSettingsViewModel {
   setSafeToSpendDays: (days: number) => void;
   autoSettlePeopleBalances: boolean;
   setAutoSettlePeopleBalances: (enabled: boolean) => void;
-  isWorkplaceSynced: boolean;
-  syncMode: SyncMode;
-  lastSyncedAt: number | null;
-  lastSyncError: string | null;
-  syncPausedReason: SyncPausedReason;
-  cloudDeletionExpiresAt: number | null;
-  isSyncing: boolean;
-  isRestoringCloud: boolean;
-  onChangeSyncMode: (mode: SyncMode) => Promise<void>;
-  onRetrySync: () => Promise<void>;
-  onRestoreCloudWorkplace: () => Promise<void>;
-  openConflictCount: number;
-  onReviewSyncConflicts: () => void;
+  sync: WorkplaceSyncSettingsSlice;
   updateWorkplaceDetails: (name: string, icon: IconName) => Promise<boolean>;
   deleteWorkplace: () => void;
   removeFromThisDevice: () => void;
@@ -65,7 +56,7 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
   );
   const [deletingWorkplaceId, setDeletingWorkplaceId] = useState<string | null>(null);
 
-  const syncSettings = useWorkplaceSyncSettings({
+  const workplaceSync = useWorkplaceSyncSettings({
     activeWorkplace,
     deleteActiveWorkplace,
     setDeletingWorkplaceId,
@@ -169,9 +160,14 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
     setSafeToSpendDays,
     autoSettlePeopleBalances,
     setAutoSettlePeopleBalances,
-    ...syncSettings,
+    sync: workplaceSync.sync,
     updateWorkplaceDetails,
     deleteWorkplace,
     deletingWorkplaceId,
+    removeFromThisDevice: workplaceSync.removeFromThisDevice,
+    requestCloudDeletionReview: workplaceSync.requestCloudDeletionReview,
+    cloudDeleteReview: workplaceSync.cloudDeleteReview,
+    cancelCloudDeletion: workplaceSync.cancelCloudDeletion,
+    confirmCloudDeletion: workplaceSync.confirmCloudDeletion,
   };
 }

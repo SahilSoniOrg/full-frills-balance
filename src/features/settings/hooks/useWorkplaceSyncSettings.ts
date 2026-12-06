@@ -1,23 +1,38 @@
 import { AppConfig } from '@/src/constants/app-config';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
+import { deliverSyncOutcomeNotice } from '@/src/features/settings/utils/syncOutcomeNotice';
 import { confirm, toast } from '@/src/services/feedback/alerts';
 import {
   workplaceCloudDeletionService,
   workplaceConflictResolutionService,
   workplaceSyncWorker,
-  type IncrementalSyncRunResult,
   type LocalDeleteWorkplaceResult,
   type SyncMode,
   type SyncPausedReason,
   type WorkplaceRemovalImpact,
 } from '@/src/services/sync';
 import { workplaceService } from '@/src/services/WorkplaceService';
-import { syncOutcomeNotice } from '@/src/features/settings/utils/syncOutcomeNotice';
 import type { WorkplaceId } from '@/src/types/ids';
 import type { PlainWorkplace } from '@/src/types/plainDtos';
 import { useCallback, useEffect, useState } from 'react';
 import { catchError, combineLatest, of } from 'rxjs';
+
+export interface WorkplaceSyncSettingsSlice {
+  isWorkplaceSynced: boolean;
+  syncMode: SyncMode;
+  lastSyncedAt: number | null;
+  lastSyncError: string | null;
+  syncPausedReason: SyncPausedReason;
+  cloudDeletionExpiresAt: number | null;
+  openConflictCount: number;
+  isSyncing: boolean;
+  isRestoringCloud: boolean;
+  onChangeSyncMode: (mode: SyncMode) => Promise<void>;
+  onRetrySync: () => Promise<void>;
+  onRestoreCloudWorkplace: () => Promise<void>;
+  onReviewSyncConflicts: () => void;
+}
 
 interface SyncMetaState {
   workplaceId: WorkplaceId;
@@ -41,17 +56,6 @@ function emptySyncMeta(workplaceId: WorkplaceId): SyncMetaState {
     cloudDeletionExpiresAt: null,
     openConflictCount: 0,
   };
-}
-
-function toastForSyncOutcome(
-  result: IncrementalSyncRunResult,
-  successMessage: string,
-  options?: { handleSyncOff?: boolean; handleAuthRequired?: boolean },
-): void {
-  const notice = syncOutcomeNotice(result, successMessage, options);
-  if (notice.severity === 'warning') toast.warning(notice.message);
-  else if (notice.severity === 'info') toast.info(notice.message);
-  else toast.success(notice.message);
 }
 
 export function useWorkplaceSyncSettings(params: {
@@ -138,7 +142,7 @@ export function useWorkplaceSyncSettings(params: {
         if (mode === 'off') {
           toast.info(CLOUD_ACCOUNT_STRINGS.syncPausedNotice);
         } else {
-          toastForSyncOutcome(result, CLOUD_ACCOUNT_STRINGS.syncResumedNotice);
+          deliverSyncOutcomeNotice(result, CLOUD_ACCOUNT_STRINGS.syncResumedNotice, 'toast');
         }
       }),
     [activeWorkplaceId, runSyncAction],
@@ -148,7 +152,7 @@ export function useWorkplaceSyncSettings(params: {
     () =>
       runSyncAction(setIsSyncing, async () => {
         const result = await workplaceSyncWorker.syncNow(activeWorkplaceId);
-        toastForSyncOutcome(result, CLOUD_ACCOUNT_STRINGS.syncSuccess, {
+        deliverSyncOutcomeNotice(result, CLOUD_ACCOUNT_STRINGS.syncSuccess, 'toast', {
           handleSyncOff: true,
           handleAuthRequired: true,
         });
@@ -247,7 +251,7 @@ export function useWorkplaceSyncSettings(params: {
     }
   }, [activeWorkplace.id, cloudDeleteReview, deleteActiveWorkplace, setDeletingWorkplaceId]);
 
-  return {
+  const sync: WorkplaceSyncSettingsSlice = {
     isWorkplaceSynced: meta.isWorkplaceSynced,
     syncMode: meta.syncMode,
     lastSyncedAt: meta.lastSyncedAt,
@@ -261,6 +265,10 @@ export function useWorkplaceSyncSettings(params: {
     onRetrySync,
     onRestoreCloudWorkplace,
     onReviewSyncConflicts,
+  };
+
+  return {
+    sync,
     removeFromThisDevice,
     requestCloudDeletionReview,
     cloudDeleteReview,

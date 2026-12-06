@@ -2,7 +2,6 @@ import {
   AppButton,
   AppCard,
   AppInputField,
-  AppSegmentedControl,
   AppText,
   ListGroup,
   ListRow,
@@ -13,41 +12,21 @@ import { ErrorStateView } from '@/src/components/shared/ErrorStateView';
 import { NoticeBanner } from '@/src/components/shared/NoticeBanner';
 import { Stack } from '@/src/design-system';
 import { CLOUD_ACCOUNT_STRINGS as strings } from '@/src/constants/copy/domains/cloudAccountStrings';
-import type { LocalWorkplaceSummary, SyncMode } from '@/src/services/sync';
+import { formatSyncPausedSubtitle } from '@/src/features/settings/utils/formatSyncPausedSubtitle';
+import type { LocalWorkplaceSummary } from '@/src/services/sync';
 import { SettingsLayout } from './SettingsLayout';
 import {
   useCloudAccountViewModel,
   type CloudAccountViewModel,
 } from '../hooks/useCloudAccountViewModel';
 
-const SYNC_MODE_OPTIONS = [
-  { id: 'automatic', label: strings.syncModeAutomatic },
-  { id: 'off', label: strings.syncModeOff },
-] as const;
-
 function formatWorkplaceSyncSubtitle(workplace: LocalWorkplaceSummary): string {
-  const parts: string[] = [workplace.defaultCurrencyCode];
-  if (workplace.syncPausedReason === 'deletion_pending') {
-    parts.push(strings.deletionPendingStatusLabel);
-  } else if (workplace.syncPausedReason === 'cloud_expired') {
-    parts.push(strings.cloudExpiredStatusLabel);
-  } else if (workplace.syncMode === 'off') {
-    parts.push(strings.syncOffStatusLabel);
-  } else if (workplace.syncPausedReason === 'update_required') {
-    parts.push(strings.updateRequiredToSync);
-  } else if (workplace.syncPausedReason === 'auth_required') {
-    parts.push(strings.authRequiredToSync);
-  } else {
-    parts.push(strings.synced);
-  }
-
-  if (workplace.lastSyncedAt !== null) {
-    parts.push(strings.lastSyncedLabel(new Date(workplace.lastSyncedAt).toLocaleString()));
-  } else {
-    parts.push(strings.neverSyncedLabel);
-  }
-
-  return parts.join(' · ');
+  return formatSyncPausedSubtitle({
+    prefix: workplace.defaultCurrencyCode,
+    syncMode: workplace.syncMode,
+    syncPausedReason: workplace.syncPausedReason,
+    lastSyncedAt: workplace.lastSyncedAt,
+  });
 }
 
 export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
@@ -55,13 +34,13 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
   const pendingPublishWorkplace = vm.pendingPublishWorkplaceId
     ? vm.localWorkplaces.find(item => item.workplaceId === vm.pendingPublishWorkplaceId)
     : undefined;
-  const busy = vm.loading || vm.signOutBusy;
+  const busy = vm.loading || vm.signOutBusy || vm.refreshing;
   const pendingDeletions = vm.pendingDeletionWorkplaces ?? [];
 
   return (
     <SettingsLayout title={strings.title}>
       <Stack gap="md">
-        <LoadingView loading={busy} variant="inline" />
+        <LoadingView loading={vm.loading} variant="inline" />
         {vm.error && <ErrorStateView variant="inline" message={vm.error} onRetry={vm.retry} />}
         {vm.notice && <NoticeBanner tone="info" message={vm.notice} />}
         {!vm.configured ? (
@@ -268,16 +247,6 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
                             testID={`cloud-workplace-deletion-pending-${workplace.workplaceId}`}
                           />
                         )}
-                        <AppSegmentedControl
-                          options={SYNC_MODE_OPTIONS}
-                          value={workplace.syncMode}
-                          onChange={mode =>
-                            vm.setWorkplaceSyncMode(workplace.workplaceId, mode as SyncMode)
-                          }
-                          flex
-                          size="sm"
-                          testID={`cloud-workplace-sync-mode-${workplace.workplaceId}`}
-                        />
                         {workplace.lastSyncError && (
                           <NoticeBanner
                             tone="warning"

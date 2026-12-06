@@ -3,7 +3,7 @@ import { Linking } from 'react-native';
 import { AppConfig } from '@/src/constants/app-config';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { AppRestartContext } from '@/src/contexts/app-shell/AppRestartProvider';
-import { syncOutcomeNotice } from '@/src/features/settings/utils/syncOutcomeNotice';
+import { deliverSyncOutcomeNotice } from '@/src/features/settings/utils/syncOutcomeNotice';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { analytics } from '@/src/services/analytics';
 import { toast } from '@/src/services/feedback/alerts';
@@ -33,7 +33,6 @@ import {
   type OwnedWorkplace,
   type PendingDeletionWorkplace,
   type SignOutWorkSummary,
-  type SyncMode,
 } from '@/src/services/sync';
 
 function formatCloudAccountError(cause: unknown): string {
@@ -120,7 +119,8 @@ export function useCloudAccountViewModel() {
   const [signOutReview, setSignOutReview] = useState<SignOutWorkSummary | null>(null);
   const [signOutBusy, setSignOutBusy] = useState(false);
   const [signOutWarning, setSignOutWarning] = useState<string | null>(null);
-  const [loading, setLoading] = useState(configured);
+  const [initialLoading, setInitialLoading] = useState(configured);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -143,7 +143,7 @@ export function useCloudAccountViewModel() {
 
   const run = useCallback(
     async (action: () => Promise<string | void>) => {
-      setLoading(true);
+      setRefreshing(true);
       setError(null);
       setNotice(null);
       try {
@@ -153,7 +153,7 @@ export function useCloudAccountViewModel() {
       } catch (cause) {
         setError(formatCloudAccountError(cause));
       } finally {
-        setLoading(false);
+        setRefreshing(false);
       }
     },
     [applySnapshot, configured],
@@ -170,7 +170,7 @@ export function useCloudAccountViewModel() {
         if (active) setError(formatCloudAccountError(cause));
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) setInitialLoading(false);
       });
     return () => {
       active = false;
@@ -331,21 +331,9 @@ export function useCloudAccountViewModel() {
       const result = await workplaceSyncWorker.syncNow(workplaceId, {
         enrollment: enrollment ?? undefined,
       });
-      return syncOutcomeNotice(result, CLOUD_ACCOUNT_STRINGS.syncSuccess, {
+      return deliverSyncOutcomeNotice(result, CLOUD_ACCOUNT_STRINGS.syncSuccess, 'inline', {
         handleSyncOff: true,
-      }).message;
-    });
-  };
-
-  const setWorkplaceSyncMode = (workplaceId: WorkplaceId, mode: SyncMode) => {
-    void run(async () => {
-      const result = await workplaceSyncWorker.setSyncMode(workplaceId, mode, {
-        enrollment: enrollment ?? undefined,
       });
-      if (mode === 'off') {
-        return CLOUD_ACCOUNT_STRINGS.syncPausedNotice;
-      }
-      return syncOutcomeNotice(result, CLOUD_ACCOUNT_STRINGS.syncResumedNotice).message;
     });
   };
 
@@ -370,7 +358,8 @@ export function useCloudAccountViewModel() {
     signOutReview,
     signOutBusy,
     signOutWarning,
-    loading,
+    loading: initialLoading,
+    refreshing,
     error,
     notice,
     retry,
@@ -387,7 +376,6 @@ export function useCloudAccountViewModel() {
     downloadCloudWorkplace,
     restoreCloudWorkplace,
     syncWorkplaceNow,
-    setWorkplaceSyncMode,
     openPrivacyPolicy,
   };
 }
