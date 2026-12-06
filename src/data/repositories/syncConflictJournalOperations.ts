@@ -40,7 +40,7 @@ import {
   type LocalApplySideEffects,
   type PreparedKeepMineProposal,
   type SyncConflictEntityOperation,
-} from './syncConflictEntityOperations';
+} from './syncConflictOperationTypes';
 
 function assertPostedJournalBalanced(
   journal: SyncJournalPayload,
