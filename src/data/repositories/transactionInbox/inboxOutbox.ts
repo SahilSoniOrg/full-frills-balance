@@ -6,7 +6,7 @@ import {
   getOrCreateMapValue,
   serializeStagedAuditEvents,
 } from '@/src/data/repositories/syncOutboxBatch';
-import type { SyncInboxRecordUpsertPayload } from '@/src/services/sync/contractValidator';
+import type { SyncInboxRecordUpsertPayload } from '@/src/services/sync/syncSnapshotTypes';
 import {
   isEmailAuditChanges,
   serializeSyncInboxRecord,

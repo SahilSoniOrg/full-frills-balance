@@ -20,8 +20,6 @@ export function formatSyncPausedSubtitle(input: SyncPausedSubtitleInput): string
     parts.push(CLOUD_ACCOUNT_STRINGS.cloudExpiredStatusLabel);
   } else if (input.syncMode === 'off') {
     parts.push(CLOUD_ACCOUNT_STRINGS.syncOffStatusLabel);
-  } else if (input.syncPausedReason === 'update_required') {
-    parts.push(CLOUD_ACCOUNT_STRINGS.updateRequiredToSync);
   } else if (input.syncPausedReason === 'auth_required') {
     parts.push(CLOUD_ACCOUNT_STRINGS.authRequiredToSync);
   } else if (!input.prefix) {

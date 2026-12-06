@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
-export async function runCompatibilityAndRealtimeChecks(ctx, state) {
+export async function runProtocolAndRealtimeChecks(ctx, state) {
   const { admin, rpc, table } = ctx;
   const { a, b, d1, workplaceId, now } = state;
   // Verify the supported protocol and reject unknown versions.
-  const v45List = await rpc(
+  const protocolList = await rpc(
     a.session,
     'list_owned_workplaces',
     {
@@ -14,14 +14,14 @@ export async function runCompatibilityAndRealtimeChecks(ctx, state) {
     },
     d1.deviceId,
   );
-  assert.equal(v45List.status, 200);
+  assert.equal(protocolList.status, 200);
   assert.equal(
-    v45List.value.workplaces.some(w => w.workplaceId === workplaceId),
+    protocolList.value.workplaces.some(w => w.workplaceId === workplaceId),
     true,
   );
 
-  const v45AuditId = `aud-compat-v45-${randomUUID()}`;
-  const v45Push = await rpc(
+  const protocolAuditId = `aud-compat-protocol-${randomUUID()}`;
+  const protocolPush = await rpc(
     a.session,
     'push_workplace_actions',
     {
@@ -38,7 +38,7 @@ export async function runCompatibilityAndRealtimeChecks(ctx, state) {
           payload: { auditEvents: [] },
           auditEvents: [
             {
-              id: v45AuditId,
+              id: protocolAuditId,
               workplaceId,
               entityType: 'workplace',
               entityId: workplaceId,
@@ -56,25 +56,25 @@ export async function runCompatibilityAndRealtimeChecks(ctx, state) {
     },
     d1.deviceId,
   );
-  assert.equal(v45Push.status, 200);
-  assert.equal(v45Push.value.results[0].status, 'applied');
+  assert.equal(protocolPush.status, 200);
+  assert.equal(protocolPush.value.results[0].status, 'applied');
 
-  const v45Pull = await rpc(
+  const protocolPull = await rpc(
     a.session,
     'pull_workplace_changes',
     {
       p_contract_version: 'workplace-sync.v1',
       p_workplace_id: workplaceId,
       p_origin_device_id: d1.deviceId,
-      p_after_seq: v45Push.value.results[0].serverSeq - 1,
+      p_after_seq: protocolPush.value.results[0].serverSeq - 1,
       p_limit: 1,
     },
     d1.deviceId,
   );
-  assert.equal(v45Pull.status, 200);
-  assert.equal(v45Pull.value.entries[0].actionId, v45Push.value.results[0].actionId);
+  assert.equal(protocolPull.status, 200);
+  assert.equal(protocolPull.value.entries[0].actionId, protocolPush.value.results[0].actionId);
 
-  const v2Pull = await rpc(
+  const unsupportedContractPull = await rpc(
     a.session,
     'pull_workplace_changes',
     {
@@ -86,8 +86,8 @@ export async function runCompatibilityAndRealtimeChecks(ctx, state) {
     },
     d1.deviceId,
   );
-  assert.equal(v2Pull.status, 400);
-  assert.equal(v2Pull.value.message, 'CONTRACT_VERSION_UNSUPPORTED');
+  assert.equal(unsupportedContractPull.status, 400);
+  assert.equal(unsupportedContractPull.value.message, 'CONTRACT_VERSION_UNSUPPORTED');
 
   console.log(
     'Sync and unsupported protocol rejection checks passed.',

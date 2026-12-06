@@ -26,7 +26,7 @@ import {
   serializeSyncPlannedPayment,
 } from '@/src/services/sync/accountSyncPayload';
 import { SyncWorkplaceAlreadyLocalError } from '@/src/services/sync/contracts';
-import type { SyncWorkplaceSnapshotPayload } from '@/src/services/sync/contractValidator';
+import type { SyncWorkplaceSnapshotPayload } from '@/src/services/sync/syncSnapshotTypes';
 import {
   isEmailAuditChanges,
   serializeSyncAuditEvent,
@@ -41,7 +41,11 @@ import {
   serializeSyncPerson,
   serializeSyncPersonAccount,
 } from '@/src/services/sync/personSyncPayload';
-import { isSyncPausedReason, type SyncPausedReason } from '@/src/services/sync/outboxContracts';
+import {
+  isSyncPausedReason,
+  type SyncMode,
+  type SyncPausedReason,
+} from '@/src/services/sync/outboxContracts';
 import { serializeSyncWorkplaceSettings } from '@/src/services/sync/workplaceSettingsSyncPayload';
 import { serializeSyncWorkplace } from '@/src/services/sync/workplaceSyncPayload';
 import type { WorkplaceId } from '@/src/types/ids';
@@ -74,7 +78,7 @@ export interface LocalWorkplaceSummary {
   icon: string;
   defaultCurrencyCode: string;
   cloudWorkplaceId: string | null;
-  syncMode: 'automatic' | 'off';
+  syncMode: SyncMode;
   lastAcceptedCheckpoint: number;
   lastSyncedAt: number | null;
   lastSyncError: string | null;

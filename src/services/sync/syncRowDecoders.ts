@@ -7,7 +7,7 @@ import type {
   SyncBudgetScopePayload,
   SyncPlannedPaymentPayload,
 } from '@/src/services/sync/accountSyncPayload';
-import type { SyncWorkplaceSnapshotPayload } from '@/src/services/sync/contractValidator';
+import type { SyncWorkplaceSnapshotPayload } from '@/src/services/sync/syncSnapshotTypes';
 import { SyncContractValidationError } from '@/src/services/sync/contracts';
 import type {
   SyncInboxRecordPayload,

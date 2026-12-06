@@ -26,7 +26,6 @@ export const CLOUD_ACCOUNT_STRINGS = {
   neverSyncedLabel: 'Not synced yet',
   syncOffStatusLabel: 'Sync is off on this device',
   syncErrorPrefix: (message: string) => `Sync error: ${message}`,
-  updateRequiredToSync: 'Update required to sync',
   authRequiredToSync: 'Sign in required to sync',
   deletionPendingStatusLabel: 'Cloud deletion pending · Sync paused',
   deletionPendingBanner: (formattedDeadline: string) =>

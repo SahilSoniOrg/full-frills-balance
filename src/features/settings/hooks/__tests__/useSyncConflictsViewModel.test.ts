@@ -1,4 +1,4 @@
-import SyncConflictsScreen from '@/src/features/settings/components/SyncConflictsScreen';
+import SyncConflictsScreen from '@/src/features/settings/components/SyncConflictsView';
 import { useSyncConflictsViewModel } from '@/src/features/settings/hooks/useSyncConflictsViewModel';
 import { workplaceConflictResolutionService, type SyncConflictRecord } from '@/src/services/sync';
 import { formatSyncAggregateKey, parseSyncActionId } from '@/src/services/sync/outboxContracts';

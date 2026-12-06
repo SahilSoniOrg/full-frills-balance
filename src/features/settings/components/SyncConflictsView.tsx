@@ -1,3 +1,4 @@
+import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import {
   AppButton,
   AppCard,
@@ -12,7 +13,10 @@ import { NoticeBanner } from '@/src/components/shared/NoticeBanner';
 import { SYNC_CONFLICTS_STRINGS as strings } from '@/src/constants/copy/domains/syncConflictsStrings';
 import { Box, Stack } from '@/src/design-system';
 import { SettingsLayout } from '@/src/features/settings/components/SettingsLayout';
-import type { SyncConflictsViewModel } from '@/src/features/settings/hooks/useSyncConflictsViewModel';
+import {
+  useSyncConflictsViewModel,
+  type SyncConflictsViewModel,
+} from '@/src/features/settings/hooks/useSyncConflictsViewModel';
 import type { PresentedSyncConflict } from '@/src/features/settings/utils/syncConflictPresentation';
 import { StyleSheet } from 'react-native';
 
@@ -207,3 +211,13 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 });
+
+function WorkplaceSyncConflicts() {
+  const vm = useSyncConflictsViewModel();
+  return <SyncConflictsView vm={vm} />;
+}
+
+export default function SyncConflictsScreen() {
+  const { workplaceId } = useWorkplace();
+  return <WorkplaceSyncConflicts key={workplaceId} />;
+}
