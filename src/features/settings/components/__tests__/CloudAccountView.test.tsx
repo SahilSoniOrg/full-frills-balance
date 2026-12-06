@@ -1,4 +1,5 @@
 import { fireEvent } from '@testing-library/react-native';
+import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { CloudAccountView } from '../CloudAccountView';
 import { render } from '@/src/testing/render';
 import { asWorkplaceId } from '@/src/types/ids';
@@ -212,7 +213,7 @@ test('shows sign-out Factory Reset review with counts, export, sync-before-sign-
   const screen = render(<CloudAccountView vm={vm} />);
 
   expect(screen.getByTestId('cloud-sign-out-review')).toBeTruthy();
-  expect(screen.getByText('Local-only Workplaces: 1')).toBeTruthy();
+  expect(screen.getByText(CLOUD_ACCOUNT_STRINGS.signOutLocalOnlyCount(1))).toBeTruthy();
   expect(screen.getByText('Pending edits: 3')).toBeTruthy();
   expect(screen.getByText('Conflicts: 2')).toBeTruthy();
   expect(screen.getByText('Failed uploads: 1')).toBeTruthy();

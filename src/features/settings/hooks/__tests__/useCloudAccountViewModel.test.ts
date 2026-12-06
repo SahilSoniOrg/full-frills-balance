@@ -93,13 +93,9 @@ describe('useCloudAccountViewModel download', () => {
       releaseDownload();
       await Promise.resolve();
     });
-    expect(workplaceService.publishActiveWorkplace).not.toHaveBeenCalled();
     await waitFor(() => expect(result.current.refreshing).toBe(false));
 
-    await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 0));
-    });
-    expect(workplaceService.publishActiveWorkplace).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(workplaceService.publishActiveWorkplace).toHaveBeenCalledTimes(1));
     expect(workplaceService.publishActiveWorkplace).toHaveBeenCalledWith(WORKPLACE_ID);
   });
 

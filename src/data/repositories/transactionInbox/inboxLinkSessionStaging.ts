@@ -246,7 +246,7 @@ export async function stageInboxUpsertInSession(
       stageModelWrite(
         session,
         () => prepareInboxUpsert(write.data, write.existing, write.audit).ops,
-        [{ workplaceId: safeData.workplaceId }],
+        safeData.channel === 'email' ? 'local_only' : [{ workplaceId: safeData.workplaceId }],
       );
     }
   }
@@ -357,7 +357,11 @@ export async function persistInboxStatus(
       throw new Error('A linked observation cannot be returned to the pending inbox');
     if (record.channel !== 'sms') {
       const model = await inboxCollection().find(record.id);
-      stageModelWrite(session, () => [prepareInboxStatus(model, status)], [{ workplaceId }]);
+      stageModelWrite(
+        session,
+        () => [prepareInboxStatus(model, status)],
+        record.channel === 'email' ? 'local_only' : [{ workplaceId }],
+      );
       return;
     }
     await stageInboxUpsertInSession(

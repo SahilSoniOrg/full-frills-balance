@@ -386,20 +386,25 @@ export function stageAccountCreation(
 export function stageModelWrite(
   session: AccountingWriteSession,
   operations: readonly Model[] | (() => readonly Model[]),
-  targets: readonly { workplaceId: WorkplaceId; journalIds?: readonly JournalId[] }[],
+  targets:
+    readonly { workplaceId: WorkplaceId; journalIds?: readonly JournalId[] }[] | 'local_only',
 ): void {
-  if (targets.length === 0) {
+  if (targets !== 'local_only' && targets.length === 0) {
     throw new Error('stageModelWrite requires at least one workplace target');
   }
   const state = getOpenState(session);
-  for (const target of targets) state.workplaceIds.add(target.workplaceId);
+  if (targets !== 'local_only') {
+    for (const target of targets) state.workplaceIds.add(target.workplaceId);
+  }
   if (typeof operations === 'function') {
     state.operations.push(operations);
   } else {
-    for (const row of operations) {
-      if (row instanceof Workplace) state.workplaceIds.add(row.id);
-      else if (row instanceof BaseScopedModel && row.workplaceId)
-        state.workplaceIds.add(row.workplaceId);
+    if (targets !== 'local_only') {
+      for (const row of operations) {
+        if (row instanceof Workplace) state.workplaceIds.add(row.id);
+        else if (row instanceof BaseScopedModel && row.workplaceId)
+          state.workplaceIds.add(row.workplaceId);
+      }
     }
     state.operations.push(...operations);
   }

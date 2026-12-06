@@ -240,7 +240,7 @@ export class DeviceSmsInboxRepository {
       };
       writes.set(id, staged);
       const write = staged;
-      stageModelWrite(session, () => [this.prepareWrite(write)], [{ workplaceId: data.workplaceId }]);
+      stageModelWrite(session, () => [this.prepareWrite(write)], 'local_only');
     }
     staged.aliases.add(data.providerSourceId ?? data.deviceSourceId);
     staged.aliases.add(staged.data.deviceSourceId);

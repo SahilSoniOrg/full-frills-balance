@@ -188,7 +188,7 @@ describe('SmsService Batching', () => {
       captureEnabled: false,
     });
     jest.mocked(deviceSmsInboxRepository.stageUpsert).mockImplementation(async (session, data) => {
-      stageModelWrite(session, [{ id: data.deviceInboxId } as Model], [{ workplaceId: data.workplaceId }]);
+      stageModelWrite(session, [{ id: data.deviceInboxId } as Model], 'local_only');
       return {
         id: data.deviceInboxId!,
         deviceSourceId: data.deviceSourceId,
