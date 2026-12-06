@@ -34,6 +34,16 @@ export const SYNC_CONFLICTS_STRINGS = {
   keepMineApplied: 'Kept your version and synced it to the cloud.',
   keepMineQueued: 'Kept your version. It is queued to sync when online.',
   keepMineReconflicted: 'The cloud version changed again. Review the updated proposal below.',
+  discardMyConflicts: 'Discard my conflicts',
+  discardMyConflictsConfirmTitle: 'Discard all local conflicts?',
+  discardMyConflictsConfirmMessage: (count: number) =>
+    count === 1
+      ? 'This discards your 1 disputed local edit and keeps the accepted cloud version. Conflict-free pending edits will still sync.'
+      : `This discards your ${count} disputed local edits and keeps the accepted cloud versions. Conflict-free pending edits will still sync.`,
+  discardMyConflictsSuccess: (count: number) =>
+    count === 1
+      ? 'Discarded 1 local conflict and kept the cloud version.'
+      : `Discarded ${count} local conflicts and kept the cloud versions.`,
 
   revisionLabel: (revision: number) => `Cloud rev ${revision}`,
   baseRevisionLabel: (revision: number | null) =>

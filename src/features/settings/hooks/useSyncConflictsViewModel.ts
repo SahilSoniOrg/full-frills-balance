@@ -1,6 +1,7 @@
 import { SYNC_CONFLICTS_STRINGS } from '@/src/constants/copy/domains/syncConflictsStrings';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
+import { confirm } from '@/src/services/feedback/alerts';
 import {
   SyncConflictAlreadyResolvedError,
   SyncConflictInvariantError,
@@ -11,6 +12,7 @@ import {
   presentSyncConflicts,
   type PresentedSyncConflict,
 } from '@/src/features/settings/utils/syncConflictPresentation';
+import type { WorkplaceId } from '@/src/types/ids';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { catchError, combineLatest, from, map, of, switchMap } from 'rxjs';
 
@@ -19,7 +21,7 @@ interface SyncConflictsNotice {
   message: string;
 }
 
-type SyncConflictBusyAction = 'keep_cloud' | 'keep_mine' | null;
+type SyncConflictBusyAction = 'keep_cloud' | 'keep_mine' | 'discard_all' | null;
 type ConflictResolutionChoice = 'cloud' | 'mine';
 
 export interface SyncConflictsViewModel {
@@ -35,6 +37,7 @@ export interface SyncConflictsViewModel {
   retry: () => void;
   onKeepCloud: (conflictId: string) => void;
   onKeepMine: (conflictId: string) => void;
+  onDiscardMyConflicts: () => void;
   onOpenCloudAccount: () => void;
 }
 
@@ -84,14 +87,15 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
     notice: SyncConflictsNotice;
   } | null>(null);
   const [busyState, setBusyState] = useState<{
-    workplaceId: typeof workplaceId;
-    conflictId: string;
+    workplaceId: WorkplaceId;
+    conflictId: string | null;
     action: Exclude<SyncConflictBusyAction, null>;
   } | null>(null);
   const error = errorState?.workplaceId === workplaceId ? errorState.message : null;
   const notice = noticeState?.workplaceId === workplaceId ? noticeState.notice : null;
   const busyConflictId = busyState?.workplaceId === workplaceId ? busyState.conflictId : null;
   const busyAction = busyState?.workplaceId === workplaceId ? busyState.action : null;
+  const visibleConflicts = loadedScope === scope ? conflicts : [];
 
   useEffect(() => {
     let active = true;
@@ -157,7 +161,7 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
 
   const resolveConflict = useCallback(
     (conflictId: string, choice: ConflictResolutionChoice) => {
-      if (busyConflictId !== null) return;
+      if (busyAction !== null) return;
       const isActive = isActiveRef.current;
       const action: Exclude<SyncConflictBusyAction, null> =
         choice === 'cloud' ? 'keep_cloud' : 'keep_mine';
@@ -203,7 +207,7 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
           if (isActive()) setBusyState(null);
         });
     },
-    [busyConflictId, workplaceId],
+    [busyAction, workplaceId],
   );
 
   const onKeepCloud = useCallback(
@@ -216,6 +220,49 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
     [resolveConflict],
   );
 
+  const onDiscardMyConflicts = useCallback(() => {
+    if (busyAction !== null || visibleConflicts.length === 0) return;
+    const isActive = isActiveRef.current;
+    confirm.show({
+      title: SYNC_CONFLICTS_STRINGS.discardMyConflictsConfirmTitle,
+      message: SYNC_CONFLICTS_STRINGS.discardMyConflictsConfirmMessage(visibleConflicts.length),
+      confirmText: SYNC_CONFLICTS_STRINGS.discardMyConflicts,
+      destructive: true,
+      onConfirm: () => {
+        if (!isActive()) return;
+        setBusyState({ workplaceId, conflictId: null, action: 'discard_all' });
+        setErrorState(null);
+        setNoticeState(null);
+
+        void workplaceConflictResolutionService
+          .discardMyConflicts(workplaceId)
+          .then(res => {
+            if (!isActive()) return;
+            setNoticeState({
+              workplaceId,
+              notice: {
+                tone: res.invalidatedActions.length > 0 ? 'warning' : 'info',
+                message: SYNC_CONFLICTS_STRINGS.discardMyConflictsSuccess(
+                  res.discardedConflictIds.length,
+                ),
+              },
+            });
+            setRefreshVersion(version => version + 1);
+          })
+          .catch(cause => {
+            if (!isActive()) return;
+            setErrorState({
+              workplaceId,
+              message: formatConflictError(cause, SYNC_CONFLICTS_STRINGS.resolveError),
+            });
+          })
+          .finally(() => {
+            if (isActive()) setBusyState(null);
+          });
+      },
+    });
+  }, [busyAction, visibleConflicts.length, workplaceId]);
+
   const onOpenCloudAccount = useCallback(() => {
     AppNavigation.toCloudAccount();
   }, []);
@@ -223,8 +270,8 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
   return {
     workplaceName: activeWorkplace.name,
     isWorkplaceSynced: loadedScope === scope ? isWorkplaceSynced : false,
-    openConflictCount: loadedScope === scope ? conflicts.length : 0,
-    conflicts: loadedScope === scope ? conflicts : [],
+    openConflictCount: visibleConflicts.length,
+    conflicts: visibleConflicts,
     loading: loadedScope !== scope || loading,
     error,
     notice,
@@ -233,6 +280,7 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
     retry,
     onKeepCloud,
     onKeepMine,
+    onDiscardMyConflicts,
     onOpenCloudAccount,
   };
 }

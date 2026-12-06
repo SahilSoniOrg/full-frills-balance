@@ -45,6 +45,7 @@ function makeVm(overrides: Partial<SyncConflictsViewModel> = {}): SyncConflictsV
     retry: jest.fn(),
     onKeepCloud: jest.fn(),
     onKeepMine: jest.fn(),
+    onDiscardMyConflicts: jest.fn(),
     onOpenCloudAccount: jest.fn(),
     ...overrides,
   };
@@ -63,7 +64,8 @@ describe('SyncConflictsView', () => {
     );
     expect(screen.getByText(/Edit/)).toBeTruthy();
     expect(screen.queryByTestId('sync-conflict-comparison-cnf-journal-1')).toBeNull();
-    expect(screen.queryByTestId('sync-conflicts-discard-all')).toBeNull();
+    fireEvent.press(screen.getByTestId('sync-conflicts-discard-all'));
+    expect(vm.onDiscardMyConflicts).toHaveBeenCalledTimes(1);
 
     fireEvent.press(screen.getByTestId('sync-conflict-keep-cloud-cnf-journal-1'));
     expect(vm.onKeepCloud).toHaveBeenCalledWith('cnf-journal-1');
@@ -100,13 +102,18 @@ describe('SyncConflictsView', () => {
       />,
     );
     expect(errorScreen.getByText('Network error')).toBeTruthy();
+    expect(errorScreen.queryByTestId('sync-conflicts-discard-all')).toBeNull();
     fireEvent.press(errorScreen.getByText('Try again'));
     expect(retry).toHaveBeenCalledTimes(1);
+
+    const loadingScreen = render(<SyncConflictsView vm={makeVm({ loading: true })} />);
+    expect(loadingScreen.queryByTestId('sync-conflicts-discard-all')).toBeNull();
 
     const emptyScreen = render(
       <SyncConflictsView vm={makeVm({ conflicts: [], openConflictCount: 0 })} />,
     );
     expect(emptyScreen.getByText('No sync conflicts')).toBeTruthy();
+    expect(emptyScreen.queryByTestId('sync-conflicts-discard-all')).toBeNull();
 
     const onOpenCloudAccount = jest.fn();
     const notSyncedScreen = render(
@@ -120,6 +127,7 @@ describe('SyncConflictsView', () => {
       />,
     );
     expect(notSyncedScreen.getByText('Sync is not enabled here')).toBeTruthy();
+    expect(notSyncedScreen.queryByTestId('sync-conflicts-discard-all')).toBeNull();
     fireEvent.press(notSyncedScreen.getByText('Open Cloud Account'));
     expect(onOpenCloudAccount).toHaveBeenCalledTimes(1);
   });

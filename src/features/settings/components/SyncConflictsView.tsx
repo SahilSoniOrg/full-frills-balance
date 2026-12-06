@@ -135,10 +135,11 @@ function SyncConflictCard({
 }
 
 export function SyncConflictsView({ vm }: { vm: SyncConflictsViewModel }) {
-  const anyActionBusy = vm.busyConflictId !== null;
+  const anyActionBusy = vm.busyAction !== null;
   const showEmpty = !vm.loading && !vm.error && vm.isWorkplaceSynced && vm.conflicts.length === 0;
   const showNotSynced =
     !vm.loading && !vm.error && !vm.isWorkplaceSynced && vm.conflicts.length === 0;
+  const showDiscardAll = !vm.loading && !vm.error && vm.conflicts.length > 0;
 
   return (
     <SettingsLayout title={strings.screenTitle}>
@@ -171,6 +172,21 @@ export function SyncConflictsView({ vm }: { vm: SyncConflictsViewModel }) {
             message={vm.notice.message}
             testID="sync-conflicts-notice"
           />
+        )}
+
+        {showDiscardAll && (
+          <Box flexDirection="row" justifyContent="flex-end">
+            <AppButton
+              variant="destructive-outline"
+              size="sm"
+              disabled={anyActionBusy}
+              loading={vm.busyAction === 'discard_all'}
+              onPress={vm.onDiscardMyConflicts}
+              testID="sync-conflicts-discard-all"
+            >
+              {strings.discardMyConflicts}
+            </AppButton>
+          </Box>
         )}
 
         {showNotSynced ? (

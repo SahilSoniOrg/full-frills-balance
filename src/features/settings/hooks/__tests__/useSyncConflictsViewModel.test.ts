@@ -1,6 +1,8 @@
 import { conflictFixture, journalRow } from '@/src/testing/syncFixtures';
+import { SYNC_CONFLICTS_STRINGS } from '@/src/constants/copy/domains/syncConflictsStrings';
 import { SyncConflictsView } from '@/src/features/settings/components/SyncConflictsView';
 import { useSyncConflictsViewModel } from '@/src/features/settings/hooks/useSyncConflictsViewModel';
+import { confirm } from '@/src/services/feedback/alerts';
 import { workplaceConflictResolutionService, type SyncConflictRecord } from '@/src/services/sync';
 import { formatSyncAggregateKey, parseSyncActionId } from '@/src/domain/sync/keys';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
@@ -62,6 +64,10 @@ function SyncConflictsScreen() {
 
 jest.mock('@/src/navigation/AppNavigation', () => ({
   AppNavigation: { toCloudAccount: jest.fn() },
+}));
+
+jest.mock('@/src/services/feedback/alerts', () => ({
+  confirm: { show: jest.fn() },
 }));
 
 jest.mock('@/src/services/sync', () => ({
@@ -301,5 +307,112 @@ describe('useSyncConflictsViewModel', () => {
     await waitFor(() => expect(result.current.busyConflictId).toBeNull());
     expect(result.current.notice?.message).toContain('changed again');
     await waitFor(() => expect(result.current.conflicts[0]?.conflictId).toBe('cnf-newer'));
+  });
+
+  it('confirms before discarding all conflicts, refreshes, and surfaces info or warning notices', async () => {
+    let openRows = [makeRecord(), makeRecord({ conflictId: 'cnf-2', actionId: ACT_2 })];
+    jest
+      .mocked(workplaceConflictResolutionService.listOpenConflicts)
+      .mockImplementation(async () => openRows);
+    jest
+      .mocked(workplaceConflictResolutionService.discardMyConflicts)
+      .mockResolvedValueOnce({
+        discardedConflictIds: ['cnf-1', 'cnf-2'],
+        removedActionIds: [ACT_1, ACT_2],
+        preservedActionIds: [],
+        releasedActionIds: [],
+        invalidatedActions: [],
+        updatedSettings: null,
+        rebuildAccountIds: [],
+      })
+      .mockResolvedValueOnce({
+        discardedConflictIds: ['cnf-1'],
+        removedActionIds: [ACT_1],
+        preservedActionIds: [],
+        releasedActionIds: [],
+        invalidatedActions: [
+          {
+            actionId: ACT_2,
+            missingDependencies: [formatSyncAggregateKey('account', 'acc-1')],
+          },
+        ],
+        updatedSettings: null,
+        rebuildAccountIds: [],
+      });
+
+    const { result } = renderHook(() => useSyncConflictsViewModel());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => {
+      result.current.onDiscardMyConflicts();
+    });
+
+    expect(confirm.show).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: SYNC_CONFLICTS_STRINGS.discardMyConflictsConfirmTitle,
+        message: SYNC_CONFLICTS_STRINGS.discardMyConflictsConfirmMessage(2),
+        confirmText: SYNC_CONFLICTS_STRINGS.discardMyConflicts,
+        destructive: true,
+        onConfirm: expect.any(Function),
+      }),
+    );
+    expect(workplaceConflictResolutionService.discardMyConflicts).not.toHaveBeenCalled();
+
+    openRows = [];
+    const firstConfirm = jest.mocked(confirm.show).mock.calls[0]?.[0];
+    await act(async () => {
+      firstConfirm?.onConfirm();
+    });
+
+    await waitFor(() => expect(result.current.busyAction).toBeNull());
+    expect(workplaceConflictResolutionService.discardMyConflicts).toHaveBeenCalledWith(WP_A);
+    expect(result.current.notice).toEqual({
+      tone: 'info',
+      message: SYNC_CONFLICTS_STRINGS.discardMyConflictsSuccess(2),
+    });
+    await waitFor(() => expect(result.current.conflicts).toEqual([]));
+
+    openRows = [makeRecord()];
+    act(() => {
+      result.current.retry();
+    });
+    await waitFor(() => expect(result.current.conflicts).toHaveLength(1));
+
+    act(() => {
+      result.current.onDiscardMyConflicts();
+    });
+    const secondConfirm = jest.mocked(confirm.show).mock.calls[1]?.[0];
+    openRows = [];
+    await act(async () => {
+      secondConfirm?.onConfirm();
+    });
+
+    await waitFor(() => expect(result.current.busyAction).toBeNull());
+    expect(result.current.notice).toEqual({
+      tone: 'warning',
+      message: SYNC_CONFLICTS_STRINGS.discardMyConflictsSuccess(1),
+    });
+  });
+
+  it('surfaces errors and clears busyAction if discardMyConflicts rejects', async () => {
+    jest
+      .mocked(workplaceConflictResolutionService.discardMyConflicts)
+      .mockRejectedValueOnce(new Error('Discard failed'));
+
+    const { result } = renderHook(() => useSyncConflictsViewModel());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => {
+      result.current.onDiscardMyConflicts();
+    });
+
+    const onConfirm = jest.mocked(confirm.show).mock.calls[0]?.[0]?.onConfirm;
+    await act(async () => {
+      onConfirm?.();
+    });
+
+    await waitFor(() => expect(result.current.busyAction).toBeNull());
+    expect(result.current.error).toBe('Discard failed');
+    expect(result.current.notice).toBeNull();
   });
 });
