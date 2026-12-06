@@ -1,7 +1,7 @@
+import { workplaceService } from '@/src/services/WorkplaceService';
 import { AppConfig } from '@/src/constants/app-config';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { toast } from '@/src/services/feedback/alerts';
-import { patchWorkplaceSettings } from '@/src/services/workplace/workplaceSettingsCommands';
 import {
   loadAccountMatcherPageData,
   observeAccountMatcherEvidenceChanges,
@@ -80,12 +80,13 @@ export function useAccountMatcherManagementViewModel(
   }, []);
   const dismiss = useCallback(
     (conditionsKey: string) => {
-      void patchWorkplaceSettings(workplaceId, current => ({
-        accountMatcherSuppressions: unionSuppressions([
-          ...(current.accountMatcherSuppressions ?? []),
-          { accountId, conditionsKey, reason: 'dismissed' },
-        ]),
-      }))
+      void workplaceService
+        .patchSettings(workplaceId, current => ({
+          accountMatcherSuppressions: unionSuppressions([
+            ...(current.accountMatcherSuppressions ?? []),
+            { accountId, conditionsKey, reason: 'dismissed' },
+          ]),
+        }))
         .then(() => setSuppressionVersion(value => value + 1))
         .catch(() => {
           toast.error(
@@ -97,13 +98,14 @@ export function useAccountMatcherManagementViewModel(
   );
   const restore = useCallback(
     (conditionsKey: string) => {
-      void patchWorkplaceSettings(workplaceId, current => {
-        const suppressions = current.accountMatcherSuppressions ?? [];
-        const next = suppressions.filter(
-          item => item.accountId !== accountId || item.conditionsKey !== conditionsKey,
-        );
-        return next.length !== suppressions.length ? { accountMatcherSuppressions: next } : null;
-      })
+      void workplaceService
+        .patchSettings(workplaceId, current => {
+          const suppressions = current.accountMatcherSuppressions ?? [];
+          const next = suppressions.filter(
+            item => item.accountId !== accountId || item.conditionsKey !== conditionsKey,
+          );
+          return next.length !== suppressions.length ? { accountMatcherSuppressions: next } : null;
+        })
         .then(() => setSuppressionVersion(value => value + 1))
         .catch(() => {
           toast.error(

@@ -1,5 +1,4 @@
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
-import { toast } from '@/src/services/feedback/alerts';
 import type { IncrementalSyncRunResult } from '@/src/services/sync';
 
 export type SyncOutcomeSeverity = 'warning' | 'info' | 'success';
@@ -28,23 +27,4 @@ export function syncOutcomeNotice(
     return { severity: 'warning', message: CLOUD_ACCOUNT_STRINGS.cloudExpiredStatusLabel };
   }
   return { severity: 'success', message: successMessage };
-}
-
-export type SyncOutcomeDelivery = 'toast' | 'inline';
-
-/** Applies the same sync-outcome mapper as toast (Workplace) or inline message (Cloud Account). */
-export function deliverSyncOutcomeNotice(
-  result: IncrementalSyncRunResult,
-  successMessage: string,
-  delivery: SyncOutcomeDelivery,
-  options?: { handleSyncOff?: boolean; handleAuthRequired?: boolean },
-): string | undefined {
-  const notice = syncOutcomeNotice(result, successMessage, options);
-  if (delivery === 'inline') {
-    return notice.message;
-  }
-  if (notice.severity === 'warning') toast.warning(notice.message);
-  else if (notice.severity === 'info') toast.info(notice.message);
-  else toast.success(notice.message);
-  return undefined;
 }

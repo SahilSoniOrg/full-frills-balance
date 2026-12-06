@@ -22,49 +22,18 @@ export const SYNC_CONFLICTS_STRINGS = {
 
   loadError: 'Could not load sync conflicts.',
   resolveError: 'Could not resolve this sync conflict. Please try again.',
-  discardError: 'Could not discard your conflict proposals. Please try again.',
   retry: 'Try again',
 
-  cloudColumnLabel: 'Accepted cloud version',
-  localColumnLabel: 'Your local proposal',
   cloudDeletedBadge: 'Deleted in cloud',
   cloudDeletedNote:
     'Another device deleted this record in the cloud. Keeping your version will reinstate it if valid.',
   cloudDeletedNoReinstateNote: 'Another device deleted this record in the cloud.',
-  reconflictedBannerTitle: 'Cloud version updated again',
-  reconflictedBannerMessage:
-    'Another change was accepted in the cloud while you were reviewing. Review the updated cloud state below before choosing again.',
-
   keepCloud: 'Keep cloud',
   keepMine: 'Keep mine',
   keepCloudSuccess: 'Kept the accepted cloud version.',
   keepMineApplied: 'Kept your version and synced it to the cloud.',
   keepMineQueued: 'Kept your version. It is queued to sync when online.',
   keepMineReconflicted: 'The cloud version changed again. Review the updated proposal below.',
-
-  discardSectionTitle: 'Bulk conflict action',
-  discardDescription:
-    'Discards all open conflict proposals for this synced space and keeps the accepted cloud versions. Unrelated pending edits are preserved and continue syncing.',
-  discardButton: 'Discard my conflicts',
-  discardConfirmTitle: 'Discard my conflicts?',
-  discardConfirmMessage: (workplaceName: string, count: number) =>
-    `This will discard ${count === 1 ? '1 open conflict proposal' : `${count} open conflict proposals`} for ${workplaceName} and keep the accepted cloud versions. Unrelated pending edits will be preserved and continue syncing.`,
-  discardConfirmAction: 'Discard my conflicts',
-  discardCancelAction: 'Cancel',
-  discardSuccess: (discardedCount: number, preservedCount: number) => {
-    const discardedText =
-      discardedCount === 1 ? '1 conflict proposal' : `${discardedCount} conflict proposals`;
-    const preservedText =
-      preservedCount > 0
-        ? ` ${preservedCount} unrelated pending ${preservedCount === 1 ? 'edit was' : 'edits were'} preserved.`
-        : ' Unrelated pending edits remain preserved.';
-    return `Discarded ${discardedText}.${preservedText}`;
-  },
-
-  invalidatedHeading: 'Blocked dependent actions',
-  invalidatedSubheading:
-    'These pending local actions depend on a record that no longer exists after conflict resolution. They were not silently discarded, and unrelated pending edits continue syncing.',
-  invalidatedDismiss: 'Dismiss notice',
 
   revisionLabel: (revision: number) => `Cloud rev ${revision}`,
   baseRevisionLabel: (revision: number | null) =>

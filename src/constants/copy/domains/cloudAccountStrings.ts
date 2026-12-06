@@ -52,6 +52,12 @@ export const CLOUD_ACCOUNT_STRINGS = {
       ? `Removing "${name}" deletes its local copy and local sync state from this device, and opens Setup because it is your only local space. Your cloud Workplace and other devices remain intact.`
       : `Removing "${name}" deletes its local copy and local sync state from this device. Your cloud Workplace and other devices remain intact.`,
   removeFromDeviceConfirmButton: 'Remove from this Device',
+  removeFromDeviceWarning:
+    'Removed from this device, but some local cleanup steps had problems. Cloud copy remains available.',
+  removeFromDeviceError: (space: string) =>
+    `Could not confirm whether the ${space} was removed from this device.`,
+  resetCleanupWarning:
+    'Your data was reset, but some local cleanup could not finish. Restart the app to retry it.',
   removeFromDeviceSuccess: 'Workplace removed from this device. Cloud copy remains available.',
   deleteFromCloudAndDeviceTitle: 'Delete from cloud and this Device',
   deleteFromCloudAndDeviceDesc:
@@ -94,8 +100,6 @@ export const CLOUD_ACCOUNT_STRINGS = {
   signOutSyncIncompleteWarning:
     'Sync finished with remaining pending edits, conflicts, or upload errors. Review the updated counts before resetting.',
   signOutConfirmReset: 'Sign out & reset device',
-  userId: 'User ID',
-  deviceId: 'Device ID',
   notConfigured: 'Cloud account is not configured for this build.',
   confirmationRequired: 'Check your email to confirm your account before signing in.',
   authRequiredError: 'Sign in to access your cloud account.',

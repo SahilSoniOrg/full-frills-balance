@@ -10,13 +10,12 @@ import { analytics } from '@/src/services/analytics';
 import { confirm, toast } from '@/src/services/feedback/alerts';
 import { preferences } from '@/src/services/preferences';
 import type { WorkplaceRemovalImpact } from '@/src/services/sync';
-import { patchWorkplaceSettings } from '@/src/services/workplace/workplaceSettingsCommands';
 import { workplaceService } from '@/src/services/WorkplaceService';
 import type { IconName } from '@/src/types/domainIcons';
 import type { PlainCurrency, PlainWorkplace } from '@/src/types/plainDtos';
 import { useCallback, useState, useSyncExternalStore } from 'react';
 
-export interface WorkplaceSettingsViewModel {
+export interface WorkplaceSettingsViewModel extends WorkplaceSyncSettingsSlice {
   activeWorkplace: PlainWorkplace;
   workplaceCurrency: string;
   currencies: PlainCurrency[];
@@ -25,7 +24,6 @@ export interface WorkplaceSettingsViewModel {
   setSafeToSpendDays: (days: number) => void;
   autoSettlePeopleBalances: boolean;
   setAutoSettlePeopleBalances: (enabled: boolean) => void;
-  sync: WorkplaceSyncSettingsSlice;
   updateWorkplaceDetails: (name: string, icon: IconName) => Promise<boolean>;
   deleteWorkplace: () => void;
   removeFromThisDevice: () => void;
@@ -80,13 +78,15 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
 
   const setAutoSettlePeopleBalances = useCallback(
     (enabled: boolean) => {
-      void patchWorkplaceSettings(activeWorkplaceId, {
-        autoSettlePeopleBalances: enabled,
-      }).catch(() => {
-        toast.error(
-          `Failed to update ${AppConfig.strings.audit.entityLabels.workplace_settings.toLowerCase()}.`,
-        );
-      });
+      void workplaceService
+        .patchSettings(activeWorkplaceId, {
+          autoSettlePeopleBalances: enabled,
+        })
+        .catch(() => {
+          toast.error(
+            `Failed to update ${AppConfig.strings.audit.entityLabels.workplace_settings.toLowerCase()}.`,
+          );
+        });
     },
     [activeWorkplaceId],
   );
@@ -160,7 +160,7 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
     setSafeToSpendDays,
     autoSettlePeopleBalances,
     setAutoSettlePeopleBalances,
-    sync: workplaceSync.sync,
+    ...workplaceSync,
     updateWorkplaceDetails,
     deleteWorkplace,
     deletingWorkplaceId,

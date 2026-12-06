@@ -53,7 +53,7 @@ const mockVm: WorkplaceSettingsViewModel = {
   setSafeToSpendDays: jest.fn(),
   autoSettlePeopleBalances: false,
   setAutoSettlePeopleBalances: jest.fn(),
-  sync: makeSync(),
+  ...makeSync(),
   updateWorkplaceDetails: jest.fn(),
   deleteWorkplace: jest.fn(),
   removeFromThisDevice: jest.fn(),
@@ -117,7 +117,7 @@ describe('WorkplaceSettingsView', () => {
       <WorkplaceSettingsView
         vm={{
           ...mockVm,
-          sync: makeSync({
+          ...makeSync({
             isWorkplaceSynced: true,
             syncMode: 'automatic',
             lastSyncedAt: 1796295000000,
@@ -163,7 +163,7 @@ describe('WorkplaceSettingsView', () => {
       <WorkplaceSettingsView
         vm={{
           ...mockVm,
-          sync: makeSync({ isWorkplaceSynced: true, syncMode: 'automatic' }),
+          ...makeSync({ isWorkplaceSynced: true, syncMode: 'automatic' }),
           removeFromThisDevice,
           requestCloudDeletionReview,
           confirmCloudDeletion,
@@ -207,7 +207,7 @@ describe('WorkplaceSettingsView', () => {
       <WorkplaceSettingsView
         vm={{
           ...mockVm,
-          sync: makeSync({
+          ...makeSync({
             isWorkplaceSynced: true,
             syncMode: 'automatic',
             syncPausedReason: 'deletion_pending',
@@ -226,7 +226,7 @@ describe('WorkplaceSettingsView', () => {
       <WorkplaceSettingsView
         vm={{
           ...mockVm,
-          sync: makeSync({ syncPausedReason: 'cloud_expired' }),
+          ...makeSync({ syncPausedReason: 'cloud_expired' }),
         }}
       />,
     );

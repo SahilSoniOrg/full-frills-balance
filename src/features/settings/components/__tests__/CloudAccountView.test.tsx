@@ -69,7 +69,7 @@ test('offers email authentication without exposing workplace actions', () => {
   expect(screen.queryByText('Download')).toBeNull();
 });
 
-test('shows signed-in identity, enrolled device, and owned workplaces with explicit download action', () => {
+test('shows signed-in email and owned workplaces without exposing identifiers', () => {
   const vm = makeVm({
     session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
     enrollment: {
@@ -94,8 +94,8 @@ test('shows signed-in identity, enrolled device, and owned workplaces with expli
   });
   const screen = render(<CloudAccountView vm={vm} />);
   expect(screen.getByText('owner@example.test')).toBeTruthy();
-  expect(screen.getByText(/11111111-1111-4111-8111-111111111111/)).toBeTruthy();
-  expect(screen.getByText(/22222222-2222-4222-8222-222222222222/)).toBeTruthy();
+  expect(screen.queryByText(/11111111-1111-4111-8111-111111111111/)).toBeNull();
+  expect(screen.queryByText(/22222222-2222-4222-8222-222222222222/)).toBeNull();
   expect(screen.getByText('Personal')).toBeTruthy();
   expect(screen.getByText('INR')).toBeTruthy();
 

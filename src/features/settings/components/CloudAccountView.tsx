@@ -81,16 +81,6 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
             <AppCard>
               <Stack gap="sm">
                 <AppText>{vm.session.user.email}</AppText>
-                {vm.enrollment && (
-                  <>
-                    <AppText>
-                      {strings.userId}: {vm.enrollment.userId}
-                    </AppText>
-                    <AppText>
-                      {strings.deviceId}: {vm.enrollment.deviceId}
-                    </AppText>
-                  </>
-                )}
                 <AppButton variant="secondary" disabled={busy} onPress={vm.signOut}>
                   {strings.signOut}
                 </AppButton>

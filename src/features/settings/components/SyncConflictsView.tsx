@@ -1,4 +1,3 @@
-import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import {
   AppButton,
   AppCard,
@@ -212,12 +211,7 @@ const styles = StyleSheet.create({
   },
 });
 
-function WorkplaceSyncConflicts() {
+export default function SyncConflictsScreen() {
   const vm = useSyncConflictsViewModel();
   return <SyncConflictsView vm={vm} />;
-}
-
-export default function SyncConflictsScreen() {
-  const { workplaceId } = useWorkplace();
-  return <WorkplaceSyncConflicts key={workplaceId} />;
 }

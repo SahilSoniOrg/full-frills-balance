@@ -41,26 +41,26 @@ const SYNC_MODE_OPTIONS = [
 
 function formatSyncStatusSubtitle(vm: WorkplaceSettingsViewModel): string {
   return formatSyncPausedSubtitle({
-    syncMode: vm.sync.syncMode,
-    syncPausedReason: vm.sync.syncPausedReason,
-    lastSyncedAt: vm.sync.lastSyncedAt,
+    syncMode: vm.syncMode,
+    syncPausedReason: vm.syncPausedReason,
+    lastSyncedAt: vm.lastSyncedAt,
   });
 }
 
 export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
   const strings = useAppStrings();
   const [isEditorVisible, setIsEditorVisible] = useState(false);
-  const { activeWorkplace, sync } = vm;
-  const openConflictCount = sync.openConflictCount ?? 0;
-  const isDeletionPending = sync.syncPausedReason === 'deletion_pending';
-  const isCloudExpired = sync.syncPausedReason === 'cloud_expired';
-  const showSyncSection = Boolean(sync.isWorkplaceSynced) || isCloudExpired || openConflictCount > 0;
+  const { activeWorkplace } = vm;
+  const openConflictCount = vm.openConflictCount ?? 0;
+  const isDeletionPending = vm.syncPausedReason === 'deletion_pending';
+  const isCloudExpired = vm.syncPausedReason === 'cloud_expired';
+  const showSyncSection = Boolean(vm.isWorkplaceSynced) || isCloudExpired || openConflictCount > 0;
   const canRetrySync =
-    Boolean(sync.isWorkplaceSynced) && sync.syncMode === 'automatic' && !sync.isSyncing;
+    Boolean(vm.isWorkplaceSynced) && vm.syncMode === 'automatic' && !vm.isSyncing;
   const busyDeleting = vm.deletingWorkplaceId !== null;
   const formattedDeadline =
-    sync.cloudDeletionExpiresAt != null
-      ? new Date(sync.cloudDeletionExpiresAt).toLocaleDateString()
+    vm.cloudDeletionExpiresAt != null
+      ? new Date(vm.cloudDeletionExpiresAt).toLocaleDateString()
       : null;
 
   return (
@@ -90,7 +90,7 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
                 testID="workplace-cloud-expired-banner"
               />
             )}
-            {sync.isWorkplaceSynced && (
+            {vm.isWorkplaceSynced && (
               <>
                 {isDeletionPending && (
                   <AppCard testID="workplace-deletion-pending-card">
@@ -105,8 +105,8 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
                       />
                       <AppButton
                         variant="secondary"
-                        disabled={sync.isRestoringCloud || sync.isSyncing}
-                        onPress={() => void sync.onRestoreCloudWorkplace()}
+                        disabled={vm.isRestoringCloud || vm.isSyncing}
+                        onPress={() => void vm.onRestoreCloudWorkplace()}
                         testID="workplace-restore-cloud-button"
                       >
                         {CLOUD_ACCOUNT_STRINGS.restoreCloudWorkplace}
@@ -119,15 +119,15 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
                   icon={Icon.Refresh}
                   title={CLOUD_ACCOUNT_STRINGS.syncModeTitle}
                   subtitle={
-                    sync.syncMode === 'automatic'
+                    vm.syncMode === 'automatic'
                       ? CLOUD_ACCOUNT_STRINGS.syncModeAutomaticDesc
                       : CLOUD_ACCOUNT_STRINGS.syncModeOffDesc
                   }
                 >
                   <AppSegmentedControl
                     options={SYNC_MODE_OPTIONS}
-                    value={sync.syncMode}
-                    onChange={mode => void sync.onChangeSyncMode(mode as SyncMode)}
+                    value={vm.syncMode}
+                    onChange={mode => void vm.onChangeSyncMode(mode as SyncMode)}
                     flex
                     size="md"
                     testID="workplace-sync-mode-control"
@@ -135,19 +135,19 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
                 </ListRow>
                 <ListRow
                   focusId="workplace-sync-status"
-                  icon={sync.lastSyncError || isDeletionPending ? Icon.Alert : Icon.Check}
+                  icon={vm.lastSyncError || isDeletionPending ? Icon.Alert : Icon.Check}
                   title={CLOUD_ACCOUNT_STRINGS.syncStatusTitle}
                   subtitle={formatSyncStatusSubtitle(vm)}
                   trailing={
                     <AppButton
                       variant="secondary"
                       disabled={!canRetrySync}
-                      onPress={() => void sync.onRetrySync()}
+                      onPress={() => void vm.onRetrySync()}
                       testID="workplace-sync-retry-button"
                     >
                       {isDeletionPending
                         ? CLOUD_ACCOUNT_STRINGS.refreshDeletionStatus
-                        : sync.lastSyncError
+                        : vm.lastSyncError
                           ? CLOUD_ACCOUNT_STRINGS.retrySync
                           : CLOUD_ACCOUNT_STRINGS.syncNow}
                     </AppButton>
@@ -155,10 +155,10 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
                   disabled
                   testID="workplace-sync-status-row"
                 >
-                  {sync.lastSyncError && (
+                  {vm.lastSyncError && (
                     <NoticeBanner
                       tone="warning"
-                      message={CLOUD_ACCOUNT_STRINGS.syncErrorPrefix(sync.lastSyncError)}
+                      message={CLOUD_ACCOUNT_STRINGS.syncErrorPrefix(vm.lastSyncError)}
                     />
                   )}
                 </ListRow>
@@ -183,7 +183,7 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
                 )
               }
               chevron
-              onPress={sync.onReviewSyncConflicts}
+              onPress={vm.onReviewSyncConflicts}
               testID="workplace-review-sync-conflicts"
             />
           </ListGroup>
@@ -233,7 +233,7 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
           </ListRow>
         </ListGroup>
         <ListGroup variant="plain" header={strings.settings.sections.dangerZone}>
-          {sync.isWorkplaceSynced ? (
+          {vm.isWorkplaceSynced ? (
             <>
               <ListRow
                 focusId="remove-workplace-from-device"

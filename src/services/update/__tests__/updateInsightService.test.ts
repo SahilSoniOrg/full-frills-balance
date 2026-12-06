@@ -1,5 +1,5 @@
 import type { WorkplaceId } from '@/src/types/ids';
-import { workplaceSettingsRepository } from '@/src/data/repositories/WorkplaceSettingsRepository';
+import { insightService } from '@/src/services/insight/InsightService';
 import { preferences } from '@/src/services/preferences';
 import { storage } from '@/src/data/storage/storage';
 import { getCurrentBuild } from '../versionPolicyService';
@@ -7,9 +7,10 @@ import { updateInsightService } from '../updateInsightService';
 
 jest.mock('../versionPolicyService', () => ({ getCurrentBuild: jest.fn(() => 11) }));
 
-jest.mock('@/src/data/repositories/WorkplaceSettingsRepository', () => ({
-  workplaceSettingsRepository: {
-    patch: jest.fn(async () => ({ dismissedPatternIds: [], safeToSpendDays: 30 })),
+jest.mock('@/src/services/insight/InsightService', () => ({
+  insightService: {
+    dismissPattern: jest.fn(async () => {}),
+    undismissPattern: jest.fn(async () => {}),
   },
 }));
 
@@ -33,7 +34,6 @@ jest.mock('@/src/data/storage/storage', () => {
 });
 
 const mockedDismissedPatternIds = jest.mocked(preferences.insights.dismissedPatternIds);
-const mockedPatchSettings = jest.mocked(workplaceSettingsRepository.patch);
 
 const policy = {
   minimumBuild: 10,
@@ -140,29 +140,14 @@ describe('updateInsightService', () => {
     );
   });
 
-  it('delegates dismissal and restore to workplace settings repository', () => {
+  it('delegates dismissal and restore to insight settings', async () => {
     const workplaceId = 'workplace-4' as WorkplaceId;
+    const id = 'app-update-11-12-available';
 
-    updateInsightService.dismiss(workplaceId, 'app-update-11-12-available');
-    updateInsightService.restore(workplaceId, 'app-update-11-12-available');
+    await updateInsightService.dismiss(workplaceId, id);
+    await updateInsightService.restore(workplaceId, id);
 
-    expect(mockedPatchSettings).toHaveBeenCalledTimes(2);
-    expect(mockedPatchSettings.mock.calls[0][0]).toBe(workplaceId);
-    const dismissUpdater = mockedPatchSettings.mock.calls[0][1] as (current: {
-      dismissedPatternIds: string[];
-      safeToSpendDays: number;
-    }) => unknown;
-    expect(dismissUpdater({ dismissedPatternIds: [], safeToSpendDays: 30 })).toEqual({
-      dismissedPatternIds: ['app-update-11-12-available'],
-    });
-    const restoreUpdater = mockedPatchSettings.mock.calls[1][1] as (current: {
-      dismissedPatternIds: string[];
-      safeToSpendDays: number;
-    }) => unknown;
-    expect(
-      restoreUpdater({ dismissedPatternIds: ['app-update-11-12-available'], safeToSpendDays: 30 }),
-    ).toEqual({
-      dismissedPatternIds: [],
-    });
+    expect(insightService.dismissPattern).toHaveBeenCalledWith(workplaceId, id);
+    expect(insightService.undismissPattern).toHaveBeenCalledWith(workplaceId, id);
   });
 });

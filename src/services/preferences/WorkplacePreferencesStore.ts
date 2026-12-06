@@ -4,7 +4,7 @@ import { logger } from '@/src/services/observability/logger';
 import { BehaviorSubject, Observable } from 'rxjs';
 import { distinctUntilChanged, map } from 'rxjs/operators';
 import { storage } from '@/src/data/storage/storage';
-import { parseCategoryDefaults } from '@/src/domain/transaction-intelligence/categoryDefaults';
+import { sanitizeSyncedWorkplaceSettings } from '@/src/services/sync/workplaceSettingsSyncPayload';
 import { GMAIL_BINDING_KEY_PREFIX, gmailBindingKey } from '@/src/services/email/gmailBindingKey';
 import {
   DEFAULT_WORKPLACE_PREFERENCES,
@@ -32,23 +32,6 @@ export class WorkplacePreferencesStore {
       ...this.sanitize(patch),
     };
     this.persist(workplaceId, next);
-  }
-
-  /** Updates only device-local / UI navigation keys in MMKV without touching SQLite sync state. */
-  updateLocal(
-    workplaceId: WorkplaceId,
-    patch: Pick<
-      Partial<WorkplacePreferences>,
-      | 'historicalSmsCaptureBackfillVersion'
-      | 'historicalSmsMerchantRepairVersion'
-      | 'accountMatcherRefreshPending'
-      | 'lastSelectedAccountId'
-      | 'lastDateRange'
-      | 'lastUsedSourceAccountId'
-      | 'lastUsedDestinationAccountId'
-    >,
-  ): void {
-    this.update(workplaceId, patch);
   }
 
   /**
@@ -166,9 +149,6 @@ export class WorkplacePreferencesStore {
 
   private sanitize(input: Partial<WorkplacePreferences>): Partial<WorkplacePreferences> {
     const sanitized = { ...input };
-    if ('captureCategoryDefaults' in sanitized) {
-      sanitized.captureCategoryDefaults = parseCategoryDefaults(sanitized.captureCategoryDefaults);
-    }
     if ('historicalSmsCaptureBackfillVersion' in sanitized) {
       sanitized.historicalSmsCaptureBackfillVersion =
         sanitized.historicalSmsCaptureBackfillVersion === 1 ? 1 : undefined;
@@ -183,76 +163,10 @@ export class WorkplacePreferencesStore {
           ? version
           : undefined;
     }
-    if ('captureDescriptionDefaults' in sanitized) {
-      const value = sanitized.captureDescriptionDefaults;
-      sanitized.captureDescriptionDefaults =
-        value && typeof value === 'object' && !Array.isArray(value)
-          ? Object.fromEntries(
-              Object.entries(value).filter(
-                ([key, description]) =>
-                  !!key &&
-                  typeof description === 'string' &&
-                  !!description.trim() &&
-                  description.length <= 200,
-              ),
-            )
-          : {};
-    }
-    if ('openCaptureMerchants' in sanitized) {
-      sanitized.openCaptureMerchants = Array.isArray(sanitized.openCaptureMerchants)
-        ? [
-            ...new Set(
-              sanitized.openCaptureMerchants
-                .filter((value): value is string => typeof value === 'string' && !!value.trim())
-                .map(value => value.trim().toLowerCase()),
-            ),
-          ]
-        : [];
-    }
-    if ('automaticTransactionCapture' in sanitized) {
-      const value = sanitized.automaticTransactionCapture;
-      const enabledAt = value?.enabledAt;
-      sanitized.automaticTransactionCapture = {
-        enabled:
-          value?.enabled === true &&
-          typeof enabledAt === 'number' &&
-          Number.isFinite(enabledAt) &&
-          enabledAt > 0,
-        enabledAt:
-          typeof enabledAt === 'number' && Number.isFinite(enabledAt) && enabledAt > 0
-            ? enabledAt
-            : undefined,
-        uncategorizedAccountIds: Object.fromEntries(
-          Object.entries(value?.uncategorizedAccountIds ?? {}).filter(
-            ([key, id]) =>
-              /^(expense|income):[A-Z]{3}$/.test(key) && typeof id === 'string' && id.length > 0,
-          ),
-        ),
-      };
-    }
     delete (sanitized as { isSmsImportEnabled?: boolean }).isSmsImportEnabled;
-    if ('dismissedPatternIds' in sanitized && !Array.isArray(sanitized.dismissedPatternIds)) {
-      sanitized.dismissedPatternIds = [];
-    }
-    if ('accountMatcherSuppressions' in sanitized) {
-      const value = sanitized.accountMatcherSuppressions;
-      sanitized.accountMatcherSuppressions = Array.isArray(value)
-        ? value.filter(
-            item =>
-              !!item &&
-              typeof item.accountId === 'string' &&
-              item.accountId.length > 0 &&
-              typeof item.conditionsKey === 'string' &&
-              (item.reason === 'dismissed' || item.reason === 'forgotten'),
-          )
-        : [];
-    }
     if ('accountMatcherRefreshPending' in sanitized) {
       sanitized.accountMatcherRefreshPending = sanitized.accountMatcherRefreshPending === true;
     }
-    if ('safeToSpendDays' in sanitized && ![30, 60, 90].includes(sanitized.safeToSpendDays ?? 0)) {
-      sanitized.safeToSpendDays = AppConfig.defaults.safeToSpendDays;
-    }
-    return sanitized;
+    return { ...sanitized, ...sanitizeSyncedWorkplaceSettings(input) };
   }
 }

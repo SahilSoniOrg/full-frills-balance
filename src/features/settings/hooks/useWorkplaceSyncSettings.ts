@@ -1,7 +1,7 @@
 import { AppConfig } from '@/src/constants/app-config';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
-import { deliverSyncOutcomeNotice } from '@/src/features/settings/utils/syncOutcomeNotice';
+import { syncOutcomeNotice } from '@/src/features/settings/utils/syncOutcomeNotice';
 import { confirm, toast } from '@/src/services/feedback/alerts';
 import {
   workplaceCloudDeletionService,
@@ -142,7 +142,8 @@ export function useWorkplaceSyncSettings(params: {
         if (mode === 'off') {
           toast.info(CLOUD_ACCOUNT_STRINGS.syncPausedNotice);
         } else {
-          deliverSyncOutcomeNotice(result, CLOUD_ACCOUNT_STRINGS.syncResumedNotice, 'toast');
+          const notice = syncOutcomeNotice(result, CLOUD_ACCOUNT_STRINGS.syncResumedNotice);
+          toast[notice.severity](notice.message);
         }
       }),
     [activeWorkplaceId, runSyncAction],
@@ -152,10 +153,11 @@ export function useWorkplaceSyncSettings(params: {
     () =>
       runSyncAction(setIsSyncing, async () => {
         const result = await workplaceSyncWorker.syncNow(activeWorkplaceId);
-        deliverSyncOutcomeNotice(result, CLOUD_ACCOUNT_STRINGS.syncSuccess, 'toast', {
+        const notice = syncOutcomeNotice(result, CLOUD_ACCOUNT_STRINGS.syncSuccess, {
           handleSyncOff: true,
           handleAuthRequired: true,
         });
+        toast[notice.severity](notice.message);
       }),
     [activeWorkplaceId, runSyncAction],
   );
@@ -202,14 +204,12 @@ export function useWorkplaceSyncSettings(params: {
             { deleteLocalWorkplace: deleteActiveWorkplace },
           );
           if (result.status === 'committed_with_warnings') {
-            toast.warning(
-              'Removed from this device, but some local cleanup steps had problems. Cloud copy remains available.',
-            );
+            toast.warning(CLOUD_ACCOUNT_STRINGS.removeFromDeviceWarning);
           } else {
             toast.success(CLOUD_ACCOUNT_STRINGS.removeFromDeviceSuccess);
           }
         } catch {
-          toast.error(`Could not confirm whether the ${spaceLower} was removed from this device.`);
+          toast.error(CLOUD_ACCOUNT_STRINGS.removeFromDeviceError(spaceLower));
         } finally {
           setDeletingWorkplaceId(null);
         }
@@ -251,7 +251,7 @@ export function useWorkplaceSyncSettings(params: {
     }
   }, [activeWorkplace.id, cloudDeleteReview, deleteActiveWorkplace, setDeletingWorkplaceId]);
 
-  const sync: WorkplaceSyncSettingsSlice = {
+  return {
     isWorkplaceSynced: meta.isWorkplaceSynced,
     syncMode: meta.syncMode,
     lastSyncedAt: meta.lastSyncedAt,
@@ -265,10 +265,6 @@ export function useWorkplaceSyncSettings(params: {
     onRetrySync,
     onRestoreCloudWorkplace,
     onReviewSyncConflicts,
-  };
-
-  return {
-    sync,
     removeFromThisDevice,
     requestCloudDeletionReview,
     cloudDeleteReview,
