@@ -4,7 +4,7 @@ import { auditRepository } from '@/src/data/repositories/AuditRepository';
 import { WorkplaceId } from '@/src/types/ids';
 import { Model } from '@nozbe/watermelondb';
 import { accountQueryRepository } from './AccountQueryRepository';
-import { commitAccountMutationPlan } from './accountMutationCommit';
+import { commitAccountMutationPlan } from './AccountCreateUpdateOperations';
 import type { AccountAuditContribution, AccountMutationResult } from './accountWriteTypes';
 
 /**

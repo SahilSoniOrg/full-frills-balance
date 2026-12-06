@@ -1,6 +1,7 @@
 import Account from '@/src/data/models/Account';
 import AccountMatcher from '@/src/data/models/AccountMatcher';
 import AccountMetadata from '@/src/data/models/AccountMetadata';
+import AuditLog from '@/src/data/models/AuditLog';
 import Budget from '@/src/data/models/Budget';
 import BudgetScope from '@/src/data/models/BudgetScope';
 import Journal from '@/src/data/models/Journal';
@@ -10,6 +11,7 @@ import PersonAccount from '@/src/data/models/PersonAccount';
 import PlannedPayment from '@/src/data/models/PlannedPayment';
 import SettlementAllocation from '@/src/data/models/SettlementAllocation';
 import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
+import Workplace from '@/src/data/models/Workplace';
 import {
   buildAccountOutboxInputsByWorkplaceSync,
   preloadAccountOutboxData,
@@ -31,6 +33,7 @@ import {
   preloadJournalOutboxJournals,
   type JournalSyncIntent,
 } from '@/src/data/repositories/journal/journalOutbox';
+import { journalIdsFromSyncIntent } from '@/src/data/repositories/journal/journalOutboxNormalization';
 import {
   buildPersonOutboxInputsByWorkplaceSync,
   type PersonSyncIntent,
@@ -54,6 +57,12 @@ import {
 import type WorkplaceSettings from '@/src/data/models/WorkplaceSettings';
 import { preferences } from '@/src/services/preferences';
 import { serializeSyncAuditEvent } from '@/src/services/sync/journalSyncPayload';
+import { formatSyncAggregateKey } from '@/src/services/sync/outboxContracts';
+import { AuditAction } from '@/src/types/enums';
+import {
+  serializeSyncWorkplace,
+  type SyncWorkplaceUpdatePayload,
+} from '@/src/services/sync/workplaceSyncPayload';
 import {
   buildWorkplaceSettingsOutboxInput,
   normalizeSyncedWorkplaceSettings,
@@ -104,6 +113,54 @@ export function createSessionSyncState(): SessionSyncState {
     journalIntents: [],
     workplaceSettingsPatches: new Map(),
   };
+}
+
+function appendWorkplaceUpdateInputs(
+  operations: readonly Model[],
+  target: Map<WorkplaceId, EnqueueSyncOutboxActionInput[]>,
+): void {
+  const workplaces = new Map<string, Workplace>();
+  const audits: AuditLog[] = [];
+  for (const model of operations) {
+    if (model instanceof Workplace && model._preparedState === 'update') {
+      workplaces.set(model.id, model);
+    } else if (
+      model instanceof AuditLog &&
+      model.entityType === 'workplace' &&
+      model.action === AuditAction.UPDATE
+    ) {
+      audits.push(model);
+    }
+  }
+  if (audits.length === 0) return;
+  const now = Date.now();
+  for (const auditLog of audits) {
+    const workplace = workplaces.get(auditLog.entityId);
+    if (!workplace) continue;
+    const primaryKey = formatSyncAggregateKey('workplace', workplace.id);
+    appendInputsByWorkplace(
+      target,
+      new Map([
+        [
+          workplace.id,
+          [
+            {
+              workplaceId: workplace.id,
+              kind: 'workplace.update',
+              primaryAggregateKey: primaryKey,
+              aggregateKeys: [primaryKey],
+              dependencies: [],
+              payload: {
+                workplace: serializeSyncWorkplace(workplace, now),
+              } satisfies SyncWorkplaceUpdatePayload,
+              auditEvents: [serializeSyncAuditEvent(auditLog, now)],
+              clientEditedAt: now,
+            },
+          ],
+        ],
+      ]),
+    );
+  }
 }
 
 function appendInputsByWorkplace(
@@ -161,38 +218,8 @@ function collectPreloadTargets(params: {
   }
   for (const intent of syncState.journalIntents) {
     workplaceIds.add(intent.workplaceId);
-    switch (intent.kind) {
-      case 'journal.upsert':
-        addJournalId(intent.workplaceId, intent.journalId);
-        break;
-      case 'journal.reverse':
-        addJournalId(intent.workplaceId, intent.originalJournalId);
-        addJournalId(intent.workplaceId, intent.reversingJournalId);
-        break;
-      case 'journal.merge':
-        addJournalId(intent.workplaceId, intent.mergedJournalId);
-        for (const id of intent.sourceJournalIds) addJournalId(intent.workplaceId, id);
-        break;
-      case 'journal.plan_attach':
-        addJournalId(intent.workplaceId, intent.captureJournalId);
-        addJournalId(intent.workplaceId, intent.retiredPlannedJournalId);
-        break;
-      case 'journal.undo_plan_attach':
-        addJournalId(intent.workplaceId, intent.captureJournalId);
-        addJournalId(intent.workplaceId, intent.restoredPlannedJournalId);
-        break;
-      case 'journal.delete':
-      case 'journal.recover':
-      case 'journal.status_update':
-        for (const id of intent.journalIds) addJournalId(intent.workplaceId, id);
-        break;
-      case 'planned_payment.occurrence_settle':
-        if (intent.journalId) addJournalId(intent.workplaceId, intent.journalId);
-        if (intent.retiredPlannedJournalId) {
-          addJournalId(intent.workplaceId, intent.retiredPlannedJournalId);
-        }
-        for (const id of intent.skippedJournalIds ?? []) addJournalId(intent.workplaceId, id);
-        break;
+    for (const journalId of journalIdsFromSyncIntent(intent)) {
+      addJournalId(intent.workplaceId, journalId);
     }
   }
   for (const [journalId, mutation] of captureMetadata) {
@@ -225,6 +252,8 @@ function collectPreloadTargets(params: {
       if (model.linkedJournalId) {
         addJournalId(model.workplaceId, model.linkedJournalId);
       }
+    } else if (model instanceof Workplace) {
+      workplaceIds.add(model.id);
     }
   }
   for (const ref of openItemJournalRefs) {
@@ -382,6 +411,7 @@ export function flushSessionSyncOutboxSync(params: {
   appendInputsByWorkplace(combinedInputs, plannedPaymentInputs);
   appendInputsByWorkplace(combinedInputs, journalInputs);
   appendInputsByWorkplace(combinedInputs, inboxRecordInputs);
+  appendWorkplaceUpdateInputs(operations, combinedInputs);
 
   const extraOps: Model[] = [];
   const projectedSettings: { workplaceId: WorkplaceId; settings: SyncedWorkplaceSettings }[] = [];

@@ -2,16 +2,12 @@ import AuditLog from '@/src/data/models/AuditLog';
 import Journal from '@/src/data/models/Journal';
 import PlannedPayment from '@/src/data/models/PlannedPayment';
 import Transaction from '@/src/data/models/Transaction';
-import {
-  type EnqueueSyncOutboxActionInput,
-  type SyncOutboxWorkplaceContext,
-} from '@/src/data/repositories/SyncOutboxRepository';
+import { type EnqueueSyncOutboxActionInput } from '@/src/data/repositories/SyncOutboxRepository';
 import {
   appendToMapArray,
   dedupeById,
   excludeSelfKeys,
   getOrCreateMapValue,
-  prepareOutboxBatchesByWorkplaceSync,
   resolveOutboxWorkplaces,
   serializeStagedAuditEvents,
 } from '@/src/data/repositories/syncOutboxBatch';
@@ -256,15 +252,4 @@ export function buildPlannedPaymentOutboxInputsByWorkplaceSync(params: {
   }
 
   return { inputsByWorkplace, bundledDeletedJournalIds };
-}
-
-export function preparePlannedPaymentOutboxOperationsSync(params: {
-  intents: readonly PlannedPaymentSyncIntent[];
-  operations: readonly Model[];
-  outboxContextByWorkplace: ReadonlyMap<WorkplaceId, SyncOutboxWorkplaceContext>;
-  claimedPlannedPaymentIds?: ReadonlySet<PlannedPaymentId>;
-  clientEditedAt?: number;
-}): Model[] {
-  const { inputsByWorkplace } = buildPlannedPaymentOutboxInputsByWorkplaceSync(params);
-  return prepareOutboxBatchesByWorkplaceSync(inputsByWorkplace, params.outboxContextByWorkplace);
 }

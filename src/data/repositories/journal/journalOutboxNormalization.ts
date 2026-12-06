@@ -4,42 +4,37 @@ import type {
   WorkplaceStagedJournalModels,
 } from './journalOutboxTypes';
 
-function collectJournalIdsFromIntents(
-  intents: readonly JournalSyncIntent[],
-): Set<JournalId> {
+/** Journal rows a sync intent must have loaded before its outbox payload is built. */
+export function journalIdsFromSyncIntent(intent: JournalSyncIntent): JournalId[] {
+  switch (intent.kind) {
+    case 'journal.upsert':
+      return [intent.journalId];
+    case 'journal.reverse':
+      return [intent.originalJournalId, intent.reversingJournalId];
+    case 'journal.merge':
+      return [intent.mergedJournalId, ...intent.sourceJournalIds];
+    case 'journal.plan_attach':
+      return [intent.captureJournalId, intent.retiredPlannedJournalId];
+    case 'journal.undo_plan_attach':
+      return [intent.captureJournalId, intent.restoredPlannedJournalId];
+    case 'journal.delete':
+    case 'journal.recover':
+    case 'journal.status_update':
+      return [...intent.journalIds];
+    case 'planned_payment.occurrence_settle': {
+      const ids: JournalId[] = [];
+      if (intent.journalId) ids.push(intent.journalId);
+      if (intent.retiredPlannedJournalId) ids.push(intent.retiredPlannedJournalId);
+      for (const id of intent.skippedJournalIds ?? []) ids.push(id);
+      return ids;
+    }
+  }
+}
+
+function collectJournalIdsFromIntents(intents: readonly JournalSyncIntent[]): Set<JournalId> {
   const ids = new Set<JournalId>();
   for (const intent of intents) {
-    switch (intent.kind) {
-      case 'journal.upsert':
-        ids.add(intent.journalId);
-        break;
-      case 'journal.reverse':
-        ids.add(intent.originalJournalId);
-        ids.add(intent.reversingJournalId);
-        break;
-      case 'journal.merge':
-        ids.add(intent.mergedJournalId);
-        for (const id of intent.sourceJournalIds) ids.add(id);
-        break;
-      case 'journal.plan_attach':
-        ids.add(intent.captureJournalId);
-        ids.add(intent.retiredPlannedJournalId);
-        break;
-      case 'journal.undo_plan_attach':
-        ids.add(intent.captureJournalId);
-        ids.add(intent.restoredPlannedJournalId);
-        break;
-      case 'journal.delete':
-      case 'journal.recover':
-      case 'journal.status_update':
-        for (const id of intent.journalIds) ids.add(id);
-        break;
-      case 'planned_payment.occurrence_settle':
-        if (intent.journalId) ids.add(intent.journalId);
-        if (intent.retiredPlannedJournalId) ids.add(intent.retiredPlannedJournalId);
-        for (const id of intent.skippedJournalIds ?? []) ids.add(id);
-        break;
-    }
+    for (const id of journalIdsFromSyncIntent(intent)) ids.add(id);
   }
   return ids;
 }
@@ -148,7 +143,6 @@ export function normalizeJournalSyncIntents(
     ...bucket.transactionsByJournal.keys(),
     ...bucket.openItemsByOriginJournal.keys(),
     ...bucket.allocationsBySettlementJournal.keys(),
-    ...bucket.eligibleInboxByLinkedJournal.keys(),
   ]);
   for (const journalId of bucket.metadataByJournal.keys()) {
     if (!emailOnlyCaptureJournalIds.has(journalId)) {

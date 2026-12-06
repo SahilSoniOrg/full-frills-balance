@@ -135,8 +135,7 @@ function hasJournalRelevantModels(
     bucket.journalsById.size > 0 ||
     bucket.transactionsByJournal.size > 0 ||
     bucket.openItemsByOriginJournal.size > 0 ||
-    bucket.allocationsBySettlementJournal.size > 0 ||
-    bucket.eligibleInboxByLinkedJournal.size > 0
+    bucket.allocationsBySettlementJournal.size > 0
   ) {
     return true;
   }

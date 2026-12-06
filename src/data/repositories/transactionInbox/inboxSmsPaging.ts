@@ -1,15 +1,16 @@
-import { database } from '@/src/data/database/Database';
 import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
+import {
+  runAccountingWriteSession,
+  stageModelWrite,
+} from '@/src/data/repositories/AccountingWriteSession';
 import {
   deviceSmsInboxRepository,
   deviceSmsSnapshot,
 } from '@/src/data/repositories/DeviceSmsInboxRepository';
-import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import { InboxProcessingStatus } from '@/src/types/enums';
 import type { InboxRecordSnapshot } from '@/src/types/smsInbox';
 import { AccountId, JournalId, WorkplaceId } from '@/src/types/ids';
 import { Q } from '@nozbe/watermelondb';
-import { prepareInboxRecordOutboxOperationsSync } from './inboxOutbox';
 import { copiesForSourceIds, inboxCollection, projectInbox } from './inboxProjection';
 
 export interface ParsedMerchantRepair {
@@ -199,42 +200,37 @@ export async function repairParsedSmsMerchants(
   if (!repairs.length) return 0;
   const repairsById = new Map(repairs.map(repair => [repair.recordId, repair]));
 
-  return database.write(async () => {
-    const [records, outboxContextByWorkplace] = await Promise.all([
-      inboxCollection()
-        .query(
-          Q.where('workplace_id', workplaceId),
-          Q.where('channel', 'sms'),
-          Q.where('id', Q.oneOf([...repairsById.keys()])),
-        )
-        .fetch(),
-      syncOutboxRepository.preloadEnqueueContext([workplaceId]),
-    ]);
-    const updates = records.flatMap(record => {
+  return runAccountingWriteSession(async session => {
+    const records = await inboxCollection()
+      .query(
+        Q.where('workplace_id', workplaceId),
+        Q.where('channel', 'sms'),
+        Q.where('id', Q.oneOf([...repairsById.keys()])),
+      )
+      .fetch();
+    const eligible = records.filter(record => {
       const repair = repairsById.get(record.id);
-      if (
-        !repair ||
-        !record.linkedJournalId ||
-        ![InboxProcessingStatus.IMPORTED, InboxProcessingStatus.AUTO_POSTED].includes(
+      return (
+        !!repair &&
+        !!record.linkedJournalId &&
+        [InboxProcessingStatus.IMPORTED, InboxProcessingStatus.AUTO_POSTED].includes(
           record.processingStatus,
-        ) ||
-        record.parsedMerchant !== repair.previousMerchant
-      ) {
-        return [];
-      }
-      return [
-        record.prepareUpdate(entry => {
-          entry.parsedMerchant = repair.correctedMerchant;
-        }),
-      ];
+        ) &&
+        record.parsedMerchant === repair.previousMerchant
+      );
     });
-    if (updates.length) {
-      const outboxOps = prepareInboxRecordOutboxOperationsSync({
-        operations: updates,
-        outboxContextByWorkplace,
-      });
-      await database.batch(...updates, ...outboxOps);
+    if (eligible.length) {
+      stageModelWrite(
+        session,
+        () =>
+          eligible.map(record =>
+            record.prepareUpdate(entry => {
+              entry.parsedMerchant = repairsById.get(record.id)!.correctedMerchant;
+            }),
+          ),
+        [{ workplaceId }],
+      );
     }
-    return updates.length;
+    return eligible.length;
   });
 }

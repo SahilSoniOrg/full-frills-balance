@@ -1,13 +1,9 @@
 import AuditLog from '@/src/data/models/AuditLog';
 import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
-import {
-  type EnqueueSyncOutboxActionInput,
-  type SyncOutboxWorkplaceContext,
-} from '@/src/data/repositories/SyncOutboxRepository';
+import { type EnqueueSyncOutboxActionInput } from '@/src/data/repositories/SyncOutboxRepository';
 import {
   appendToMapArray,
   getOrCreateMapValue,
-  prepareOutboxBatchesByWorkplaceSync,
   serializeStagedAuditEvents,
 } from '@/src/data/repositories/syncOutboxBatch';
 import type { SyncInboxRecordUpsertPayload } from '@/src/services/sync/contractValidator';
@@ -109,14 +105,4 @@ export function buildInboxRecordOutboxInputsByWorkplaceSync(params: {
   }
 
   return inputsByWorkplace;
-}
-
-export function prepareInboxRecordOutboxOperationsSync(params: {
-  operations: readonly Model[];
-  outboxContextByWorkplace: ReadonlyMap<WorkplaceId, SyncOutboxWorkplaceContext>;
-  claimedInboxRecordIds?: ReadonlySet<string>;
-  clientEditedAt?: number;
-}): Model[] {
-  const inputsByWorkplace = buildInboxRecordOutboxInputsByWorkplaceSync(params);
-  return prepareOutboxBatchesByWorkplaceSync(inputsByWorkplace, params.outboxContextByWorkplace);
 }

@@ -4,6 +4,8 @@ import {
   runAccountingWriteSession,
   stageAccountCreation,
   stageAccountSyncIntent,
+  stageBalanceRebuildIntents,
+  stageModelWrite,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
 import Account from '@/src/data/models/Account';
@@ -21,12 +23,34 @@ import { transactionQueryRepository } from '../transaction/TransactionQueryRepos
 import { personQueryRepository } from '../people/PersonQueryRepository';
 import type { AccountPersistenceInput } from './types';
 import { accountsCollection, accountMetadataCollection } from './accountWriteCollections';
-import { commitAccountMutationPlan } from './accountMutationCommit';
 import type {
   AccountAuditContribution,
   AccountMutationPlan,
   AccountMutationResult,
+  PreparedAccountMutation,
 } from './accountWriteTypes';
+
+/** Commit a validated account workflow through the shared single-writer session. */
+export async function commitAccountMutationPlan<T>(
+  prepare: () => Promise<PreparedAccountMutation<T>>,
+): Promise<T> {
+  return runAccountingWriteSession(async session => {
+    const plan = await prepare();
+    stageModelWrite(session, plan.prepareOps);
+    for (const intent of plan.syncIntents ?? []) {
+      stageAccountSyncIntent(session, intent);
+    }
+    if (plan.rebuildRequest) {
+      stageBalanceRebuildIntents(
+        session,
+        plan.rebuildRequest.workplaceId,
+        plan.rebuildRequest.accountIds,
+        plan.rebuildRequest.fromDate,
+      );
+    }
+    return plan.result;
+  });
+}
 
 /** Persist a catalog IconName — never leave the column empty when type/name imply a fallback. */
 function persistedAccountIcon(fields: {

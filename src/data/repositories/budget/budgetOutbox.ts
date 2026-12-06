@@ -2,15 +2,11 @@ import { database } from '@/src/data/database/Database';
 import AuditLog from '@/src/data/models/AuditLog';
 import Budget from '@/src/data/models/Budget';
 import BudgetScope from '@/src/data/models/BudgetScope';
-import {
-  type EnqueueSyncOutboxActionInput,
-  type SyncOutboxWorkplaceContext,
-} from '@/src/data/repositories/SyncOutboxRepository';
+import { type EnqueueSyncOutboxActionInput } from '@/src/data/repositories/SyncOutboxRepository';
 import {
   appendToMapArray,
   excludeSelfKeys,
   getOrCreateMapValue,
-  prepareOutboxBatchesByWorkplaceSync,
   resolveOutboxWorkplaces,
   serializeStagedAuditEvents,
 } from '@/src/data/repositories/syncOutboxBatch';
@@ -389,16 +385,4 @@ export function buildBudgetOutboxInputsByWorkplaceSync(params: {
   }
 
   return inputsByWorkplace;
-}
-
-export function prepareBudgetOutboxOperationsSync(params: {
-  intents: readonly BudgetSyncIntent[];
-  operations: readonly Model[];
-  preloadedByWorkplace?: ReadonlyMap<WorkplaceId, BudgetOutboxPreloadWorkplace>;
-  outboxContextByWorkplace: ReadonlyMap<WorkplaceId, SyncOutboxWorkplaceContext>;
-  claimedBudgetIds?: ReadonlySet<BudgetId>;
-  clientEditedAt?: number;
-}): Model[] {
-  const inputsByWorkplace = buildBudgetOutboxInputsByWorkplaceSync(params);
-  return prepareOutboxBatchesByWorkplaceSync(inputsByWorkplace, params.outboxContextByWorkplace);
 }

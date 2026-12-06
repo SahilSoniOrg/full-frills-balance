@@ -16,7 +16,23 @@ import {
 } from '@/src/domain/transaction-intelligence/historicalSmsEvidence';
 import { AccountType, JournalStatus } from '@/src/types/enums';
 import type { AccountId, JournalId, WorkplaceId } from '@/src/types/ids';
-import { Q } from '@nozbe/watermelondb';
+import {
+  type EnqueueSyncOutboxActionInput,
+  type SyncOutboxWorkplaceContext,
+  syncOutboxRepository,
+} from '@/src/data/repositories/SyncOutboxRepository';
+import { collectCaptureMetadataAccountDependencies } from '@/src/data/repositories/journal/captureMetadataAccountDependencies';
+import {
+  excludeSelfKeys,
+  prepareWorkplaceOutboxBatchSync,
+} from '@/src/data/repositories/syncOutboxBatch';
+import {
+  serializeSyncJournal,
+  serializeSyncJournalMetadata,
+  type SyncJournalUpsertPayload,
+} from '@/src/services/sync/journalSyncPayload';
+import { formatSyncAggregateKey } from '@/src/services/sync/outboxContracts';
+import { Model, Q } from '@nozbe/watermelondb';
 import { fetchSequentiallyInChunks } from '@/src/data/repositories/fetchSequentiallyInChunks';
 import { applyJournalMetadataProjections } from '@/src/data/repositories/journal/journalMetadataProjections';
 import { parseJSONRecord } from '@/src/utils/serialization';
@@ -27,8 +43,6 @@ import {
 import type { AccountDisplay } from '@/src/types/plainDtos';
 import { toCaptureAccountDisplay } from '@/src/data/repositories/journal/captureAccountDisplay';
 import { preloadJournalOutboxJournals } from '@/src/data/repositories/journal/journalOutbox';
-import { prepareHistoricalMetadataOutboxOperationsSync } from '@/src/data/repositories/journal/journalHistoricalOutbox';
-import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 
 export interface HistoricalCategoryPattern {
   key: string;
@@ -193,6 +207,78 @@ function classifyHistoricalJournal(
 }
 
 /** Adds source facts to existing SMS-linked journals without labeling old categories confirmed. */
+function buildHistoricalMetadataInputs(
+  workplaceId: WorkplaceId,
+  metadataModels: readonly JournalMetadata[],
+  journalById: ReadonlyMap<JournalId, Journal>,
+  now: number,
+): EnqueueSyncOutboxActionInput[] {
+  const metadataByJournal = new Map<JournalId, JournalMetadata>();
+  for (const model of metadataModels) {
+    if (model.workplaceId !== workplaceId) continue;
+    const previous = metadataByJournal.get(model.journalId);
+    if (!previous || model.hasHistoricalSmsEvidence) {
+      metadataByJournal.set(model.journalId, model);
+    }
+  }
+  const inputs: EnqueueSyncOutboxActionInput[] = [];
+  for (const [journalId, metadata] of metadataByJournal) {
+    const journal = journalById.get(journalId);
+    if (!journal) continue;
+    const payload: SyncJournalUpsertPayload = {
+      journal: serializeSyncJournal(journal, now),
+      transactions: [],
+      journalMetadata: serializeSyncJournalMetadata(metadata, now),
+      openItems: [],
+      settlementAllocations: [],
+      inboxRecords: [],
+    };
+    const primaryKey = formatSyncAggregateKey('journal', journalId);
+    inputs.push({
+      workplaceId,
+      kind: 'journal.upsert',
+      primaryAggregateKey: primaryKey,
+      aggregateKeys: [primaryKey],
+      dependencies: excludeSelfKeys(
+        [
+          ...collectCaptureMetadataAccountDependencies([metadata]),
+          ...(journal.plannedPaymentId
+            ? [formatSyncAggregateKey('planned_payment', journal.plannedPaymentId)]
+            : []),
+        ],
+        [primaryKey],
+      ),
+      payload,
+      auditEvents: [],
+      clientEditedAt: now,
+    });
+  }
+  return inputs;
+}
+
+/**
+ * Metadata-only journal upserts for chunked historical SMS repairs. The session journal
+ * builder would serialize the last staged metadata row and drop the evidence-bearing one
+ * when a chunk also clears duplicate rows, so this stays a direct batch.
+ */
+function prepareHistoricalMetadataOutboxOperationsSync(
+  workplaceId: WorkplaceId,
+  metadataModels: readonly JournalMetadata[],
+  journalById: ReadonlyMap<JournalId, Journal>,
+  outboxContext: ReadonlyMap<WorkplaceId, SyncOutboxWorkplaceContext>,
+  clientEditedAt?: number,
+): Model[] {
+  if (metadataModels.length === 0) return [];
+  const inputs = buildHistoricalMetadataInputs(
+    workplaceId,
+    metadataModels,
+    journalById,
+    clientEditedAt ?? Date.now(),
+  );
+  if (inputs.length === 0) return [];
+  return prepareWorkplaceOutboxBatchSync(workplaceId, inputs, outboxContext)();
+}
+
 export class JournalHistoricalCaptureQueries {
   private get metadata() {
     return database.collections.get<JournalMetadata>('journal_metadata');

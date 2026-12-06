@@ -111,64 +111,6 @@ export function resolveOutboxWorkplaces<TIntent, TBucket>(params: {
   return resolved;
 }
 
-/**
- * Orders outbox actions within one write batch so any action producing an aggregate key
- * precedes actions in the same batch that declare that key in `dependencies`.
- */
-function orderOutboxInputsTopologically(
-  inputs: readonly EnqueueSyncOutboxActionInput[],
-): EnqueueSyncOutboxActionInput[] {
-  if (inputs.length <= 1) return [...inputs];
-  const ownKeys = inputs.map(
-    input => new Set([input.primaryAggregateKey, ...(input.aggregateKeys ?? [])]),
-  );
-  const edges = inputs.map(() => new Set<number>());
-  const inDegree = inputs.map(() => 0);
-  const addEdge = (from: number, to: number) => {
-    if (from === to || edges[from].has(to)) return;
-    edges[from].add(to);
-    inDegree[to]++;
-  };
-
-  for (let i = 0; i < inputs.length; i++) {
-    for (let j = i + 1; j < inputs.length; j++) {
-      for (const key of ownKeys[i]) {
-        if (ownKeys[j].has(key)) {
-          addEdge(i, j);
-          break;
-        }
-      }
-    }
-    for (const dep of inputs[i].dependencies ?? []) {
-      for (let j = 0; j < inputs.length; j++) {
-        if (i !== j && ownKeys[j].has(dep)) {
-          addEdge(j, i);
-        }
-      }
-    }
-  }
-
-  const ready = inDegree.map((deg, idx) => (deg === 0 ? idx : -1)).filter(idx => idx >= 0);
-  const orderedIndices: number[] = [];
-  const emitted = new Set<number>();
-
-  while (ready.length > 0) {
-    ready.sort((a, b) => a - b);
-    const current = ready.shift()!;
-    orderedIndices.push(current);
-    emitted.add(current);
-    for (const next of edges[current]) {
-      inDegree[next]--;
-      if (inDegree[next] === 0) ready.push(next);
-    }
-  }
-
-  for (let i = 0; i < inputs.length; i++) {
-    if (!emitted.has(i)) orderedIndices.push(i);
-  }
-  return orderedIndices.map(idx => inputs[idx]);
-}
-
 export function unappliedActionsFromContext(
   context: SyncOutboxWorkplaceContext | undefined,
 ): SyncOutboxActionRecord[] {
@@ -180,7 +122,6 @@ function buildBatchInputsWithPrerequisites(
   inputs: readonly EnqueueSyncOutboxActionInput[],
   existingUnapplied: readonly SyncOutboxActionRecord[],
 ): EnqueueSyncOutboxActionInput[] {
-  const orderedInputs = orderOutboxInputsTopologically(inputs);
   const actionsByKey = new Map<SyncAggregateKey, SyncActionId[]>();
   for (const row of existingUnapplied) {
     for (const key of row.aggregateKeys) {
@@ -188,7 +129,7 @@ function buildBatchInputsWithPrerequisites(
     }
   }
 
-  return orderedInputs.map(input => {
+  return inputs.map(input => {
     const actionId = input.actionId ?? parseSyncActionId(generator());
     const keys = [input.primaryAggregateKey, ...(input.aggregateKeys ?? [])];
     const prerequisiteSet = new Set<SyncActionId>(input.prerequisiteActionIds ?? []);

@@ -27,14 +27,25 @@ import {
 } from '@/src/services/sync/syncRowDecoders';
 import { asJournalId, type WorkplaceId } from '@/src/types/ids';
 import { generator } from '@/src/utils/idGenerator';
-import {
-  cloneJson,
-  emptySideEffects,
-  type ConflictResolutionContextSnapshot,
-  type LocalApplySideEffects,
-  type PreparedKeepMineProposal,
-  type SyncConflictEntityOperation,
-} from './syncConflictOperationTypes';
+import type {
+  ConflictResolutionContextSnapshot,
+  LocalApplySideEffects,
+  PreparedKeepMineProposal,
+  SyncConflictEntityOperation,
+} from './syncConflictEntityOperations';
+
+function cloneJson<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function emptySideEffects(): LocalApplySideEffects {
+  return {
+    ops: [],
+    stagedActiveOverrides: new Map(),
+    updatedSettings: null,
+    rebuildRequests: [],
+  };
+}
 
 function assertPostedJournalBalanced(
   journal: SyncJournalPayload,
