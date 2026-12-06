@@ -190,9 +190,9 @@ describe('syncConflictPresentation', () => {
       );
       expect(presented).not.toBeNull();
       expect(presented!.proposedActionLabel.length).toBeGreaterThan(0);
+      expect(presented!).not.toHaveProperty('comparisons');
       const serialized = JSON.stringify(presented);
       expect(serialized).not.toContain('RAW_SMS_MUST_NOT_APPEAR');
-      expect(serialized).not.toContain('{');
     },
   );
 });
