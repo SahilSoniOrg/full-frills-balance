@@ -47,11 +47,7 @@ export class WorkplaceSyncWorker {
   private get client(): SupabaseClient | null {
     if (this.providedClient) return this.providedClient;
     if (!isSupabaseConfigured()) return null;
-    try {
-      return getSupabaseClient();
-    } catch {
-      return null;
-    }
+    return getSupabaseClient();
   }
 
   /** Starts startup, foreground, reconnect, and Realtime hint listeners. Returns a stop callback. */
@@ -157,7 +153,6 @@ export class WorkplaceSyncWorker {
     return Boolean(
       state?.cloudWorkplaceId &&
       state.syncMode === 'automatic' &&
-      state.syncPausedReason !== 'update_required' &&
       state.syncPausedReason !== 'deletion_pending' &&
       state.syncPausedReason !== 'cloud_expired',
     );
@@ -172,12 +167,7 @@ export class WorkplaceSyncWorker {
     } | null,
     runRes: IncrementalSyncRunResult,
   ): void {
-    if (
-      runRes.pausedForUnsupportedContract ||
-      runRes.skippedReason === 'deletion_pending' ||
-      runRes.skippedReason === 'cloud_expired' ||
-      runRes.skippedReason === 'update_required'
-    ) {
+    if (runRes.skippedReason === 'deletion_pending' || runRes.skippedReason === 'cloud_expired') {
       this.pauseWorkplace(workplaceId);
     } else if (
       state?.cloudWorkplaceId &&
@@ -213,21 +203,10 @@ export class WorkplaceSyncWorker {
       this.pauseWorkplace(workplaceId);
       return emptyIncrementalSyncRunResult(workplaceId, 'sync_off', {
         checkpoint: updated.lastAcceptedCheckpoint,
-        pausedForUnsupportedContract: updated.syncPausedReason === 'update_required',
       });
     }
 
-    if (this.canSubscribeRealtime(updated)) {
-      this.ensureRealtimeSubscription(workplaceId);
-    } else {
-      this.pauseWorkplace(workplaceId);
-    }
-    const runRes = await this.syncService.syncWorkplace(workplaceId, {
-      ...options,
-      forceRetry: true,
-    });
-    this.reconcileRealtimeAfterRun(workplaceId, updated, runRes);
-    return runRes;
+    return this.runAutomatic(workplaceId, updated, options, true);
   }
 
   /** Explicit user "Sync now" trigger (bypasses retry backoff timers; respects 'off' mode). */
@@ -236,16 +215,7 @@ export class WorkplaceSyncWorker {
     options: IncrementalSyncOptions = {},
   ): Promise<IncrementalSyncRunResult> {
     const state = await workplaceSyncStateRepository.findState(workplaceId);
-    if (this.canSubscribeRealtime(state)) {
-      this.ensureRealtimeSubscription(workplaceId);
-    }
-    const runRes = await this.syncService.syncWorkplace(workplaceId, {
-      ...options,
-      forceRetry: true,
-      retryUnsupportedContract: true,
-    });
-    this.reconcileRealtimeAfterRun(workplaceId, state, runRes);
-    return runRes;
+    return this.runAutomatic(workplaceId, state, options, true);
   }
 
   /** Runs catch-up across all enrolled local Workplaces in automatic mode. */
@@ -257,23 +227,12 @@ export class WorkplaceSyncWorker {
     const states = await workplaceSyncStateRepository.listSyncedStates();
     const results: IncrementalSyncRunResult[] = [];
     for (const state of states) {
-      if (
-        state.syncMode !== 'automatic' ||
-        state.syncPausedReason === 'update_required' ||
-        state.syncPausedReason === 'cloud_expired'
-      ) {
+      if (state.syncMode !== 'automatic' || state.syncPausedReason === 'cloud_expired') {
         this.pauseWorkplace(state.workplaceId);
         continue;
       }
-      if (this.canSubscribeRealtime(state)) {
-        this.ensureRealtimeSubscription(state.workplaceId);
-      } else {
-        this.pauseWorkplace(state.workplaceId);
-      }
       try {
-        const res = await this.syncService.syncWorkplace(state.workplaceId, options);
-        this.reconcileRealtimeAfterRun(state.workplaceId, state, res);
-        results.push(res);
+        results.push(await this.runAutomatic(state.workplaceId, state, options));
       } catch (error) {
         logger.warn('[WorkplaceSyncWorker] Catch-up failed', {
           workplaceId: state.workplaceId,
@@ -285,11 +244,34 @@ export class WorkplaceSyncWorker {
     return results;
   }
 
+  private async runAutomatic(
+    workplaceId: WorkplaceId,
+    state: {
+      cloudWorkplaceId?: string | null;
+      syncMode: SyncMode;
+      syncPausedReason: string | null;
+    } | null,
+    options: IncrementalSyncOptions,
+    forceRetry = false,
+  ): Promise<IncrementalSyncRunResult> {
+    if (this.canSubscribeRealtime(state)) {
+      this.ensureRealtimeSubscription(workplaceId);
+    } else {
+      this.pauseWorkplace(workplaceId);
+    }
+    const runRes = await this.syncService.syncWorkplace(workplaceId, {
+      ...options,
+      ...(forceRetry ? { forceRetry: true } : {}),
+    });
+    this.reconcileRealtimeAfterRun(workplaceId, state, runRes);
+    return runRes;
+  }
+
   /** Subscribes to Realtime INSERT hints on workplace_sync_hints for one Workplace. */
   ensureRealtimeSubscription(workplaceId: WorkplaceId): void {
     if (this.channelsByWorkplace.has(workplaceId)) return;
     const client = this.client;
-    if (!client || typeof client.channel !== 'function') return;
+    if (!client) return;
 
     let hasSubscribedOnce = false;
     const channel = client

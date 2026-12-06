@@ -11,7 +11,6 @@ import {
 
 const userId = '11111111-1111-4111-8111-111111111111';
 const workplaceId = asWorkplaceId('44444444-4444-4444-8444-444444444444');
-const otherWorkplaceId = asWorkplaceId('55555555-5555-4555-8555-555555555555');
 const deviceIds = ['22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333'];
 const enrollmentByKey = new Map<string, string>();
 const rpc = jest.fn(
@@ -19,7 +18,6 @@ const rpc = jest.fn(
     method: string,
     args?: Record<string, unknown>,
   ): Promise<{ data: unknown; error: { message: string } | null }> => {
-    if (method === 'resolve_current_user') return { data: { userId }, error: null };
     if (method === 'enroll_device') {
       const key = String(args?.p_installation_key);
       let deviceId = enrollmentByKey.get(key);
@@ -59,18 +57,6 @@ const rpc = jest.fn(
         error: null,
       };
     }
-    if (method === 'authorize_workplace_access') {
-      return {
-        data: {
-          contractVersion: 'workplace-sync.v1',
-          workplaceId: args?.p_workplace_id,
-          actingUserId: userId,
-          originDeviceId: args?.p_origin_device_id,
-          role: 'owner',
-        },
-        error: null,
-      };
-    }
     return { data: { contractVersion: 'workplace-sync.v1', workplaces: [] }, error: null };
   },
 );
@@ -91,12 +77,7 @@ beforeEach(() => {
   jest.clearAllMocks();
 });
 
-test('identity and enrollment retries preserve IDs; a different installation receives a different device', async () => {
-  const firstIdentity = await service.ensureUserIdentity();
-  const secondIdentity = await service.ensureUserIdentity();
-  expect(firstIdentity).toEqual(secondIdentity);
-  expect(firstIdentity.userId).not.toBe('auth-id');
-
+test('enrollment retries preserve the device id; a different installation receives a different device', async () => {
   const first = await service.enrollCurrentDevice();
   const retry = await service.enrollCurrentDevice();
   expect(first.isNew).toBe(true);
@@ -117,10 +98,11 @@ test('authentication and enrollment only call identity and enrollment APIs', asy
   expect(rpc.mock.calls.map(([name]) => name)).toEqual(['enroll_device']);
 });
 
-test('lists owned workplaces and authorizes owner access with contract version and enrolled device ID', async () => {
+test('lists owned workplaces with the contract version and enrolled device id', async () => {
   const result = await service.listOwnedCloudWorkplaces();
   expect(result.workplaces).toHaveLength(1);
   expect(result.workplaces[0].workplaceId).toBe(workplaceId);
+  expect(auth.getSession).toHaveBeenCalledTimes(1);
   expect(rpc).toHaveBeenLastCalledWith(
     'list_owned_workplaces',
     expect.objectContaining({
@@ -128,30 +110,12 @@ test('lists owned workplaces and authorizes owner access with contract version a
       p_origin_device_id: deviceIds[0],
     }),
   );
-
-  const authz = await service.authorizeWorkplaceAccess(workplaceId);
-  expect(authz).toEqual({
-    contractVersion: 'workplace-sync.v1',
-    workplaceId,
-    actingUserId: userId,
-    originDeviceId: deviceIds[0],
-    role: 'owner',
-  });
-  expect(rpc).toHaveBeenLastCalledWith('authorize_workplace_access', {
-    p_contract_version: 'workplace-sync.v1',
-    p_workplace_id: workplaceId,
-    p_origin_device_id: deviceIds[0],
-  });
 });
 
 test('requires an active session before calling workplace RPCs even with a cached enrollment', async () => {
   const enrollment = await service.enrollCurrentDevice();
   auth.getSession.mockResolvedValueOnce({ data: { session: null }, error: null } as never);
   await expect(service.listOwnedCloudWorkplaces(enrollment)).rejects.toBeInstanceOf(
-    SyncAuthRequiredError,
-  );
-  auth.getSession.mockResolvedValueOnce({ data: { session: null }, error: null } as never);
-  await expect(service.authorizeWorkplaceAccess(workplaceId, enrollment)).rejects.toBeInstanceOf(
     SyncAuthRequiredError,
   );
 });
@@ -173,14 +137,14 @@ test('maps cross-user, foreign-device, revoked-device, and version errors at the
   const enrollment = await service.enrollCurrentDevice();
 
   rpc.mockResolvedValueOnce({ data: null, error: { message: 'WORKPLACE_ACCESS_DENIED' } });
-  await expect(
-    service.authorizeWorkplaceAccess(otherWorkplaceId, enrollment),
-  ).rejects.toBeInstanceOf(SyncAccessDeniedError);
+  await expect(service.listOwnedCloudWorkplaces(enrollment)).rejects.toBeInstanceOf(
+    SyncAccessDeniedError,
+  );
 
   rpc.mockResolvedValueOnce({ data: null, error: { message: 'DEVICE_NOT_ENROLLED' } });
-  await expect(
-    service.authorizeWorkplaceAccess(workplaceId, enrollment),
-  ).rejects.toBeInstanceOf(SyncDeviceNotEnrolledError);
+  await expect(service.listOwnedCloudWorkplaces(enrollment)).rejects.toBeInstanceOf(
+    SyncDeviceNotEnrolledError,
+  );
 
   rpc.mockResolvedValueOnce({ data: null, error: { message: 'DEVICE_REVOKED' } });
   await expect(service.enrollCurrentDevice()).rejects.toBeInstanceOf(SyncDeviceNotEnrolledError);

@@ -1,5 +1,7 @@
+import { AppConfig } from '@/src/constants/app-config';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { database } from '@/src/data/database/Database';
+import { storage } from '@/src/data/storage/storage';
 import Account from '@/src/data/models/Account';
 import AuditLog from '@/src/data/models/AuditLog';
 import BalanceSnapshot from '@/src/data/models/BalanceSnapshot';
@@ -56,7 +58,6 @@ import { formatSyncAggregateKey, parseSyncActionId } from '../outboxContracts';
 import {
   clearPendingPublishIntent,
   clearPlaintextUploadDisclosureAccepted,
-  getPendingPublishIntent,
 } from '../pendingPublishStore';
 import { WorkplaceSnapshotSyncService } from '../WorkplaceSnapshotSyncService';
 import { SYNC_SNAPSHOT_ARRAY_KEYS } from '../workplaceSnapshotIntegrity';
@@ -610,6 +611,7 @@ async function seedLocalWorkplace(workplaceId: WorkplaceId = WP_ID) {
 
 describe('WorkplaceSnapshotSyncService (PR 4)', () => {
   beforeEach(async () => {
+    AppConfig.features.cloudWorkplaceUploadEnabled = true;
     jest.clearAllMocks();
     clearPendingPublishIntent(WP_ID);
     clearPlaintextUploadDisclosureAccepted();
@@ -628,8 +630,6 @@ describe('WorkplaceSnapshotSyncService (PR 4)', () => {
     const published = await service.publishLocalWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
       disclosureAccepted: true,
-      allowGatedUpload: true,
-      chunkSize: 1,
     });
 
     expect(published.workplaceId).toBe(WP_ID);
@@ -657,7 +657,7 @@ describe('WorkplaceSnapshotSyncService (PR 4)', () => {
     const localSyncState = await workplaceSyncStateRepository.findState(WP_ID);
     expect(localSyncState?.cloudWorkplaceId).toBe(WP_ID);
     expect(localSyncState?.lastAcceptedCheckpoint).toBe(1);
-    expect(getPendingPublishIntent(WP_ID)).toBeNull();
+    expect(storage.getString(`cloud_sync_pending_publish:${WP_ID}`)).toBeUndefined();
 
     // Simulate a clean second Device
     await database.write(async () => {
@@ -666,7 +666,6 @@ describe('WorkplaceSnapshotSyncService (PR 4)', () => {
 
     const downloaded = await service.downloadCloudWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
-      auditPageSize: 1,
     });
     expect(downloaded.workplaceId).toBe(WP_ID);
     expect(downloaded.checkpoint).toBe(1);
@@ -728,24 +727,23 @@ describe('WorkplaceSnapshotSyncService (PR 4)', () => {
       service.publishLocalWorkplace(WP_ID, {
         enrollment: ENROLLMENT_A,
         disclosureAccepted: true,
-        allowGatedUpload: true,
       }),
     ).rejects.toThrow('Network connection lost');
 
     // Pending publish intent is still preserved for idempotent retry
-    const preservedIntent = getPendingPublishIntent(WP_ID);
-    expect(preservedIntent?.workplaceId).toBe(WP_ID);
+    const preservedRaw = storage.getString(`cloud_sync_pending_publish:${WP_ID}`);
+    const preservedIntent = JSON.parse(preservedRaw ?? '') as { workplaceId: string };
+    expect(preservedIntent.workplaceId).toBe(WP_ID);
     expect(await workplaceSyncStateRepository.findState(WP_ID)).toBeNull();
 
     // Retry reuses the same idempotencyKey and receives the original result verbatim
     const retried = await service.publishLocalWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
-      allowGatedUpload: true,
     });
     expect(retried.workplaceId).toBe(WP_ID);
     expect(retried.checkpoint).toBe(1);
     expect(backend.publishedWorkplaces.size).toBe(1);
-    expect(getPendingPublishIntent(WP_ID)).toBeNull();
+    expect(storage.getString(`cloud_sync_pending_publish:${WP_ID}`)).toBeUndefined();
   });
 
   it('keeps incomplete staged uploads invisible until finalize succeeds', async () => {
@@ -821,14 +819,12 @@ describe('WorkplaceSnapshotSyncService (PR 4)', () => {
     await service.publishLocalWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
       disclosureAccepted: true,
-      allowGatedUpload: true,
     });
 
     // Trying to publish the already-published local Workplace again is rejected
     await expect(
       service.publishLocalWorkplace(WP_ID, {
         enrollment: ENROLLMENT_A,
-        allowGatedUpload: true,
       }),
     ).rejects.toThrow(SyncWorkplaceAlreadyPublishedError);
 
@@ -845,7 +841,6 @@ describe('WorkplaceSnapshotSyncService (PR 4)', () => {
     await expect(
       service.publishLocalWorkplace(WP_ID, {
         enrollment: ENROLLMENT_A,
-        allowGatedUpload: true,
       }),
     ).rejects.toThrow(SyncWorkplaceAlreadyPublishedError);
 
@@ -867,7 +862,6 @@ describe('WorkplaceSnapshotSyncService (PR 4)', () => {
     await service.publishLocalWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
       disclosureAccepted: true,
-      allowGatedUpload: true,
     });
 
     // Clean device
@@ -900,7 +894,6 @@ describe('WorkplaceSnapshotSyncService (PR 4)', () => {
     await service.publishLocalWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
       disclosureAccepted: true,
-      allowGatedUpload: true,
     });
 
     // Clean device
@@ -948,7 +941,7 @@ describe('WorkplaceSnapshotSyncService (PR 4)', () => {
     const client = backend.createClient();
     const service = new WorkplaceSnapshotSyncService(client, new CloudAuthService(client));
 
-    // Real-user upload is gated by default until PR 9 updates PRIVACY.MD
+    AppConfig.features.cloudWorkplaceUploadEnabled = false;
     await expect(
       service.publishLocalWorkplace(WP_ID, {
         enrollment: ENROLLMENT_A,
@@ -957,11 +950,10 @@ describe('WorkplaceSnapshotSyncService (PR 4)', () => {
     ).rejects.toThrow(SyncUploadGatedError);
     expect(backend.rpc).not.toHaveBeenCalled();
 
-    // Even when gate override is enabled, plaintext disclosure acknowledgement is required
+    AppConfig.features.cloudWorkplaceUploadEnabled = true;
     await expect(
       service.publishLocalWorkplace(WP_ID, {
         enrollment: ENROLLMENT_A,
-        allowGatedUpload: true,
       }),
     ).rejects.toThrow(SyncDisclosureRequiredError);
     expect(backend.rpc).not.toHaveBeenCalled();
@@ -1012,7 +1004,6 @@ describe('WorkplaceSnapshotSyncService (PR 4)', () => {
       service.publishLocalWorkplace(WP_ID, {
         enrollment: ENROLLMENT_A,
         disclosureAccepted: true,
-        allowGatedUpload: true,
       }),
     ).rejects.toThrow(SyncIncompleteSnapshotError);
   });
@@ -1051,7 +1042,6 @@ describe('WorkplaceSnapshotSyncService (PR 4)', () => {
     await service.publishLocalWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
       disclosureAccepted: true,
-      allowGatedUpload: true,
     });
 
     const remaining = await database.get<SyncOutboxAction>('sync_outbox_actions').query().fetch();

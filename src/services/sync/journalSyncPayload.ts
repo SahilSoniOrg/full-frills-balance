@@ -1,4 +1,5 @@
 import { hashLegacySmsFingerprint } from '@/src/domain/transaction-intelligence/smsFingerprintHash';
+import { isPrivateMetadataKey } from '@/src/domain/transaction-intelligence/smsPrivateMetadata';
 import type { SyncAuditEventPayload } from '@/src/services/sync/outboxContracts';
 import { isRecord, requiredEpochMs, toEpochMs } from '@/src/services/sync/payloadUtils';
 import type {
@@ -21,33 +22,8 @@ import type {
   WorkplaceId,
 } from '@/src/types/ids';
 
-const EXCLUDED_RAW_SYNC_KEYS_NORMALIZED = new Set([
-  'rawsmsbody',
-  'rawsmssender',
-  'originalsmsbody',
-  'originalsmssender',
-  'rawbody',
-  'senderaddress',
-  'emailsubject',
-  'emailbody',
-  'rawemail',
-  'rawemailbody',
-  'emailsender',
-  'body',
-  'message',
-  'messagebody',
-  'smsbody',
-  'smssender',
-  'sender',
-  'gmailmessageid',
-  'gmailthreadid',
-  'gmailhistoryid',
-  'internetmessageid',
-  'emailrecognition',
-]);
-
 export function isExcludedRawSyncKey(key: string): boolean {
-  return EXCLUDED_RAW_SYNC_KEYS_NORMALIZED.has(key.replace(/[_-]/g, '').toLowerCase());
+  return isPrivateMetadataKey(key);
 }
 
 export interface SyncJournalPayload {
@@ -396,7 +372,7 @@ function scrubSyncValue(value: unknown): unknown {
   const cleaned: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value)) {
     const norm = normalizedKey(key);
-    if (EXCLUDED_RAW_SYNC_KEYS_NORMALIZED.has(norm)) continue;
+    if (isPrivateMetadataKey(key)) continue;
     if (norm === 'importsource' && entry === 'email') {
       cleaned[key] = null;
     } else if (norm === 'smsfingerprint' && typeof entry === 'string') {

@@ -15,9 +15,6 @@ export function syncOutcomeNotice(
   successMessage: string,
   options?: { handleSyncOff?: boolean; handleAuthRequired?: boolean },
 ): SyncOutcomeNotice {
-  if (result.pausedForUnsupportedContract || result.skippedReason === 'update_required') {
-    return { severity: 'warning', message: CLOUD_ACCOUNT_STRINGS.updateRequiredToSync };
-  }
   if (options?.handleSyncOff && result.skippedReason === 'sync_off') {
     return { severity: 'info', message: CLOUD_ACCOUNT_STRINGS.syncOffStatusLabel };
   }

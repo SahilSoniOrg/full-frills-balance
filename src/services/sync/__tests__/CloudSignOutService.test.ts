@@ -1,3 +1,4 @@
+import { AppConfig } from '@/src/constants/app-config';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { database } from '@/src/data/database/Database';
 import Account from '@/src/data/models/Account';
@@ -155,6 +156,7 @@ function makeAccountUpsertPayload(workplaceId: typeof WP_SYNCED_PUB) {
 
 describe('CloudSignOutService (PR 9a)', () => {
   beforeEach(async () => {
+    AppConfig.features.cloudWorkplaceUploadEnabled = true;
     jest.clearAllMocks();
     clearCloudSyncIdentity();
     clearPlaintextUploadDisclosureAccepted();
@@ -328,6 +330,12 @@ describe('CloudSignOutService (PR 9a)', () => {
         signOut: jest.fn(async () => ({ error: null })),
       },
       rpc,
+      channel: jest.fn(() => ({
+        on: jest.fn().mockReturnThis(),
+        subscribe: jest.fn().mockReturnThis(),
+        unsubscribe: jest.fn(),
+      })),
+      removeChannel: jest.fn(),
     } as unknown as SupabaseClient;
 
     const auth = new CloudAuthService(client);
@@ -339,7 +347,7 @@ describe('CloudSignOutService (PR 9a)', () => {
     pushMode = 'fail';
     const failResult = await signOutService.syncBeforeSignOut({
       enrollment: ENROLLMENT,
-      allowGatedUpload: true,
+
       nowMs: NOW,
     });
     expect(failResult.failedWorkplaceCount).toBe(1);
@@ -352,7 +360,7 @@ describe('CloudSignOutService (PR 9a)', () => {
     pushMode = 'conflict';
     const conflictResult = await signOutService.syncBeforeSignOut({
       enrollment: ENROLLMENT,
-      allowGatedUpload: true,
+
       nowMs: NOW + 10_000,
     });
     expect(conflictResult.summary.pendingEditCount).toBe(0);
@@ -373,7 +381,7 @@ describe('CloudSignOutService (PR 9a)', () => {
     pushMode = 'success';
     const successResult = await signOutService.syncBeforeSignOut({
       enrollment: ENROLLMENT,
-      allowGatedUpload: true,
+
       nowMs: NOW + 20_000,
     });
     expect(successResult.failedWorkplaceCount).toBe(0);

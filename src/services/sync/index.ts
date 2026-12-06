@@ -1,21 +1,45 @@
-export * from './contracts';
-export * from './supabaseConfig';
-export * from './supabaseClient';
-export * from './deviceEnrollmentStore';
-export * from './CloudAuthService';
-export * from './outboxContracts';
-export * from './workplaceSyncPayload';
-export * from './workplaceSettingsSyncPayload';
-export * from './accountSyncPayload';
-export * from './journalSyncPayload';
-export * from './personSyncPayload';
-export * from './contractValidator';
-export * from './workplaceSnapshotIntegrity';
-export * from './pendingPublishStore';
-export * from './WorkplaceSnapshotSyncService';
-export * from './WorkplaceIncrementalSyncService';
-export * from './WorkplaceSyncWorker';
-export * from './WorkplaceCloudDeletionService';
-export * from './CloudSignOutService';
-export * from './conflictEntityTypes';
-export * from './WorkplaceConflictResolutionService';
+export { cloudAuthService } from './CloudAuthService';
+export { cloudSignOutService, type SignOutWorkSummary } from './CloudSignOutService';
+export {
+  SyncConflictAlreadyResolvedError,
+  SyncConflictInvariantError,
+  SyncConflictNotFoundError,
+} from './conflictEntityTypes';
+export type {
+  CloudUserId,
+  DeviceEnrollment,
+  DeviceEnrollmentId,
+  OwnedWorkplace,
+  PendingDeletionWorkplace,
+} from './contracts';
+export {
+  SyncAccessDeniedError,
+  SyncAuthRequiredError,
+  SyncContractVersionUnsupportedError,
+  SyncDeviceNotEnrolledError,
+  SyncDisclosureRequiredError,
+  SyncNotConfiguredError,
+  SyncUploadGatedError,
+  SyncWorkplaceAlreadyLocalError,
+  SyncWorkplaceAlreadyPublishedError,
+  SyncWorkplaceDeletionExpiredError,
+  SyncWorkplaceDeletionPendingError,
+} from './contracts';
+export type { SyncMode, SyncPausedReason, WorkplaceSyncStateRecord } from './outboxContracts';
+export { isCloudWorkplaceUploadEnabled, isSupabaseConfigured } from './supabaseConfig';
+export {
+  workplaceCloudDeletionService,
+  type LocalDeleteWorkplaceResult,
+  type WorkplaceRemovalImpact,
+} from './WorkplaceCloudDeletionService';
+export {
+  workplaceConflictResolutionService,
+  type InvalidatedDependentAction,
+  type SyncConflictRecord,
+} from './WorkplaceConflictResolutionService';
+export type { IncrementalSyncRunResult } from './WorkplaceIncrementalSyncService';
+export {
+  workplaceSnapshotSyncService,
+  type LocalWorkplaceSummary,
+} from './WorkplaceSnapshotSyncService';
+export { workplaceSyncWorker } from './WorkplaceSyncWorker';

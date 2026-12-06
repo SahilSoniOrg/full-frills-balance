@@ -1,3 +1,4 @@
+import { AppConfig } from '@/src/constants/app-config';
 import { database } from '@/src/data/database/Database';
 import Account from '@/src/data/models/Account';
 import SyncConflict from '@/src/data/models/SyncConflict';
@@ -139,11 +140,18 @@ function createMockClient(
       signOut: jest.fn().mockResolvedValue({ error: null }),
     },
     rpc: jest.fn((name: string, params?: Record<string, unknown>) => rpcHandler(name, params)),
+    channel: jest.fn(() => ({
+      on: jest.fn().mockReturnThis(),
+      subscribe: jest.fn().mockReturnThis(),
+      unsubscribe: jest.fn(),
+    })),
+    removeChannel: jest.fn(),
   } as unknown as SupabaseClient;
 }
 
 describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () => {
   beforeEach(async () => {
+    AppConfig.features.cloudWorkplaceUploadEnabled = true;
     await clearDb();
   });
 
@@ -184,7 +192,7 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
     const requestedAt = 1796300000000;
     const expiresAt = requestedAt + 30 * 24 * 60 * 60 * 1000;
 
-    // Case 1: Server unreachable on both request and status check -> local copy MUST NOT be deleted
+    // Case 1: Server unreachable on the request and the retry -> local copy MUST NOT be deleted
     const offlineClient = createMockClient(async () => ({
       data: null,
       error: { message: 'Network request failed' },
@@ -202,12 +210,14 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
     ).rejects.toThrow('Network request failed');
     expect(deleteLocalNever).not.toHaveBeenCalled();
 
-    // Case 2: Delete response lost AFTER server committed -> lifecycle query confirms deletion_pending -> local copy deleted
+    // Case 2: First delete response is lost after the server committed; the retry returns pending.
+    let deletionAttempts = 0;
     const lostResponseClient = createMockClient(async name => {
       if (name === 'request_workplace_deletion') {
-        return { data: null, error: { message: 'Connection reset by peer' } };
-      }
-      if (name === 'get_workplace_lifecycle_status') {
+        deletionAttempts += 1;
+        if (deletionAttempts === 1) {
+          return { data: null, error: { message: 'Connection reset by peer' } };
+        }
         return {
           data: {
             contractVersion: SYNC_CONTRACT_VERSION,
@@ -215,7 +225,7 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
             lifecycleStatus: 'deletion_pending',
             deletionRequestedAt: requestedAt,
             deletionExpiresAt: expiresAt,
-            canRestore: true,
+            alreadyPending: true,
           },
           error: null,
         };
@@ -259,7 +269,6 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
     const incSync = new WorkplaceIncrementalSyncService(client, new CloudAuthService(client));
     const res = await incSync.syncWorkplace(TEST_WP_ID, {
       enrollment: TEST_ENROLLMENT,
-      allowGatedUpload: true,
     });
 
     expect(res.skippedReason).toBe('deletion_pending');
@@ -404,7 +413,6 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
     const incSync = new WorkplaceIncrementalSyncService(client, new CloudAuthService(client));
     const res = await incSync.syncWorkplace(TEST_WP_ID, {
       enrollment: TEST_ENROLLMENT,
-      allowGatedUpload: true,
     });
 
     expect(res.skippedReason).toBe('cloud_expired');

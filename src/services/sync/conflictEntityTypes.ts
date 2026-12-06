@@ -32,10 +32,7 @@ export const SYNC_CONFLICT_ENTITY_CAPABILITIES: Record<
 const CONFLICT_ENTITY_SET = new Set<string>(SYNC_CONFLICT_ENTITY_TYPES);
 
 class SyncConflictError extends Error {
-  constructor(
-    message: string,
-    public readonly code: string,
-  ) {
+  constructor(message: string) {
     super(message);
     this.name = 'SyncConflictError';
   }
@@ -43,21 +40,21 @@ class SyncConflictError extends Error {
 
 export class SyncConflictNotFoundError extends SyncConflictError {
   constructor(conflictId: string) {
-    super(`Sync conflict not found: ${conflictId}`, 'CONFLICT_NOT_FOUND');
+    super(`Sync conflict not found: ${conflictId}`);
     this.name = 'SyncConflictNotFoundError';
   }
 }
 
 export class SyncConflictAlreadyResolvedError extends SyncConflictError {
   constructor(conflictId: string, status: string) {
-    super(`Sync conflict ${conflictId} is already closed (${status})`, 'CONFLICT_ALREADY_RESOLVED');
+    super(`Sync conflict ${conflictId} is already closed (${status})`);
     this.name = 'SyncConflictAlreadyResolvedError';
   }
 }
 
 export class SyncConflictInvariantError extends SyncConflictError {
   constructor(message: string) {
-    super(message, 'CONFLICT_INVARIANT_VIOLATION');
+    super(message);
     this.name = 'SyncConflictInvariantError';
   }
 }

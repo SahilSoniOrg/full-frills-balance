@@ -74,7 +74,6 @@ jest.mock('@/src/services/sync', () => ({
       pulledEntryCount: 0,
       pullConflictCount: 0,
       checkpoint: 1,
-      pausedForUnsupportedContract: false,
     }),
     syncNow: jest.fn().mockResolvedValue({
       workplaceId: 'home',
@@ -88,7 +87,6 @@ jest.mock('@/src/services/sync', () => ({
       pulledEntryCount: 0,
       pullConflictCount: 0,
       checkpoint: 1,
-      pausedForUnsupportedContract: false,
     }),
   },
 }));

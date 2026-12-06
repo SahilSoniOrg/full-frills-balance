@@ -570,7 +570,7 @@ export class SyncConflictRepository {
   async applyKeepMine(
     workplaceId: WorkplaceId,
     conflictId: string,
-    options?: { newActionId?: SyncActionId; nowMs?: number },
+    options?: { nowMs?: number },
   ): Promise<KeepMinePersistenceResult> {
     validateWorkplaceId(workplaceId);
     const nowMs = options?.nowMs ?? Date.now();
@@ -608,7 +608,7 @@ export class SyncConflictRepository {
         throw new SyncConflictAlreadyResolvedError(conflictId, target.status);
       }
 
-      const newActionId = parseSyncActionId(options?.newActionId ?? generator());
+      const newActionId = parseSyncActionId(generator());
       if (newActionId === target.actionId) {
         throw new SyncConflictInvariantError(
           'Keep mine must generate a new actionId and cannot reuse the conflicted actionId',

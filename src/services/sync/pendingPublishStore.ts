@@ -2,8 +2,8 @@ import { storage } from '@/src/data/storage/storage';
 import type { WorkplaceId } from '@/src/types/ids';
 import { generator } from '@/src/utils/idGenerator';
 
-const PENDING_PUBLISH_KEY_PREFIX = 'cloud_sync_pending_publish_v1:';
-const DISCLOSURE_ACCEPTED_KEY = 'cloud_sync_plaintext_disclosure_accepted_v1';
+const PENDING_PUBLISH_KEY_PREFIX = 'cloud_sync_pending_publish:';
+const DISCLOSURE_ACCEPTED_KEY = 'cloud_sync_plaintext_disclosure_accepted';
 
 interface PendingWorkplacePublishIntent {
   workplaceId: WorkplaceId;
@@ -42,30 +42,6 @@ export function getOrCreatePendingPublishIntent(
   };
   storage.set(keyFor(workplaceId), JSON.stringify(intent));
   return intent;
-}
-
-export function getPendingPublishIntent(
-  workplaceId: WorkplaceId,
-): PendingWorkplacePublishIntent | null {
-  const raw = storage.getString(keyFor(workplaceId));
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as Partial<PendingWorkplacePublishIntent>;
-    if (
-      parsed &&
-      parsed.workplaceId === workplaceId &&
-      typeof parsed.idempotencyKey === 'string' &&
-      parsed.idempotencyKey.length > 0
-    ) {
-      return {
-        workplaceId,
-        idempotencyKey: parsed.idempotencyKey,
-      };
-    }
-  } catch {
-    return null;
-  }
-  return null;
 }
 
 export function clearPendingPublishIntent(workplaceId: WorkplaceId): void {

@@ -29,6 +29,7 @@ import {
 } from './contracts';
 import type { SyncPausedReason } from './outboxContracts';
 import { getSupabaseClient } from './supabaseClient';
+import { applyWorkplaceLifecycleStatus } from './workplaceLifecycleStatus';
 import { WorkplaceSyncWorker, workplaceSyncWorker } from './WorkplaceSyncWorker';
 
 export interface WorkplaceRemovalImpact {
@@ -56,8 +57,6 @@ interface CloudDeletionServiceOptions {
   deleteLocalWorkplace?: (id: WorkplaceId) => Promise<LocalDeleteWorkplaceResult>;
   nowMs?: number;
 }
-
-const classifyLifecycleRpcError = classifySyncRpcError;
 
 function isNonRetryableError(error: unknown): boolean {
   return (
@@ -93,16 +92,6 @@ export class WorkplaceCloudDeletionService {
 
   private get client(): SupabaseClient {
     return this.providedClient ?? getSupabaseClient();
-  }
-
-  private async resolveEnrollment(
-    providedEnrollment?: DeviceEnrollment,
-  ): Promise<DeviceEnrollment> {
-    const session = await this.auth.getSession();
-    if (!session) {
-      throw new SyncAuthRequiredError('Sign in to manage cloud Workplaces');
-    }
-    return providedEnrollment ?? (await this.auth.enrollCurrentDevice());
   }
 
   /** Inspects pending local edits, open conflicts, and the 30-day deadline before deletion. */
@@ -169,7 +158,7 @@ export class WorkplaceCloudDeletionService {
     workplaceId: WorkplaceId,
     options: Pick<CloudDeletionServiceOptions, 'enrollment'> = {},
   ): Promise<RequestWorkplaceDeletionResponse> {
-    const enrollment = await this.resolveEnrollment(options.enrollment);
+    const enrollment = await this.auth.resolveEnrollment(options.enrollment);
 
     const invokeRequest = async (): Promise<RequestWorkplaceDeletionResponse> => {
       const { data, error } = await this.client.rpc('request_workplace_deletion', {
@@ -177,7 +166,7 @@ export class WorkplaceCloudDeletionService {
         p_workplace_id: workplaceId,
         p_origin_device_id: enrollment.deviceId,
       });
-      if (error) throw classifyLifecycleRpcError(error);
+      if (error) throw classifySyncRpcError(error);
       const parsed = parseRequestWorkplaceDeletionResponse(data);
       if (parsed.workplaceId !== workplaceId) {
         throw new SyncContractValidationError('Server returned mismatched workplaceId on delete');
@@ -188,43 +177,12 @@ export class WorkplaceCloudDeletionService {
     try {
       return await invokeRequest();
     } catch (firstError) {
-      if (isNonRetryableError(firstError)) {
-        throw firstError;
-      }
-
-      // Response may have been lost after server committed. Query server state first,
-      // and retry idempotently if still active.
+      if (isNonRetryableError(firstError)) throw firstError;
       try {
-        const status = await this.getWorkplaceLifecycleStatus(workplaceId, { enrollment });
-        if (
-          status.lifecycleStatus === 'deletion_pending' &&
-          status.deletionRequestedAt !== null &&
-          status.deletionExpiresAt !== null
-        ) {
-          return {
-            contractVersion: SYNC_CONTRACT_VERSION,
-            workplaceId,
-            lifecycleStatus: 'deletion_pending',
-            deletionRequestedAt: status.deletionRequestedAt,
-            deletionExpiresAt: status.deletionExpiresAt,
-            alreadyPending: true,
-          };
-        }
-        if (status.lifecycleStatus === 'deletion_expired') {
-          throw new SyncWorkplaceDeletionExpiredError(
-            'Cloud Workplace deletion window has already expired.',
-            status.deletionExpiresAt,
-          );
-        }
-        if (status.lifecycleStatus === 'active') {
-          return await invokeRequest();
-        }
-      } catch (recoveryError) {
-        if (isNonRetryableError(recoveryError)) {
-          throw recoveryError;
-        }
+        return await invokeRequest();
+      } catch (retryError) {
+        if (isNonRetryableError(retryError)) throw retryError;
       }
-
       throw firstError;
     }
   }
@@ -250,12 +208,12 @@ export class WorkplaceCloudDeletionService {
   async listPendingDeletionWorkplaces(
     options: Pick<CloudDeletionServiceOptions, 'enrollment'> = {},
   ): Promise<PendingDeletionWorkplacesResponse> {
-    const enrollment = await this.resolveEnrollment(options.enrollment);
+    const enrollment = await this.auth.resolveEnrollment(options.enrollment);
     const { data, error } = await this.client.rpc('list_pending_deletion_workplaces', {
       p_contract_version: SYNC_CONTRACT_VERSION,
       p_origin_device_id: enrollment.deviceId,
     });
-    if (error) throw classifyLifecycleRpcError(error);
+    if (error) throw classifySyncRpcError(error);
     return parsePendingDeletionWorkplacesResponse(data);
   }
 
@@ -264,13 +222,13 @@ export class WorkplaceCloudDeletionService {
     workplaceId: WorkplaceId,
     options: Pick<CloudDeletionServiceOptions, 'enrollment'> = {},
   ): Promise<WorkplaceLifecycleStatusResponse> {
-    const enrollment = await this.resolveEnrollment(options.enrollment);
+    const enrollment = await this.auth.resolveEnrollment(options.enrollment);
     const { data, error } = await this.client.rpc('get_workplace_lifecycle_status', {
       p_contract_version: SYNC_CONTRACT_VERSION,
       p_workplace_id: workplaceId,
       p_origin_device_id: enrollment.deviceId,
     });
-    if (error) throw classifyLifecycleRpcError(error);
+    if (error) throw classifySyncRpcError(error);
     const parsed = parseWorkplaceLifecycleStatusResponse(data);
     if (parsed.workplaceId !== workplaceId) {
       throw new SyncContractValidationError(
@@ -289,13 +247,13 @@ export class WorkplaceCloudDeletionService {
     workplaceId: WorkplaceId,
     options: Pick<CloudDeletionServiceOptions, 'enrollment'> = {},
   ): Promise<RestoreWorkplaceResponse> {
-    const enrollment = await this.resolveEnrollment(options.enrollment);
+    const enrollment = await this.auth.resolveEnrollment(options.enrollment);
     const { data, error } = await this.client.rpc('restore_workplace', {
       p_contract_version: SYNC_CONTRACT_VERSION,
       p_workplace_id: workplaceId,
       p_origin_device_id: enrollment.deviceId,
     });
-    if (error) throw classifyLifecycleRpcError(error);
+    if (error) throw classifySyncRpcError(error);
     const parsed = parseRestoreWorkplaceResponse(data);
     if (parsed.workplaceId !== workplaceId) {
       throw new SyncContractValidationError('Server returned mismatched workplaceId on restore');
@@ -334,38 +292,12 @@ export class WorkplaceCloudDeletionService {
       return status;
     }
 
-    if (status.lifecycleStatus === 'deletion_pending') {
+    const applied = await applyWorkplaceLifecycleStatus(workplaceId, status, {
+      cachedExpiresAt: localState.cloudDeletionExpiresAt,
+      onlyClearIfDeletionPending: true,
+    });
+    if (applied === 'deletion_pending' || applied === 'cloud_expired') {
       this.worker.pauseWorkplace(workplaceId);
-      await workplaceSyncStateRepository.upsertState(workplaceId, {
-        syncPausedReason: 'deletion_pending',
-        cloudDeletionRequestedAt: status.deletionRequestedAt,
-        cloudDeletionExpiresAt: status.deletionExpiresAt,
-        lastSyncError: null,
-      });
-    } else if (
-      status.lifecycleStatus === 'deletion_expired' ||
-      status.lifecycleStatus === 'not_found'
-    ) {
-      this.worker.pauseWorkplace(workplaceId);
-      await workplaceSyncStateRepository.upsertState(workplaceId, {
-        cloudWorkplaceId: null,
-        cloudDeviceEnrollmentId: null,
-        syncMode: 'off',
-        syncPausedReason: 'cloud_expired',
-        cloudDeletionRequestedAt: status.deletionRequestedAt,
-        cloudDeletionExpiresAt: status.deletionExpiresAt ?? localState.cloudDeletionExpiresAt,
-        lastSyncError: null,
-      });
-    } else if (
-      status.lifecycleStatus === 'active' &&
-      localState.syncPausedReason === 'deletion_pending'
-    ) {
-      await workplaceSyncStateRepository.upsertState(workplaceId, {
-        syncPausedReason: null,
-        cloudDeletionRequestedAt: null,
-        cloudDeletionExpiresAt: null,
-        lastSyncError: null,
-      });
     }
 
     return status;

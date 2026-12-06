@@ -14,17 +14,7 @@ import type {
   SyncSettlementAllocationPayload,
   SyncTransactionPayload,
 } from '@/src/services/sync/journalSyncPayload';
-import {
-  parseSyncActionId,
-  parseSyncActionKind,
-  parseSyncAggregateKey,
-  parseSyncBaseRevisions,
-  type SyncActionId,
-  type SyncActionKind,
-  type SyncAggregateKey,
-  type SyncAuditEventPayload,
-  type SyncBaseRevisions,
-} from '@/src/services/sync/outboxContracts';
+import type { SyncAuditEventPayload } from '@/src/services/sync/outboxContracts';
 import type {
   SyncPersonAccountPayload,
   SyncPersonPayload,
@@ -52,29 +42,7 @@ export interface SyncWorkplaceSnapshotPayload {
   auditLogs: SyncAuditEventPayload[];
 }
 
-export interface SyncActionEnvelope {
-  actionId: SyncActionId;
-  kind: SyncActionKind;
-  clientEditedAt: number;
-  baseRevisions: SyncBaseRevisions;
-  dependencies: SyncAggregateKey[];
-  payload: unknown;
-  auditEvents: SyncAuditEventPayload[];
-}
-
 export interface SyncInboxRecordUpsertPayload {
   inboxRecord: SyncInboxRecordPayload;
   journalMetadata?: SyncJournalMetadataPayload | null;
-}
-
-export function validateSyncActionEnvelope(record: SyncActionEnvelope): SyncActionEnvelope {
-  return {
-    actionId: parseSyncActionId(record.actionId),
-    kind: parseSyncActionKind(record.kind),
-    clientEditedAt: record.clientEditedAt,
-    baseRevisions: parseSyncBaseRevisions(record.baseRevisions),
-    dependencies: (record.dependencies ?? []).map(item => parseSyncAggregateKey(item)),
-    payload: record.payload,
-    auditEvents: record.auditEvents ?? [],
-  };
 }

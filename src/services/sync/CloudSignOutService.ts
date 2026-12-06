@@ -123,9 +123,7 @@ export class CloudSignOutService {
     };
   }
 
-  async syncBeforeSignOut(
-    options: IncrementalSyncOptions = {},
-  ): Promise<SyncBeforeSignOutResult> {
+  async syncBeforeSignOut(options: IncrementalSyncOptions = {}): Promise<SyncBeforeSignOutResult> {
     const syncStates = await database
       .get<WorkplaceSyncState>('workplace_sync_states')
       .query(Q.where('cloud_workplace_id', Q.notEq(null)))
@@ -136,7 +134,7 @@ export class CloudSignOutService {
     const errors: string[] = [];
 
     for (const state of syncStates) {
-      if (state.syncMode !== 'automatic' || state.syncPausedReason === 'update_required') {
+      if (state.syncMode !== 'automatic') {
         continue;
       }
       attemptedWorkplaceCount++;
@@ -149,10 +147,7 @@ export class CloudSignOutService {
             .fetch()
         )[0];
 
-        if (res.pausedForUnsupportedContract || res.skippedReason === 'update_required') {
-          failedWorkplaceCount++;
-          errors.push(refreshedState?.lastSyncError || 'Update required to sync');
-        } else if (res.skippedReason === 'auth_required') {
+        if (res.skippedReason === 'auth_required') {
           failedWorkplaceCount++;
           errors.push(refreshedState?.lastSyncError || 'Sign in required to sync');
         } else if (refreshedState?.lastSyncError) {
@@ -192,8 +187,7 @@ export class CloudSignOutService {
       await this.auth.signOut();
     } catch (cause) {
       remoteSignOutSucceeded = false;
-      remoteSignOutError =
-        cause instanceof Error ? cause.message : 'Remote cloud sign-out failed';
+      remoteSignOutError = cause instanceof Error ? cause.message : 'Remote cloud sign-out failed';
       logger.warn('[CloudSignOutService] Remote Supabase sign-out failed; continuing local reset', {
         error: cause,
       });

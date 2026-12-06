@@ -166,6 +166,22 @@ export function sanitizeSyncedWorkplaceSettings(
   return sanitized;
 }
 
+/** Adapts a wire settings payload for projection. Value cleanup stays in the preferences store. */
+export function toProjectableSyncedSettings(
+  settings: SyncWorkplaceSettingsPayload,
+): SyncedWorkplaceSettings {
+  return {
+    autoSettlePeopleBalances: settings.autoSettlePeopleBalances,
+    automaticTransactionCapture: settings.automaticTransactionCapture ?? undefined,
+    openCaptureMerchants: settings.openCaptureMerchants,
+    captureDescriptionDefaults: settings.captureDescriptionDefaults,
+    captureCategoryDefaults: settings.captureCategoryDefaults,
+    dismissedPatternIds: settings.dismissedPatternIds,
+    accountMatcherSuppressions: settings.accountMatcherSuppressions,
+    safeToSpendDays: settings.safeToSpendDays,
+  };
+}
+
 export function normalizeSyncedWorkplaceSettings(
   input: Partial<WorkplacePreferences>,
 ): SyncedWorkplaceSettings {

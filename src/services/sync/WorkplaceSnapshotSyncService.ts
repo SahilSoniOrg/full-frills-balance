@@ -19,7 +19,6 @@ import {
   parsePublishWorkplaceResponse,
   parseUploadChunkResponse,
   SYNC_CONTRACT_VERSION,
-  SyncAuthRequiredError,
   SyncContractValidationError,
   SyncDisclosureRequiredError,
   SyncUploadGatedError,
@@ -42,21 +41,18 @@ import {
   DEFAULT_SYNC_SNAPSHOT_CHUNK_SIZE,
   validateSyncSnapshotIntegrity,
 } from './workplaceSnapshotIntegrity';
-import { normalizeSyncedWorkplaceSettings } from './workplaceSettingsSyncPayload';
+import { isCloudWorkplaceUploadEnabled } from './supabaseConfig';
+import { toProjectableSyncedSettings } from './workplaceSettingsSyncPayload';
 
-const throwSnapshotRpcError = throwSyncRpcError;
+const DEFAULT_SYNC_AUDIT_PAGE_SIZE = 500;
 
 interface PublishLocalWorkplaceOptions {
   disclosureAccepted?: boolean;
   enrollment?: DeviceEnrollment;
-  chunkSize?: number;
-  /** Test/dev override only. Production upload remains gated until PR 9 updates PRIVACY.MD. */
-  allowGatedUpload?: boolean;
 }
 
 interface DownloadCloudWorkplaceOptions {
   enrollment?: DeviceEnrollment;
-  auditPageSize?: number;
   activate?: boolean;
 }
 
@@ -65,10 +61,6 @@ interface DownloadCloudWorkplaceResult {
   checkpoint: number;
   serverSnapshotAt: number;
   rebuiltAccountCount: number;
-}
-
-export function isCloudWorkplaceUploadEnabled(): boolean {
-  return AppConfig.features.cloudWorkplaceUploadEnabled;
 }
 
 export class WorkplaceSnapshotSyncService {
@@ -98,7 +90,7 @@ export class WorkplaceSnapshotSyncService {
     workplaceId: WorkplaceId,
     options: PublishLocalWorkplaceOptions = {},
   ): Promise<SyncPublishWorkplaceResponse> {
-    if (!options.allowGatedUpload && !isCloudWorkplaceUploadEnabled()) {
+    if (!isCloudWorkplaceUploadEnabled()) {
       throw new SyncUploadGatedError(
         'Cloud upload is paused until the privacy policy update is complete.',
       );
@@ -113,12 +105,7 @@ export class WorkplaceSnapshotSyncService {
       );
     }
 
-    const session = await this.auth.getSession();
-    if (!session) {
-      throw new SyncAuthRequiredError('Sign in to publish a Workplace');
-    }
-
-    const enrollment = options.enrollment ?? (await this.auth.enrollCurrentDevice());
+    const enrollment = await this.auth.resolveEnrollment(options.enrollment);
 
     const existingState = await workplaceSyncStateRepository.findState(workplaceId);
     if (existingState?.cloudWorkplaceId) {
@@ -133,10 +120,7 @@ export class WorkplaceSnapshotSyncService {
 
     validateSyncSnapshotIntegrity(snapshot);
 
-    const chunks = chunkSyncWorkplaceSnapshot(
-      snapshot,
-      options.chunkSize ?? DEFAULT_SYNC_SNAPSHOT_CHUNK_SIZE,
-    );
+    const chunks = chunkSyncWorkplaceSnapshot(snapshot, DEFAULT_SYNC_SNAPSHOT_CHUNK_SIZE);
 
     const beginRes = await this.client.rpc('begin_workplace_publish', {
       p_contract_version: SYNC_CONTRACT_VERSION,
@@ -146,7 +130,7 @@ export class WorkplaceSnapshotSyncService {
       p_workplace_settings: snapshot.workplaceSettings,
       p_expected_chunk_count: chunks.length,
     });
-    if (beginRes.error) throwSnapshotRpcError(beginRes.error);
+    if (beginRes.error) throwSyncRpcError(beginRes.error);
     const began = parseBeginPublishResponse(beginRes.data);
 
     let publishResult: SyncPublishWorkplaceResponse;
@@ -162,7 +146,7 @@ export class WorkplaceSnapshotSyncService {
           p_entity_type: chunk.entityType,
           p_records: chunk.records,
         });
-        if (chunkRes.error) throwSnapshotRpcError(chunkRes.error);
+        if (chunkRes.error) throwSyncRpcError(chunkRes.error);
         parseUploadChunkResponse(chunkRes.data);
       }
 
@@ -171,7 +155,7 @@ export class WorkplaceSnapshotSyncService {
         p_origin_device_id: enrollment.deviceId,
         p_session_id: began.sessionId,
       });
-      if (finalRes.error) throwSnapshotRpcError(finalRes.error);
+      if (finalRes.error) throwSyncRpcError(finalRes.error);
       publishResult = parsePublishWorkplaceResponse(finalRes.data);
     }
 
@@ -201,12 +185,7 @@ export class WorkplaceSnapshotSyncService {
     workplaceId: WorkplaceId,
     options: DownloadCloudWorkplaceOptions = {},
   ): Promise<DownloadCloudWorkplaceResult> {
-    const session = await this.auth.getSession();
-    if (!session) {
-      throw new SyncAuthRequiredError('Sign in to download a cloud Workplace');
-    }
-
-    const enrollment = options.enrollment ?? (await this.auth.enrollCurrentDevice());
+    const enrollment = await this.auth.resolveEnrollment(options.enrollment);
 
     if (await workplaceSnapshotRepository.existsLocally(workplaceId)) {
       throw new SyncWorkplaceAlreadyLocalError(
@@ -214,7 +193,7 @@ export class WorkplaceSnapshotSyncService {
       );
     }
 
-    const auditLimit = options.auditPageSize ?? 500;
+    const auditLimit = DEFAULT_SYNC_AUDIT_PAGE_SIZE;
     const firstRes = await this.client.rpc('get_workplace_snapshot', {
       p_contract_version: SYNC_CONTRACT_VERSION,
       p_workplace_id: workplaceId,
@@ -223,7 +202,7 @@ export class WorkplaceSnapshotSyncService {
       p_audit_cursor: null,
       p_expected_checkpoint: null,
     });
-    if (firstRes.error) throwSnapshotRpcError(firstRes.error);
+    if (firstRes.error) throwSyncRpcError(firstRes.error);
     const parsed = parseDownloadSnapshotResponse(firstRes.data);
     if (parsed.workplaceId !== workplaceId) {
       throw new SyncContractValidationError('Server returned mismatched workplaceId on download');
@@ -250,7 +229,7 @@ export class WorkplaceSnapshotSyncService {
         p_audit_cursor: cursor,
         p_expected_checkpoint: parsed.checkpoint,
       });
-      if (pageRes.error) throwSnapshotRpcError(pageRes.error);
+      if (pageRes.error) throwSyncRpcError(pageRes.error);
       const page = parseDownloadAuditPageResponse(pageRes.data);
       if (page.workplaceId !== workplaceId || page.checkpoint !== parsed.checkpoint) {
         throw new SyncContractValidationError('Downloaded audit page checkpoint mismatch');
@@ -274,11 +253,7 @@ export class WorkplaceSnapshotSyncService {
 
     preferences.workplace.projectSyncedSettings(
       workplaceId,
-      normalizeSyncedWorkplaceSettings({
-        ...snapshot.workplaceSettings,
-        automaticTransactionCapture:
-          snapshot.workplaceSettings.automaticTransactionCapture ?? undefined,
-      }),
+      toProjectableSyncedSettings(snapshot.workplaceSettings),
     );
     await currencyInitService.initialize();
     reactiveDataService.clearCache(workplaceId);

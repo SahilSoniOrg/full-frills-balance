@@ -1,7 +1,6 @@
 import { Platform } from 'react-native';
 import type { SupabaseClient, AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { AppConfig } from '@/src/constants/app-config';
-import type { WorkplaceId } from '@/src/types/ids';
 import {
   cacheDeviceEnrollment,
   clearCloudSyncIdentity,
@@ -11,12 +10,9 @@ import {
 } from './deviceEnrollmentStore';
 import { getSupabaseClient } from './supabaseClient';
 import {
-  parseCloudIdentityResponse,
   parseDeviceEnrollmentResponse,
   parseOwnedWorkplacesResponse,
-  parseWorkplaceAccessAuthorizationResponse,
   SYNC_CONTRACT_VERSION,
-  SyncAccessDeniedError,
   SyncAuthRequiredError,
   throwSyncRpcError,
   type DeviceEnrollment,
@@ -68,11 +64,13 @@ export class CloudAuthService {
     if (!(await this.getSession()))
       throw new SyncAuthRequiredError('Sign in to access cloud workplaces');
   }
-  async ensureUserIdentity() {
-    await this.requireSession();
-    const { data, error } = await this.client.rpc('resolve_current_user');
-    if (error) throwSyncRpcError(error);
-    return parseCloudIdentityResponse(data);
+  /** One session check, then the supplied enrollment or a fresh device enrollment. */
+  async resolveEnrollment(provided?: DeviceEnrollment): Promise<DeviceEnrollment> {
+    if (provided) {
+      await this.requireSession();
+      return provided;
+    }
+    return this.enrollCurrentDevice();
   }
   async enrollCurrentDevice() {
     await this.requireSession();
@@ -94,34 +92,15 @@ export class CloudAuthService {
     return enrollment;
   }
   async listOwnedCloudWorkplaces(providedEnrollment?: DeviceEnrollment) {
-    await this.requireSession();
-    const enrollment =
-      providedEnrollment ?? getCachedDeviceEnrollment() ?? (await this.enrollCurrentDevice());
+    const enrollment = await this.resolveEnrollment(
+      providedEnrollment ?? getCachedDeviceEnrollment() ?? undefined,
+    );
     const { data, error } = await this.client.rpc('list_owned_workplaces', {
       p_contract_version: SYNC_CONTRACT_VERSION,
       p_origin_device_id: enrollment.deviceId,
     });
     if (error) throwSyncRpcError(error);
     return parseOwnedWorkplacesResponse(data);
-  }
-  async authorizeWorkplaceAccess(workplaceId: WorkplaceId, providedEnrollment?: DeviceEnrollment) {
-    await this.requireSession();
-    const enrollment =
-      providedEnrollment ?? getCachedDeviceEnrollment() ?? (await this.enrollCurrentDevice());
-    const { data, error } = await this.client.rpc('authorize_workplace_access', {
-      p_contract_version: SYNC_CONTRACT_VERSION,
-      p_workplace_id: workplaceId,
-      p_origin_device_id: enrollment.deviceId,
-    });
-    if (error) throwSyncRpcError(error);
-    const authorization = parseWorkplaceAccessAuthorizationResponse(data);
-    if (
-      authorization.workplaceId !== workplaceId ||
-      authorization.originDeviceId !== enrollment.deviceId
-    ) {
-      throw new SyncAccessDeniedError('Unexpected workplace access authorization');
-    }
-    return authorization;
   }
 }
 export const cloudAuthService = new CloudAuthService();

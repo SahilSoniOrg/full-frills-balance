@@ -10,3 +10,6 @@ export function getSupabaseConfig() {
 export function isSupabaseConfigured(): boolean {
   return getSupabaseConfig() !== null;
 }
+export function isCloudWorkplaceUploadEnabled(): boolean {
+  return AppConfig.features.cloudWorkplaceUploadEnabled;
+}

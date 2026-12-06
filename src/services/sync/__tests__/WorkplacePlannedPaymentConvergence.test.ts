@@ -1,3 +1,4 @@
+import { AppConfig } from '@/src/constants/app-config';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { database } from '@/src/data/database/Database';
 import Account from '@/src/data/models/Account';
@@ -278,6 +279,7 @@ async function seedWorkplaceWithPlan(options?: {
 
 describe('Workplace Planned Payment Occurrence Convergence (PR 8)', () => {
   beforeEach(async () => {
+    AppConfig.features.cloudWorkplaceUploadEnabled = true;
     jest.clearAllMocks();
     await database.write(async () => {
       await database.unsafeResetDatabase();
@@ -565,7 +567,7 @@ describe('Workplace Planned Payment Occurrence Convergence (PR 8)', () => {
       );
       const res = await service.syncWorkplace(WP_ID, {
         enrollment: ENROLLMENT_A,
-        allowGatedUpload: true,
+
         nowMs: NOW,
       });
 

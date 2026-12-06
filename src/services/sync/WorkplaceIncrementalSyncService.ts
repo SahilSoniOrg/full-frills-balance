@@ -26,19 +26,17 @@ import {
   SyncAccessDeniedError,
   SyncAuthRequiredError,
   SyncContractValidationError,
-  SyncContractVersionUnsupportedError,
   SyncDeviceNotEnrolledError,
   SyncWorkplaceDeletionExpiredError,
   SyncWorkplaceDeletionPendingError,
   type DeviceEnrollment,
   type SyncPushActionResult,
 } from './contracts';
-import { validateSyncActionEnvelope, type SyncActionEnvelope } from './contractValidator';
 import type { SyncOutboxActionRecord } from './outboxContracts';
 import { getSupabaseClient } from './supabaseClient';
-import { isSupabaseConfigured } from './supabaseConfig';
-import { normalizeSyncedWorkplaceSettings } from './workplaceSettingsSyncPayload';
-import { isCloudWorkplaceUploadEnabled } from './WorkplaceSnapshotSyncService';
+import { isCloudWorkplaceUploadEnabled, isSupabaseConfigured } from './supabaseConfig';
+import { applyWorkplaceLifecycleStatus } from './workplaceLifecycleStatus';
+import { toProjectableSyncedSettings } from './workplaceSettingsSyncPayload';
 
 const DEFAULT_PUSH_BATCH_SIZE = 25;
 const DEFAULT_PULL_PAGE_SIZE = 100;
@@ -47,13 +45,8 @@ const MAX_RETRY_BACKOFF_MS = 60_000;
 
 export interface IncrementalSyncOptions {
   enrollment?: DeviceEnrollment;
-  /** Test/dev override only. Production uploads remain gated until PR 9 updates PRIVACY.MD. */
-  allowGatedUpload?: boolean;
   /** Bypass backoff timers on ready actions. */
   forceRetry?: boolean;
-  retryUnsupportedContract?: boolean;
-  pushBatchSize?: number;
-  pullPageSize?: number;
   nowMs?: number;
 }
 
@@ -63,7 +56,6 @@ export interface IncrementalSyncRunResult {
     | 'not_configured'
     | 'not_synced'
     | 'sync_off'
-    | 'update_required'
     | 'auth_required'
     | 'deletion_pending'
     | 'cloud_expired'
@@ -77,16 +69,13 @@ export interface IncrementalSyncRunResult {
   pulledEntryCount: number;
   pullConflictCount: number;
   checkpoint: number;
-  pausedForUnsupportedContract: boolean;
   deletionExpiresAt?: number | null;
 }
-
-const classifyRpcError = classifySyncRpcError;
 
 export function emptyIncrementalSyncRunResult(
   workplaceId: WorkplaceId,
   skippedReason: IncrementalSyncRunResult['skippedReason'],
-  overrides?: { checkpoint?: number; pausedForUnsupportedContract?: boolean },
+  overrides?: { checkpoint?: number },
 ): IncrementalSyncRunResult {
   return {
     workplaceId,
@@ -100,10 +89,8 @@ export function emptyIncrementalSyncRunResult(
     pulledEntryCount: 0,
     pullConflictCount: 0,
     checkpoint: overrides?.checkpoint ?? 0,
-    pausedForUnsupportedContract: overrides?.pausedForUnsupportedContract ?? false,
   };
 }
-
 
 function computeRetryBackoffMs(attemptCount: number): number {
   const exponent = Math.max(0, Math.min(attemptCount, 6));
@@ -141,11 +128,7 @@ export class WorkplaceIncrementalSyncService {
       this.queuedFollowUpByWorkplace.set(workplaceId, {
         ...prevQueued,
         ...options,
-        allowGatedUpload: Boolean(prevQueued?.allowGatedUpload || options.allowGatedUpload),
         forceRetry: Boolean(prevQueued?.forceRetry || options.forceRetry),
-        retryUnsupportedContract: Boolean(
-          prevQueued?.retryUnsupportedContract || options.retryUnsupportedContract,
-        ),
       });
       return existing;
     }
@@ -165,12 +148,7 @@ export class WorkplaceIncrementalSyncService {
     while (this.queuedFollowUpByWorkplace.has(workplaceId)) {
       const nextOptions = this.queuedFollowUpByWorkplace.get(workplaceId)!;
       this.queuedFollowUpByWorkplace.delete(workplaceId);
-      if (
-        result.pausedForUnsupportedContract ||
-        result.skippedReason === 'update_required' ||
-        result.skippedReason === 'deletion_pending' ||
-        result.skippedReason === 'cloud_expired'
-      ) {
+      if (result.skippedReason === 'deletion_pending' || result.skippedReason === 'cloud_expired') {
         break;
       }
       result = await this.executeSinglePass(workplaceId, nextOptions);
@@ -186,12 +164,8 @@ export class WorkplaceIncrementalSyncService {
     const emptyResult = (
       skippedReason: IncrementalSyncRunResult['skippedReason'],
       checkpoint = 0,
-      pausedForUnsupportedContract = false,
     ): IncrementalSyncRunResult =>
-      emptyIncrementalSyncRunResult(workplaceId, skippedReason, {
-        checkpoint,
-        pausedForUnsupportedContract,
-      });
+      emptyIncrementalSyncRunResult(workplaceId, skippedReason, { checkpoint });
 
     if (!this.providedClient && !isSupabaseConfigured()) {
       return emptyResult('not_configured');
@@ -204,24 +178,13 @@ export class WorkplaceIncrementalSyncService {
     if (syncState.syncMode !== 'automatic') {
       return emptyResult('sync_off', syncState.lastAcceptedCheckpoint);
     }
-    if (syncState.syncPausedReason === 'update_required' && !options.retryUnsupportedContract) {
-      return emptyResult('update_required', syncState.lastAcceptedCheckpoint, true);
-    }
     if (syncState.syncPausedReason === 'cloud_expired') {
       return emptyResult('cloud_expired', syncState.lastAcceptedCheckpoint);
     }
 
-    const session = await this.auth.getSession();
-    if (!session) {
-      await workplaceSyncStateRepository.upsertState(workplaceId, {
-        syncPausedReason: 'auth_required',
-      });
-      return emptyResult('auth_required', syncState.lastAcceptedCheckpoint);
-    }
-
     let enrollment: DeviceEnrollment;
     try {
-      enrollment = options.enrollment ?? (await this.auth.enrollCurrentDevice());
+      enrollment = await this.auth.resolveEnrollment(options.enrollment);
     } catch (error) {
       if (error instanceof SyncAuthRequiredError || error instanceof SyncDeviceNotEnrolledError) {
         await workplaceSyncStateRepository.upsertState(workplaceId, {
@@ -248,7 +211,7 @@ export class WorkplaceIncrementalSyncService {
         return result;
       }
     }
-    const canUpload = Boolean(options.allowGatedUpload || isCloudWorkplaceUploadEnabled());
+    const canUpload = isCloudWorkplaceUploadEnabled();
     let pushErrorMessage: string | null = null;
 
     // 1. Drain eligible outbox actions (push) if upload is enabled.
@@ -261,7 +224,7 @@ export class WorkplaceIncrementalSyncService {
     }
 
     // 2. Pull changes strictly after local checkpoint until caught up.
-    const pullPaused = await this.pullChanges(workplaceId, enrollment, options, nowMs, result);
+    const pullPaused = await this.pullChanges(workplaceId, enrollment, nowMs, result);
     if (pullPaused) {
       return result;
     }
@@ -292,55 +255,31 @@ export class WorkplaceIncrementalSyncService {
     return result;
   }
 
-  private async pauseForUnsupportedContract(
+  private async applyLifecycleToResult(
     workplaceId: WorkplaceId,
-    message: string,
+    status: {
+      lifecycleStatus: 'active' | 'deletion_pending' | 'deletion_expired' | 'not_found';
+      deletionRequestedAt?: number | null;
+      deletionExpiresAt?: number | null;
+    },
     result: IncrementalSyncRunResult,
-  ): Promise<void> {
-    await syncOutboxRepository.requeueInFlight(workplaceId);
-    await workplaceSyncStateRepository.upsertState(workplaceId, {
-      syncPausedReason: 'update_required',
-      lastSyncError: message,
+    cachedExpiresAt?: number | null,
+  ): Promise<boolean> {
+    const applied = await applyWorkplaceLifecycleStatus(workplaceId, status, {
+      cachedExpiresAt,
+      requeueInFlight: true,
     });
-    result.pausedForUnsupportedContract = true;
-    result.skippedReason = 'update_required';
-  }
-
-  private async pauseForPendingDeletion(
-    workplaceId: WorkplaceId,
-    deletionExpiresAt: number | null,
-    result: IncrementalSyncRunResult,
-    deletionRequestedAt?: number | null,
-  ): Promise<void> {
-    await syncOutboxRepository.requeueInFlight(workplaceId);
-    await workplaceSyncStateRepository.upsertState(workplaceId, {
-      syncPausedReason: 'deletion_pending',
-      ...(deletionRequestedAt === undefined
-        ? {}
-        : { cloudDeletionRequestedAt: deletionRequestedAt }),
-      ...(deletionExpiresAt === null ? {} : { cloudDeletionExpiresAt: deletionExpiresAt }),
-      lastSyncError: null,
-    });
-    result.skippedReason = 'deletion_pending';
-    result.deletionExpiresAt = deletionExpiresAt;
-  }
-
-  private async preserveAsLocalOnlyOnExpiry(
-    workplaceId: WorkplaceId,
-    deletionExpiresAt: number | null,
-    result: IncrementalSyncRunResult,
-  ): Promise<void> {
-    await syncOutboxRepository.requeueInFlight(workplaceId);
-    await workplaceSyncStateRepository.upsertState(workplaceId, {
-      cloudWorkplaceId: null,
-      cloudDeviceEnrollmentId: null,
-      syncMode: 'off',
-      syncPausedReason: 'cloud_expired',
-      ...(deletionExpiresAt === null ? {} : { cloudDeletionExpiresAt: deletionExpiresAt }),
-      lastSyncError: null,
-    });
-    result.skippedReason = 'cloud_expired';
-    result.deletionExpiresAt = deletionExpiresAt;
+    if (applied === 'deletion_pending') {
+      result.skippedReason = 'deletion_pending';
+      result.deletionExpiresAt = status.deletionExpiresAt ?? cachedExpiresAt ?? null;
+      return true;
+    }
+    if (applied === 'cloud_expired') {
+      result.skippedReason = 'cloud_expired';
+      result.deletionExpiresAt = status.deletionExpiresAt ?? cachedExpiresAt ?? null;
+      return true;
+    }
+    return false;
   }
 
   private async refreshLifecycleStatusBeforeSync(
@@ -355,11 +294,7 @@ export class WorkplaceIncrementalSyncService {
       p_origin_device_id: enrollment.deviceId,
     });
     if (rpcRes.error) {
-      const err = classifyRpcError(rpcRes.error);
-      if (err instanceof SyncContractVersionUnsupportedError) {
-        await this.pauseForUnsupportedContract(workplaceId, err.message, result);
-        return true;
-      }
+      const err = classifySyncRpcError(rpcRes.error);
       if (err instanceof SyncAuthRequiredError || err instanceof SyncDeviceNotEnrolledError) {
         await workplaceSyncStateRepository.upsertState(workplaceId, {
           syncPausedReason: 'auth_required',
@@ -374,31 +309,7 @@ export class WorkplaceIncrementalSyncService {
       return true;
     }
     const status = parseWorkplaceLifecycleStatusResponse(rpcRes.data);
-    if (status.lifecycleStatus === 'deletion_pending') {
-      await this.pauseForPendingDeletion(
-        workplaceId,
-        status.deletionExpiresAt ?? cachedExpiresAt,
-        result,
-        status.deletionRequestedAt,
-      );
-      return true;
-    }
-    if (status.lifecycleStatus === 'deletion_expired' || status.lifecycleStatus === 'not_found') {
-      await this.preserveAsLocalOnlyOnExpiry(
-        workplaceId,
-        status.deletionExpiresAt ?? cachedExpiresAt,
-        result,
-      );
-      return true;
-    }
-    // Restored to active: clear pending-deletion pause and resume catch-up.
-    await workplaceSyncStateRepository.upsertState(workplaceId, {
-      syncPausedReason: null,
-      cloudDeletionRequestedAt: null,
-      cloudDeletionExpiresAt: null,
-      lastSyncError: null,
-    });
-    return false;
+    return this.applyLifecycleToResult(workplaceId, status, result, cachedExpiresAt);
   }
 
   private async handleDeletionOrAccessError(
@@ -408,12 +319,18 @@ export class WorkplaceIncrementalSyncService {
     result: IncrementalSyncRunResult,
   ): Promise<boolean> {
     if (err instanceof SyncWorkplaceDeletionPendingError) {
-      await this.pauseForPendingDeletion(workplaceId, err.deletionExpiresAt, result);
-      return true;
+      return this.applyLifecycleToResult(
+        workplaceId,
+        { lifecycleStatus: 'deletion_pending', deletionExpiresAt: err.deletionExpiresAt },
+        result,
+      );
     }
     if (err instanceof SyncWorkplaceDeletionExpiredError) {
-      await this.preserveAsLocalOnlyOnExpiry(workplaceId, err.deletionExpiresAt, result);
-      return true;
+      return this.applyLifecycleToResult(
+        workplaceId,
+        { lifecycleStatus: 'deletion_expired', deletionExpiresAt: err.deletionExpiresAt },
+        result,
+      );
     }
     if (err instanceof SyncAccessDeniedError) {
       // Verify whether the cloud Workplace was permanently purged after the 30-day window.
@@ -425,21 +342,12 @@ export class WorkplaceIncrementalSyncService {
       if (!statusRpc.error && statusRpc.data) {
         try {
           const status = parseWorkplaceLifecycleStatusResponse(statusRpc.data);
-          if (status.lifecycleStatus === 'deletion_pending') {
-            await this.pauseForPendingDeletion(
-              workplaceId,
-              status.deletionExpiresAt,
-              result,
-              status.deletionRequestedAt,
-            );
-            return true;
-          }
           if (
+            status.lifecycleStatus === 'deletion_pending' ||
             status.lifecycleStatus === 'deletion_expired' ||
             status.lifecycleStatus === 'not_found'
           ) {
-            await this.preserveAsLocalOnlyOnExpiry(workplaceId, status.deletionExpiresAt, result);
-            return true;
+            return this.applyLifecycleToResult(workplaceId, status, result);
           }
         } catch {
           // Fall through to standard error handling if status payload is malformed.
@@ -456,11 +364,7 @@ export class WorkplaceIncrementalSyncService {
     result: IncrementalSyncRunResult,
     options?: { requeueInFlightOnAuth?: boolean },
   ): Promise<{ paused: boolean; error: Error }> {
-    const err = classifyRpcError(rawError);
-    if (err instanceof SyncContractVersionUnsupportedError) {
-      await this.pauseForUnsupportedContract(workplaceId, err.message, result);
-      return { paused: true, error: err };
-    }
+    const err = classifySyncRpcError(rawError);
     if (err instanceof SyncAuthRequiredError || err instanceof SyncDeviceNotEnrolledError) {
       if (options?.requeueInFlightOnAuth) {
         await syncOutboxRepository.requeueInFlight(workplaceId);
@@ -476,22 +380,6 @@ export class WorkplaceIncrementalSyncService {
       return { paused: true, error: err };
     }
     return { paused: false, error: err };
-  }
-
-  private async parseWithCompatibilityGuard<T>(
-    workplaceId: WorkplaceId,
-    parse: () => T,
-    result: IncrementalSyncRunResult,
-  ): Promise<{ ok: true; value: T } | { ok: false; errorMessage: string }> {
-    try {
-      return { ok: true, value: parse() };
-    } catch (error) {
-      if (error instanceof SyncContractVersionUnsupportedError) {
-        await this.pauseForUnsupportedContract(workplaceId, error.message, result);
-        return { ok: false, errorMessage: error.message };
-      }
-      throw error;
-    }
   }
 
   private finalizeLocalEffects(
@@ -523,7 +411,7 @@ export class WorkplaceIncrementalSyncService {
     // with the exact same actionId.
     await syncOutboxRepository.requeueInFlight(workplaceId);
 
-    const batchSize = options.pushBatchSize ?? DEFAULT_PUSH_BATCH_SIZE;
+    const batchSize = DEFAULT_PUSH_BATCH_SIZE;
     const forceRetry = Boolean(options.forceRetry);
 
     while (true) {
@@ -538,28 +426,16 @@ export class WorkplaceIncrementalSyncService {
       );
       if (claimed.length === 0) break;
 
-      const validActions: SyncOutboxActionRecord[] = [];
-      const envelopes: SyncActionEnvelope[] = [];
-      const invalidTransitions: SyncOutboxBatchTransition[] = [];
-      for (const action of claimed) {
-        try {
-          envelopes.push(validateSyncActionEnvelope(action));
-          validActions.push(action);
-        } catch (error) {
-          invalidTransitions.push({
-            kind: 'validation_failure',
-            actionId: action.actionId,
-            code: 'INVALID_ACTION_PAYLOAD',
-            message: error instanceof Error ? error.message : 'Invalid sync action payload',
-          });
-          result.pushedValidationFailureCount++;
-        }
-      }
-      if (invalidTransitions.length > 0) {
-        await syncOutboxRepository.applyBatchTransitions(workplaceId, invalidTransitions);
-      }
-
-      if (validActions.length === 0) continue;
+      const validActions: SyncOutboxActionRecord[] = claimed;
+      const envelopes = claimed.map(action => ({
+        actionId: action.actionId,
+        kind: action.kind,
+        clientEditedAt: action.clientEditedAt,
+        baseRevisions: action.baseRevisions,
+        dependencies: action.dependencies,
+        payload: action.payload,
+        auditEvents: action.auditEvents,
+      }));
 
       const rpcRes = await this.client.rpc('push_workplace_actions', {
         p_contract_version: SYNC_CONTRACT_VERSION,
@@ -599,15 +475,7 @@ export class WorkplaceIncrementalSyncService {
         return { paused: false, errorMessage: handled.error.message };
       }
 
-      const parsedRes = await this.parseWithCompatibilityGuard(
-        workplaceId,
-        () => parsePushActionsResponse(rpcRes.data),
-        result,
-      );
-      if (!parsedRes.ok) {
-        return { paused: true, errorMessage: parsedRes.errorMessage };
-      }
-      const parsed = parsedRes.value;
+      const parsed = parsePushActionsResponse(rpcRes.data);
 
       const resultById = new Map<string, SyncPushActionResult>(
         parsed.results.map(r => [r.actionId, r]),
@@ -737,11 +605,10 @@ export class WorkplaceIncrementalSyncService {
   private async pullChanges(
     workplaceId: WorkplaceId,
     enrollment: DeviceEnrollment,
-    options: IncrementalSyncOptions,
     nowMs: number,
     result: IncrementalSyncRunResult,
   ): Promise<boolean> {
-    const pageSize = options.pullPageSize ?? DEFAULT_PULL_PAGE_SIZE;
+    const pageSize = DEFAULT_PULL_PAGE_SIZE;
     const state = await workplaceSyncStateRepository.findState(workplaceId);
     let afterSeq = state?.lastAcceptedCheckpoint ?? 0;
     let anyEntriesApplied = false;
@@ -764,24 +631,13 @@ export class WorkplaceIncrementalSyncService {
           result,
         );
         if (handled.paused) return true;
-        const failedState = await workplaceSyncStateRepository.upsertState(workplaceId, {
+        await workplaceSyncStateRepository.upsertState(workplaceId, {
           lastSyncError: handled.error.message,
         });
-        if (failedState.syncPausedReason === 'update_required') {
-          result.pausedForUnsupportedContract = true;
-          result.skippedReason = 'update_required';
-          return true;
-        }
         return false;
       }
 
-      const parsedRes = await this.parseWithCompatibilityGuard(
-        workplaceId,
-        () => parsePullChangesResponse(rpcRes.data),
-        result,
-      );
-      if (!parsedRes.ok) return true;
-      const parsed = parsedRes.value;
+      const parsed = parsePullChangesResponse(rpcRes.data);
 
       if (parsed.workplaceId !== workplaceId) {
         throw new SyncContractValidationError('Pull response workplaceId mismatch');
@@ -801,11 +657,7 @@ export class WorkplaceIncrementalSyncService {
       if (applied.updatedSettings) {
         preferences.workplace.projectSyncedSettings(
           workplaceId,
-          normalizeSyncedWorkplaceSettings({
-            ...applied.updatedSettings,
-            automaticTransactionCapture:
-              applied.updatedSettings.automaticTransactionCapture ?? undefined,
-          }),
+          toProjectableSyncedSettings(applied.updatedSettings),
         );
       }
 

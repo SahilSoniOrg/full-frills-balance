@@ -1,3 +1,4 @@
+import { AppConfig } from '@/src/constants/app-config';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { database } from '@/src/data/database/Database';
 import Account from '@/src/data/models/Account';
@@ -445,6 +446,7 @@ async function seedSyncedLocalWorkplace(checkpoint = 1) {
 
 describe('WorkplaceIncrementalSyncService (PR 5)', () => {
   beforeEach(async () => {
+    AppConfig.features.cloudWorkplaceUploadEnabled = true;
     jest.clearAllMocks();
     await database.write(async () => {
       await database.unsafeResetDatabase();
@@ -504,7 +506,6 @@ describe('WorkplaceIncrementalSyncService (PR 5)', () => {
 
     const result = await service.syncWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
-      allowGatedUpload: true,
     });
 
     expect(result.pushedAppliedCount).toBe(1);
@@ -561,7 +562,7 @@ describe('WorkplaceIncrementalSyncService (PR 5)', () => {
       const service = new WorkplaceIncrementalSyncService(client, new CloudAuthService(client));
       const result = await service.syncWorkplace(WP_ID, {
         enrollment: ENROLLMENT_A,
-        allowGatedUpload: true,
+
         nowMs: NOW,
       });
       expect(result.pushedAppliedCount).toBe(0);
@@ -607,7 +608,7 @@ describe('WorkplaceIncrementalSyncService (PR 5)', () => {
     // First run: server commits seq 2, response is lost -> action stays pending with backoff
     const first = await service.syncWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
-      allowGatedUpload: true,
+
       nowMs: NOW,
     });
     expect(first.pushedAppliedCount).toBe(0);
@@ -616,7 +617,7 @@ describe('WorkplaceIncrementalSyncService (PR 5)', () => {
     // Retry with forceRetry (or after backoff): server returns duplicate_idempotent, no 2nd event
     const retry = await service.syncWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
-      allowGatedUpload: true,
+
       forceRetry: true,
       nowMs: NOW + 10_000,
     });
@@ -694,7 +695,6 @@ describe('WorkplaceIncrementalSyncService (PR 5)', () => {
 
     const result = await service.syncWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
-      allowGatedUpload: true,
     });
 
     expect(result.pushedConflictCount).toBe(1);
@@ -838,10 +838,10 @@ describe('WorkplaceIncrementalSyncService (PR 5)', () => {
     const client = server.createClient();
     const service = new WorkplaceIncrementalSyncService(client, new CloudAuthService(client));
 
-    // Pull with pageSize = 1 to verify multi-page cursor catch-up (without pushing since upload gate is off)
+    // Upload stays gated so the newer local edit is pulled around, not pushed.
+    AppConfig.features.cloudWorkplaceUploadEnabled = false;
     const result = await service.syncWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
-      pullPageSize: 1,
     });
 
     expect(result.pulledEntryCount).toBe(2);
@@ -857,7 +857,7 @@ describe('WorkplaceIncrementalSyncService (PR 5)', () => {
     expect(remainingOutbox.map(a => a.actionId)).toEqual([newerActionId]);
   });
 
-  it('pauses sync and preserves checkpoint and outbox when server reports unsupported contract version', async () => {
+  it('keeps checkpoint and outbox when the server reports an unsupported contract version', async () => {
     await seedSyncedLocalWorkplace(5);
     const server = new MockIncrementalSyncServer();
     server.unsupportedContract = true;
@@ -884,14 +884,13 @@ describe('WorkplaceIncrementalSyncService (PR 5)', () => {
 
     const result = await service.syncWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
-      allowGatedUpload: true,
     });
 
-    expect(result.pausedForUnsupportedContract).toBe(true);
-    expect(result.skippedReason).toBe('update_required');
+    expect(result.skippedReason).toBeNull();
 
     const state = await workplaceSyncStateRepository.findState(WP_ID);
-    expect(state?.syncPausedReason).toBe('update_required');
+    expect(state?.syncPausedReason).toBeNull();
+    expect(state?.lastSyncError).toContain('CONTRACT_VERSION_UNSUPPORTED');
     expect(state?.lastAcceptedCheckpoint).toBe(5);
 
     const outbox = await syncOutboxRepository.listActions(WP_ID);
@@ -956,7 +955,6 @@ describe('WorkplaceIncrementalSyncService (PR 5)', () => {
 
     const result = await service.syncWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
-      allowGatedUpload: true,
     });
 
     expect(result.pushedConflictCount).toBe(1);

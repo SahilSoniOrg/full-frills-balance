@@ -6,7 +6,6 @@ import {
   type KeepCloudPersistenceResult,
   type SyncConflictRecord,
   type SyncConflictRepository,
-  type SyncConflictStatus,
 } from '@/src/data/repositories/SyncConflictRepository';
 import { logger } from '@/src/services/observability/logger';
 import { preferences } from '@/src/services/preferences';
@@ -25,14 +24,12 @@ import {
   type IncrementalSyncRunResult,
   type WorkplaceIncrementalSyncService,
 } from './WorkplaceIncrementalSyncService';
-import { normalizeSyncedWorkplaceSettings } from './workplaceSettingsSyncPayload';
+import { toProjectableSyncedSettings } from './workplaceSettingsSyncPayload';
 
-export type { InvalidatedDependentAction, SyncConflictRecord, SyncConflictStatus };
+export type { InvalidatedDependentAction, SyncConflictRecord };
 type KeepCloudResolutionResult = KeepCloudPersistenceResult;
 
 interface KeepMineResolutionOptions {
-  /** Override generated actionId (primarily for deterministic tests). Must differ from conflicted actionId. */
-  newActionId?: SyncActionId;
   nowMs?: number;
   /**
    * When true (or when `syncOptions` is provided), immediately runs the normal push/pull
@@ -87,17 +84,6 @@ export class WorkplaceConflictResolutionService {
     return this.conflicts.listOpenConflicts(workplaceId);
   }
 
-  listConflicts(
-    workplaceId: WorkplaceId,
-    options?: { statuses?: readonly SyncConflictStatus[] },
-  ): Promise<SyncConflictRecord[]> {
-    return this.conflicts.listConflicts(workplaceId, options);
-  }
-
-  countOpenConflicts(workplaceId: WorkplaceId): Promise<number> {
-    return this.conflicts.countOpenConflicts(workplaceId);
-  }
-
   observeOpenConflictCount(workplaceId: WorkplaceId): Observable<number> {
     return this.conflicts.observeOpenConflictCount(workplaceId);
   }
@@ -137,44 +123,34 @@ export class WorkplaceConflictResolutionService {
     options: KeepMineResolutionOptions = {},
   ): Promise<KeepMineResolutionResult> {
     const res = await this.conflicts.applyKeepMine(workplaceId, conflictId, {
-      newActionId: options.newActionId,
       nowMs: options.nowMs,
     });
+    const result = (
+      outcome: KeepMineResolutionOutcome,
+      extra?: {
+        newerConflict?: SyncConflictRecord | null;
+        syncResult?: IncrementalSyncRunResult | null;
+      },
+    ): KeepMineResolutionResult => ({
+      outcome,
+      conflict: res.conflict,
+      alreadyResolved: res.alreadyResolved,
+      oldActionId: res.oldActionId,
+      newActionId: res.newActionId,
+      rebasedBaseRevisions: res.rebasedBaseRevisions,
+      releasedActionIds: res.releasedActionIds,
+      invalidatedActions: res.invalidatedActions,
+      createdAuditIds: res.createdAuditIds,
+      newerConflict: extra?.newerConflict ?? null,
+      syncResult: extra?.syncResult ?? null,
+    });
 
-    if (res.alreadyResolved) {
-      return {
-        outcome: 'queued',
-        conflict: res.conflict,
-        alreadyResolved: true,
-        oldActionId: res.oldActionId,
-        newActionId: res.newActionId,
-        rebasedBaseRevisions: res.rebasedBaseRevisions,
-        releasedActionIds: res.releasedActionIds,
-        invalidatedActions: res.invalidatedActions,
-        createdAuditIds: res.createdAuditIds,
-        newerConflict: null,
-        syncResult: null,
-      };
-    }
+    if (res.alreadyResolved) return result('queued');
 
     this.applySideEffects(workplaceId, res.updatedSettings, res.rebuildAccountIds.length > 0, true);
 
     const shouldSync = Boolean(options.syncImmediately || options.syncOptions);
-    if (!shouldSync || !res.newActionId) {
-      return {
-        outcome: 'queued',
-        conflict: res.conflict,
-        alreadyResolved: false,
-        oldActionId: res.oldActionId,
-        newActionId: res.newActionId,
-        rebasedBaseRevisions: res.rebasedBaseRevisions,
-        releasedActionIds: res.releasedActionIds,
-        invalidatedActions: res.invalidatedActions,
-        createdAuditIds: res.createdAuditIds,
-        newerConflict: null,
-        syncResult: null,
-      };
-    }
+    if (!shouldSync || !res.newActionId) return result('queued');
 
     const syncResult = await this.incrementalSync.syncWorkplace(workplaceId, {
       forceRetry: true,
@@ -182,41 +158,14 @@ export class WorkplaceConflictResolutionService {
     });
 
     const newerConflict = await this.conflicts.findOpenByActionId(workplaceId, res.newActionId);
-    if (newerConflict) {
-      return {
-        outcome: 'reconflicted',
-        conflict: res.conflict,
-        alreadyResolved: false,
-        oldActionId: res.oldActionId,
-        newActionId: res.newActionId,
-        rebasedBaseRevisions: res.rebasedBaseRevisions,
-        releasedActionIds: res.releasedActionIds,
-        invalidatedActions: res.invalidatedActions,
-        createdAuditIds: res.createdAuditIds,
-        newerConflict,
-        syncResult,
-      };
-    }
+    if (newerConflict) return result('reconflicted', { newerConflict, syncResult });
 
     const outcome: KeepMineResolutionOutcome =
       syncResult.skippedReason === null &&
       syncResult.pushedAppliedCount + syncResult.pushedDuplicateCount > 0
         ? 'applied'
         : 'queued';
-
-    return {
-      outcome,
-      conflict: res.conflict,
-      alreadyResolved: false,
-      oldActionId: res.oldActionId,
-      newActionId: res.newActionId,
-      rebasedBaseRevisions: res.rebasedBaseRevisions,
-      releasedActionIds: res.releasedActionIds,
-      invalidatedActions: res.invalidatedActions,
-      createdAuditIds: res.createdAuditIds,
-      newerConflict: null,
-      syncResult,
-    };
+    return result(outcome, { syncResult });
   }
 
   /**
@@ -246,10 +195,7 @@ export class WorkplaceConflictResolutionService {
     if (updatedSettings) {
       preferences.workplace.projectSyncedSettings(
         workplaceId,
-        normalizeSyncedWorkplaceSettings({
-          ...updatedSettings,
-          automaticTransactionCapture: updatedSettings.automaticTransactionCapture ?? undefined,
-        }),
+        toProjectableSyncedSettings(updatedSettings),
       );
     }
     if (clearCaches) {

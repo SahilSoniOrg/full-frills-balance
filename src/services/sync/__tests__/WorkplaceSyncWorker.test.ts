@@ -1,3 +1,4 @@
+import { AppConfig } from '@/src/constants/app-config';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { AppState, type AppStateStatus } from 'react-native';
 import { database } from '@/src/data/database/Database';
@@ -46,12 +47,12 @@ function makeRunResult(): IncrementalSyncRunResult {
     pulledEntryCount: 0,
     pullConflictCount: 0,
     checkpoint: 1,
-    pausedForUnsupportedContract: false,
   };
 }
 
 describe('WorkplaceSyncWorker', () => {
   beforeEach(async () => {
+    AppConfig.features.cloudWorkplaceUploadEnabled = true;
     jest.useFakeTimers();
     await database.write(async () => {
       await database.unsafeResetDatabase();
@@ -149,7 +150,6 @@ describe('WorkplaceSyncWorker', () => {
     await worker.syncNow(WP_ID);
     expect(syncWorkplace).toHaveBeenLastCalledWith(WP_ID, {
       forceRetry: true,
-      retryUnsupportedContract: true,
     });
     expect(syncWorkplace).toHaveBeenCalledTimes(5);
 
@@ -261,10 +261,9 @@ describe('WorkplaceSyncWorker', () => {
     });
 
     // Neither catchUpAll nor syncNow transfers while Off
-    await worker.catchUpAll('foreground', { enrollment: ENROLLMENT, allowGatedUpload: true });
+    await worker.catchUpAll('foreground', { enrollment: ENROLLMENT });
     const blockedSyncNow = await worker.syncNow(WP_ID, {
       enrollment: ENROLLMENT,
-      allowGatedUpload: true,
     });
     expect(blockedSyncNow.skippedReason).toBe('sync_off');
     expect(rpc).not.toHaveBeenCalled();
@@ -278,7 +277,7 @@ describe('WorkplaceSyncWorker', () => {
     // Switching back to Automatic resumes catch-up in both directions
     const resumed = await worker.setSyncMode(WP_ID, 'automatic', {
       enrollment: ENROLLMENT,
-      allowGatedUpload: true,
+
       nowMs: NOW,
     });
     expect(resumed.skippedReason).toBeNull();

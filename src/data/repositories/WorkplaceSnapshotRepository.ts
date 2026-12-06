@@ -41,7 +41,7 @@ import {
   serializeSyncPerson,
   serializeSyncPersonAccount,
 } from '@/src/services/sync/personSyncPayload';
-import { isSyncPausedReason } from '@/src/services/sync/outboxContracts';
+import { isSyncPausedReason, type SyncPausedReason } from '@/src/services/sync/outboxContracts';
 import {
   normalizeSyncedWorkplaceSettings,
   serializeSyncWorkplaceSettings,
@@ -97,8 +97,7 @@ export interface LocalWorkplaceSummary {
   lastAcceptedCheckpoint: number;
   lastSyncedAt: number | null;
   lastSyncError: string | null;
-  syncPausedReason:
-    'update_required' | 'auth_required' | 'deletion_pending' | 'cloud_expired' | null;
+  syncPausedReason: SyncPausedReason;
   cloudDeletionRequestedAt: number | null;
   cloudDeletionExpiresAt: number | null;
 }

@@ -1,3 +1,4 @@
+import { AppConfig } from '@/src/constants/app-config';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { database } from '@/src/data/database/Database';
 import Account from '@/src/data/models/Account';
@@ -626,6 +627,7 @@ async function seedBaseWorkplace() {
 
 describe('WorkplaceConflictResolutionService (PR 6)', () => {
   beforeEach(async () => {
+    AppConfig.features.cloudWorkplaceUploadEnabled = true;
     jest.clearAllMocks();
     await database.write(async () => {
       await database.unsafeResetDatabase();
@@ -682,7 +684,6 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
 
     await syncService.syncWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
-      allowGatedUpload: true,
     });
 
     const open = await resolutionService.listOpenConflicts(WP_ID);
@@ -710,7 +711,6 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
     ]);
     await syncService.syncWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
-      allowGatedUpload: true,
     });
 
     // Now resolve Keep cloud on the rev-2 conflict -> MUST preserve rev-3 cloud state!
@@ -722,7 +722,7 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
     const [jrn] = await database.get<Journal>('journals').query(Q.where('id', JRN_1)).fetch();
     expect(jrn.description).toBe('Cloud Rev 3 Newest');
     expect(jrn.totalAmount).toBe(250);
-    expect(await resolutionService.countOpenConflicts(WP_ID)).toBe(0);
+    expect(await syncConflictRepository.countOpenConflicts(WP_ID)).toBe(0);
     expect(await syncOutboxRepository.listActions(WP_ID)).toHaveLength(0);
 
     // Repeated Keep cloud is idempotent; attempting Keep mine on closed conflict throws.
@@ -782,7 +782,6 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
     });
     await syncService.syncWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
-      allowGatedUpload: true,
     });
     const [c1] = await resolutionService.listOpenConflicts(WP_ID);
     expect(c1.acceptedRevision).toBe(2);
@@ -810,7 +809,7 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
     // User chooses Keep mine on C1 -> creates NEW actionId A2 against acceptedRevision 2 -> reconflicts at rev 3!
     const firstKeepMine = await resolutionService.keepMine(WP_ID, c1.conflictId, {
       syncImmediately: true,
-      syncOptions: { enrollment: ENROLLMENT_A, allowGatedUpload: true },
+      syncOptions: { enrollment: ENROLLMENT_A },
     });
     expect(firstKeepMine.outcome).toBe('reconflicted');
     expect(firstKeepMine.newActionId).not.toBe(actionA1);
@@ -834,13 +833,13 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
     // User now chooses Keep mine on C2 (against rev 3) -> succeeds with brand-new actionId A3!
     const secondKeepMine = await resolutionService.keepMine(WP_ID, c2.conflictId, {
       syncImmediately: true,
-      syncOptions: { enrollment: ENROLLMENT_A, allowGatedUpload: true },
+      syncOptions: { enrollment: ENROLLMENT_A },
     });
     expect(secondKeepMine.outcome).toBe('applied');
     expect(secondKeepMine.newActionId).not.toBe(actionA1);
     expect(secondKeepMine.newActionId).not.toBe(firstKeepMine.newActionId);
     expect(secondKeepMine.rebasedBaseRevisions[`journal:${JRN_1}`]).toBe(3);
-    expect(await resolutionService.countOpenConflicts(WP_ID)).toBe(0);
+    expect(await syncConflictRepository.countOpenConflicts(WP_ID)).toBe(0);
     expect(server.revisions.get(`journal:${JRN_1}`)).toBe(4);
   });
 
@@ -983,7 +982,6 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
 
     await syncService.syncWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
-      allowGatedUpload: true,
     });
 
     const [conflict] = await resolutionService.listOpenConflicts(WP_ID);
@@ -992,7 +990,7 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
     // Keep mine reinstates JRN_1 + transactions + openItems + settlementAllocations + audit event!
     const keepMine = await resolutionService.keepMine(WP_ID, conflict.conflictId, {
       syncImmediately: true,
-      syncOptions: { enrollment: ENROLLMENT_A, allowGatedUpload: true },
+      syncOptions: { enrollment: ENROLLMENT_A },
     });
     expect(keepMine.outcome).toBe('applied');
     expect(keepMine.createdAuditIds).toHaveLength(1);
@@ -1195,7 +1193,6 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
     // Sync: accEditId conflicts, depJrnId is held, indepJrnId STILL syncs!
     await syncService.syncWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
-      allowGatedUpload: true,
     });
     expect(server.events.some(e => e.actionId === indepJrnId)).toBe(true);
     expect((await syncOutboxRepository.findByActionId(WP_ID, depJrnId))?.status).toBe('held');
@@ -1239,7 +1236,6 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
     // Unrelated pending action still syncs cleanly!
     await syncService.syncWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
-      allowGatedUpload: true,
     });
     expect(server.events.some(e => e.actionId === unrelatedPendingId)).toBe(true);
   });
@@ -1569,7 +1565,6 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
     // Push -> all 10 entity families produce open conflicts
     await syncService.syncWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
-      allowGatedUpload: true,
     });
     const open = await resolutionService.listOpenConflicts(WP_ID);
     expect(open).toHaveLength(entityCases.length);
@@ -1578,12 +1573,12 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
     for (const conflict of open) {
       const res = await resolutionService.keepMine(WP_ID, conflict.conflictId, {
         syncImmediately: true,
-        syncOptions: { enrollment: ENROLLMENT_A, allowGatedUpload: true },
+        syncOptions: { enrollment: ENROLLMENT_A },
       });
       expect(res.outcome).toBe('applied');
       expect(server.revisions.get(conflict.aggregateKey)).toBe(3);
     }
-    expect(await resolutionService.countOpenConflicts(WP_ID)).toBe(0);
+    expect(await syncConflictRepository.countOpenConflicts(WP_ID)).toBe(0);
 
     // Audit logs NEVER enter Conflicts
     const badAuditActionId = parseSyncActionId('018f7c40-9999-7000-8000-000000009999');
@@ -1692,7 +1687,7 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
       .query(Q.where('id', 'aud-replay-1'))
       .fetch();
     expect(replayMatches).toHaveLength(1);
-    expect(await resolutionService.countOpenConflicts(WP_ID)).toBe(0);
+    expect(await syncConflictRepository.countOpenConflicts(WP_ID)).toBe(0);
   });
 
   it('releases and orders dependent held actions after Keep mine and Keep cloud when parent remains active', async () => {
@@ -1777,7 +1772,6 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
 
     await syncService.syncWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
-      allowGatedUpload: true,
     });
     const [conflict] = await resolutionService.listOpenConflicts(WP_ID);
     expect((await syncOutboxRepository.findByActionId(WP_ID, depJrnId))?.status).toBe('held');
@@ -1796,7 +1790,6 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
 
     const syncRes = await syncService.syncWorkplace(WP_ID, {
       enrollment: ENROLLMENT_A,
-      allowGatedUpload: true,
     });
     expect(syncRes.pushedAppliedCount).toBe(2);
     const newIdx = server.events.findIndex(e => e.actionId === keepMine.newActionId);
@@ -1998,7 +1991,7 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
           inboxRecords: [],
         },
       });
-      await syncService.syncWorkplace(WP_ID, { enrollment: ENROLLMENT_A, allowGatedUpload: true });
+      await syncService.syncWorkplace(WP_ID, { enrollment: ENROLLMENT_A });
       const [conflict] = await resolutionService.listOpenConflicts(WP_ID);
       if (resolution === 'cloud') await resolutionService.keepCloud(WP_ID, conflict.conflictId);
       else await syncConflictRepository.applyDiscardAllConflicts(WP_ID);
@@ -2080,7 +2073,7 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
         journalMetadata: null,
       },
     });
-    await syncService.syncWorkplace(WP_ID, { enrollment: ENROLLMENT_A, allowGatedUpload: true });
+    await syncService.syncWorkplace(WP_ID, { enrollment: ENROLLMENT_A });
     const [conflict] = await resolutionService.listOpenConflicts(WP_ID);
     if (resolution === 'cloud') await resolutionService.keepCloud(WP_ID, conflict.conflictId);
     else await syncConflictRepository.applyDiscardAllConflicts(WP_ID);
@@ -2157,7 +2150,6 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
 
       await syncService.syncWorkplace(WP_ID, {
         enrollment: ENROLLMENT_A,
-        allowGatedUpload: true,
       });
       const [occConflict] = await resolutionService.listOpenConflicts(WP_ID);
       expect(occConflict.conflictReason).toBe('planned_occurrence_diverged');
@@ -2232,7 +2224,7 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
         const res = await resolutionService.keepCloud(WP_ID, occConflict.conflictId);
         expect(res.removedActionIds).toEqual([localOccActionId]);
       }
-      expect(await resolutionService.countOpenConflicts(WP_ID)).toBe(0);
+      expect(await syncConflictRepository.countOpenConflicts(WP_ID)).toBe(0);
       expect(server.postedOccurrences.get(`${PLAN_1}:${occDay}`)).toBe(jrnCloud);
     },
   );

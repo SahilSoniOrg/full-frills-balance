@@ -31,15 +31,7 @@ export interface OwnedWorkplace {
   publishedAt: number;
 }
 interface OwnedWorkplacesResponse {
-  contractVersion: typeof SYNC_CONTRACT_VERSION;
   workplaces: OwnedWorkplace[];
-}
-interface WorkplaceAccessAuthorization {
-  contractVersion: typeof SYNC_CONTRACT_VERSION;
-  workplaceId: WorkplaceId;
-  actingUserId: CloudUserId;
-  originDeviceId: DeviceEnrollmentId;
-  role: 'owner';
 }
 interface SupabaseConfig {
   url: string;
@@ -127,12 +119,10 @@ export interface PendingDeletionWorkplace extends OwnedWorkplace {
 }
 
 export interface PendingDeletionWorkplacesResponse {
-  contractVersion: typeof SYNC_CONTRACT_VERSION;
   workplaces: PendingDeletionWorkplace[];
 }
 
 export interface RequestWorkplaceDeletionResponse {
-  contractVersion: typeof SYNC_CONTRACT_VERSION;
   workplaceId: WorkplaceId;
   lifecycleStatus: 'deletion_pending';
   deletionRequestedAt: number;
@@ -141,7 +131,6 @@ export interface RequestWorkplaceDeletionResponse {
 }
 
 export interface RestoreWorkplaceResponse {
-  contractVersion: typeof SYNC_CONTRACT_VERSION;
   workplaceId: WorkplaceId;
   lifecycleStatus: 'active';
   restored: boolean;
@@ -149,7 +138,6 @@ export interface RestoreWorkplaceResponse {
 }
 
 export interface WorkplaceLifecycleStatusResponse {
-  contractVersion: typeof SYNC_CONTRACT_VERSION;
   workplaceId: WorkplaceId;
   lifecycleStatus: CloudWorkplaceLifecycleStatus;
   deletionRequestedAt: number | null;
@@ -158,7 +146,6 @@ export interface WorkplaceLifecycleStatusResponse {
 }
 
 export interface SyncPublishWorkplaceResponse {
-  contractVersion: typeof SYNC_CONTRACT_VERSION;
   workplaceId: WorkplaceId;
   ownerUserId: CloudUserId;
   publishedByDeviceId: DeviceEnrollmentId;
@@ -169,7 +156,6 @@ export interface SyncPublishWorkplaceResponse {
 }
 
 interface SyncBeginPublishResponse {
-  contractVersion: typeof SYNC_CONTRACT_VERSION;
   sessionId: string;
   status: 'staging' | 'completed';
   workplaceId: WorkplaceId;
@@ -177,7 +163,6 @@ interface SyncBeginPublishResponse {
 }
 
 interface SyncUploadChunkResponse {
-  contractVersion: typeof SYNC_CONTRACT_VERSION;
   sessionId: string;
   status: 'staging' | 'completed';
   chunkIndex: number;
@@ -185,7 +170,6 @@ interface SyncUploadChunkResponse {
 }
 
 interface SyncDownloadAuditPageResponse {
-  contractVersion: typeof SYNC_CONTRACT_VERSION;
   workplaceId: WorkplaceId;
   checkpoint: number;
   auditLogs: unknown[];
@@ -194,7 +178,6 @@ interface SyncDownloadAuditPageResponse {
 }
 
 interface SyncDownloadSnapshotResponse {
-  contractVersion: typeof SYNC_CONTRACT_VERSION;
   workplaceId: WorkplaceId;
   checkpoint: number;
   serverSnapshotAt: number;
@@ -240,9 +223,6 @@ function integer(value: unknown): number {
     throw new SyncContractValidationError('Invalid sync response');
   return value;
 }
-export function parseCloudIdentityResponse(value: unknown): CloudIdentity {
-  return { userId: uuid(object(value, ['userId']).userId) as CloudUserId };
-}
 export function parseDeviceEnrollmentResponse(value: unknown): DeviceEnrollment {
   const data = object(value, [
     'userId',
@@ -277,7 +257,6 @@ export function parseOwnedWorkplacesResponse(value: unknown): OwnedWorkplacesRes
   const data = versionedObject(value, ['contractVersion', 'workplaces']);
   if (!Array.isArray(data.workplaces)) throw new SyncContractValidationError('Invalid workplaces');
   return {
-    contractVersion: SYNC_CONTRACT_VERSION,
     workplaces: data.workplaces.map(item => {
       const row = object(item, [
         'workplaceId',
@@ -298,35 +277,6 @@ export function parseOwnedWorkplacesResponse(value: unknown): OwnedWorkplacesRes
         publishedAt: integer(row.publishedAt),
       };
     }),
-  };
-}
-export function parseWorkplaceAccessAuthorizationResponse(
-  value: unknown,
-): WorkplaceAccessAuthorization {
-  const data = versionedObject(value, [
-    'contractVersion',
-    'workplaceId',
-    'actingUserId',
-    'originDeviceId',
-    'role',
-  ]);
-  if (data.role !== 'owner') throw new SyncContractValidationError('Invalid workplace access role');
-  const workplaceId = uuid(data.workplaceId) as WorkplaceId;
-  const actingUserId = uuid(data.actingUserId) as CloudUserId;
-  const originDeviceId = uuid(data.originDeviceId) as DeviceEnrollmentId;
-  if (
-    (actingUserId as string) === (originDeviceId as string) ||
-    (workplaceId as string) === (actingUserId as string) ||
-    (workplaceId as string) === (originDeviceId as string)
-  ) {
-    throw new SyncContractValidationError('Authorization IDs must be distinct');
-  }
-  return {
-    contractVersion: SYNC_CONTRACT_VERSION,
-    workplaceId,
-    actingUserId,
-    originDeviceId,
-    role: 'owner',
   };
 }
 export function parseSupabaseConfig(value: {
@@ -378,7 +328,6 @@ export function parsePublishWorkplaceResponse(value: unknown): SyncPublishWorkpl
     throw new SyncContractValidationError('Invalid acceptedAuditIds');
   const acceptedAuditIds = data.acceptedAuditIds.map(item => string(item));
   return {
-    contractVersion: SYNC_CONTRACT_VERSION,
     workplaceId: uuid(data.workplaceId) as WorkplaceId,
     ownerUserId: uuid(data.ownerUserId) as CloudUserId,
     publishedByDeviceId: uuid(data.publishedByDeviceId) as DeviceEnrollmentId,
@@ -402,7 +351,6 @@ export function parseBeginPublishResponse(value: unknown): SyncBeginPublishRespo
   const result =
     data.status === 'completed' ? parsePublishWorkplaceResponse(data.result) : undefined;
   return {
-    contractVersion: SYNC_CONTRACT_VERSION,
     sessionId: uuid(data.sessionId),
     status: data.status,
     workplaceId: uuid(data.workplaceId) as WorkplaceId,
@@ -421,7 +369,6 @@ export function parseUploadChunkResponse(value: unknown): SyncUploadChunkRespons
   if (data.status !== 'staging' && data.status !== 'completed')
     throw new SyncContractValidationError('Invalid publish chunk status');
   return {
-    contractVersion: SYNC_CONTRACT_VERSION,
     sessionId: uuid(data.sessionId),
     status: data.status,
     chunkIndex: integer(data.chunkIndex),
@@ -445,7 +392,6 @@ export function parseDownloadSnapshotResponse(value: unknown): SyncDownloadSnaps
   if (data.nextAuditCursor !== null && typeof data.nextAuditCursor !== 'string')
     throw new SyncContractValidationError('Invalid nextAuditCursor');
   return {
-    contractVersion: SYNC_CONTRACT_VERSION,
     workplaceId: uuid(data.workplaceId) as WorkplaceId,
     checkpoint: positiveInteger(data.checkpoint),
     serverSnapshotAt: integer(data.serverSnapshotAt),
@@ -471,7 +417,6 @@ export function parseDownloadAuditPageResponse(value: unknown): SyncDownloadAudi
   if (data.nextAuditCursor !== null && typeof data.nextAuditCursor !== 'string')
     throw new SyncContractValidationError('Invalid nextAuditCursor');
   return {
-    contractVersion: SYNC_CONTRACT_VERSION,
     workplaceId: uuid(data.workplaceId) as WorkplaceId,
     checkpoint: positiveInteger(data.checkpoint),
     auditLogs: data.auditLogs,
@@ -530,7 +475,6 @@ export interface SyncPushActionResult {
 }
 
 interface SyncPushActionsResponse {
-  contractVersion: typeof SYNC_CONTRACT_VERSION;
   workplaceId: WorkplaceId;
   results: SyncPushActionResult[];
 }
@@ -550,7 +494,6 @@ export interface SyncPullChangeEntry {
 }
 
 interface SyncPullChangesResponse {
-  contractVersion: typeof SYNC_CONTRACT_VERSION;
   workplaceId: WorkplaceId;
   fromSeq: number;
   nextSeq: number;
@@ -623,7 +566,6 @@ export function parsePushActionsResponse(value: unknown): SyncPushActionsRespons
   const data = versionedObject(value, ['contractVersion', 'workplaceId', 'results']);
   if (!Array.isArray(data.results)) throw new SyncContractValidationError('Invalid push results');
   return {
-    contractVersion: SYNC_CONTRACT_VERSION,
     workplaceId: uuid(data.workplaceId) as WorkplaceId,
     results: data.results.map(item => {
       const row = object(item, [
@@ -695,7 +637,6 @@ export function parsePullChangesResponse(value: unknown): SyncPullChangesRespons
   if (typeof data.hasMore !== 'boolean') throw new SyncContractValidationError('Invalid hasMore');
   if (!Array.isArray(data.entries)) throw new SyncContractValidationError('Invalid entries');
   return {
-    contractVersion: SYNC_CONTRACT_VERSION,
     workplaceId: uuid(data.workplaceId) as WorkplaceId,
     fromSeq: integer(data.fromSeq),
     nextSeq: integer(data.nextSeq),
@@ -755,7 +696,6 @@ export function parseRequestWorkplaceDeletionResponse(
   if (deletionExpiresAt <= deletionRequestedAt)
     throw new SyncContractValidationError('deletionExpiresAt must exceed deletionRequestedAt');
   return {
-    contractVersion: SYNC_CONTRACT_VERSION,
     workplaceId: uuid(data.workplaceId) as WorkplaceId,
     lifecycleStatus: 'deletion_pending',
     deletionRequestedAt,
@@ -770,7 +710,6 @@ export function parsePendingDeletionWorkplacesResponse(
   const data = versionedObject(value, ['contractVersion', 'workplaces']);
   if (!Array.isArray(data.workplaces)) throw new SyncContractValidationError('Invalid workplaces');
   return {
-    contractVersion: SYNC_CONTRACT_VERSION,
     workplaces: data.workplaces.map(item => {
       const row = object(item, [
         'workplaceId',
@@ -824,7 +763,6 @@ export function parseRestoreWorkplaceResponse(value: unknown): RestoreWorkplaceR
   if (typeof data.restored !== 'boolean' || typeof data.alreadyActive !== 'boolean')
     throw new SyncContractValidationError('Invalid restore response flags');
   return {
-    contractVersion: SYNC_CONTRACT_VERSION,
     workplaceId: uuid(data.workplaceId) as WorkplaceId,
     lifecycleStatus: 'active',
     restored: data.restored,
@@ -860,7 +798,6 @@ export function parseWorkplaceLifecycleStatusResponse(
   const deletionExpiresAt =
     data.deletionExpiresAt === null ? null : integer(data.deletionExpiresAt);
   return {
-    contractVersion: SYNC_CONTRACT_VERSION,
     workplaceId: uuid(data.workplaceId) as WorkplaceId,
     lifecycleStatus,
     deletionRequestedAt,
