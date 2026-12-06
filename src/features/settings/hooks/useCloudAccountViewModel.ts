@@ -3,6 +3,7 @@ import { Linking } from 'react-native';
 import { AppConfig } from '@/src/constants/app-config';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { AppRestartContext } from '@/src/contexts/app-shell/AppRestartProvider';
+import { syncOutcomeNotice } from '@/src/features/settings/utils/syncOutcomeNotice';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { analytics } from '@/src/services/analytics';
 import { toast } from '@/src/services/feedback/alerts';
@@ -330,19 +331,9 @@ export function useCloudAccountViewModel() {
       const result = await workplaceSyncWorker.syncNow(workplaceId, {
         enrollment: enrollment ?? undefined,
       });
-      if (result.pausedForUnsupportedContract || result.skippedReason === 'update_required') {
-        return CLOUD_ACCOUNT_STRINGS.updateRequiredToSync;
-      }
-      if (result.skippedReason === 'deletion_pending') {
-        return CLOUD_ACCOUNT_STRINGS.deletionPendingStatusLabel;
-      }
-      if (result.skippedReason === 'cloud_expired') {
-        return CLOUD_ACCOUNT_STRINGS.cloudExpiredStatusLabel;
-      }
-      if (result.skippedReason === 'sync_off') {
-        return CLOUD_ACCOUNT_STRINGS.syncOffStatusLabel;
-      }
-      return CLOUD_ACCOUNT_STRINGS.syncSuccess;
+      return syncOutcomeNotice(result, CLOUD_ACCOUNT_STRINGS.syncSuccess, {
+        handleSyncOff: true,
+      }).message;
     });
   };
 
@@ -354,16 +345,7 @@ export function useCloudAccountViewModel() {
       if (mode === 'off') {
         return CLOUD_ACCOUNT_STRINGS.syncPausedNotice;
       }
-      if (result.pausedForUnsupportedContract || result.skippedReason === 'update_required') {
-        return CLOUD_ACCOUNT_STRINGS.updateRequiredToSync;
-      }
-      if (result.skippedReason === 'deletion_pending') {
-        return CLOUD_ACCOUNT_STRINGS.deletionPendingStatusLabel;
-      }
-      if (result.skippedReason === 'cloud_expired') {
-        return CLOUD_ACCOUNT_STRINGS.cloudExpiredStatusLabel;
-      }
-      return CLOUD_ACCOUNT_STRINGS.syncResumedNotice;
+      return syncOutcomeNotice(result, CLOUD_ACCOUNT_STRINGS.syncResumedNotice).message;
     });
   };
 

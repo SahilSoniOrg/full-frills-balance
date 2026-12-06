@@ -13,6 +13,7 @@ import {
   type WorkplaceRemovalImpact,
 } from '@/src/services/sync';
 import { workplaceService } from '@/src/services/WorkplaceService';
+import { syncOutcomeNotice } from '@/src/features/settings/utils/syncOutcomeNotice';
 import type { WorkplaceId } from '@/src/types/ids';
 import type { PlainWorkplace } from '@/src/types/plainDtos';
 import { useCallback, useEffect, useState } from 'react';
@@ -47,19 +48,10 @@ function toastForSyncOutcome(
   successMessage: string,
   options?: { handleSyncOff?: boolean; handleAuthRequired?: boolean },
 ): void {
-  if (result.pausedForUnsupportedContract || result.skippedReason === 'update_required') {
-    toast.warning(CLOUD_ACCOUNT_STRINGS.updateRequiredToSync);
-  } else if (options?.handleSyncOff && result.skippedReason === 'sync_off') {
-    toast.info(CLOUD_ACCOUNT_STRINGS.syncOffStatusLabel);
-  } else if (options?.handleAuthRequired && result.skippedReason === 'auth_required') {
-    toast.warning(CLOUD_ACCOUNT_STRINGS.authRequiredToSync);
-  } else if (result.skippedReason === 'deletion_pending') {
-    toast.warning(CLOUD_ACCOUNT_STRINGS.deletionPendingStatusLabel);
-  } else if (result.skippedReason === 'cloud_expired') {
-    toast.warning(CLOUD_ACCOUNT_STRINGS.cloudExpiredStatusLabel);
-  } else {
-    toast.success(successMessage);
-  }
+  const notice = syncOutcomeNotice(result, successMessage, options);
+  if (notice.severity === 'warning') toast.warning(notice.message);
+  else if (notice.severity === 'info') toast.info(notice.message);
+  else toast.success(notice.message);
 }
 
 export function useWorkplaceSyncSettings(params: {
