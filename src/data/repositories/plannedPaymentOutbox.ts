@@ -12,6 +12,8 @@ import {
   excludeSelfKeys,
   getOrCreateMapValue,
   prepareOutboxBatchesByWorkplaceSync,
+  resolveOutboxWorkplaces,
+  serializeStagedAuditEvents,
 } from '@/src/data/repositories/syncOutboxBatch';
 import {
   serializeSyncPlannedPayment,
@@ -19,7 +21,6 @@ import {
   type SyncPlannedPaymentUpsertPayload,
 } from '@/src/services/sync/accountSyncPayload';
 import {
-  serializeSyncAuditEvent,
   serializeSyncJournal,
   serializeSyncTransaction,
 } from '@/src/services/sync/journalSyncPayload';
@@ -152,9 +153,7 @@ function collectPlannedPaymentAuditEvents(
   for (const journalId of deletedJournalIds) {
     rawLogs.push(...(bucket.auditLogsByJournalId.get(journalId) ?? []));
   }
-  return dedupeById(rawLogs)
-    .sort((left, right) => left.timestamp - right.timestamp || left.id.localeCompare(right.id))
-    .map(log => serializeSyncAuditEvent(log, now));
+  return serializeStagedAuditEvents(rawLogs, now);
 }
 
 function buildActionForIntent(params: {
@@ -226,30 +225,22 @@ export function buildPlannedPaymentOutboxInputsByWorkplaceSync(params: {
   bundledDeletedJournalIds: Set<JournalId>;
 } {
   const { intents, operations, claimedPlannedPaymentIds = new Set(), clientEditedAt } = params;
-  const modelsByWorkplace = collectModelsByWorkplace(operations);
-
-  const intentsByWorkplace = new Map<WorkplaceId, PlannedPaymentSyncIntent[]>();
-  for (const intent of intents) {
-    appendToMapArray(intentsByWorkplace, intent.workplaceId, intent);
-  }
-  for (const [workplaceId, bucket] of modelsByWorkplace) {
-    if (!intentsByWorkplace.has(workplaceId) && bucket.plannedPaymentsById.size > 0) {
-      intentsByWorkplace.set(workplaceId, []);
-    }
-  }
-  if (intentsByWorkplace.size === 0) {
-    return { inputsByWorkplace: new Map(), bundledDeletedJournalIds: new Set() };
-  }
-
-  const now = clientEditedAt ?? Date.now();
   const inputsByWorkplace = new Map<WorkplaceId, EnqueueSyncOutboxActionInput[]>();
   const bundledDeletedJournalIds = new Set<JournalId>();
 
-  for (const [workplaceId, rawIntents] of intentsByWorkplace) {
-    const bucket = modelsByWorkplace.get(workplaceId) ?? emptyWorkplaceModels();
-    const resolvedIntents = normalizeIntents(rawIntents, bucket, claimedPlannedPaymentIds);
-    if (resolvedIntents.length === 0) continue;
+  const groups = resolveOutboxWorkplaces({
+    intents,
+    operations,
+    clientEditedAt,
+    emptyBucket: emptyWorkplaceModels,
+    collectModels: collectModelsByWorkplace,
+    hasRelevantModels: bucket => bucket.plannedPaymentsById.size > 0,
+    getWorkplaceId: intent => intent.workplaceId,
+    normalizeIntents: (rawIntents, bucket) =>
+      normalizeIntents(rawIntents, bucket, claimedPlannedPaymentIds),
+  });
 
+  for (const { workplaceId, bucket, intents: resolvedIntents, now } of groups) {
     const inputs: EnqueueSyncOutboxActionInput[] = [];
     for (const intent of resolvedIntents) {
       const built = buildActionForIntent({ intent, bucket, now });

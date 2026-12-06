@@ -1,29 +1,29 @@
+import AuditLog from '@/src/data/models/AuditLog';
 import {
   syncOutboxRepository,
   type EnqueueSyncOutboxActionInput,
   type SyncOutboxWorkplaceContext,
 } from '@/src/data/repositories/SyncOutboxRepository';
+import { serializeSyncAuditEvent } from '@/src/services/sync/journalSyncPayload';
 import {
   parseSyncActionId,
   type SyncActionId,
   type SyncAggregateKey,
+  type SyncAuditEventPayload,
   type SyncOutboxActionRecord,
   type SyncOutboxActionStatus,
 } from '@/src/services/sync/outboxContracts';
-import { isRecord } from '@/src/services/sync/payloadUtils';
 import type { WorkplaceId } from '@/src/types/ids';
 import { generator } from '@/src/utils/idGenerator';
 import type { Model } from '@nozbe/watermelondb';
 
-export const UNAPPLIED_SYNC_ACTION_STATUSES: readonly SyncOutboxActionStatus[] = [
+const UNAPPLIED_SYNC_ACTION_STATUSES: readonly SyncOutboxActionStatus[] = [
   'pending',
   'in_flight',
   'held',
   'conflicted',
   'failed_validation',
 ];
-
-export { isRecord };
 
 export function getOrCreateMapValue<K, V>(map: Map<K, V>, key: K, create: () => V): V {
   let existing = map.get(key);
@@ -52,11 +52,70 @@ export function excludeSelfKeys(
   return [...new Set(dependencies)].filter(key => !own.has(key));
 }
 
+/** Deduplicates, orders by time, and serializes staged audit logs for an outbox payload. */
+export function serializeStagedAuditEvents(
+  logs: readonly AuditLog[],
+  now: number,
+): SyncAuditEventPayload[] {
+  return dedupeById(logs)
+    .sort((left, right) => left.timestamp - right.timestamp || left.id.localeCompare(right.id))
+    .map(log => serializeSyncAuditEvent(log, now));
+}
+
+interface ResolvedOutboxWorkplace<TIntent, TBucket> {
+  workplaceId: WorkplaceId;
+  bucket: TBucket;
+  intents: TIntent[];
+  now: number;
+}
+
+/**
+ * Groups raw intents by workplace, seeds implicit workplaces from staged models, and resolves
+ * each workplace's intents. Builders then only need the per-workplace action loop.
+ */
+export function resolveOutboxWorkplaces<TIntent, TBucket>(params: {
+  intents: readonly TIntent[];
+  operations: readonly Model[];
+  emptyBucket: () => TBucket;
+  collectModels: (operations: readonly Model[]) => Map<WorkplaceId, TBucket>;
+  hasRelevantModels: (bucket: TBucket) => boolean;
+  getWorkplaceId: (intent: TIntent) => WorkplaceId;
+  normalizeIntents: (
+    rawIntents: TIntent[],
+    bucket: TBucket,
+    workplaceId: WorkplaceId,
+  ) => TIntent[];
+  clientEditedAt?: number;
+}): ResolvedOutboxWorkplace<TIntent, TBucket>[] {
+  const modelsByWorkplace = params.collectModels(params.operations);
+
+  const intentsByWorkplace = new Map<WorkplaceId, TIntent[]>();
+  for (const intent of params.intents) {
+    appendToMapArray(intentsByWorkplace, params.getWorkplaceId(intent), intent);
+  }
+  for (const [workplaceId, bucket] of modelsByWorkplace) {
+    if (!intentsByWorkplace.has(workplaceId) && params.hasRelevantModels(bucket)) {
+      intentsByWorkplace.set(workplaceId, []);
+    }
+  }
+  if (intentsByWorkplace.size === 0) return [];
+
+  const now = params.clientEditedAt ?? Date.now();
+  const resolved: ResolvedOutboxWorkplace<TIntent, TBucket>[] = [];
+  for (const [workplaceId, rawIntents] of intentsByWorkplace) {
+    const bucket = modelsByWorkplace.get(workplaceId) ?? params.emptyBucket();
+    const intents = params.normalizeIntents(rawIntents, bucket, workplaceId);
+    if (intents.length === 0) continue;
+    resolved.push({ workplaceId, bucket, intents, now });
+  }
+  return resolved;
+}
+
 /**
  * Orders outbox actions within one write batch so any action producing an aggregate key
  * precedes actions in the same batch that declare that key in `dependencies`.
  */
-export function orderOutboxInputsTopologically(
+function orderOutboxInputsTopologically(
   inputs: readonly EnqueueSyncOutboxActionInput[],
 ): EnqueueSyncOutboxActionInput[] {
   if (inputs.length <= 1) return [...inputs];

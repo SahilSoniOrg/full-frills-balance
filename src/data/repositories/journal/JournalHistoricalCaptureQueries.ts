@@ -26,10 +26,8 @@ import {
 } from '@/src/domain/transaction-intelligence/captureAccountEligibility';
 import type { AccountDisplay } from '@/src/types/plainDtos';
 import { toCaptureAccountDisplay } from '@/src/data/repositories/journal/captureAccountDisplay';
-import {
-  preloadJournalOutboxJournals,
-  prepareHistoricalMetadataOutboxOperationsSync,
-} from '@/src/data/repositories/journal/journalOutbox';
+import { preloadJournalOutboxJournals } from '@/src/data/repositories/journal/journalOutbox';
+import { prepareHistoricalMetadataOutboxOperationsSync } from '@/src/data/repositories/journal/journalHistoricalOutbox';
 import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 
 export interface HistoricalCategoryPattern {

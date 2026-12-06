@@ -1,7 +1,10 @@
 import type { JournalId, WorkplaceId } from '@/src/types/ids';
-import type { JournalSyncIntent, WorkplaceStagedJournalModels } from './journalOutbox';
+import type {
+  JournalSyncIntent,
+  WorkplaceStagedJournalModels,
+} from './journalOutboxTypes';
 
-export function collectJournalIdsFromIntents(
+function collectJournalIdsFromIntents(
   intents: readonly JournalSyncIntent[],
 ): Set<JournalId> {
   const ids = new Set<JournalId>();

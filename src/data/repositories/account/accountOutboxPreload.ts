@@ -7,7 +7,10 @@ import Journal from '@/src/data/models/Journal';
 import { appendToMapArray } from '@/src/data/repositories/syncOutboxBatch';
 import type { AccountId, BudgetId, JournalId, WorkplaceId } from '@/src/types/ids';
 import { Model, Q } from '@nozbe/watermelondb';
-import type { AccountOutboxPreloadWorkplace, AccountSyncIntent } from './accountOutbox';
+import type {
+  AccountOutboxPreloadWorkplace,
+  AccountSyncIntent,
+} from './accountOutboxTypes';
 
 export async function preloadAccountOutboxData(params: {
   intents: readonly AccountSyncIntent[];

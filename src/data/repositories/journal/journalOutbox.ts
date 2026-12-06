@@ -8,21 +8,19 @@ import SettlementAllocation from '@/src/data/models/SettlementAllocation';
 import Transaction from '@/src/data/models/Transaction';
 import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
 import { type EnqueueSyncOutboxActionInput } from '@/src/data/repositories/SyncOutboxRepository';
-import {
-  collectMetadataAccountDependencies,
-  prepareHistoricalMetadataOutboxOperationsSync,
-} from '@/src/data/repositories/journal/journalHistoricalOutbox';
+import { collectCaptureMetadataAccountDependencies } from '@/src/data/repositories/journal/captureMetadataAccountDependencies';
 import { normalizeJournalSyncIntents } from '@/src/data/repositories/journal/journalOutboxNormalization';
 import {
   appendToMapArray,
   dedupeById,
   excludeSelfKeys,
   getOrCreateMapValue,
+  resolveOutboxWorkplaces,
+  serializeStagedAuditEvents,
 } from '@/src/data/repositories/syncOutboxBatch';
 
 import {
   isEmailAuditChanges,
-  serializeSyncAuditEvent,
   serializeSyncInboxRecord,
   serializeSyncJournal,
   serializeSyncJournalMetadata,
@@ -48,86 +46,12 @@ import {
 } from '@/src/services/sync/outboxContracts';
 import type { JournalId, PlannedPaymentId, WorkplaceId } from '@/src/types/ids';
 import { Model, Q } from '@nozbe/watermelondb';
+import type {
+  JournalSyncIntent,
+  WorkplaceStagedJournalModels,
+} from './journalOutboxTypes';
 
-export { prepareHistoricalMetadataOutboxOperationsSync };
-
-export type JournalSyncIntent =
-  | {
-      kind: 'journal.upsert';
-      workplaceId: WorkplaceId;
-      journalId: JournalId;
-      inboxRecordIds?: readonly string[];
-    }
-  | {
-      kind: 'journal.reverse';
-      workplaceId: WorkplaceId;
-      originalJournalId: JournalId;
-      reversingJournalId: JournalId;
-    }
-  | {
-      kind: 'journal.merge';
-      workplaceId: WorkplaceId;
-      mergedJournalId: JournalId;
-      sourceJournalIds: readonly JournalId[];
-      retargetedMetadataIds?: readonly string[];
-      inboxRecordIds?: readonly string[];
-    }
-  | {
-      kind: 'journal.plan_attach';
-      workplaceId: WorkplaceId;
-      captureJournalId: JournalId;
-      plannedPaymentId: PlannedPaymentId;
-      retiredPlannedJournalId: JournalId;
-      mintedPlannedTwinInSession: boolean;
-    }
-  | {
-      kind: 'journal.undo_plan_attach';
-      workplaceId: WorkplaceId;
-      captureJournalId: JournalId;
-      restoredPlannedJournalId: JournalId;
-      plannedPaymentId?: PlannedPaymentId;
-    }
-  | {
-      kind: 'journal.delete';
-      workplaceId: WorkplaceId;
-      journalIds: readonly JournalId[];
-    }
-  | {
-      kind: 'journal.recover';
-      workplaceId: WorkplaceId;
-      journalIds: readonly JournalId[];
-    }
-  | {
-      kind: 'journal.status_update';
-      workplaceId: WorkplaceId;
-      journalIds: readonly JournalId[];
-    }
-  | {
-      kind: 'planned_payment.occurrence_settle';
-      workplaceId: WorkplaceId;
-      plannedPaymentId: PlannedPaymentId;
-      occurrenceDay: number;
-      journalId?: JournalId;
-      retiredPlannedJournalId?: JournalId;
-      skippedJournalIds?: readonly JournalId[];
-      inboxRecordIds?: readonly string[];
-      correlationId?: string;
-    };
-
-export interface WorkplaceStagedJournalModels {
-  journalsById: Map<JournalId, Journal>;
-  plannedPaymentsById: Map<PlannedPaymentId, PlannedPayment>;
-  transactionsByJournal: Map<JournalId, Transaction[]>;
-  metadataByJournal: Map<JournalId, JournalMetadata[]>;
-  openItemsByOriginJournal: Map<JournalId, OpenItem[]>;
-  allocationsBySettlementJournal: Map<JournalId, SettlementAllocation[]>;
-  eligibleInboxById: Map<string, TransactionInboxRecord>;
-  eligibleInboxByLinkedJournal: Map<JournalId, TransactionInboxRecord[]>;
-  excludedEmailInboxIds: Set<string>;
-  auditLogsByJournalId: Map<JournalId, AuditLog[]>;
-  auditLogsByInboxId: Map<string, AuditLog[]>;
-  auditLogsByPlannedPaymentId: Map<PlannedPaymentId, AuditLog[]>;
-}
+export type { JournalSyncIntent, WorkplaceStagedJournalModels } from './journalOutboxTypes';
 
 function emptyWorkplaceModels(): WorkplaceStagedModels {
   return {
@@ -260,9 +184,7 @@ function collectAuditEvents(
       }
     }
   }
-  return dedupeById(rawLogs)
-    .sort((left, right) => left.timestamp - right.timestamp || left.id.localeCompare(right.id))
-    .map(log => serializeSyncAuditEvent(log, now));
+  return serializeStagedAuditEvents(rawLogs, now);
 }
 
 function collectInboxRecords(
@@ -336,7 +258,7 @@ function collectJournalChildren(
     openItemAggregateKeys: openItems.map(item => formatSyncAggregateKey('open_item', item.id)),
     childAccountAndPeopleDeps: [
       ...txs.map(tx => formatSyncAggregateKey('account', tx.accountId)),
-      ...collectMetadataAccountDependencies(metadataRows),
+      ...collectCaptureMetadataAccountDependencies(metadataRows),
       ...collectPeopleDependencies(openItems, allocations),
     ],
   };
@@ -756,7 +678,7 @@ function buildActionForIntent(params: {
         [
           formatSyncAggregateKey('planned_payment', intent.plannedPaymentId),
           ...txs.map(tx => formatSyncAggregateKey('account', tx.accountId)),
-          ...collectMetadataAccountDependencies(metadataRows),
+          ...collectCaptureMetadataAccountDependencies(metadataRows),
           ...collectPeopleDependencies(openItems, allocations),
         ],
         aggregateKeys,
@@ -825,35 +747,21 @@ export function buildJournalOutboxInputsByWorkplaceSync(params: {
     preloadedJournalsByWorkplace,
     clientEditedAt,
   } = params;
-  const modelsByWorkplace = collectModelsByWorkplace(operations);
-
-  const intentsByWorkplace = new Map<WorkplaceId, JournalSyncIntent[]>();
-  for (const intent of intents) {
-    appendToMapArray(intentsByWorkplace, intent.workplaceId, intent);
-  }
-  for (const [workplaceId, bucket] of modelsByWorkplace) {
-    if (
-      !intentsByWorkplace.has(workplaceId) &&
-      hasJournalRelevantModels(bucket, emailOnlyCaptureJournalIds)
-    ) {
-      intentsByWorkplace.set(workplaceId, []);
-    }
-  }
-  if (intentsByWorkplace.size === 0) return new Map();
-
-  const now = clientEditedAt ?? Date.now();
   const inputsByWorkplace = new Map<WorkplaceId, EnqueueSyncOutboxActionInput[]>();
 
-  for (const [workplaceId, rawIntents] of intentsByWorkplace) {
-    const bucket = modelsByWorkplace.get(workplaceId) ?? emptyWorkplaceModels();
-    const resolvedIntents = normalizeIntents(
-      rawIntents,
-      bucket,
-      emailOnlyCaptureJournalIds,
-      claimedJournalIds,
-    );
-    if (resolvedIntents.length === 0) continue;
+  const groups = resolveOutboxWorkplaces({
+    intents,
+    operations,
+    clientEditedAt,
+    emptyBucket: emptyWorkplaceModels,
+    collectModels: collectModelsByWorkplace,
+    hasRelevantModels: bucket => hasJournalRelevantModels(bucket, emailOnlyCaptureJournalIds),
+    getWorkplaceId: intent => intent.workplaceId,
+    normalizeIntents: (rawIntents, bucket) =>
+      normalizeIntents(rawIntents, bucket, emailOnlyCaptureJournalIds, claimedJournalIds),
+  });
 
+  for (const { workplaceId, bucket, intents: resolvedIntents, now } of groups) {
     const journals = new Map<JournalId, Journal>(
       preloadedJournalsByWorkplace?.get(workplaceId) ?? [],
     );

@@ -8,10 +8,11 @@ import {
 } from '@/src/data/repositories/SyncOutboxRepository';
 import {
   appendToMapArray,
-  dedupeById,
   excludeSelfKeys,
   getOrCreateMapValue,
   prepareOutboxBatchesByWorkplaceSync,
+  resolveOutboxWorkplaces,
+  serializeStagedAuditEvents,
 } from '@/src/data/repositories/syncOutboxBatch';
 import {
   serializeSyncBudget,
@@ -19,11 +20,9 @@ import {
   type SyncBudgetDeletePayload,
   type SyncBudgetUpsertPayload,
 } from '@/src/services/sync/accountSyncPayload';
-import { serializeSyncAuditEvent } from '@/src/services/sync/journalSyncPayload';
 import {
   formatSyncAggregateKey,
   type SyncAggregateKey,
-  type SyncAuditEventPayload,
   type SyncHardDeleteTombstone,
 } from '@/src/services/sync/outboxContracts';
 import type { BudgetId, WorkplaceId } from '@/src/types/ids';
@@ -172,11 +171,8 @@ function collectBudgetAuditEvents(
   bucket: WorkplaceStagedBudgetModels,
   budgetId: BudgetId,
   now: number,
-): SyncAuditEventPayload[] {
-  const rawLogs = bucket.auditLogsByBudgetId.get(budgetId) ?? [];
-  return dedupeById(rawLogs)
-    .sort((left, right) => left.timestamp - right.timestamp || left.id.localeCompare(right.id))
-    .map(log => serializeSyncAuditEvent(log, now));
+): ReturnType<typeof serializeStagedAuditEvents> {
+  return serializeStagedAuditEvents(bucket.auditLogsByBudgetId.get(budgetId) ?? [], now);
 }
 
 function sortBudgetScopes(scopes: Iterable<BudgetScope>): BudgetScope[] {
@@ -361,28 +357,27 @@ export function buildBudgetOutboxInputsByWorkplaceSync(params: {
     claimedBudgetIds = new Set(),
     clientEditedAt,
   } = params;
-  const modelsByWorkplace = collectModelsByWorkplace(operations);
-
-  const intentsByWorkplace = new Map<WorkplaceId, BudgetSyncIntent[]>();
-  for (const intent of intents) {
-    appendToMapArray(intentsByWorkplace, intent.workplaceId, intent);
-  }
-  for (const [workplaceId, bucket] of modelsByWorkplace) {
-    if (!intentsByWorkplace.has(workplaceId) && hasBudgetRelevantModels(bucket)) {
-      intentsByWorkplace.set(workplaceId, []);
-    }
-  }
-  if (intentsByWorkplace.size === 0) return new Map();
-
-  const now = clientEditedAt ?? Date.now();
   const inputsByWorkplace = new Map<WorkplaceId, EnqueueSyncOutboxActionInput[]>();
 
-  for (const [workplaceId, rawIntents] of intentsByWorkplace) {
-    const bucket = modelsByWorkplace.get(workplaceId) ?? emptyWorkplaceModels();
-    const preloaded = preloadedByWorkplace?.get(workplaceId);
-    const resolvedIntents = normalizeIntents(rawIntents, bucket, preloaded, claimedBudgetIds);
-    if (resolvedIntents.length === 0) continue;
+  const groups = resolveOutboxWorkplaces({
+    intents,
+    operations,
+    clientEditedAt,
+    emptyBucket: emptyWorkplaceModels,
+    collectModels: collectModelsByWorkplace,
+    hasRelevantModels: hasBudgetRelevantModels,
+    getWorkplaceId: intent => intent.workplaceId,
+    normalizeIntents: (rawIntents, bucket, workplaceId) =>
+      normalizeIntents(
+        rawIntents,
+        bucket,
+        preloadedByWorkplace?.get(workplaceId),
+        claimedBudgetIds,
+      ),
+  });
 
+  for (const { workplaceId, bucket, intents: resolvedIntents, now } of groups) {
+    const preloaded = preloadedByWorkplace?.get(workplaceId);
     const inputs: EnqueueSyncOutboxActionInput[] = [];
     for (const intent of resolvedIntents) {
       const built = buildActionForIntent({ intent, bucket, preloaded, now });

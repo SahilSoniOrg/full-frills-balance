@@ -17,15 +17,17 @@ import {
   findAccountReferencePrerequisiteActionIds,
   findMergePrerequisiteActionIds,
 } from '@/src/data/repositories/account/accountOutboxPrerequisites';
+import { collectCaptureMetadataAccountDependencies } from '@/src/data/repositories/journal/captureMetadataAccountDependencies';
 import {
   appendToMapArray,
   dedupeById,
   excludeSelfKeys,
   getOrCreateMapValue,
   prepareOutboxBatchesByWorkplaceSync,
+  resolveOutboxWorkplaces,
+  serializeStagedAuditEvents,
   unappliedActionsFromContext,
 } from '@/src/data/repositories/syncOutboxBatch';
-import { readCaptureMetadata } from '@/src/domain/transaction-intelligence/captureMetadata';
 import {
   serializeSyncAccount,
   serializeSyncAccountMatcher,
@@ -40,7 +42,6 @@ import {
   type SyncAccountUpsertPayload,
 } from '@/src/services/sync/accountSyncPayload';
 import {
-  serializeSyncAuditEvent,
   serializeSyncJournal,
   serializeSyncJournalMetadata,
   serializeSyncTransaction,
@@ -60,46 +61,13 @@ import type {
   WorkplaceId,
 } from '@/src/types/ids';
 import type { Model } from '@nozbe/watermelondb';
+import type {
+  AccountOutboxPreloadWorkplace,
+  AccountSyncIntent,
+} from './accountOutboxTypes';
 
 export { preloadAccountOutboxData };
-
-export type AccountSyncIntent =
-  | {
-      kind: 'account.upsert';
-      workplaceId: WorkplaceId;
-      accountId: AccountId;
-      openingJournalId?: JournalId;
-      openingBalancesAccountId?: AccountId;
-    }
-  | {
-      kind: 'account.tree_update';
-      workplaceId: WorkplaceId;
-      accountIds: readonly AccountId[];
-    }
-  | {
-      kind: 'account.delete';
-      workplaceId: WorkplaceId;
-      accountId: AccountId;
-    }
-  | {
-      kind: 'account.recover';
-      workplaceId: WorkplaceId;
-      accountId: AccountId;
-    }
-  | {
-      kind: 'account.merge';
-      workplaceId: WorkplaceId;
-      targetAccountId: AccountId;
-      sourceAccountIds: readonly AccountId[];
-    };
-
-export interface AccountOutboxPreloadWorkplace {
-  accountsById: Map<AccountId, Account>;
-  metadataByAccountId: Map<AccountId, AccountMetadata>;
-  journalsById: Map<JournalId, Journal>;
-  budgetsById: Map<BudgetId, Budget>;
-  budgetScopesByBudgetId: Map<BudgetId, BudgetScope[]>;
-}
+export type { AccountOutboxPreloadWorkplace, AccountSyncIntent } from './accountOutboxTypes';
 
 interface WorkplaceStagedAccountModels {
   accountsById: Map<AccountId, Account>;
@@ -372,9 +340,7 @@ function collectAccountAuditEvents(
   for (const matcherId of extra?.matcherIds ?? []) {
     rawLogs.push(...(bucket.auditLogsByMatcherId.get(matcherId) ?? []));
   }
-  return dedupeById(rawLogs)
-    .sort((left, right) => left.timestamp - right.timestamp || left.id.localeCompare(right.id))
-    .map(log => serializeSyncAuditEvent(log, now));
+  return serializeStagedAuditEvents(rawLogs, now);
 }
 
 function resolveCurrentMetadataForAccount(
@@ -388,21 +354,6 @@ function resolveCurrentMetadataForAccount(
     existingMetadataByAccount.get(accountId) ??
     null
   );
-}
-
-function collectCaptureMetadataAccountDeps(rows: readonly JournalMetadata[]): SyncAggregateKey[] {
-  const deps: SyncAggregateKey[] = [];
-  for (const row of rows) {
-    const capture = readCaptureMetadata(row.metadataJson);
-    if (!capture) continue;
-    for (const allocation of capture.allocations) {
-      deps.push(formatSyncAggregateKey('account', allocation.accountId));
-    }
-    for (const accountId of capture.uncategorizedAccountIds ?? []) {
-      deps.push(formatSyncAggregateKey('account', accountId));
-    }
-  }
-  return deps;
 }
 
 function buildActionForIntent(params: {
@@ -708,7 +659,7 @@ function buildActionForIntent(params: {
             ? [formatSyncAggregateKey('account', targetMetadata.payFromAccountId)]
             : []),
           ...retargetedTransactions.map(tx => formatSyncAggregateKey('account', tx.accountId)),
-          ...collectCaptureMetadataAccountDeps(retargetedJournalMetadata),
+          ...collectCaptureMetadataAccountDependencies(retargetedJournalMetadata),
           ...affectedJournalIds.flatMap(journalId => {
             const plannedId = journals.get(journalId)?.plannedPaymentId;
             return plannedId ? [formatSyncAggregateKey('planned_payment', plannedId)] : [];
@@ -775,39 +726,34 @@ export function buildAccountOutboxInputsByWorkplaceSync(params: {
     claimedAccountIds = new Set(),
     clientEditedAt,
   } = params;
-  const modelsByWorkplace = collectModelsByWorkplace(operations);
-
-  const intentsByWorkplace = new Map<WorkplaceId, AccountSyncIntent[]>();
-  for (const intent of intents) {
-    appendToMapArray(intentsByWorkplace, intent.workplaceId, intent);
-  }
-  for (const [workplaceId, bucket] of modelsByWorkplace) {
-    if (!intentsByWorkplace.has(workplaceId) && hasAccountRelevantModels(bucket)) {
-      intentsByWorkplace.set(workplaceId, []);
-    }
-  }
-  if (intentsByWorkplace.size === 0) {
-    return {
-      inputsByWorkplace: new Map(),
-      claimedJournalIds: new Set(),
-      claimedPlannedPaymentIds: new Set(),
-      claimedBudgetIds: new Set(),
-      claimedAccountMatcherIds: new Set(),
-    };
-  }
-
-  const now = clientEditedAt ?? Date.now();
-  const inputsByWorkplace = new Map<WorkplaceId, EnqueueSyncOutboxActionInput[]>();
   const claimedJournalIds = new Set<JournalId>();
   const claimedPlannedPaymentIds = new Set<PlannedPaymentId>();
   const claimedBudgetIds = new Set<BudgetId>();
   const claimedAccountMatcherIds = new Set<string>();
+  const inputsByWorkplace = new Map<WorkplaceId, EnqueueSyncOutboxActionInput[]>();
 
-  for (const [workplaceId, rawIntents] of intentsByWorkplace) {
-    const bucket = modelsByWorkplace.get(workplaceId) ?? emptyWorkplaceModels();
-    const resolvedIntents = normalizeIntents(rawIntents, bucket, claimedAccountIds);
-    if (resolvedIntents.length === 0) continue;
+  const groups = resolveOutboxWorkplaces({
+    intents,
+    operations,
+    clientEditedAt,
+    emptyBucket: emptyWorkplaceModels,
+    collectModels: collectModelsByWorkplace,
+    hasRelevantModels: hasAccountRelevantModels,
+    getWorkplaceId: intent => intent.workplaceId,
+    normalizeIntents: (rawIntents, bucket) =>
+      normalizeIntents(rawIntents, bucket, claimedAccountIds),
+  });
+  if (groups.length === 0) {
+    return {
+      inputsByWorkplace,
+      claimedJournalIds,
+      claimedPlannedPaymentIds,
+      claimedBudgetIds,
+      claimedAccountMatcherIds,
+    };
+  }
 
+  for (const { workplaceId, bucket, intents: resolvedIntents, now } of groups) {
     const preloaded = preloadedByWorkplace?.get(workplaceId);
     const accounts = new Map<AccountId, Account>(preloaded?.accountsById ?? []);
     for (const [id, account] of bucket.accountsById) accounts.set(id, account);

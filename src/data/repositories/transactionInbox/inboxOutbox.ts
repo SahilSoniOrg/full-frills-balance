@@ -6,21 +6,16 @@ import {
 } from '@/src/data/repositories/SyncOutboxRepository';
 import {
   appendToMapArray,
-  dedupeById,
   getOrCreateMapValue,
   prepareOutboxBatchesByWorkplaceSync,
+  serializeStagedAuditEvents,
 } from '@/src/data/repositories/syncOutboxBatch';
 import type { SyncInboxRecordUpsertPayload } from '@/src/services/sync/contractValidator';
 import {
   isEmailAuditChanges,
-  serializeSyncAuditEvent,
   serializeSyncInboxRecord,
 } from '@/src/services/sync/journalSyncPayload';
-import {
-  formatSyncAggregateKey,
-  type SyncAggregateKey,
-  type SyncAuditEventPayload,
-} from '@/src/services/sync/outboxContracts';
+import { formatSyncAggregateKey, type SyncAggregateKey } from '@/src/services/sync/outboxContracts';
 import type { WorkplaceId } from '@/src/types/ids';
 import type { Model } from '@nozbe/watermelondb';
 
@@ -63,11 +58,8 @@ function collectInboxAuditEvents(
   bucket: WorkplaceStagedInboxModels,
   recordId: string,
   now: number,
-): SyncAuditEventPayload[] {
-  const rawLogs = bucket.auditLogsByRecordId.get(recordId) ?? [];
-  return dedupeById(rawLogs)
-    .sort((left, right) => left.timestamp - right.timestamp || left.id.localeCompare(right.id))
-    .map(log => serializeSyncAuditEvent(log, now));
+): ReturnType<typeof serializeStagedAuditEvents> {
+  return serializeStagedAuditEvents(bucket.auditLogsByRecordId.get(recordId) ?? [], now);
 }
 
 /**

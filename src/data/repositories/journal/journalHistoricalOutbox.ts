@@ -8,32 +8,15 @@ import {
   excludeSelfKeys,
   prepareWorkplaceOutboxBatchSync,
 } from '@/src/data/repositories/syncOutboxBatch';
-import { readCaptureMetadata } from '@/src/domain/transaction-intelligence/captureMetadata';
+import { collectCaptureMetadataAccountDependencies } from '@/src/data/repositories/journal/captureMetadataAccountDependencies';
 import {
   serializeSyncJournal,
   serializeSyncJournalMetadata,
   type SyncJournalUpsertPayload,
 } from '@/src/services/sync/journalSyncPayload';
-import { formatSyncAggregateKey, type SyncAggregateKey } from '@/src/services/sync/outboxContracts';
+import { formatSyncAggregateKey } from '@/src/services/sync/outboxContracts';
 import type { JournalId, WorkplaceId } from '@/src/types/ids';
 import { Model } from '@nozbe/watermelondb';
-
-export function collectMetadataAccountDependencies(
-  metadataRows: readonly JournalMetadata[],
-): SyncAggregateKey[] {
-  const deps: SyncAggregateKey[] = [];
-  for (const row of metadataRows) {
-    const capture = readCaptureMetadata(row.metadataJson);
-    if (!capture) continue;
-    for (const allocation of capture.allocations) {
-      deps.push(formatSyncAggregateKey('account', allocation.accountId));
-    }
-    for (const accountId of capture.uncategorizedAccountIds ?? []) {
-      deps.push(formatSyncAggregateKey('account', accountId));
-    }
-  }
-  return deps;
-}
 
 function buildHistoricalMetadataInputs(
   workplaceId: WorkplaceId,
@@ -69,7 +52,7 @@ function buildHistoricalMetadataInputs(
       aggregateKeys: [primaryKey],
       dependencies: excludeSelfKeys(
         [
-          ...collectMetadataAccountDependencies([metadata]),
+          ...collectCaptureMetadataAccountDependencies([metadata]),
           ...(journal.plannedPaymentId
             ? [formatSyncAggregateKey('planned_payment', journal.plannedPaymentId)]
             : []),

@@ -1,4 +1,4 @@
-import { isRecord } from '@/src/data/repositories/syncOutboxBatch';
+import { isRecord } from '@/src/services/sync/payloadUtils';
 import { readCaptureMetadata } from '@/src/domain/transaction-intelligence/captureMetadata';
 import {
   formatSyncAggregateKey,

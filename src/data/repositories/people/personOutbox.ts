@@ -5,17 +5,16 @@ import PersonAccount from '@/src/data/models/PersonAccount';
 import type { EnqueueSyncOutboxActionInput } from '@/src/data/repositories/SyncOutboxRepository';
 import {
   appendToMapArray,
-  dedupeById,
   excludeSelfKeys,
   getOrCreateMapValue,
-  isRecord,
+  resolveOutboxWorkplaces,
+  serializeStagedAuditEvents,
 } from '@/src/data/repositories/syncOutboxBatch';
 import { serializeSyncAccount } from '@/src/services/sync/accountSyncPayload';
-import { serializeSyncAuditEvent } from '@/src/services/sync/journalSyncPayload';
+import { isRecord } from '@/src/services/sync/payloadUtils';
 import {
   formatSyncAggregateKey,
   type SyncAggregateKey,
-  type SyncAuditEventPayload,
 } from '@/src/services/sync/outboxContracts';
 import {
   serializeSyncPerson,
@@ -261,15 +260,6 @@ function normalizeIntents(
   ];
 }
 
-function sortAndSerializeAuditEvents(
-  logs: readonly AuditLog[],
-  now: number,
-): SyncAuditEventPayload[] {
-  return dedupeById(logs)
-    .sort((left, right) => left.timestamp - right.timestamp || left.id.localeCompare(right.id))
-    .map(log => serializeSyncAuditEvent(log, now));
-}
-
 function buildActionForIntent(params: {
   intent: PersonSyncIntent;
   bucket: WorkplaceStagedPersonModels;
@@ -293,7 +283,7 @@ function buildActionForIntent(params: {
           aggregateKeys: [primaryKey],
           dependencies: [],
           payload,
-          auditEvents: sortAndSerializeAuditEvents(
+          auditEvents: serializeStagedAuditEvents(
             bucket.auditLogsByPersonId.get(person.id) ?? [],
             now,
           ),
@@ -343,7 +333,7 @@ function buildActionForIntent(params: {
           aggregateKeys,
           dependencies,
           payload,
-          auditEvents: sortAndSerializeAuditEvents(auditLogs, now),
+          auditEvents: serializeStagedAuditEvents(auditLogs, now),
           clientEditedAt: now,
         },
         claimedAccountId: createdAccount?.id,
@@ -377,7 +367,7 @@ function buildActionForIntent(params: {
           aggregateKeys: [primaryKey],
           dependencies,
           payload,
-          auditEvents: sortAndSerializeAuditEvents(auditLogs, now),
+          auditEvents: serializeStagedAuditEvents(auditLogs, now),
           clientEditedAt: now,
         },
       };
@@ -394,30 +384,21 @@ export function buildPersonOutboxInputsByWorkplaceSync(params: {
   claimedAccountIds: Set<AccountId>;
 } {
   const { intents, operations, clientEditedAt } = params;
-  const modelsByWorkplace = collectModelsByWorkplace(operations);
   const claimedAccountIds = new Set<AccountId>();
-
-  const intentsByWorkplace = new Map<WorkplaceId, PersonSyncIntent[]>();
-  for (const intent of intents) {
-    appendToMapArray(intentsByWorkplace, intent.workplaceId, intent);
-  }
-  for (const [workplaceId, bucket] of modelsByWorkplace) {
-    if (!intentsByWorkplace.has(workplaceId) && hasPersonRelevantModels(bucket)) {
-      intentsByWorkplace.set(workplaceId, []);
-    }
-  }
-  if (intentsByWorkplace.size === 0) {
-    return { inputsByWorkplace: new Map(), claimedAccountIds };
-  }
-
-  const now = clientEditedAt ?? Date.now();
   const inputsByWorkplace = new Map<WorkplaceId, EnqueueSyncOutboxActionInput[]>();
 
-  for (const [workplaceId, rawIntents] of intentsByWorkplace) {
-    const bucket = modelsByWorkplace.get(workplaceId) ?? emptyWorkplaceModels();
-    const resolvedIntents = normalizeIntents(rawIntents, bucket);
-    if (resolvedIntents.length === 0) continue;
+  const groups = resolveOutboxWorkplaces({
+    intents,
+    operations,
+    clientEditedAt,
+    emptyBucket: emptyWorkplaceModels,
+    collectModels: collectModelsByWorkplace,
+    hasRelevantModels: hasPersonRelevantModels,
+    getWorkplaceId: intent => intent.workplaceId,
+    normalizeIntents: (rawIntents, bucket) => normalizeIntents(rawIntents, bucket),
+  });
 
+  for (const { workplaceId, bucket, intents: resolvedIntents, now } of groups) {
     const inputs: EnqueueSyncOutboxActionInput[] = [];
     for (const intent of resolvedIntents) {
       const built = buildActionForIntent({ intent, bucket, now });
