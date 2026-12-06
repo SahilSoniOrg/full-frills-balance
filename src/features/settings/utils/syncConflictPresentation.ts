@@ -17,6 +17,8 @@ export interface PresentedSyncConflict {
   reasonDetail: string;
   isCloudDeleted: boolean;
   supportsDeletionReinstatement: boolean;
+  /** Keep mine cannot rewrite a diverged planned-occurrence identity; cloud must win. */
+  supportsKeepMine: boolean;
   acceptedRevision: number;
   proposedBaseRevision: number | null;
   proposedActionLabel: string;
@@ -90,6 +92,7 @@ export function presentSyncConflict(conflict: SyncConflictRecord): PresentedSync
       conflictReason === 'accepted_deletion' || deleted(acceptedState, entityType, entityId),
     supportsDeletionReinstatement:
       SYNC_CONFLICT_ENTITY_CAPABILITIES[entityType].supportsDeletionReinstatement,
+    supportsKeepMine: conflictReason !== 'planned_occurrence_diverged',
     acceptedRevision: conflict.acceptedRevision,
     proposedBaseRevision: conflict.proposedBaseRevision,
     proposedActionLabel: deleted(local, entityType, entityId)

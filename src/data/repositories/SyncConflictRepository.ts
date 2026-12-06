@@ -9,6 +9,7 @@ import {
   addAggregateKeyToIdCollection,
   checkAggregateExistsActive,
 } from './syncEntityStore';
+import { isRowSoftDeleted } from './syncEntityRowPrep';
 import { bundleRowIds, mergeSyncBundles, rebaseLocalBundle } from './syncReconcileBundles';
 import {
   readOutboxAction,
@@ -28,6 +29,14 @@ import {
   type SyncWriteBundle,
 } from '@/src/domain/sync/writeBundle';
 import type { SyncOutboxActionRecord } from '@/src/domain/sync/outboxState';
+import {
+  serializeSyncInboxRecord,
+  serializeSyncJournal,
+  serializeSyncJournalMetadata,
+  serializeSyncOpenItem,
+  serializeSyncSettlementAllocation,
+  serializeSyncTransaction,
+} from '@/src/domain/sync/journalSyncPayload';
 import {
   SyncConflictInvariantError,
   SyncConflictNotFoundError,
@@ -81,6 +90,87 @@ const noEffects = (): ResolutionEffects => ({
   updatedSettings: null,
   rebuildAccountIds: [],
 });
+
+function mergeEntityRows<T extends { id: string }>(
+  existing: readonly T[] | undefined,
+  incoming: readonly T[],
+): T[] {
+  const byId = new Map((existing ?? []).map(row => [row.id, row]));
+  for (const row of incoming) byId.set(row.id, row);
+  return [...byId.values()];
+}
+
+/**
+ * Keep-mine on accepted_deletion must reinstate the full local journal aggregate.
+ * Description/rename-only edits omit child rows from the proposed bundle; without them
+ * the server rejects a revived POSTED journal as unbalanced.
+ */
+async function enrichAcceptedDeletionKeepMineBundle(
+  workplaceId: WorkplaceId,
+  conflict: SyncConflictRecord,
+  bundle: SyncWriteBundle,
+): Promise<SyncWriteBundle> {
+  if (conflict.conflictReason !== 'accepted_deletion' || conflict.entityType !== 'journal') {
+    return bundle;
+  }
+  const journalId = conflict.entityId;
+  const ids = createEmptyEntityIdCollection();
+  addAggregateKeyToIdCollection(ids, conflict.aggregateKey, { includeJournalChildren: true });
+  const loaded = await loadTargetedSyncEntities(workplaceId, ids);
+  const entities = { ...bundle.entities };
+
+  const localJournal = loaded.journalsById.get(journalId);
+  const proposedJournal = entities.journals?.find(row => row.id === journalId);
+  if (proposedJournal) {
+    entities.journals = mergeEntityRows(entities.journals, [
+      { ...proposedJournal, deletedAt: null },
+    ]);
+  } else if (localJournal && !isRowSoftDeleted(localJournal)) {
+    entities.journals = mergeEntityRows(entities.journals, [
+      { ...serializeSyncJournal(localJournal), deletedAt: null },
+    ]);
+  }
+
+  const activeTx = (loaded.txByJournalId.get(journalId) ?? [])
+    .filter(row => !isRowSoftDeleted(row))
+    .map(row => ({ ...serializeSyncTransaction(row), deletedAt: null }));
+  if (activeTx.length) {
+    entities.transactions = mergeEntityRows(entities.transactions, activeTx);
+  }
+
+  const journalMeta = [...loaded.journalMetaById.values()].filter(
+    row => row.journalId === journalId,
+  );
+  if (journalMeta.length) {
+    entities.journalMetadata = mergeEntityRows(
+      entities.journalMetadata,
+      journalMeta.map(serializeSyncJournalMetadata),
+    );
+  }
+
+  const openItems = (loaded.openItemsByJournalId.get(journalId) ?? [])
+    .filter(row => !isRowSoftDeleted(row))
+    .map(row => ({ ...serializeSyncOpenItem(row), deletedAt: null }));
+  if (openItems.length) {
+    entities.openItems = mergeEntityRows(entities.openItems, openItems);
+  }
+
+  const settlements = (loaded.settlementsByJournalId.get(journalId) ?? [])
+    .filter(row => !isRowSoftDeleted(row))
+    .map(row => ({ ...serializeSyncSettlementAllocation(row), deletedAt: null }));
+  if (settlements.length) {
+    entities.settlementAllocations = mergeEntityRows(entities.settlementAllocations, settlements);
+  }
+
+  const inbox = (loaded.inboxByJournalId.get(journalId) ?? [])
+    .map(serializeSyncInboxRecord)
+    .filter((row): row is NonNullable<typeof row> => row !== null);
+  if (inbox.length) {
+    entities.inboxRecords = mergeEntityRows(entities.inboxRecords, inbox);
+  }
+
+  return { ...bundle, entities };
+}
 
 function toRecord(row: SyncConflict): SyncConflictRecord {
   const aggregateKey = parseSyncAggregateKey(row.aggregateKey);
@@ -241,6 +331,16 @@ export class SyncConflictRepository {
         createdAuditIds: [] as string[],
       };
       if (result.alreadyResolved) return result;
+      if (conflict.conflictReason === 'planned_occurrence_diverged') {
+        throw new SyncConflictInvariantError(
+          'Keep mine is not supported for diverged planned occurrences',
+        );
+      }
+      const enrichedBundle = await enrichAcceptedDeletionKeepMineBundle(
+        workplaceId,
+        conflict,
+        action.bundle,
+      );
       const [[old], context, prepareRevision] = await Promise.all([
         syncOutboxActions()
           .query(Q.where('workplace_id', workplaceId), Q.where('action_id', conflict.actionId))
@@ -270,6 +370,7 @@ export class SyncConflictRepository {
         [
           {
             ...action,
+            bundle: enrichedBundle,
             actionId: replacementId,
             baseRevisions: base,
             clientEditedAt: options?.nowMs ?? Date.now(),
@@ -348,12 +449,6 @@ export class SyncConflictRepository {
       .fetch();
     const active = actions.map(row => ({ row, record: readOutboxAction(row) }));
     const affected = new Set(records.flatMap(conflict => conflict.proposedAction.aggregateKeys));
-    const dependent = active.filter(
-      ({ record }) =>
-        !removed.has(record.actionId) &&
-        record.status !== 'conflicted' &&
-        [...record.aggregateKeys, ...record.dependencies].some(key => affected.has(key)),
-    );
     const revisions: Record<string, number> = {};
     const removeCreated: SyncBeforeImages['created'] = {};
     let bundle = emptyBundle();
@@ -372,20 +467,6 @@ export class SyncConflictRepository {
       bundle = mergeSyncBundles(bundle, conflict.acceptedState);
       if (conflict.acceptedRevision) revisions[conflict.aggregateKey] = conflict.acceptedRevision;
     }
-    const ids = createEmptyEntityIdCollection();
-    collectBundleIds(bundle, ids, removeCreated);
-    for (const { record } of dependent) {
-      for (const key of record.dependencies) addAggregateKeyToIdCollection(ids, key);
-      collectBundleIds(record.bundle, ids);
-    }
-    const [loaded, prepareAccepted] = await Promise.all([
-      loadTargetedSyncEntities(workplaceId, ids),
-      workplaceSyncStateRepository.prepareAcceptedState(
-        workplaceId,
-        revisions,
-        Math.max(0, ...records.map(row => row.acceptedSeq)),
-      ),
-    ]);
     const cloudDeleted = new Set(bundle.tombstones.map(row => `${row.entityType}:${row.entityId}`));
     for (const [entity, entries] of [
       ['account', bundle.entities.accounts],
@@ -410,15 +491,40 @@ export class SyncConflictRepository {
       for (const id of removeCreated[field] ?? [])
         if (!restored.has(id)) cloudDeleted.add(`${entity}:${id}`);
     }
+
+    // Fixed-point dependent invalidation: A2 invalidated by A1 can in turn invalidate A3.
     const invalidatedActions: InvalidatedDependentAction[] = [];
     const releasedActionIds: SyncActionId[] = [];
-    const keep = [];
+    const keep: typeof active = [];
     let dependentRollback = emptyBundle();
-    for (const { row, record } of dependent) {
-      const missingDependencies = record.dependencies.filter(
-        key => cloudDeleted.has(key) || !checkAggregateExistsActive(key, loaded, new Map()),
-      );
-      if (missingDependencies.length) {
+    const pending = active.filter(
+      ({ record }) => !removed.has(record.actionId) && record.status !== 'conflicted',
+    );
+    const invalidatedIds = new Set<SyncActionId>();
+    let grew = true;
+    while (grew) {
+      grew = false;
+      const probeIds = createEmptyEntityIdCollection();
+      collectBundleIds(bundle, probeIds, removeCreated);
+      collectBundleIds(dependentRollback, probeIds, removeCreated);
+      for (const { record } of pending) {
+        if (invalidatedIds.has(record.actionId)) continue;
+        for (const key of record.dependencies) addAggregateKeyToIdCollection(probeIds, key);
+        collectBundleIds(record.bundle, probeIds);
+      }
+      const probeLoaded = await loadTargetedSyncEntities(workplaceId, probeIds);
+      for (const { record } of pending) {
+        if (invalidatedIds.has(record.actionId)) continue;
+        const touchesConflictFallout = [...record.aggregateKeys, ...record.dependencies].some(
+          key => affected.has(key) || cloudDeleted.has(key),
+        );
+        if (!touchesConflictFallout) continue;
+        const missingDependencies = record.dependencies.filter(
+          key => cloudDeleted.has(key) || !checkAggregateExistsActive(key, probeLoaded, new Map()),
+        );
+        if (!missingDependencies.length) continue;
+        grew = true;
+        invalidatedIds.add(record.actionId);
         invalidatedActions.push({ actionId: record.actionId, missingDependencies });
         dependentRollback = mergeSyncBundles(
           { entities: record.beforeImages.entities, tombstones: [] },
@@ -427,12 +533,37 @@ export class SyncConflictRepository {
         for (const field of Object.keys(record.beforeImages.created) as (keyof SyncEntityRows)[]) {
           (removeCreated[field] ??= []).push(...(record.beforeImages.created[field] ?? []));
         }
-        for (const key of record.aggregateKeys) cloudDeleted.add(key);
-      } else {
-        keep.push({ row, record });
-        if (row.status === 'held') releasedActionIds.push(record.actionId);
+        for (const key of record.aggregateKeys) {
+          cloudDeleted.add(key);
+          affected.add(key);
+        }
       }
     }
+    for (const item of pending) {
+      if (invalidatedIds.has(item.record.actionId)) continue;
+      if (
+        ![...item.record.aggregateKeys, ...item.record.dependencies].some(key => affected.has(key))
+      ) {
+        continue;
+      }
+      keep.push(item);
+      if (item.row.status === 'held') releasedActionIds.push(item.record.actionId);
+    }
+    const ids = createEmptyEntityIdCollection();
+    collectBundleIds(bundle, ids, removeCreated);
+    collectBundleIds(dependentRollback, ids, removeCreated);
+    for (const { record } of keep) {
+      for (const key of record.dependencies) addAggregateKeyToIdCollection(ids, key);
+      collectBundleIds(record.bundle, ids);
+    }
+    const [loaded, prepareAccepted] = await Promise.all([
+      loadTargetedSyncEntities(workplaceId, ids),
+      workplaceSyncStateRepository.prepareAcceptedState(
+        workplaceId,
+        revisions,
+        Math.max(0, ...records.map(row => row.acceptedSeq)),
+      ),
+    ]);
     bundle = mergeSyncBundles(dependentRollback, bundle);
     for (const item of keep) {
       const { record } = item;

@@ -162,7 +162,9 @@ describe('settings search catalog', () => {
 
     expect(catalog.find(item => item.id === 'transaction-capture-gmail')).toBeUndefined();
     expect(catalog.find(item => item.id === 'cloud-account')).toBeUndefined();
+    expect(catalog.find(item => item.id === 'sync-conflicts')).toBeUndefined();
     expect(filterSettingsSearchItems(catalog, 'gmail')).toEqual([]);
+    expect(filterSettingsSearchItems(catalog, 'sync conflict')).toEqual([]);
   });
 
   it('keeps the Gmail row without nested controls until Gmail is connected', () => {

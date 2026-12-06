@@ -94,6 +94,27 @@ describe('SyncConflictsView', () => {
     expect(screen.getByText(/Keeping your version will reinstate it if valid/i)).toBeTruthy();
   });
 
+  it('disables Keep mine for diverged planned occurrences', () => {
+    const conflict = conflictFixture({
+      workplaceId: WP,
+      conflictId: 'cnf-occ-1',
+      actionId: ACT_1,
+      aggregateKey: formatSyncAggregateKey('journal', 'jrn-occ'),
+      entityId: 'jrn-occ',
+      conflictReason: 'planned_occurrence_diverged',
+    });
+    conflict.proposedAction.bundle.entities.journals = [journalRow('Payroll', 'jrn-occ', WP)];
+    const presented = presentSyncConflict(conflict)!;
+    expect(presented.supportsKeepMine).toBe(false);
+
+    const vm = makeVm({ conflicts: [presented], openConflictCount: 1 });
+    const screen = render(<SyncConflictsView vm={vm} />);
+    expect(screen.getByTestId('sync-conflict-keep-mine-unavailable-cnf-occ-1')).toBeTruthy();
+    expect(screen.getByTestId('sync-conflict-keep-mine-cnf-occ-1')).toBeDisabled();
+    fireEvent.press(screen.getByTestId('sync-conflict-keep-mine-cnf-occ-1'));
+    expect(vm.onKeepMine).not.toHaveBeenCalled();
+  });
+
   it('renders error state with retry, empty state, and not-synced state', () => {
     const retry = jest.fn();
     const errorScreen = render(

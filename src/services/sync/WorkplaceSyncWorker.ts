@@ -136,12 +136,16 @@ export class WorkplaceSyncWorker {
     const timer = setTimeout(() => {
       this.hintTimersByWorkplace.delete(workplaceId);
       if (!this.running) return;
-      void this.runTrackedSync(workplaceId, options).catch(error => {
-        logger.warn('[WorkplaceSyncWorker] Realtime-triggered catch-up failed', {
-          workplaceId,
-          error,
+      // Use runAutomatic so failed pushes still arm outbox retry timers.
+      void workplaceSyncStateRepository
+        .findState(workplaceId)
+        .then(state => this.runAutomatic(workplaceId, state, options))
+        .catch(error => {
+          logger.warn('[WorkplaceSyncWorker] Realtime-triggered catch-up failed', {
+            workplaceId,
+            error,
+          });
         });
-      });
     }, REALTIME_HINT_DEBOUNCE_MS);
     this.hintTimersByWorkplace.set(workplaceId, timer);
   }

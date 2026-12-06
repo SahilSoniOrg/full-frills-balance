@@ -127,12 +127,17 @@ describe('WorkplaceSyncWorker', () => {
     realtimeInsertCallback?.();
     realtimeInsertCallback?.();
     jest.advanceTimersByTime(300);
+    // handleRealtimeHint loads sync state before runAutomatic
+    await Promise.resolve();
+    await Promise.resolve();
     await Promise.resolve();
     expect(syncWorkplace).toHaveBeenCalledTimes(2);
 
     // Realtime channel reconnect triggers a cursor-based catch-up for missed events
     subscribeStatusCallback?.('SUBSCRIBED');
     jest.advanceTimersByTime(300);
+    await Promise.resolve();
+    await Promise.resolve();
     await Promise.resolve();
     expect(syncWorkplace).toHaveBeenCalledTimes(3);
 
@@ -168,6 +173,8 @@ describe('WorkplaceSyncWorker', () => {
       },
     });
     jest.advanceTimersByTime(300);
+    await Promise.resolve();
+    await Promise.resolve();
     await Promise.resolve();
     expect(syncWorkplace).toHaveBeenCalledTimes(6);
 

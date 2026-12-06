@@ -23,6 +23,7 @@ import {
   SyncWorkplaceDeletionPendingError,
   type DeviceEnrollment,
 } from './contracts';
+import { clearDeviceEnrollment } from './deviceEnrollmentStore';
 import { getSupabaseClient } from './supabaseClient';
 import { isCloudWorkplaceUploadEnabled, isSupabaseConfigured } from './supabaseConfig';
 import { applyWorkplaceLifecycleStatus } from './workplaceLifecycleStatus';
@@ -191,7 +192,13 @@ export class WorkplaceIncrementalSyncService {
         });
         return emptyResult('auth_required', syncState.lastAcceptedCheckpoint);
       }
-      throw error;
+      // Transient network/RPC failures during enrollment must not abort the pass unhandled —
+      // outbox retry and Keep-mine UX depend on a normal result shape.
+      const message = error instanceof Error ? error.message : String(error);
+      await workplaceSyncStateRepository.upsertState(workplaceId, {
+        lastSyncError: message,
+      });
+      return emptyResult(null, syncState.lastAcceptedCheckpoint);
     }
 
     const result = emptyResult(null, syncState.lastAcceptedCheckpoint);
@@ -273,11 +280,7 @@ export class WorkplaceIncrementalSyncService {
   ): Promise<boolean> {
     let status;
     try {
-      status = await fetchWorkplaceLifecycleStatus(
-        this.client,
-        workplaceId,
-        enrollment.deviceId,
-      );
+      status = await fetchWorkplaceLifecycleStatus(this.client, workplaceId, enrollment.deviceId);
     } catch (error) {
       if (error instanceof SyncAuthRequiredError || error instanceof SyncDeviceNotEnrolledError) {
         await workplaceSyncStateRepository.upsertState(workplaceId, {
@@ -346,6 +349,7 @@ export class WorkplaceIncrementalSyncService {
   ): Promise<{ paused: boolean; error: Error }> {
     const err = classifySyncRpcError(rawError);
     if (err instanceof SyncAuthRequiredError || err instanceof SyncDeviceNotEnrolledError) {
+      if (err instanceof SyncDeviceNotEnrolledError) clearDeviceEnrollment();
       if (options?.requeueInFlightOnAuth) {
         await syncOutboxRepository.requeueInFlight(workplaceId);
       }

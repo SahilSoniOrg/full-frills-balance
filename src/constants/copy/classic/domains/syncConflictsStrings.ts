@@ -30,6 +30,9 @@ export const SYNC_CONFLICTS_STRINGS = {
   cloudDeletedNoReinstateNote: 'Another device deleted this record in the cloud.',
   keepCloud: 'Keep cloud',
   keepMine: 'Keep mine',
+  keepMineUnavailable: 'Keep mine unavailable',
+  keepMineUnavailableNote:
+    'This scheduled occurrence already has a different posting in the cloud. Keep the cloud version, or discard your local edit.',
   keepCloudSuccess: 'Kept the accepted cloud version.',
   keepMineApplied: 'Kept your version and synced it to the cloud.',
   keepMineQueued: 'Kept your version. It is queued to sync when online.',

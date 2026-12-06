@@ -1314,6 +1314,22 @@ begin
   );
 end $$;
 
+-- Mirror client getCurrencyPrecision / convertJournalCurrencyAmount minor-unit rounding.
+create function sync_internal.currency_precision(p_code text)
+returns integer language sql immutable set search_path = '' as $$
+  select case upper(coalesce(p_code, ''))
+    when 'AFN' then 0 when 'BIF' then 0 when 'CLP' then 0 when 'COP' then 0
+    when 'DJF' then 0 when 'GNF' then 0 when 'ISK' then 0 when 'JPY' then 0
+    when 'KMF' then 0 when 'KRW' then 0 when 'PYG' then 0 when 'RWF' then 0
+    when 'UGX' then 0 when 'VND' then 0 when 'VUV' then 0 when 'XAF' then 0
+    when 'XOF' then 0 when 'XPF' then 0
+    when 'BHD' then 3 when 'IQD' then 3 when 'JOD' then 3 when 'KWD' then 3
+    when 'LYD' then 3 when 'OMR' then 3 when 'TND' then 3
+    when 'CLF' then 4
+    else 2
+  end
+$$;
+
 create function sync_internal.assert_posted_journal_balanced(
   p_workplace_id uuid,
   p_journal_id text,
@@ -1323,24 +1339,27 @@ declare
   v_jrn public.workplace_journals%rowtype;
   v_tx_count integer;
   v_diff numeric;
+  v_precision integer;
 begin
   select * into v_jrn from public.workplace_journals
   where workplace_id = p_workplace_id and id = p_journal_id;
   if not found or v_jrn.deleted_at_ms is not null or v_jrn.status <> 'POSTED' then
     return;
   end if;
+  v_precision := sync_internal.currency_precision(v_jrn.currency_code);
   select count(*),
     abs(coalesce(sum(
       case when t.transaction_type = 'DEBIT'
-        then t.amount * coalesce(t.exchange_rate, 1)
-        else -t.amount * coalesce(t.exchange_rate, 1)
+        then round(t.amount * coalesce(t.exchange_rate, 1), v_precision)
+        else -round(t.amount * coalesce(t.exchange_rate, 1), v_precision)
       end
     ), 0))
   into v_tx_count, v_diff
   from public.workplace_transactions t
   where t.workplace_id = p_workplace_id and t.journal_id = p_journal_id and t.deleted_at_ms is null;
 
-  if v_tx_count < 2 or v_diff > 0.01 then
+  -- After per-line rounding, client requires exact zero debit/credit totals.
+  if v_tx_count < 2 or v_diff <> 0 then
     raise exception using errcode = '22023', message = p_error_prefix || ': unbalanced POSTED journal ' || p_journal_id;
   end if;
 end $$;
@@ -1536,7 +1555,19 @@ begin
     r ->> 'plannedPaymentId',
     case
       when r ->> 'plannedPaymentId' is not null then
-        sync_internal.extract_occurrence_day_ms((r ->> 'journalDate')::bigint, null, null)
+        sync_internal.extract_occurrence_day_ms(
+          (r ->> 'journalDate')::bigint,
+          (
+            select meta ->> 'metadataJson'
+            from sync_internal.publish_session_chunks mc,
+                 lateral jsonb_array_elements(mc.records) meta
+            where mc.session_id = v_session.id
+              and mc.entity_type = 'journalMetadata'
+              and meta ->> 'journalId' = r ->> 'id'
+            limit 1
+          ),
+          null
+        )
       else null
     end,
     (r ->> 'totalAmount')::numeric,
@@ -1737,7 +1768,7 @@ create function public.get_workplace_snapshot(
   p_audit_limit integer default 500,
   p_audit_cursor text default null,
   p_expected_checkpoint bigint default null
-) returns jsonb language plpgsql stable security definer set search_path = '' as $$
+) returns jsonb language plpgsql volatile security definer set search_path = '' as $$
 declare
   v_user_id uuid;
   v_wp public.workplaces%rowtype;
@@ -1751,6 +1782,8 @@ declare
   v_next_cursor text := null;
   v_revisions jsonb;
 begin
+  -- Serialize with push_workplace_actions so multi-table snapshot reads are not torn.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('workplace_sync:' || p_workplace_id::text));
   v_user_id := sync_internal.require_active_workplace_owner(p_workplace_id, p_origin_device_id);
 
   select * into v_wp from public.workplaces where id = p_workplace_id;
@@ -2341,12 +2374,47 @@ begin
       else jsonb_build_array(sync_internal.serialize_entity_row(v_collection, v_row))
     end
   );
-  if p_entity_type = 'journal' then
+  if p_entity_type = 'account' then
+    v_entities := v_entities || jsonb_build_object(
+      'accountMetadata',
+      coalesce((
+        select jsonb_agg(sync_internal.serialize_entity_row('accountMetadata', to_jsonb(m)) order by m.created_at_ms, m.id)
+        from public.workplace_account_metadata m
+        where m.workplace_id = p_workplace_id and m.account_id = p_entity_id
+      ), '[]'::jsonb)
+    );
+  elsif p_entity_type = 'budget' then
+    v_entities := v_entities || jsonb_build_object(
+      'budgetScopes',
+      coalesce((
+        select jsonb_agg(sync_internal.serialize_entity_row('budgetScopes', to_jsonb(s)) order by s.created_at_ms, s.id)
+        from public.workplace_budget_scopes s
+        where s.workplace_id = p_workplace_id and s.budget_id = p_entity_id
+      ), '[]'::jsonb)
+    );
+  elsif p_entity_type = 'journal' then
     select coalesce(jsonb_agg(sync_internal.serialize_entity_row('transactions', to_jsonb(t)) order by t.created_at_ms, t.id), '[]'::jsonb)
     into v_related_transactions
     from public.workplace_transactions t
     where t.workplace_id = p_workplace_id and t.journal_id = p_entity_id;
-    v_entities := v_entities || jsonb_build_object('transactions', v_related_transactions);
+    v_entities := v_entities || jsonb_build_object(
+      'transactions', v_related_transactions,
+      'journalMetadata', coalesce((
+        select jsonb_agg(sync_internal.serialize_entity_row('journalMetadata', to_jsonb(m)) order by m.created_at_ms, m.id)
+        from public.workplace_journal_metadata m
+        where m.workplace_id = p_workplace_id and m.journal_id = p_entity_id
+      ), '[]'::jsonb),
+      'openItems', coalesce((
+        select jsonb_agg(sync_internal.serialize_entity_row('openItems', to_jsonb(o)) order by o.created_at_ms, o.id)
+        from public.workplace_open_items o
+        where o.workplace_id = p_workplace_id and o.originating_journal_id = p_entity_id
+      ), '[]'::jsonb),
+      'settlementAllocations', coalesce((
+        select jsonb_agg(sync_internal.serialize_entity_row('settlementAllocations', to_jsonb(a)) order by a.created_at_ms, a.id)
+        from public.workplace_settlement_allocations a
+        where a.workplace_id = p_workplace_id and a.settlement_journal_id = p_entity_id
+      ), '[]'::jsonb)
+    );
   end if;
   v_state := jsonb_build_object('entities', v_entities, 'tombstones', '[]'::jsonb);
   return jsonb_build_object('exists', true, 'revision', v_rev, 'deleted', v_deleted, 'state', v_state);
@@ -4204,6 +4272,15 @@ begin
     where value ->> 'linkedJournalId' is distinct from v_proposed_journal_id
       and value ->> 'duplicateJournalId' is distinct from v_proposed_journal_id;
     v_entities_to_apply := jsonb_set(v_entities_to_apply, '{inboxRecords}', v_filtered, true);
+    -- Drop proposed-occurrence person-debt rows; canonical already owns the occurrence.
+    select coalesce(jsonb_agg(value order by ord), '[]'::jsonb) into v_filtered
+    from jsonb_array_elements(coalesce(v_entities_to_apply -> 'openItems', '[]'::jsonb)) with ordinality as entries(value, ord)
+    where value ->> 'originatingJournalId' is distinct from v_proposed_journal_id;
+    v_entities_to_apply := jsonb_set(v_entities_to_apply, '{openItems}', v_filtered, true);
+    select coalesce(jsonb_agg(value order by ord), '[]'::jsonb) into v_filtered
+    from jsonb_array_elements(coalesce(v_entities_to_apply -> 'settlementAllocations', '[]'::jsonb)) with ordinality as entries(value, ord)
+    where value ->> 'settlementJournalId' is distinct from v_proposed_journal_id;
+    v_entities_to_apply := jsonb_set(v_entities_to_apply, '{settlementAllocations}', v_filtered, true);
 
     select coalesce(jsonb_agg(case
       when value ->> 'entityType' = 'journal' and value ->> 'entityId' = v_proposed_journal_id

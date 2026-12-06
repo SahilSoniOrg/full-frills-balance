@@ -112,13 +112,13 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
   const ownerHintReceived = new Promise(resolve => {
     resolveOwnerHint = resolve;
   });
-  async function subscribeToHints(client, channelName, onInsert) {
+  async function subscribeToHintsOnce(client, channelName, onInsert) {
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(
         () => reject(new Error(`Postgres Changes subscription timed out: ${channelName}`)),
         10_000,
       );
-      client
+      const channel = client
         .channel(channelName)
         .on(
           'postgres_changes',
@@ -147,7 +147,23 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
             reject(new Error(`Realtime hint subscription failed: ${error?.message ?? status}`));
           }
         });
+      void channel;
     });
+  }
+  async function subscribeToHints(client, channelName, onInsert) {
+    // After `supabase db reset`, Realtime can flap briefly; retry transient transport failures.
+    let lastError;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const attemptName = attempt === 0 ? channelName : `${channelName}:retry-${attempt}`;
+      try {
+        await subscribeToHintsOnce(client, attemptName, onInsert);
+        return;
+      } catch (error) {
+        lastError = error;
+        await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1)));
+      }
+    }
+    throw lastError;
   }
   try {
     await subscribeToHints(a.client, `sync-hints-owner:${workplaceId}`, payload => {

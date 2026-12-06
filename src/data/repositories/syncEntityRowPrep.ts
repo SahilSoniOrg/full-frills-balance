@@ -53,7 +53,7 @@ import {
   TransactionDirection,
   TransactionType,
 } from '@/src/types/enums';
-import type { WorkplaceId } from '@/src/types/ids';
+import type { AccountId, WorkplaceId } from '@/src/types/ids';
 
 type RawRecord = Record<string, unknown> & {
   id?: string;
@@ -257,7 +257,7 @@ export function prepareSyncedPlannedPayment(
       row.fxMode = plan.fxMode ?? undefined;
       row.destinationAmount = plan.destinationAmount ?? undefined;
       row.fromAccountId = plan.fromAccountId;
-      if (plan.toAccountId !== null) row.toAccountId = plan.toAccountId;
+      row.toAccountId = (plan.toAccountId ?? undefined) as AccountId;
       row.intervalN = plan.intervalN;
       row.intervalType = plan.intervalType as PlannedPaymentInterval;
       row.startDate = plan.startDate;

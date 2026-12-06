@@ -133,7 +133,7 @@ export function getSettingsEntries(copyTone?: CopyToneId): SettingsEntry[] {
       row('currency', Icon.Bank, s.currency.title, s.currency.description, ['workplace', 'space', 'money', 'currency code', 'default currency']),
       row('safe-to-spend-forecast', Icon.Safe, me.forecastTitle, me.forecastDesc, ['workplace', 'space', 'money', 'safe to spend', 'forecast', 'horizon', '30 days', '60 days', '90 days']),
       row('delete-workplace', Icon.Delete, hubSections.deleteWorkplaceTitle, hubSections.deleteWorkplaceDesc, ['workplace', 'space', 'delete', 'remove', 'danger']),
-      row('sync-conflicts', Icon.Alert, conflictCopy.reviewRowTitle, conflictCopy.reviewRowSubtitleEmpty, ['sync', 'conflict', 'conflicts', 'cloud', 'review'], { action: 'onSyncConflicts' }),
+      row('sync-conflicts', Icon.Alert, conflictCopy.reviewRowTitle, conflictCopy.reviewRowSubtitleEmpty, ['sync', 'conflict', 'conflicts', 'cloud', 'review'], { action: 'onSyncConflicts', gate: 'cloudSync' }),
     ]),
     ...screen(hubSections.transactions, 'onCaptureWorkspace', [
       row('capture-review', Icon.Zap, captureCopy.title, captureCopy.description, ['capture', 'review', 'transactions', 'automatic', 'matching'], {

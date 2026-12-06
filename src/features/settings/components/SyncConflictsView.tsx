@@ -103,6 +103,16 @@ function SyncConflictCard({
           />
         )}
 
+        {!conflict.supportsKeepMine && (
+          <NoticeBanner
+            tone="warning"
+            icon={Icon.Alert}
+            title={strings.keepMineUnavailable}
+            message={strings.keepMineUnavailableNote}
+            testID={`sync-conflict-keep-mine-unavailable-${conflict.conflictId}`}
+          />
+        )}
+
         <Box flexDirection="row" gap="sm">
           <AppButton
             variant="secondary"
@@ -120,7 +130,7 @@ function SyncConflictCard({
             variant="primary"
             size="sm"
             style={styles.actionButton}
-            disabled={anyActionBusy}
+            disabled={anyActionBusy || !conflict.supportsKeepMine}
             loading={isBusy && busyAction === 'keep_mine'}
             onPress={() => onKeepMine(conflict.conflictId)}
             accessibilityLabel={`${strings.keepMine} for ${conflict.recordTitle}`}

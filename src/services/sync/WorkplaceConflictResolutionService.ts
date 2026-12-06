@@ -155,10 +155,16 @@ export class WorkplaceConflictResolutionService {
     const shouldSync = Boolean(options.syncImmediately || options.syncOptions);
     if (!shouldSync || !res.newActionId) return result('queued');
 
-    const syncResult = await this.incrementalSync.syncWorkplace(workplaceId, {
-      forceRetry: true,
-      ...options.syncOptions,
-    });
+    let syncResult: IncrementalSyncRunResult | null = null;
+    try {
+      syncResult = await this.incrementalSync.syncWorkplace(workplaceId, {
+        forceRetry: true,
+        ...options.syncOptions,
+      });
+    } catch {
+      // Local keep-mine persistence already succeeded; treat sync-phase failures as queued.
+      return result('queued');
+    }
 
     const newerConflict = await this.conflicts.findOpenByActionId(workplaceId, res.newActionId);
     if (newerConflict) return result('reconflicted', { newerConflict, syncResult });

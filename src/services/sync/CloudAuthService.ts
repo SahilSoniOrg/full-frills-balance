@@ -62,11 +62,16 @@ export class CloudAuthService {
     if (!(await this.getSession()))
       throw new SyncAuthRequiredError('Sign in to access cloud workplaces');
   }
-  /** One session check, then the supplied enrollment or a fresh device enrollment. */
+  /** One session check, then the supplied enrollment, a cached enrollment, or a fresh RPC. */
   async resolveEnrollment(provided?: DeviceEnrollment): Promise<DeviceEnrollment> {
     if (provided) {
       await this.requireSession();
       return provided;
+    }
+    const cached = getCachedDeviceEnrollment();
+    if (cached) {
+      await this.requireSession();
+      return cached;
     }
     return this.enrollCurrentDevice();
   }

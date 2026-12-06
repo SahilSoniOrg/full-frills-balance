@@ -89,6 +89,14 @@ test('enrollment retries preserve the device id; a different installation receiv
   expect(second.deviceId).not.toBe(first.deviceId);
 });
 
+test('resolveEnrollment reuses the cached device without calling enroll_device again', async () => {
+  await service.enrollCurrentDevice();
+  rpc.mockClear();
+  const enrollment = await service.resolveEnrollment();
+  expect(enrollment.deviceId).toBe(deviceIds[0]);
+  expect(rpc).not.toHaveBeenCalled();
+});
+
 test('authentication and enrollment only call identity and enrollment APIs', async () => {
   await service.signUpWithEmail({ email: 'a@example.test', password: 'password' });
   await service.signInWithEmail({ email: 'a@example.test', password: 'password' });

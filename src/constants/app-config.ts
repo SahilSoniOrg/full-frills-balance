@@ -87,8 +87,8 @@ export const AppConfig = {
   features: {
     accountMatchers: true,
     /**
-     * Real-user cloud Workplace upload stays gated until PR 9 updates PRIVACY.MD
-     * for Phase 1 plaintext cloud sync.
+     * Real-user cloud Workplace upload stays opt-in. PRIVACY.MD already documents
+     * Phase 1 plaintext sync; leave this off until a deliberate rollout flip.
      */
     cloudWorkplaceUploadEnabled: process.env.EXPO_PUBLIC_ENABLE_CLOUD_WORKPLACE_UPLOAD === '1',
     enableSentry: analyticsEnabled && process.env.EXPO_PUBLIC_E2E !== '1',
