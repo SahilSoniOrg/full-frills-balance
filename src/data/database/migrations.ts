@@ -1278,6 +1278,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS open_items_active_wp_journal_account ON open_i
         unsafeExecuteSql(syncEntityRevisionsSql),
         unsafeExecuteSql(workplaceSettingsSql),
         unsafeExecuteSql(syncConflictsSql),
+      ],
+    },
+    {
+      toVersion: 42,
+      steps: [
         unsafeExecuteSql(`
           UPDATE budgets
           SET interval_type = 'MONTHLY'

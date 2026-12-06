@@ -4,8 +4,8 @@ import { runMigrationSqlFixture } from './migrationSqlHarness';
 
 it('upgrades v33 planned payments with nullable FX fields and preserves legacy third currency', () => {
   const upgrade = migrations.sortedMigrations.find(migration => migration.toVersion === 34);
-  expect(schema.version).toBe(41);
-  expect(migrations.maxVersion).toBe(41);
+  expect(schema.version).toBe(42);
+  expect(migrations.maxVersion).toBe(42);
   expect(upgrade?.steps).toEqual([
     expect.objectContaining({
       type: 'add_columns',

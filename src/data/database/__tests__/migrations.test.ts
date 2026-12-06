@@ -19,7 +19,7 @@ import { resetDatabase } from '@/src/testing/resetDatabase';
 import { runMigrationSqlFixture } from './migrationSqlHarness';
 
 const LOKI_SCHEMA_VERSION_KEY = '_loki_schema_version';
-const EXPECTED_SCHEMA_VERSION = 41;
+const EXPECTED_SCHEMA_VERSION = 42;
 
 function assertSchemaStructureMatches(actual: AppSchema, expected: AppSchema): void {
   expect(actual.version).toBe(expected.version);
@@ -99,25 +99,21 @@ print(json.dumps(dict(
     });
   });
 
-  it('upgrades v40 with final sync tables, budget interval defaults, and preserved rows', () => {
+  it('upgrades v40 with sync tables and preserves existing rows', () => {
     expect(
       migrations.sortedMigrations.map(step => step.toVersion).filter(version => version > 40),
-    ).toEqual([41]);
+    ).toEqual([41, 42]);
     const migration = migrations.sortedMigrations.find(step => step.toVersion === 41);
     expect(migration?.steps.filter(step => step.type === 'create_table')).toHaveLength(5);
     const result = runMigrationSqlFixture(
       `
 db.execute("CREATE TABLE people (id TEXT PRIMARY KEY, name TEXT)")
 db.execute("INSERT INTO people VALUES ('p1', 'Pri')")
-db.execute("CREATE TABLE budgets (id TEXT PRIMARY KEY, interval_type TEXT, interval_n REAL)")
-db.execute("INSERT INTO budgets VALUES ('blank', NULL, NULL), ('empty', '  ', 0), ('weekly', 'WEEKLY', 2)")
 apply_steps(payload['steps'])
 names = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'index', 'trigger')")]
 sync_columns = [r[1] for r in db.execute("PRAGMA table_info(workplace_sync_states)")]
 people = db.execute("SELECT * FROM people").fetchall()
-db.row_factory = sqlite3.Row
-budgets = [dict(r) for r in db.execute("SELECT id, interval_type, interval_n FROM budgets ORDER BY id")]
-print(json.dumps(dict(names=names, people=people, sync_columns=sync_columns, budgets=budgets)))
+print(json.dumps(dict(names=names, people=people, sync_columns=sync_columns)))
 `,
       { steps: migration?.steps },
     );
@@ -150,13 +146,29 @@ print(json.dumps(dict(names=names, people=people, sync_columns=sync_columns, bud
         'cloud_deletion_requested_at',
         'cloud_deletion_expires_at',
       ]),
-      budgets: [
-        { id: 'blank', interval_type: 'MONTHLY', interval_n: 1 },
-        { id: 'empty', interval_type: 'MONTHLY', interval_n: 1 },
-        { id: 'weekly', interval_type: 'WEEKLY', interval_n: 2 },
-      ],
     });
     expect(JSON.parse(result.stdout).sync_columns).not.toContain('contract_version');
+  });
+
+  it('upgrades v41 by backfilling invalid budget intervals', () => {
+    const migration = migrations.sortedMigrations.find(step => step.toVersion === 42);
+    const result = runMigrationSqlFixture(
+      `
+db.execute("CREATE TABLE budgets (id TEXT PRIMARY KEY, interval_type TEXT, interval_n REAL)")
+db.execute("INSERT INTO budgets VALUES ('blank', NULL, NULL), ('empty', '  ', 0), ('weekly', 'WEEKLY', 2)")
+apply_steps(payload['steps'])
+db.row_factory = sqlite3.Row
+print(json.dumps([dict(r) for r in db.execute("SELECT id, interval_type, interval_n FROM budgets ORDER BY id")]))
+`,
+      { steps: migration?.steps },
+    );
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(JSON.parse(result.stdout)).toEqual([
+      { id: 'blank', interval_type: 'MONTHLY', interval_n: 1 },
+      { id: 'empty', interval_type: 'MONTHLY', interval_n: 1 },
+      { id: 'weekly', interval_type: 'WEEKLY', interval_n: 2 },
+    ]);
   });
 
   const workplaceId = 'wp-migration-test' as WorkplaceId;

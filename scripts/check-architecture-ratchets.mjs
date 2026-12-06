@@ -30,6 +30,8 @@ const WORKPLACE_TABLES = new Set([
   'workplace_sync_states',
   'sync_outbox_actions',
   'sync_entity_revisions',
+  'workplace_settings',
+  'sync_conflicts',
 
   'account_metadata',
   'accounts',
