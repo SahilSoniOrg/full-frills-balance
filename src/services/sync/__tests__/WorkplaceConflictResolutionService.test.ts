@@ -591,7 +591,6 @@ async function seedBaseWorkplace() {
         row.cloudWorkplaceId = WP_ID;
         row.cloudDeviceEnrollmentId = DEVICE_A;
         row.syncMode = 'automatic';
-        row.contractVersion = SYNC_CONTRACT_VERSION;
         row.lastAcceptedCheckpoint = 1;
       }),
       database.get<SyncEntityRevision>('sync_entity_revisions').prepareCreate(row => {

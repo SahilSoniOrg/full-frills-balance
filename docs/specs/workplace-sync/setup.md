@@ -10,6 +10,6 @@ supabase db reset
 node scripts/sync/verify-local.mjs
 ```
 
-Apply the baseline migrations to a fresh Supabase database before distributing the first sync build. If an environment already applied an earlier prerelease baseline, applying pending migrations leaves its RPC signatures in place. Use a fresh database for disposable environments or apply a forward migration where data must be preserved.
+Apply the single baseline migration to a fresh Supabase database before distributing the first sync build. For that first ship, reset or wipe staging and any disposable environment. Do not carry an earlier prerelease schema forward.
 
-Confirm the `purge-expired-cloud-workplaces` pg_cron job is active and `workplace_sync_hints` is in the Supabase Realtime publication. After release, keep migrations compatible with supported wire contracts and validate older supported clients before promotion.
+Confirm the `purge-expired-cloud-workplaces` pg_cron job is active and `workplace_sync_hints` is in the Supabase Realtime publication.

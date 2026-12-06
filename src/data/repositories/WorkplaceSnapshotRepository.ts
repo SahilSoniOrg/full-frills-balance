@@ -25,10 +25,7 @@ import {
   serializeSyncBudgetScope,
   serializeSyncPlannedPayment,
 } from '@/src/services/sync/accountSyncPayload';
-import {
-  SYNC_CONTRACT_VERSION,
-  SyncWorkplaceAlreadyLocalError,
-} from '@/src/services/sync/contracts';
+import { SyncWorkplaceAlreadyLocalError } from '@/src/services/sync/contracts';
 import type { SyncWorkplaceSnapshotPayload } from '@/src/services/sync/contractValidator';
 import {
   isEmailAuditChanges,
@@ -304,7 +301,6 @@ export class WorkplaceSnapshotRepository {
             row.cloudWorkplaceId = params.cloudWorkplaceId;
             row.cloudDeviceEnrollmentId = params.cloudDeviceEnrollmentId;
             row.syncMode = 'automatic';
-            row.contractVersion = SYNC_CONTRACT_VERSION;
             row.lastAcceptedCheckpoint = Math.max(row.lastAcceptedCheckpoint, params.checkpoint);
             row.lastSyncedAt = params.serverAcceptedAt;
             row.lastSyncError = undefined;
@@ -316,7 +312,6 @@ export class WorkplaceSnapshotRepository {
             row.cloudWorkplaceId = params.cloudWorkplaceId;
             row.cloudDeviceEnrollmentId = params.cloudDeviceEnrollmentId;
             row.syncMode = 'automatic';
-            row.contractVersion = SYNC_CONTRACT_VERSION;
             row.lastAcceptedCheckpoint = params.checkpoint;
             row.lastSyncedAt = params.serverAcceptedAt;
           });
@@ -456,7 +451,6 @@ export class WorkplaceSnapshotRepository {
           row.cloudWorkplaceId = workplaceId;
           row.cloudDeviceEnrollmentId = params.cloudDeviceEnrollmentId;
           row.syncMode = 'automatic';
-          row.contractVersion = SYNC_CONTRACT_VERSION;
           row.lastAcceptedCheckpoint = params.checkpoint;
           row.lastSyncedAt = params.serverSnapshotAt;
         }),

@@ -21,7 +21,6 @@ type StatePatch = Partial<{
   cloudWorkplaceId: string | null;
   cloudDeviceEnrollmentId: string | null;
   syncMode: SyncMode;
-  contractVersion: string | null;
   lastAcceptedCheckpoint: number;
   lastSyncedAt: number | null;
   lastSyncError: string | null;
@@ -40,7 +39,6 @@ function stateRecord(row: WorkplaceSyncState): WorkplaceSyncStateRecord {
     cloudWorkplaceId: row.cloudWorkplaceId ?? null,
     cloudDeviceEnrollmentId: row.cloudDeviceEnrollmentId ?? null,
     syncMode: parseSyncMode(row.syncMode),
-    contractVersion: row.contractVersion ?? null,
     lastAcceptedCheckpoint: row.lastAcceptedCheckpoint,
     lastSyncedAt: row.lastSyncedAt ?? null,
     lastSyncError: row.lastSyncError ?? null,
@@ -57,7 +55,6 @@ function applyPatch(row: WorkplaceSyncState, patch: StatePatch): void {
   if (patch.cloudDeviceEnrollmentId !== undefined)
     row.cloudDeviceEnrollmentId = patch.cloudDeviceEnrollmentId ?? undefined;
   if (patch.syncMode !== undefined) row.syncMode = parseSyncMode(patch.syncMode);
-  if (patch.contractVersion !== undefined) row.contractVersion = patch.contractVersion ?? undefined;
   if (patch.lastAcceptedCheckpoint !== undefined)
     row.lastAcceptedCheckpoint = parseSyncCheckpoint(patch.lastAcceptedCheckpoint);
   if (patch.lastSyncedAt !== undefined) row.lastSyncedAt = patch.lastSyncedAt ?? undefined;
@@ -92,7 +89,6 @@ export class WorkplaceSyncStateRepository {
         'cloud_workplace_id',
         'cloud_device_enrollment_id',
         'sync_mode',
-        'contract_version',
         'last_accepted_checkpoint',
         'last_synced_at',
         'last_sync_error',

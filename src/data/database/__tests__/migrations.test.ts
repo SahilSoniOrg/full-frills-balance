@@ -19,7 +19,7 @@ import { resetDatabase } from '@/src/testing/resetDatabase';
 import { runMigrationSqlFixture } from './migrationSqlHarness';
 
 const LOKI_SCHEMA_VERSION_KEY = '_loki_schema_version';
-const EXPECTED_SCHEMA_VERSION = 45;
+const EXPECTED_SCHEMA_VERSION = 41;
 
 function assertSchemaStructureMatches(actual: AppSchema, expected: AppSchema): void {
   expect(actual.version).toBe(expected.version);
@@ -99,16 +99,25 @@ print(json.dumps(dict(
     });
   });
 
-  it('upgrades v40 with sync tables, constraints, and preserved rows', () => {
+  it('upgrades v40 with final sync tables, budget interval defaults, and preserved rows', () => {
+    expect(
+      migrations.sortedMigrations.map(step => step.toVersion).filter(version => version > 40),
+    ).toEqual([41]);
     const migration = migrations.sortedMigrations.find(step => step.toVersion === 41);
-    expect(migration?.steps.filter(step => step.type === 'create_table')).toHaveLength(3);
+    expect(migration?.steps.filter(step => step.type === 'create_table')).toHaveLength(5);
     const result = runMigrationSqlFixture(
       `
 db.execute("CREATE TABLE people (id TEXT PRIMARY KEY, name TEXT)")
 db.execute("INSERT INTO people VALUES ('p1', 'Pri')")
+db.execute("CREATE TABLE budgets (id TEXT PRIMARY KEY, interval_type TEXT, interval_n REAL)")
+db.execute("INSERT INTO budgets VALUES ('blank', NULL, NULL), ('empty', '  ', 0), ('weekly', 'WEEKLY', 2)")
 apply_steps(payload['steps'])
 names = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'index', 'trigger')")]
-print(json.dumps(dict(names=names, people=db.execute("SELECT * FROM people").fetchall())))
+sync_columns = [r[1] for r in db.execute("PRAGMA table_info(workplace_sync_states)")]
+people = db.execute("SELECT * FROM people").fetchall()
+db.row_factory = sqlite3.Row
+budgets = [dict(r) for r in db.execute("SELECT id, interval_type, interval_n FROM budgets ORDER BY id")]
+print(json.dumps(dict(names=names, people=people, sync_columns=sync_columns, budgets=budgets)))
 `,
       { steps: migration?.steps },
     );
@@ -119,39 +128,35 @@ print(json.dumps(dict(names=names, people=db.execute("SELECT * FROM people").fet
         'workplace_sync_states',
         'sync_outbox_actions',
         'sync_entity_revisions',
+        'workplace_settings',
+        'sync_conflicts',
         'idx_workplace_sync_states_workplace',
         'idx_sync_outbox_actions_wp_action',
         'idx_sync_outbox_actions_wp_seq',
         'idx_sync_outbox_actions_wp_status_seq',
         'idx_sync_entity_revisions_wp_aggregate',
+        'idx_workplace_settings_workplace',
+        'idx_sync_conflicts_wp_conflict',
+        'idx_sync_conflicts_wp_status',
+        'idx_sync_conflicts_wp_action',
         'trg_workplace_sync_states_workplace_id_check',
         'trg_sync_outbox_actions_workplace_id_check',
         'trg_sync_entity_revisions_workplace_id_check',
+        'trg_workplace_settings_workplace_id_check',
+        'trg_sync_conflicts_workplace_id_check',
       ]),
       people: [['p1', 'Pri']],
-    });
-  });
-
-  it('upgrades v41 with workplace_settings table, unique index, and trigger', () => {
-    const migration = migrations.sortedMigrations.find(step => step.toVersion === 42);
-    expect(migration?.steps.filter(step => step.type === 'create_table')).toHaveLength(1);
-    const result = runMigrationSqlFixture(
-      `
-apply_steps(payload['steps'])
-names = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'index', 'trigger')")]
-print(json.dumps(dict(names=names)))
-`,
-      { steps: migration?.steps },
-    );
-    expect(result.status).toBe(0);
-    expect(result.stderr).toBe('');
-    expect(JSON.parse(result.stdout)).toMatchObject({
-      names: expect.arrayContaining([
-        'workplace_settings',
-        'idx_workplace_settings_workplace',
-        'trg_workplace_settings_workplace_id_check',
+      sync_columns: expect.arrayContaining([
+        'cloud_deletion_requested_at',
+        'cloud_deletion_expires_at',
       ]),
+      budgets: [
+        { id: 'blank', interval_type: 'MONTHLY', interval_n: 1 },
+        { id: 'empty', interval_type: 'MONTHLY', interval_n: 1 },
+        { id: 'weekly', interval_type: 'WEEKLY', interval_n: 2 },
+      ],
     });
+    expect(JSON.parse(result.stdout).sync_columns).not.toContain('contract_version');
   });
 
   const workplaceId = 'wp-migration-test' as WorkplaceId;

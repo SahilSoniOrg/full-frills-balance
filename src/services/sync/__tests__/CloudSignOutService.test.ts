@@ -113,7 +113,6 @@ async function seedMixedWorkplaces() {
         row.cloudWorkplaceId = WP_SYNCED_PUB;
         row.cloudDeviceEnrollmentId = DEVICE_ID;
         row.syncMode = 'automatic';
-        row.contractVersion = SYNC_CONTRACT_VERSION;
         row.lastAcceptedCheckpoint = 5;
         row.lastSyncedAt = NOW - 10_000;
       }),
@@ -123,7 +122,6 @@ async function seedMixedWorkplaces() {
         row.cloudWorkplaceId = WP_SYNCED_DL;
         row.cloudDeviceEnrollmentId = DEVICE_ID;
         row.syncMode = 'automatic';
-        row.contractVersion = SYNC_CONTRACT_VERSION;
         row.lastAcceptedCheckpoint = 2;
         row.lastSyncedAt = NOW - 5_000;
       }),

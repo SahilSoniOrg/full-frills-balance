@@ -428,7 +428,6 @@ async function seedSyncedLocalWorkplace(checkpoint = 1) {
         row.cloudWorkplaceId = WP_ID;
         row.cloudDeviceEnrollmentId = DEVICE_A;
         row.syncMode = 'automatic';
-        row.contractVersion = SYNC_CONTRACT_VERSION;
         row.lastAcceptedCheckpoint = checkpoint;
       }),
       database.get<SyncEntityRevision>('sync_entity_revisions').prepareCreate(row => {

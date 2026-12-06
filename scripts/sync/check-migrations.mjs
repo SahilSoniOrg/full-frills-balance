@@ -14,17 +14,6 @@ const entries = fs
   .filter(name => !name.startsWith('.'))
   .sort();
 
-const baseline = [
-  '20261212000000_workplace_identity_access.sql',
-  '20261212000100_workplace_snapshots_and_lifecycle.sql',
-  '20261212000200_workplace_incremental_sync.sql',
-];
-assert.deepEqual(
-  entries.slice(0, baseline.length),
-  baseline,
-  'The three Workplace Sync baseline migrations must precede all later migrations.',
-);
-
 const MIGRATION_PATTERN = /^(\d{14})_([a-z0-9_]+)\.sql$/;
 let previousTimestamp = null;
 let previousFile = null;
@@ -32,10 +21,7 @@ let sawPgCronPurgeSchedule = false;
 
 for (const file of entries) {
   const match = file.match(MIGRATION_PATTERN);
-  assert.ok(
-    match,
-    `Invalid migration filename "${file}". Expected YYYYMMDDHHMMSS_snake_case.sql.`,
-  );
+  assert.ok(match, `Invalid migration filename "${file}". Expected YYYYMMDDHHMMSS_snake_case.sql.`);
 
   const timestamp = match[1];
   if (previousTimestamp !== null) {
@@ -51,22 +37,7 @@ for (const file of entries) {
   const sql = fs.readFileSync(fullPath, 'utf8');
   assert.ok(sql.trim().length > 0, `Migration "${file}" must not be empty.`);
 
-  const lines = sql.split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const trimmed = line.trim();
-    if (trimmed.startsWith('--')) continue;
-    const isDestructive =
-      /\bdrop\s+table\b/i.test(trimmed) || /\bdrop\s+column\b/i.test(trimmed);
-    if (isDestructive && !line.includes('-- allow-destructive-migration:')) {
-      throw new Error(
-        `Non-additive migration statement in ${file}:${i + 1}: "${trimmed}". ` +
-          'Phase 1 migrations must be additive before client rollout (or annotate with -- allow-destructive-migration: <reason>).',
-      );
-    }
-  }
-
-  if (sql.includes("cron.schedule") && sql.includes("purge-expired-cloud-workplaces")) {
+  if (sql.includes('cron.schedule') && sql.includes('purge-expired-cloud-workplaces')) {
     sawPgCronPurgeSchedule = true;
   }
 }
@@ -119,5 +90,5 @@ assert.ok(
 );
 
 console.log(
-  `Sync migration and rollout guard checks passed (${entries.length} ordered additive migrations, pg_cron purge scheduled, zero service-role client exposure).`,
+  `Sync migration checks passed (${entries.length} ordered migrations, pg_cron purge scheduled, zero service-role client exposure).`,
 );

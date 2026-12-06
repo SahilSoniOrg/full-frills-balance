@@ -5,7 +5,6 @@ export const workplaceSyncStatesColumns = [
   { name: 'cloud_workplace_id', type: 'string', isOptional: true, isIndexed: true },
   { name: 'cloud_device_enrollment_id', type: 'string', isOptional: true },
   { name: 'sync_mode', type: 'string' },
-  { name: 'contract_version', type: 'string', isOptional: true },
   { name: 'last_accepted_checkpoint', type: 'number' },
   { name: 'last_synced_at', type: 'number', isOptional: true },
   { name: 'last_sync_error', type: 'string', isOptional: true },

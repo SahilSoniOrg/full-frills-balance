@@ -61,7 +61,6 @@ describe('WorkplaceSyncWorker', () => {
           row.workplaceId = WP_ID;
           row.cloudWorkplaceId = WP_ID;
           row.syncMode = 'automatic';
-          row.contractVersion = SYNC_CONTRACT_VERSION;
           row.lastAcceptedCheckpoint = 1;
         }),
       );

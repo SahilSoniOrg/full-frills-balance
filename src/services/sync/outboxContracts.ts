@@ -104,7 +104,6 @@ export interface WorkplaceSyncStateRecord {
   cloudWorkplaceId: string | null;
   cloudDeviceEnrollmentId: string | null;
   syncMode: SyncMode;
-  contractVersion: string | null;
   lastAcceptedCheckpoint: number;
   lastSyncedAt: number | null;
   lastSyncError: string | null;

@@ -157,7 +157,6 @@ describe('workplace settings', () => {
         cloudWorkplaceId: 'cloud-home',
         cloudDeviceEnrollmentId: 'dev-1',
         syncMode: 'automatic',
-        contractVersion: 'workplace-sync.v1',
         lastAcceptedCheckpoint: 7,
         lastSyncedAt: 1796295000000,
         lastSyncError: 'Network error',

@@ -70,7 +70,6 @@ async function seedSyncedWorkplace(
       row.cloudWorkplaceId = workplaceId;
       row.cloudDeviceEnrollmentId = TEST_ENROLLMENT.deviceId;
       row.syncMode = options.syncMode ?? 'automatic';
-      row.contractVersion = SYNC_CONTRACT_VERSION;
       row.lastAcceptedCheckpoint = options.checkpoint ?? 5;
       row.lastSyncedAt = 1796295000000;
       row.syncPausedReason = options.syncPausedReason ?? undefined;
