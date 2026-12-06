@@ -1,7 +1,6 @@
 # Workplace sync
 
-**Status** · Agreed Phase 1 behavior. Implementation pending.
-**Contract** · [Phase 1 Workplace sync contract](contract.md) (`workplace-sync.v1`).
+**Status** · Implemented on the unreleased sync branch. Contract version `workplace-sync.v1`.
 
 One User can edit the same Workplace on multiple Devices, including while offline. Each enrolled Device keeps a complete local copy of the in-scope books in WatermelonDB. Supabase holds the latest accepted state. A local save is immediately usable on that Device and becomes visible on other Devices after sync.
 
