@@ -4,7 +4,7 @@ import { toast } from '@/src/services/feedback/alerts';
 import { preferences } from '@/src/services/preferences';
 import { useCallback, useSyncExternalStore } from 'react';
 
-export type StsPreferencesState = {
+type StsPreferencesState = {
   safeToSpendDays: number;
   setSafeToSpendDays: (days: number) => void;
 };

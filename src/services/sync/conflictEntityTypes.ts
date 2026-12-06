@@ -31,7 +31,7 @@ export const SYNC_CONFLICT_ENTITY_CAPABILITIES: Record<
 
 const CONFLICT_ENTITY_SET = new Set<string>(SYNC_CONFLICT_ENTITY_TYPES);
 
-export class SyncConflictError extends Error {
+class SyncConflictError extends Error {
   constructor(
     message: string,
     public readonly code: string,

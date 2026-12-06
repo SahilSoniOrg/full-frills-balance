@@ -9,7 +9,7 @@ import { JournalStatus } from '@/src/types/enums';
 import type { AccountId, JournalId, WorkplaceId } from '@/src/types/ids';
 import { Model, Q } from '@nozbe/watermelondb';
 
-export interface DuplicateOccurrenceRows {
+interface DuplicateOccurrenceRows {
   journal: Journal | undefined;
   transactions: readonly Transaction[];
   openItems: readonly OpenItem[];

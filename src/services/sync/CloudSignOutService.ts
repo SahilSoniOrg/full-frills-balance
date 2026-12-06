@@ -24,21 +24,21 @@ export interface SignOutWorkSummary {
   syncErrors: string[];
 }
 
-export interface SyncBeforeSignOutResult {
+interface SyncBeforeSignOutResult {
   attemptedWorkplaceCount: number;
   failedWorkplaceCount: number;
   errors: string[];
   summary: SignOutWorkSummary;
 }
 
-export interface CloudSignOutResetResult {
+interface CloudSignOutResetResult {
   remoteSignOutSucceeded: boolean;
   remoteSignOutError: string | null;
   resetStatus: 'committed' | 'committed_with_warnings';
   resetWarnings: string[];
 }
 
-export interface CloudSignOutDependencies {
+interface CloudSignOutDependencies {
   auth?: CloudAuthService;
   worker?: WorkplaceSyncWorker;
   runFactoryReset?: typeof resetDatabase;

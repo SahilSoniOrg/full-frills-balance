@@ -3,7 +3,7 @@ import { asWorkplaceId, type Brand, type WorkplaceId } from '@/src/types/ids';
 export type SyncActionId = Brand<string, 'SyncActionId'>;
 export type SyncAggregateKey = Brand<string, 'SyncAggregateKey'>;
 
-export const SYNC_ENTITY_TYPES = [
+const SYNC_ENTITY_TYPES = [
   'workplace',
   'workplace_settings',
   'account',
@@ -20,7 +20,7 @@ export const SYNC_ENTITY_TYPES = [
   'settlement_allocation',
 ] as const;
 export type SyncEntityType = (typeof SYNC_ENTITY_TYPES)[number];
-export const SYNC_ACTION_KINDS = [
+const SYNC_ACTION_KINDS = [
   'workplace.publish',
   'workplace.update',
   'workplace_settings.update',
@@ -52,7 +52,7 @@ export const SYNC_ACTION_KINDS = [
   'audit.append',
 ] as const;
 export type SyncActionKind = (typeof SYNC_ACTION_KINDS)[number];
-export const SYNC_OUTBOX_ACTION_STATUSES = [
+const SYNC_OUTBOX_ACTION_STATUSES = [
   'pending',
   'in_flight',
   'held',
@@ -138,17 +138,6 @@ export interface SyncOutboxActionRecord {
   createdAt: number;
   updatedAt: number;
 }
-export interface SyncEntityRevisionRecord {
-  workplaceId: WorkplaceId;
-  aggregateKey: SyncAggregateKey;
-  entityType: SyncEntityType;
-  entityId: string;
-  revision: number;
-  serverSeq: number | null;
-  createdAt: number;
-  updatedAt: number;
-}
-
 function isActionId(value: unknown): value is SyncActionId {
   return (
     typeof value === 'string' &&

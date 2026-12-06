@@ -12,7 +12,7 @@ import { isRecord as isObject } from '@/src/services/sync/payloadUtils';
 import type { TransactionType } from '@/src/types/enums';
 import type { AccountId, JournalId, PlannedPaymentId, WorkplaceId } from '@/src/types/ids';
 
-export interface ComparableTransactionLine {
+interface ComparableTransactionLine {
   journalId?: string;
   accountId: AccountId | string;
   transactionType: TransactionType | string;

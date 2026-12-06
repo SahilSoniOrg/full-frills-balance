@@ -63,14 +63,14 @@ import type { AccountId, JournalId, WorkplaceId } from '@/src/types/ids';
 import { generator } from '@/src/utils/idGenerator';
 import { Model, Q } from '@nozbe/watermelondb';
 
-export interface ApplyPulledPageInput {
+interface ApplyPulledPageInput {
   workplaceId: WorkplaceId;
   entries: readonly SyncPullChangeEntry[];
   nextSeq: number;
   syncedAt: number;
 }
 
-export interface ApplyPulledPageResult {
+interface ApplyPulledPageResult {
   appliedEntryCount: number;
   createdConflictCount: number;
   updatedSettings: SyncWorkplaceSettingsPayload | null;
@@ -78,7 +78,7 @@ export interface ApplyPulledPageResult {
   nextCheckpoint: number;
 }
 
-export interface ApplyPushOccurrenceConvergenceInput {
+interface ApplyPushOccurrenceConvergenceInput {
   workplaceId: WorkplaceId;
   actionId: string;
   canonicalJournalId: string | null;
@@ -92,7 +92,7 @@ export interface ApplyPushOccurrenceConvergenceInput {
   syncedAt: number;
 }
 
-export interface ApplyPushOccurrenceConvergenceResult {
+interface ApplyPushOccurrenceConvergenceResult {
   retiredDuplicateJournal: boolean;
   rewrittenOutboxActionCount: number;
   rebuildAccountIds: AccountId[];

@@ -16,7 +16,7 @@ import { appUpdateService } from '@/src/services/update/appUpdateService';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 
-export type HubTab = 'active' | 'dismissed';
+type HubTab = 'active' | 'dismissed';
 
 export interface HubViewModel {
   activeTab: HubTab;

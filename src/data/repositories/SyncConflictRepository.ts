@@ -83,7 +83,7 @@ export interface SyncConflictRecord {
   updatedAt: number;
 }
 
-export interface PersistSyncConflictInput {
+interface PersistSyncConflictInput {
   workplaceId: WorkplaceId;
   proposal: SyncConflictProposalPayload;
   proposedAction: unknown;
@@ -100,7 +100,7 @@ export interface KeepCloudPersistenceResult {
   rebuildAccountIds: AccountId[];
 }
 
-export interface KeepMinePersistenceResult {
+interface KeepMinePersistenceResult {
   conflict: SyncConflictRecord;
   alreadyResolved: boolean;
   oldActionId: SyncActionId;

@@ -79,7 +79,7 @@ export interface SessionSyncState {
   workplaceSettingsPatches: Map<WorkplaceId, WorkplaceSettingsUpdater[]>;
 }
 
-export interface PreloadedSessionSyncData {
+interface PreloadedSessionSyncData {
   emailOnlyCaptureJournalIds: Set<JournalId>;
   accountsByWorkplace: Map<WorkplaceId, AccountOutboxPreloadWorkplace>;
   budgetsByWorkplace: Map<WorkplaceId, BudgetOutboxPreloadWorkplace>;
@@ -88,7 +88,7 @@ export interface PreloadedSessionSyncData {
   outboxContext: Map<WorkplaceId, SyncOutboxWorkplaceContext>;
 }
 
-export interface SessionSyncFlushResult {
+interface SessionSyncFlushResult {
   operations: Model[];
   projectedSettings: { workplaceId: WorkplaceId; settings: SyncedWorkplaceSettings }[];
 }

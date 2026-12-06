@@ -10,8 +10,8 @@ import { preferences } from '@/src/services/preferences';
 import type {
   SyncAccountMatcherDeletePayload,
   SyncAccountMatcherUpsertPayload,
+  SyncAccountMergePayload,
 } from '@/src/services/sync/accountSyncPayload';
-import type { SyncAccountMergePayload } from '@/src/services/sync/accountSyncPayload';
 import { formatSyncAggregateKey } from '@/src/services/sync/outboxContracts';
 import { resetDatabase } from '@/src/testing/resetDatabase';
 import type { AccountMatcherDefinitionV1 } from '@/src/types/accountMatcher';

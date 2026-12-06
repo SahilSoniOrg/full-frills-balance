@@ -13,7 +13,7 @@ import type {
   SyncConflictRecord,
 } from '@/src/services/sync/WorkplaceConflictResolutionService';
 
-export interface ConflictFieldComparison {
+interface ConflictFieldComparison {
   key: string;
   label: string;
   cloudValue: string;

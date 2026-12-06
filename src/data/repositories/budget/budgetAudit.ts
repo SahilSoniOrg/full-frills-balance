@@ -36,10 +36,10 @@ const BUDGET_AUDIT_FIELDS = [
 ] as const;
 
 const BUDGET_REFERENCE_FIELDS = new Set(['assetAccountIds', 'scopedAccountIds']);
-export const BUDGET_REVERT_CONFLICT =
+const BUDGET_REVERT_CONFLICT =
   'This budget changed after the selected history entry. Refresh and review the latest change.';
 
-export function auditBudgetFieldMatches(
+function auditBudgetFieldMatches(
   field: string,
   actual: unknown,
   expected: unknown,
@@ -58,7 +58,7 @@ export function auditBudgetFieldMatches(
   return stableAuditJson(actual) === stableAuditJson(expected);
 }
 
-export function readBudgetSnapshot(value: Record<string, unknown>): BudgetAuditSnapshot {
+function readBudgetSnapshot(value: Record<string, unknown>): BudgetAuditSnapshot {
   const requiredStrings = ['name', 'currencyCode', 'startMonth'] as const;
   if (
     requiredStrings.some(field => typeof value[field] !== 'string') ||
@@ -117,7 +117,7 @@ export function auditBudgetState(
   };
 }
 
-export function assignBudgetSnapshot(record: Budget, snapshot: BudgetAuditSnapshot): void {
+function assignBudgetSnapshot(record: Budget, snapshot: BudgetAuditSnapshot): void {
   record.name = snapshot.name;
   record.amount = snapshot.amount;
   record.currencyCode = snapshot.currencyCode;
@@ -131,7 +131,7 @@ export function assignBudgetSnapshot(record: Budget, snapshot: BudgetAuditSnapsh
   record.assetAccountIds = persistFundingAccountIds(snapshot.assetAccountIds);
 }
 
-export async function assertBudgetReferences(
+async function assertBudgetReferences(
   workplaceId: WorkplaceId,
   snapshot: BudgetAuditSnapshot,
 ): Promise<void> {

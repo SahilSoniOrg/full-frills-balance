@@ -49,7 +49,7 @@ export interface SyncPersonAccountUnlinkPayload {
   personAccount: SyncPersonAccountPayload;
 }
 
-export interface PersonRecordSource {
+interface PersonRecordSource {
   id: PersonId;
   workplaceId: WorkplaceId;
   name: string;
@@ -67,7 +67,7 @@ export interface PersonRecordSource {
   deletedAt?: Date | number | null;
 }
 
-export interface PersonAccountRecordSource {
+interface PersonAccountRecordSource {
   id: PersonAccountId;
   workplaceId: WorkplaceId;
   personId: PersonId;

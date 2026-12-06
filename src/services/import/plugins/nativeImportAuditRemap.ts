@@ -7,7 +7,7 @@ import {
 
 export type AuditImportEntityIdMaps = Record<AuditEntityType, ReadonlyMap<string, string>>;
 
-export interface NativeAuditImportIdMaps {
+interface NativeAuditImportIdMaps {
   entities: AuditImportEntityIdMaps;
   auditLogs: ReadonlyMap<string, string>;
 }

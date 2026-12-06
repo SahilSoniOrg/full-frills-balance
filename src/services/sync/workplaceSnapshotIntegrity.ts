@@ -22,9 +22,9 @@ export const SYNC_SNAPSHOT_ARRAY_KEYS = [
   'auditLogs',
 ] as const;
 
-export type SyncSnapshotArrayKey = (typeof SYNC_SNAPSHOT_ARRAY_KEYS)[number];
+type SyncSnapshotArrayKey = (typeof SYNC_SNAPSHOT_ARRAY_KEYS)[number];
 
-export interface SyncSnapshotChunk {
+interface SyncSnapshotChunk {
   chunkIndex: number;
   entityType: SyncSnapshotArrayKey;
   records: readonly unknown[];

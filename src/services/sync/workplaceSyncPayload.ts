@@ -14,7 +14,7 @@ export interface SyncWorkplaceUpdatePayload {
   workplace: SyncWorkplacePayload;
 }
 
-export interface WorkplaceRecordSource {
+interface WorkplaceRecordSource {
   id: WorkplaceId;
   name: string;
   icon?: string | null;

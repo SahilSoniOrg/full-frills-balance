@@ -46,7 +46,7 @@ import { normalizeSyncedWorkplaceSettings } from './workplaceSettingsSyncPayload
 
 const throwSnapshotRpcError = throwSyncRpcError;
 
-export interface PublishLocalWorkplaceOptions {
+interface PublishLocalWorkplaceOptions {
   disclosureAccepted?: boolean;
   enrollment?: DeviceEnrollment;
   chunkSize?: number;
@@ -54,13 +54,13 @@ export interface PublishLocalWorkplaceOptions {
   allowGatedUpload?: boolean;
 }
 
-export interface DownloadCloudWorkplaceOptions {
+interface DownloadCloudWorkplaceOptions {
   enrollment?: DeviceEnrollment;
   auditPageSize?: number;
   activate?: boolean;
 }
 
-export interface DownloadCloudWorkplaceResult {
+interface DownloadCloudWorkplaceResult {
   workplaceId: WorkplaceId;
   checkpoint: number;
   serverSnapshotAt: number;

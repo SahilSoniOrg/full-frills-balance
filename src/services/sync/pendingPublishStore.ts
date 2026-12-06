@@ -5,7 +5,7 @@ import { generator } from '@/src/utils/idGenerator';
 const PENDING_PUBLISH_KEY_PREFIX = 'cloud_sync_pending_publish_v1:';
 const DISCLOSURE_ACCEPTED_KEY = 'cloud_sync_plaintext_disclosure_accepted_v1';
 
-export interface PendingWorkplacePublishIntent {
+interface PendingWorkplacePublishIntent {
   workplaceId: WorkplaceId;
   idempotencyKey: string;
 }

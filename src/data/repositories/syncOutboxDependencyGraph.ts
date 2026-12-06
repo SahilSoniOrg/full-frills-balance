@@ -7,7 +7,7 @@ export interface OutboxBlockedScope {
   aggregateKeys: Set<string>;
 }
 
-export interface OutboxDependencyDescriptor {
+interface OutboxDependencyDescriptor {
   prerequisiteActionIds: readonly string[];
   dependencies: readonly string[];
   aggregateKeys: readonly string[];

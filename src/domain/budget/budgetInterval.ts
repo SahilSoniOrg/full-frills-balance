@@ -1,5 +1,5 @@
-export const DEFAULT_BUDGET_INTERVAL_TYPE = 'MONTHLY';
-export const DEFAULT_BUDGET_INTERVAL_N = 1;
+const DEFAULT_BUDGET_INTERVAL_TYPE = 'MONTHLY';
+const DEFAULT_BUDGET_INTERVAL_N = 1;
 
 export function normalizeBudgetIntervalType(value: unknown): string {
   return typeof value === 'string' && value.trim().length > 0

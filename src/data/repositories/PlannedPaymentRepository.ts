@@ -42,11 +42,11 @@ export type PlannedPaymentScheduleUpdate = Partial<
   Omit<PlannedPaymentPersistenceInput, 'status' | 'nextOccurrence'>
 > & { nextOccurrence?: number };
 
-export type PlannedPaymentOccurrenceUpdate = Partial<
+type PlannedPaymentOccurrenceUpdate = Partial<
   Pick<PlannedPaymentPersistenceInput, 'status' | 'nextOccurrence'>
 >;
 
-export type PlannedPaymentMergeRecords = {
+type PlannedPaymentMergeRecords = {
   sourceFrom: PlannedPayment[];
   sourceTo: PlannedPayment[];
   targetFrom: PlannedPayment[];

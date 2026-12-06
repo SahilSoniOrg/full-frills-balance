@@ -187,7 +187,7 @@ export interface SyncPlannedPaymentDeletePayload {
   deletedTransactions: SyncTransactionPayload[];
 }
 
-export interface AccountRecordSource {
+interface AccountRecordSource {
   id: AccountId;
   workplaceId: WorkplaceId;
   name: string;
@@ -206,7 +206,7 @@ export interface AccountRecordSource {
   deletedAt?: Date | number | null;
 }
 
-export interface AccountMetadataRecordSource {
+interface AccountMetadataRecordSource {
   id: string;
   workplaceId: WorkplaceId;
   accountId: AccountId;
@@ -228,7 +228,7 @@ export interface AccountMetadataRecordSource {
   updatedAt: Date | number;
 }
 
-export interface PlannedPaymentRecordSource {
+interface PlannedPaymentRecordSource {
   id: PlannedPaymentId;
   workplaceId: WorkplaceId;
   name: string;
@@ -253,7 +253,7 @@ export interface PlannedPaymentRecordSource {
   deletedAt?: Date | number | null;
 }
 
-export interface BudgetRecordSource {
+interface BudgetRecordSource {
   id: BudgetId;
   workplaceId: WorkplaceId;
   name: string;
@@ -271,7 +271,7 @@ export interface BudgetRecordSource {
   updatedAt: Date | number;
 }
 
-export interface BudgetScopeRecordSource {
+interface BudgetScopeRecordSource {
   id: string;
   workplaceId: WorkplaceId;
   budgetId: BudgetId;
@@ -280,7 +280,7 @@ export interface BudgetScopeRecordSource {
   updatedAt: Date | number;
 }
 
-export interface AccountMatcherRecordSource {
+interface AccountMatcherRecordSource {
   id: string;
   workplaceId: WorkplaceId;
   accountId: AccountId;

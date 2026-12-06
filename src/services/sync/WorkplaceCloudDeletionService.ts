@@ -46,12 +46,12 @@ export interface LocalDeleteWorkplaceResult {
   warnings: string[];
 }
 
-export interface DeleteCloudAndDeviceResult {
+interface DeleteCloudAndDeviceResult {
   cloudDeletion: RequestWorkplaceDeletionResponse;
   localDeletion: LocalDeleteWorkplaceResult;
 }
 
-export interface CloudDeletionServiceOptions {
+interface CloudDeletionServiceOptions {
   enrollment?: DeviceEnrollment;
   deleteLocalWorkplace?: (id: WorkplaceId) => Promise<LocalDeleteWorkplaceResult>;
   nowMs?: number;

@@ -21,7 +21,7 @@ import type {
   WorkplaceId,
 } from '@/src/types/ids';
 
-export const EXCLUDED_RAW_SYNC_KEYS_NORMALIZED = new Set([
+const EXCLUDED_RAW_SYNC_KEYS_NORMALIZED = new Set([
   'rawsmsbody',
   'rawsmssender',
   'originalsmsbody',
@@ -221,7 +221,7 @@ export interface SyncJournalStatusUpdatePayload {
   journals: SyncJournalPayload[];
 }
 
-export interface SyncPlannedPaymentCursorPayload {
+interface SyncPlannedPaymentCursorPayload {
   id: PlannedPaymentId;
   workplaceId: WorkplaceId;
   nextOccurrence: number;
@@ -243,7 +243,7 @@ export interface SyncPlannedPaymentOccurrenceSettlePayload {
   plannedPayment: SyncPlannedPaymentCursorPayload | null;
 }
 
-export interface JournalRecordSource {
+interface JournalRecordSource {
   id: JournalId;
   workplaceId: WorkplaceId;
   journalDate: number;
@@ -262,7 +262,7 @@ export interface JournalRecordSource {
   deletedAt?: Date | number | null;
 }
 
-export interface TransactionRecordSource {
+interface TransactionRecordSource {
   id: TransactionId;
   workplaceId: WorkplaceId;
   journalId: JournalId;
@@ -278,7 +278,7 @@ export interface TransactionRecordSource {
   deletedAt?: Date | number | null;
 }
 
-export interface JournalMetadataRecordSource {
+interface JournalMetadataRecordSource {
   id: string;
   workplaceId: WorkplaceId;
   journalId: JournalId;
@@ -292,7 +292,7 @@ export interface JournalMetadataRecordSource {
   updatedAt: Date | number;
 }
 
-export interface OpenItemRecordSource {
+interface OpenItemRecordSource {
   id: OpenItemId;
   workplaceId: WorkplaceId;
   personId: PersonId;
@@ -306,7 +306,7 @@ export interface OpenItemRecordSource {
   deletedAt?: Date | number | null;
 }
 
-export interface SettlementAllocationRecordSource {
+interface SettlementAllocationRecordSource {
   id: SettlementAllocationId;
   workplaceId: WorkplaceId;
   personId: PersonId;
@@ -321,7 +321,7 @@ export interface SettlementAllocationRecordSource {
   deletedAt?: Date | number | null;
 }
 
-export interface InboxRecordSource {
+interface InboxRecordSource {
   id: string;
   workplaceId: WorkplaceId;
   channel: string;
@@ -349,7 +349,7 @@ export interface InboxRecordSource {
   updatedAt: Date | number;
 }
 
-export interface AuditLogRecordSource {
+interface AuditLogRecordSource {
   id: string;
   workplaceId: WorkplaceId;
   entityType: string;
@@ -363,7 +363,7 @@ export interface AuditLogRecordSource {
   correlationId?: string | null;
 }
 
-export interface PlannedPaymentCursorRecordSource {
+interface PlannedPaymentCursorRecordSource {
   id: PlannedPaymentId;
   workplaceId: WorkplaceId;
   nextOccurrence: number;
@@ -420,7 +420,7 @@ function scrubSyncValue(value: unknown): unknown {
 }
 
 /** Strips excluded raw SMS/email fields and email capture sources from metadata JSON. */
-export function sanitizeSyncMetadataJson(raw?: string | null): string | null {
+function sanitizeSyncMetadataJson(raw?: string | null): string | null {
   if (!raw) return null;
   try {
     const parsed: unknown = JSON.parse(raw);

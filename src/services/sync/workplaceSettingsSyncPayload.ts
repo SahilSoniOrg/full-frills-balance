@@ -28,22 +28,10 @@ export const SYNCED_WORKPLACE_PREFERENCE_KEYS = [
   'safeToSpendDays',
 ] as const;
 
-export const LOCAL_WORKPLACE_PREFERENCE_KEYS = [
-  'historicalSmsCaptureBackfillVersion',
-  'historicalSmsMerchantRepairVersion',
-  'accountMatcherRefreshPending',
-  'lastSelectedAccountId',
-  'lastDateRange',
-  'lastUsedSourceAccountId',
-  'lastUsedDestinationAccountId',
-] as const;
-
-export type SyncedWorkplacePreferenceKey = (typeof SYNCED_WORKPLACE_PREFERENCE_KEYS)[number];
-export type LocalWorkplacePreferenceKey = (typeof LOCAL_WORKPLACE_PREFERENCE_KEYS)[number];
+type SyncedWorkplacePreferenceKey = (typeof SYNCED_WORKPLACE_PREFERENCE_KEYS)[number];
 export type SyncedWorkplaceSettings = Pick<WorkplacePreferences, SyncedWorkplacePreferenceKey>;
-export type LocalWorkplacePreferences = Pick<WorkplacePreferences, LocalWorkplacePreferenceKey>;
 
-export const DEFAULT_SYNCED_WORKPLACE_SETTINGS: SyncedWorkplaceSettings = {
+const DEFAULT_SYNCED_WORKPLACE_SETTINGS: SyncedWorkplaceSettings = {
   dismissedPatternIds: [],
   safeToSpendDays: AppConfig.defaults.safeToSpendDays,
 };
@@ -60,11 +48,11 @@ export interface SyncWorkplaceSettingsPayload {
   safeToSpendDays: number;
 }
 
-export interface SyncWorkplaceSettingsUpdatePayload {
+interface SyncWorkplaceSettingsUpdatePayload {
   workplaceSettings: SyncWorkplaceSettingsPayload;
 }
 
-export function pickSyncedWorkplaceSettings(
+function pickSyncedWorkplaceSettings(
   input: Partial<WorkplacePreferences>,
 ): Partial<SyncedWorkplaceSettings> {
   const picked: Partial<SyncedWorkplaceSettings> = {};

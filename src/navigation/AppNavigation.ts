@@ -23,7 +23,7 @@ const JOURNAL_ENTRY_NAVIGATION_DEDUPE_MS = 750;
 const MAX_INLINE_JOURNAL_IDS = 100;
 let lastJournalEntryNavigation: { href: string; timestamp: number } | null = null;
 
-export type AccountRemovalNavigation = {
+type AccountRemovalNavigation = {
   getState: () =>
     | {
         key: string;
@@ -34,9 +34,9 @@ export type AccountRemovalNavigation = {
   dispatch: (action: NavigationAction) => void;
 };
 
-export type WorkplaceCreationEntryContext = CreationLaunchEntryContext;
+type WorkplaceCreationEntryContext = CreationLaunchEntryContext;
 
-export interface WorkplaceCreationEntry {
+interface WorkplaceCreationEntry {
   readonly context: WorkplaceCreationEntryContext;
   /** Existing route name/path retained for draft resume and cancel fallback. */
   readonly origin: string;

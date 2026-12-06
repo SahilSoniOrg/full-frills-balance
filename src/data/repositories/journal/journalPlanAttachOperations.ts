@@ -44,7 +44,7 @@ import { syncPutJournalPeopleInSession } from '@/src/data/repositories/journal/j
 import { getSessionAllocations } from '@/src/data/repositories/AccountingWriteSession';
 import { personQueryRepository, personWriteRepository } from '@/src/data/repositories/people';
 
-export const PLAN_ATTACH_AUDIT_EVENT = 'journal.planned_payment_attached' as const;
+const PLAN_ATTACH_AUDIT_EVENT = 'journal.planned_payment_attached' as const;
 export const PLAN_ATTACH_AUDIT_SOURCE = 'evidence_driven';
 /** Audit source for observation hard-match settle/link (same evidence_driven lineage). */
 export const EVIDENCE_SETTLE_AUDIT_SOURCE = 'evidence_driven';

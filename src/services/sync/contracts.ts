@@ -3,15 +3,15 @@ import type { Brand, WorkplaceId } from '@/src/types/ids';
 export type CloudUserId = Brand<string, 'CloudUserId'>;
 export type DeviceEnrollmentId = Brand<string, 'DeviceEnrollmentId'>;
 export const SYNC_CONTRACT_VERSION = 'workplace-sync.v1';
-export const CLOUD_WORKPLACE_DELETION_RETENTION_DAYS = 30;
+const CLOUD_WORKPLACE_DELETION_RETENTION_DAYS = 30;
 export const CLOUD_WORKPLACE_DELETION_RETENTION_MS =
   CLOUD_WORKPLACE_DELETION_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
-export function isUnsupportedSyncContractErrorMessage(message: string): boolean {
+function isUnsupportedSyncContractErrorMessage(message: string): boolean {
   return message.includes('CONTRACT_VERSION_UNSUPPORTED');
 }
-export type DevicePlatform = 'ios' | 'android' | 'web' | 'unknown';
-export interface CloudIdentity {
+type DevicePlatform = 'ios' | 'android' | 'web' | 'unknown';
+interface CloudIdentity {
   userId: CloudUserId;
 }
 export interface DeviceEnrollment extends CloudIdentity {
@@ -30,18 +30,18 @@ export interface OwnedWorkplace {
   currentCheckpoint: number;
   publishedAt: number;
 }
-export interface OwnedWorkplacesResponse {
+interface OwnedWorkplacesResponse {
   contractVersion: typeof SYNC_CONTRACT_VERSION;
   workplaces: OwnedWorkplace[];
 }
-export interface WorkplaceAccessAuthorization {
+interface WorkplaceAccessAuthorization {
   contractVersion: typeof SYNC_CONTRACT_VERSION;
   workplaceId: WorkplaceId;
   actingUserId: CloudUserId;
   originDeviceId: DeviceEnrollmentId;
   role: 'owner';
 }
-export interface SupabaseConfig {
+interface SupabaseConfig {
   url: string;
   anonKey: string;
 }
@@ -73,7 +73,7 @@ export class SyncWorkplaceDeletionExpiredError extends Error {
   }
 }
 
-export function parseDeletionErrorTimestamp(message: string): number | null {
+function parseDeletionErrorTimestamp(message: string): number | null {
   const match = message.match(/WORKPLACE_DELETION_(?:PENDING|EXPIRED):(\d+)/);
   if (!match) return null;
   const parsed = Number(match[1]);
@@ -116,7 +116,7 @@ export function throwSyncRpcError(error: { message: string }): never {
   throw classifySyncRpcError(error);
 }
 
-export type CloudWorkplaceLifecycleStatus =
+type CloudWorkplaceLifecycleStatus =
   'active' | 'deletion_pending' | 'deletion_expired' | 'not_found';
 
 export interface PendingDeletionWorkplace extends OwnedWorkplace {
@@ -168,7 +168,7 @@ export interface SyncPublishWorkplaceResponse {
   acceptedAuditIds: string[];
 }
 
-export interface SyncBeginPublishResponse {
+interface SyncBeginPublishResponse {
   contractVersion: typeof SYNC_CONTRACT_VERSION;
   sessionId: string;
   status: 'staging' | 'completed';
@@ -176,7 +176,7 @@ export interface SyncBeginPublishResponse {
   result?: SyncPublishWorkplaceResponse;
 }
 
-export interface SyncUploadChunkResponse {
+interface SyncUploadChunkResponse {
   contractVersion: typeof SYNC_CONTRACT_VERSION;
   sessionId: string;
   status: 'staging' | 'completed';
@@ -184,7 +184,7 @@ export interface SyncUploadChunkResponse {
   recordCount: number;
 }
 
-export interface SyncDownloadAuditPageResponse {
+interface SyncDownloadAuditPageResponse {
   contractVersion: typeof SYNC_CONTRACT_VERSION;
   workplaceId: WorkplaceId;
   checkpoint: number;
@@ -193,7 +193,7 @@ export interface SyncDownloadAuditPageResponse {
   nextAuditCursor: string | null;
 }
 
-export interface SyncDownloadSnapshotResponse {
+interface SyncDownloadSnapshotResponse {
   contractVersion: typeof SYNC_CONTRACT_VERSION;
   workplaceId: WorkplaceId;
   checkpoint: number;
@@ -504,7 +504,7 @@ export interface SyncConflictProposalPayload {
   proposedActionKind: string;
 }
 
-export type SyncPushActionStatus =
+type SyncPushActionStatus =
   | 'applied'
   | 'duplicate_idempotent'
   | 'planned_occurrence_converged'
@@ -529,7 +529,7 @@ export interface SyncPushActionResult {
   errorMessage?: string;
 }
 
-export interface SyncPushActionsResponse {
+interface SyncPushActionsResponse {
   contractVersion: typeof SYNC_CONTRACT_VERSION;
   workplaceId: WorkplaceId;
   results: SyncPushActionResult[];
@@ -549,7 +549,7 @@ export interface SyncPullChangeEntry {
   auditLogs: unknown[];
 }
 
-export interface SyncPullChangesResponse {
+interface SyncPullChangesResponse {
   contractVersion: typeof SYNC_CONTRACT_VERSION;
   workplaceId: WorkplaceId;
   fromSeq: number;

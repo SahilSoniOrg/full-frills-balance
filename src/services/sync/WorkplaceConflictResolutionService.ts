@@ -28,9 +28,9 @@ import {
 import { normalizeSyncedWorkplaceSettings } from './workplaceSettingsSyncPayload';
 
 export type { InvalidatedDependentAction, SyncConflictRecord, SyncConflictStatus };
-export type KeepCloudResolutionResult = KeepCloudPersistenceResult;
+type KeepCloudResolutionResult = KeepCloudPersistenceResult;
 
-export interface KeepMineResolutionOptions {
+interface KeepMineResolutionOptions {
   /** Override generated actionId (primarily for deterministic tests). Must differ from conflicted actionId. */
   newActionId?: SyncActionId;
   nowMs?: number;
@@ -42,9 +42,9 @@ export interface KeepMineResolutionOptions {
   syncOptions?: IncrementalSyncOptions;
 }
 
-export type KeepMineResolutionOutcome = 'queued' | 'applied' | 'reconflicted';
+type KeepMineResolutionOutcome = 'queued' | 'applied' | 'reconflicted';
 
-export interface KeepMineResolutionResult {
+interface KeepMineResolutionResult {
   outcome: KeepMineResolutionOutcome;
   conflict: SyncConflictRecord;
   alreadyResolved: boolean;
@@ -58,7 +58,7 @@ export interface KeepMineResolutionResult {
   syncResult: IncrementalSyncRunResult | null;
 }
 
-export type DiscardConflictsResolutionResult = DiscardConflictsPersistenceResult;
+type DiscardConflictsResolutionResult = DiscardConflictsPersistenceResult;
 
 /**
  * UI-independent domain service for resolving Workplace sync conflicts.

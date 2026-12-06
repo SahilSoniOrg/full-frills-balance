@@ -18,12 +18,12 @@ import {
 } from '@/src/features/settings/utils/syncConflictPresentation';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-export interface SyncConflictsNotice {
+interface SyncConflictsNotice {
   tone: 'info' | 'warning' | 'error';
   message: string;
 }
 
-export type SyncConflictBusyAction = 'keep_cloud' | 'keep_mine' | null;
+type SyncConflictBusyAction = 'keep_cloud' | 'keep_mine' | null;
 
 export interface SyncConflictsViewModel {
   workplaceName: string;

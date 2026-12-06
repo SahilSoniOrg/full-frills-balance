@@ -2,7 +2,7 @@
  * Single registry for workplace backup export and workplace-scoped purge/swap.
  */
 
-export type WorkplaceDataTableTask = {
+type WorkplaceDataTableTask = {
   name: string;
   table: string;
   purgeOnly?: true;

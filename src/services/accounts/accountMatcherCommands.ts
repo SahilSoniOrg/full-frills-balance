@@ -24,9 +24,9 @@ import { analytics } from '@/src/services/analytics';
 
 export { AccountMatcherConflictError, AccountMatcherProposalUnavailableError };
 
-export type AccountMatcherProvenance = 'discovered' | 'selected_message' | 'manual';
+type AccountMatcherProvenance = 'discovered' | 'selected_message' | 'manual';
 
-export interface SaveAccountMatcherInput {
+interface SaveAccountMatcherInput {
   id?: string;
   accountId: AccountId;
   definition: unknown;

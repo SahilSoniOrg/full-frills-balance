@@ -32,28 +32,6 @@ import type {
 import type { SyncWorkplaceSettingsPayload } from '@/src/services/sync/workplaceSettingsSyncPayload';
 import type { SyncWorkplacePayload } from '@/src/services/sync/workplaceSyncPayload';
 
-export const SYNC_SNAPSHOT_ENTITY_KEYS = [
-  'workplace',
-  'workplaceSettings',
-  'accounts',
-  'accountMetadata',
-  'accountMatchers',
-  'budgets',
-  'budgetScopes',
-  'plannedPayments',
-  'journals',
-  'transactions',
-  'journalMetadata',
-  'people',
-  'personAccounts',
-  'openItems',
-  'settlementAllocations',
-  'transactionInboxRecords',
-  'auditLogs',
-] as const;
-
-export type SyncSnapshotEntityKey = (typeof SYNC_SNAPSHOT_ENTITY_KEYS)[number];
-
 export interface SyncWorkplaceSnapshotPayload {
   workplace: SyncWorkplacePayload;
   workplaceSettings: SyncWorkplaceSettingsPayload;
@@ -87,10 +65,6 @@ export interface SyncActionEnvelope {
 export interface SyncInboxRecordUpsertPayload {
   inboxRecord: SyncInboxRecordPayload;
   journalMetadata?: SyncJournalMetadataPayload | null;
-}
-
-export interface SyncAuditAppendPayload {
-  auditEvents?: SyncAuditEventPayload[];
 }
 
 export function validateSyncActionEnvelope(record: SyncActionEnvelope): SyncActionEnvelope {

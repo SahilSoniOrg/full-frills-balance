@@ -3,7 +3,7 @@ import { PRIMARY_PAGES, type PrimaryPageId } from '@/src/navigation/primaryPages
 export type RoutePresentation = 'tab' | 'composer' | 'detail' | 'internal';
 
 /** Where a workplace-scoped record route returns after a workplace switch. */
-export type WorkplaceSwitchFallback = {
+type WorkplaceSwitchFallback = {
   readonly name: string;
   readonly resolveName?: (params?: object) => string;
   readonly params?: (params?: object) => Record<string, string>;
@@ -163,8 +163,6 @@ export const ROUTE_MANIFEST = [
   })),
   ...internalRoutes,
 ] as const satisfies readonly RouteManifestEntry[];
-
-export type AppRouteName = (typeof ROUTE_MANIFEST)[number]['name'];
 
 const WORKPLACE_RECORD_FALLBACKS = new Map<string, WorkplaceSwitchFallback>(
   (ROUTE_MANIFEST as readonly RouteManifestEntry[])

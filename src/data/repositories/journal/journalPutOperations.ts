@@ -42,7 +42,7 @@ import {
   syncPutJournalPeopleInSession,
 } from '@/src/data/repositories/journal/journalPeopleIntegrity';
 
-export interface PreparedJournalWrite {
+interface PreparedJournalWrite {
   ops: () => readonly Model[];
   result: JournalPersistenceResult;
 }

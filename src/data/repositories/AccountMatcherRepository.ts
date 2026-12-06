@@ -12,7 +12,7 @@ import { Model, Q } from '@nozbe/watermelondb';
 import type { AccountMatcherDefinitionV1 } from '@/src/types/accountMatcher';
 import type { AuditEventType } from '@/src/types/auditEvents';
 
-export interface AccountMatcherWriteInput {
+interface AccountMatcherWriteInput {
   accountId: AccountId;
   definition: AccountMatcherDefinitionV1;
   conditionsKey: string;
