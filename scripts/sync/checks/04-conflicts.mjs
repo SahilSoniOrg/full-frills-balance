@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-
 export async function runConflictChecks(ctx, state) {
   const { rpc } = ctx;
   const { a, d1, d3, now, pubWpId, accBankId, accFoodId, jrnId, staleActId } = state;
@@ -12,25 +11,29 @@ export async function runConflictChecks(ctx, state) {
     a.session,
     'push_workplace_actions',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
       p_actions: [
         {
           actionId: staleActId,
-          kind: 'journal.upsert',
           clientEditedAt: now + 500,
-          baseRevisions: { [`journal:${jrnId}`]: 1 },
+          baseRevisions: {
+            [`journal:${jrnId}`]: 1,
+          },
           dependencies: [],
-          payload: {
-            journal: { id: jrnId },
+          auditEvents: [],
+          entities: {
+            journals: [
+              {
+                id: jrnId,
+                workplaceId: pubWpId,
+              },
+            ],
             transactions: [],
-            journalMetadata: null,
             openItems: [],
             settlementAllocations: [],
             inboxRecords: [],
           },
-          auditEvents: [],
         },
       ],
     },
@@ -38,48 +41,48 @@ export async function runConflictChecks(ctx, state) {
   );
   assert.equal(reuseConflictedId.status, 200);
   assert.equal(reuseConflictedId.value.results[0].status, 'conflict');
-
   const keepMineAct1 = randomUUID();
   const keepMinePush1 = await rpc(
     a.session,
     'push_workplace_actions',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
       p_actions: [
         {
           actionId: keepMineAct1,
-          kind: 'journal.upsert',
           clientEditedAt: now + 510,
-          baseRevisions: { [`journal:${jrnId}`]: 1 },
+          baseRevisions: {
+            [`journal:${jrnId}`]: 1,
+          },
           dependencies: [],
-          payload: {
-            journal: {
-              id: jrnId,
-              workplaceId: pubWpId,
-              journalDate: now - 3000,
-              description: 'Keep Mine Coffee Rev 2',
-              notes: null,
-              currencyCode: 'INR',
-              status: 'POSTED',
-              originalJournalId: null,
-              reversingJournalId: null,
-              plannedPaymentId: null,
-              totalAmount: 250,
-              transactionCount: 2,
-              displayType: 'EXPENSE',
-              createdAt: now - 3000,
-              updatedAt: now + 510,
-              deletedAt: null,
-            },
+          auditEvents: [],
+          entities: {
+            journals: [
+              {
+                id: jrnId,
+                workplaceId: pubWpId,
+                journalDate: now - 3000,
+                description: 'Keep Mine Coffee Rev 2',
+                notes: null,
+                currencyCode: 'INR',
+                status: 'POSTED',
+                originalJournalId: null,
+                reversingJournalId: null,
+                plannedPaymentId: null,
+                totalAmount: 250,
+                transactionCount: 2,
+                displayType: 'EXPENSE',
+                createdAt: now - 3000,
+                updatedAt: now + 510,
+                deletedAt: null,
+              },
+            ],
             transactions: [],
-            journalMetadata: null,
             openItems: [],
             settlementAllocations: [],
             inboxRecords: [],
           },
-          auditEvents: [],
         },
       ],
     },
@@ -95,17 +98,18 @@ export async function runConflictChecks(ctx, state) {
     a.session,
     'push_workplace_actions',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d1.deviceId,
       p_actions: [
         {
           actionId: randomUUID(),
-          kind: 'journal.delete',
           clientEditedAt: now + 520,
-          baseRevisions: { [`journal:${jrnId}`]: 2 },
+          baseRevisions: {
+            [`journal:${jrnId}`]: 2,
+          },
           dependencies: [],
-          payload: {
+          auditEvents: [],
+          entities: {
             journals: [
               {
                 id: jrnId,
@@ -130,7 +134,6 @@ export async function runConflictChecks(ctx, state) {
             openItems: [],
             settlementAllocations: [],
           },
-          auditEvents: [],
         },
       ],
     },
@@ -139,30 +142,33 @@ export async function runConflictChecks(ctx, state) {
   assert.equal(delJrnPush.status, 200);
   assert.equal(delJrnPush.value.results[0].status, 'applied');
   assert.equal(delJrnPush.value.results[0].newRevisions[`journal:${jrnId}`], 3);
-
   const staleAfterDel = await rpc(
     a.session,
     'push_workplace_actions',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
       p_actions: [
         {
           actionId: randomUUID(),
-          kind: 'journal.upsert',
           clientEditedAt: now + 525,
-          baseRevisions: { [`journal:${jrnId}`]: 2 },
+          baseRevisions: {
+            [`journal:${jrnId}`]: 2,
+          },
           dependencies: [],
-          payload: {
-            journal: { id: jrnId },
+          auditEvents: [],
+          entities: {
+            journals: [
+              {
+                id: jrnId,
+                workplaceId: pubWpId,
+              },
+            ],
             transactions: [],
-            journalMetadata: null,
             openItems: [],
             settlementAllocations: [],
             inboxRecords: [],
           },
-          auditEvents: [],
         },
       ],
     },
@@ -172,47 +178,25 @@ export async function runConflictChecks(ctx, state) {
   assert.equal(staleAfterDel.value.results[0].status, 'conflict');
   assert.equal(staleAfterDel.value.results[0].conflict.conflictReason, 'accepted_deletion');
   assert.equal(staleAfterDel.value.results[0].conflict.acceptedRevision, 3);
-
+  const acceptedJournalState = staleAfterDel.value.results[0].conflict.acceptedState;
+  assert.deepEqual(Object.keys(acceptedJournalState).sort(), ['entities', 'tombstones']);
+  assert.equal(acceptedJournalState.entities.journals[0].id, jrnId);
+  assert.notEqual(acceptedJournalState.entities.journals[0].deletedAt, null);
   const reinstateAuditId = `aud-reinstate-${randomUUID()}`;
   const reinstatePush = await rpc(
     a.session,
     'push_workplace_actions',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
       p_actions: [
         {
           actionId: randomUUID(),
-          kind: 'journal.upsert',
           clientEditedAt: now + 530,
-          baseRevisions: { [`journal:${jrnId}`]: 3 },
-          dependencies: [`account:${accBankId}`, `account:${accFoodId}`],
-          payload: {
-            journal: {
-              id: jrnId,
-              workplaceId: pubWpId,
-              journalDate: now - 3000,
-              description: 'Reinstated Coffee',
-              notes: null,
-              currencyCode: 'INR',
-              status: 'POSTED',
-              originalJournalId: null,
-              reversingJournalId: null,
-              plannedPaymentId: null,
-              totalAmount: 250,
-              transactionCount: 2,
-              displayType: 'EXPENSE',
-              createdAt: now - 3000,
-              updatedAt: now + 530,
-              deletedAt: null,
-            },
-            transactions: [],
-            journalMetadata: null,
-            openItems: [],
-            settlementAllocations: [],
-            inboxRecords: [],
+          baseRevisions: {
+            [`journal:${jrnId}`]: 3,
           },
+          dependencies: [`account:${accBankId}`, `account:${accFoodId}`],
           auditEvents: [
             {
               id: reinstateAuditId,
@@ -232,6 +216,32 @@ export async function runConflictChecks(ctx, state) {
               correlationId: staleAfterDel.value.results[0].conflict.conflictId,
             },
           ],
+          entities: {
+            journals: [
+              {
+                id: jrnId,
+                workplaceId: pubWpId,
+                journalDate: now - 3000,
+                description: 'Reinstated Coffee',
+                notes: null,
+                currencyCode: 'INR',
+                status: 'POSTED',
+                originalJournalId: null,
+                reversingJournalId: null,
+                plannedPaymentId: null,
+                totalAmount: 250,
+                transactionCount: 2,
+                displayType: 'EXPENSE',
+                createdAt: now - 3000,
+                updatedAt: now + 530,
+                deletedAt: null,
+              },
+            ],
+            transactions: [],
+            openItems: [],
+            settlementAllocations: [],
+            inboxRecords: [],
+          },
         },
       ],
     },
@@ -246,17 +256,14 @@ export async function runConflictChecks(ctx, state) {
     a.session,
     'push_workplace_actions',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
       p_actions: [
         {
           actionId: randomUUID(),
-          kind: 'audit.append',
           clientEditedAt: now + 535,
           baseRevisions: {},
           dependencies: [],
-          payload: { auditEvents: [] },
           auditEvents: [
             {
               id: reinstateAuditId,
@@ -276,6 +283,7 @@ export async function runConflictChecks(ctx, state) {
               correlationId: null,
             },
           ],
+          entities: {},
         },
       ],
     },
@@ -290,34 +298,37 @@ export async function runConflictChecks(ctx, state) {
     a.session,
     'push_workplace_actions',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d1.deviceId,
       p_actions: [
         {
           actionId: randomUUID(),
-          kind: 'budget.upsert',
           clientEditedAt: now + 540,
-          baseRevisions: { [`budget:${bdgId}`]: null },
+          baseRevisions: {
+            [`budget:${bdgId}`]: null,
+          },
           dependencies: [`account:${accBankId}`, `account:${accFoodId}`],
-          payload: {
-            budget: {
-              id: bdgId,
-              workplaceId: pubWpId,
-              name: 'Dining',
-              amount: 3000,
-              currencyCode: 'INR',
-              startMonth: '2026-12',
-              intervalType: 'MONTHLY',
-              intervalN: 1,
-              startDate: null,
-              recurrenceDay: null,
-              recurrenceMonth: null,
-              active: true,
-              assetAccountIds: [accBankId],
-              createdAt: now + 540,
-              updatedAt: now + 540,
-            },
+          auditEvents: [],
+          entities: {
+            budgets: [
+              {
+                id: bdgId,
+                workplaceId: pubWpId,
+                name: 'Dining',
+                amount: 3000,
+                currencyCode: 'INR',
+                startMonth: '2026-12',
+                intervalType: 'MONTHLY',
+                intervalN: 1,
+                startDate: null,
+                recurrenceDay: null,
+                recurrenceMonth: null,
+                active: true,
+                assetAccountIds: [accBankId],
+                createdAt: now + 540,
+                updatedAt: now + 540,
+              },
+            ],
             budgetScopes: [
               {
                 id: `bs-${randomUUID()}`,
@@ -328,52 +339,57 @@ export async function runConflictChecks(ctx, state) {
                 updatedAt: now + 540,
               },
             ],
+            replaceBudgetScopeBudgetIds: [bdgId],
           },
-          auditEvents: [],
         },
         {
           actionId: randomUUID(),
-          kind: 'budget.delete',
           clientEditedAt: now + 545,
-          baseRevisions: { [`budget:${bdgId}`]: 1 },
+          baseRevisions: {
+            [`budget:${bdgId}`]: 1,
+          },
           dependencies: [],
-          payload: {
-            tombstone: {
+          auditEvents: [],
+          tombstones: [
+            {
               entityType: 'budget',
               entityId: bdgId,
               workplaceId: pubWpId,
               deletedAt: now + 545,
             },
-          },
-          auditEvents: [],
+          ],
         },
         {
           actionId: randomUUID(),
-          kind: 'budget.upsert',
           clientEditedAt: now + 550,
-          baseRevisions: { [`budget:${bdgId}`]: 2 },
-          dependencies: [`account:${accBankId}`, `account:${accFoodId}`],
-          payload: {
-            budget: {
-              id: bdgId,
-              workplaceId: pubWpId,
-              name: 'Dining Reinstated',
-              amount: 3500,
-              currencyCode: 'INR',
-              startMonth: '2026-12',
-              intervalType: 'MONTHLY',
-              intervalN: 1,
-              startDate: null,
-              recurrenceDay: null,
-              recurrenceMonth: null,
-              active: true,
-              assetAccountIds: [accBankId],
-              createdAt: now + 540,
-              updatedAt: now + 550,
-            },
-            budgetScopes: [],
+          baseRevisions: {
+            [`budget:${bdgId}`]: 2,
           },
+          dependencies: [`account:${accBankId}`, `account:${accFoodId}`],
           auditEvents: [],
+          entities: {
+            budgets: [
+              {
+                id: bdgId,
+                workplaceId: pubWpId,
+                name: 'Dining Reinstated',
+                amount: 3500,
+                currencyCode: 'INR',
+                startMonth: '2026-12',
+                intervalType: 'MONTHLY',
+                intervalN: 1,
+                startDate: null,
+                recurrenceDay: null,
+                recurrenceMonth: null,
+                active: true,
+                assetAccountIds: [accBankId],
+                createdAt: now + 540,
+                updatedAt: now + 550,
+              },
+            ],
+            budgetScopes: [],
+            replaceBudgetScopeBudgetIds: [bdgId],
+          },
         },
       ],
     },
@@ -384,10 +400,8 @@ export async function runConflictChecks(ctx, state) {
   assert.equal(bdgLifecycle.value.results[1].newRevisions[`budget:${bdgId}`], 2);
   assert.equal(bdgLifecycle.value.results[2].status, 'applied');
   assert.equal(bdgLifecycle.value.results[2].newRevisions[`budget:${bdgId}`], 3);
-
   console.log(
     'PR 6 live conflict resolution, accepted_deletion journal reinstatement, tombstone monotonic revision, and audit dedupe checks passed.',
   );
-
   return state;
 }

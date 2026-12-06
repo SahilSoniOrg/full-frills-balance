@@ -63,11 +63,16 @@ export async function runIdentityAccessChecks(ctx) {
     ).error,
   );
 
-  const listArgs = id => ({ p_contract_version: 'workplace-sync.v1', p_origin_device_id: id });
+  const listArgs = id => ({ p_origin_device_id: id });
   const authArgs = id => ({ ...listArgs(id), p_workplace_id: workplaceId });
 
   // 4. Owner accesses their own Workplace with an active enrolled Device
-  const ownerList = await rpc(a.session, 'list_owned_workplaces', listArgs(d1.deviceId), d1.deviceId);
+  const ownerList = await rpc(
+    a.session,
+    'list_owned_workplaces',
+    listArgs(d1.deviceId),
+    d1.deviceId,
+  );
   assert.equal(ownerList.status, 200);
   assert.equal(ownerList.value.workplaces[0].workplaceId, workplaceId);
 
@@ -79,7 +84,6 @@ export async function runIdentityAccessChecks(ctx) {
   );
   assert.equal(ownerAuth.status, 200);
   assert.deepEqual(ownerAuth.value, {
-    contractVersion: 'workplace-sync.v1',
     workplaceId,
     actingUserId: d1.userId,
     originDeviceId: d1.deviceId,
@@ -214,7 +218,7 @@ export async function runIdentityAccessChecks(ctx) {
   assert.equal((await table(b.session, `user_identities?user_id=eq.${d1.userId}`)).value.length, 0);
   assert.equal((await table(b.session, `devices?user_id=eq.${d1.userId}`)).value.length, 0);
 
-  // 8. Unauthenticated (anon) requests and unsupported contract versions are rejected
+  // 8. Unauthenticated (anon) requests are rejected; responses have no version shim.
   for (const [fn, payload] of [
     ['resolve_current_user', {}],
     ['enroll_device', { p_installation_key: randomUUID(), p_platform: 'web' }],
@@ -235,28 +239,8 @@ export async function runIdentityAccessChecks(ctx) {
     d1.deviceId,
   );
   assert.ok(anonTable.status === 401 || anonTable.status === 403);
-
-  const unsupportedList = await rpc(
-    a.session,
-    'list_owned_workplaces',
-    { p_contract_version: 'workplace-sync.v999', p_origin_device_id: d1.deviceId },
-    d1.deviceId,
-  );
-  assert.equal(unsupportedList.status, 400);
-  assert.equal(unsupportedList.value.message, 'CONTRACT_VERSION_UNSUPPORTED');
-
-  const unsupportedAuth = await rpc(
-    a.session,
-    'authorize_workplace_access',
-    {
-      p_contract_version: 'workplace-sync.v999',
-      p_workplace_id: workplaceId,
-      p_origin_device_id: d1.deviceId,
-    },
-    d1.deviceId,
-  );
-  assert.equal(unsupportedAuth.status, 400);
-  assert.equal(unsupportedAuth.value.message, 'CONTRACT_VERSION_UNSUPPORTED');
+  assert.equal(Object.hasOwn(ownerList.value, 'contractVersion'), false);
+  assert.equal(Object.hasOwn(ownerAuth.value, 'contractVersion'), false);
 
   // 9. Revoked Device is denied on all endpoints and re-enrollment
   assert.ifError(

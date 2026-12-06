@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-
 export async function runCloudDeletionChecks(ctx, state) {
   const { admin, rpc, table } = ctx;
   const { a, b, d1, d2, d3, db, now, listArgs, pubWpId } = state;
@@ -12,7 +11,6 @@ export async function runCloudDeletionChecks(ctx, state) {
     b.session,
     'request_workplace_deletion',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: db.deviceId,
     },
@@ -20,12 +18,10 @@ export async function runCloudDeletionChecks(ctx, state) {
   );
   assert.equal(bReqDel.status, 403);
   assert.equal(bReqDel.value.message, 'WORKPLACE_ACCESS_DENIED');
-
   const revokedReqDel = await rpc(
     a.session,
     'request_workplace_deletion',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d2.deviceId,
     },
@@ -38,7 +34,6 @@ export async function runCloudDeletionChecks(ctx, state) {
     a.session,
     'request_workplace_deletion',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d1.deviceId,
     },
@@ -53,12 +48,10 @@ export async function runCloudDeletionChecks(ctx, state) {
     Math.abs(retentionMs - 30 * 24 * 60 * 60 * 1000) < 5000,
     `Unexpected retention window: ${retentionMs}`,
   );
-
   const delReq2 = await rpc(
     a.session,
     'request_workplace_deletion',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
     },
@@ -82,11 +75,12 @@ export async function runCloudDeletionChecks(ctx, state) {
     listWhilePending.value.workplaces.some(w => w.workplaceId === pubWpId),
     false,
   );
-
   const pendingList = await rpc(
     a.session,
     'list_pending_deletion_workplaces',
-    { p_contract_version: 'workplace-sync.v1', p_origin_device_id: d3.deviceId },
+    {
+      p_origin_device_id: d3.deviceId,
+    },
     d3.deviceId,
   );
   assert.equal(pendingList.status, 200);
@@ -95,12 +89,10 @@ export async function runCloudDeletionChecks(ctx, state) {
   assert.equal(pendingItem.lifecycleStatus, 'deletion_pending');
   assert.equal(pendingItem.canRestore, true);
   assert.equal(pendingItem.deletionExpiresAt, delReq1.value.deletionExpiresAt);
-
   const bLifecycleStatus = await rpc(
     b.session,
     'get_workplace_lifecycle_status',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: db.deviceId,
     },
@@ -133,7 +125,6 @@ export async function runCloudDeletionChecks(ctx, state) {
     a.session,
     'authorize_workplace_access',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
     },
@@ -141,12 +132,10 @@ export async function runCloudDeletionChecks(ctx, state) {
   );
   assert.equal(authLocked.status, 400);
   assert.ok(authLocked.value.message.startsWith('WORKPLACE_DELETION_PENDING:'));
-
   const snapLocked = await rpc(
     a.session,
     'get_workplace_snapshot',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
     },
@@ -154,23 +143,20 @@ export async function runCloudDeletionChecks(ctx, state) {
   );
   assert.equal(snapLocked.status, 400);
   assert.ok(snapLocked.value.message.startsWith('WORKPLACE_DELETION_PENDING:'));
-
   const pushLocked = await rpc(
     a.session,
     'push_workplace_actions',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
       p_actions: [
         {
           actionId: randomUUID(),
-          kind: 'audit.append',
           clientEditedAt: now + 700,
           baseRevisions: {},
           dependencies: [],
-          payload: { auditEvents: [] },
           auditEvents: [],
+          entities: {},
         },
       ],
     },
@@ -178,12 +164,10 @@ export async function runCloudDeletionChecks(ctx, state) {
   );
   assert.equal(pushLocked.status, 400);
   assert.ok(pushLocked.value.message.startsWith('WORKPLACE_DELETION_PENDING:'));
-
   const pullLocked = await rpc(
     a.session,
     'pull_workplace_changes',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
       p_after_seq: 0,
@@ -193,14 +177,13 @@ export async function runCloudDeletionChecks(ctx, state) {
   );
   assert.equal(pullLocked.status, 400);
   assert.ok(pullLocked.value.message.startsWith('WORKPLACE_DELETION_PENDING:'));
-
   const pubLocked = await rpc(
     a.session,
     'begin_workplace_publish',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_origin_device_id: d3.deviceId,
       p_idempotency_key: `pub-${randomUUID()}`,
+      p_attempt_id: randomUUID(),
       p_workplace: {
         id: pubWpId,
         name: 'Locked',
@@ -232,19 +215,16 @@ export async function runCloudDeletionChecks(ctx, state) {
     b.session,
     'restore_workplace',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: db.deviceId,
     },
     db.deviceId,
   );
   assert.equal(bRestore.status, 403);
-
   const ownerRestore = await rpc(
     a.session,
     'restore_workplace',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
     },
@@ -253,7 +233,6 @@ export async function runCloudDeletionChecks(ctx, state) {
   assert.equal(ownerRestore.status, 200);
   assert.equal(ownerRestore.value.lifecycleStatus, 'active');
   assert.equal(ownerRestore.value.restored, true);
-
   const listAfterRestore = await rpc(
     a.session,
     'list_owned_workplaces',
@@ -264,12 +243,10 @@ export async function runCloudDeletionChecks(ctx, state) {
     listAfterRestore.value.workplaces.some(w => w.workplaceId === pubWpId),
     true,
   );
-
   const pullAfterRestore = await rpc(
     a.session,
     'pull_workplace_changes',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
       p_after_seq: 0,
@@ -284,14 +261,12 @@ export async function runCloudDeletionChecks(ctx, state) {
     a.session,
     'request_workplace_deletion',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d1.deviceId,
     },
     d1.deviceId,
   );
   assert.equal(delReqAgain.status, 200);
-
   assert.ifError(
     (
       await admin
@@ -303,12 +278,10 @@ export async function runCloudDeletionChecks(ctx, state) {
         .eq('id', pubWpId)
     ).error,
   );
-
   const restoreExpired = await rpc(
     a.session,
     'restore_workplace',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
     },
@@ -316,12 +289,10 @@ export async function runCloudDeletionChecks(ctx, state) {
   );
   assert.equal(restoreExpired.status, 400);
   assert.ok(restoreExpired.value.message.startsWith('WORKPLACE_DELETION_EXPIRED:'));
-
   const pullExpired = await rpc(
     a.session,
     'pull_workplace_changes',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
       p_after_seq: 0,
@@ -336,16 +307,18 @@ export async function runCloudDeletionChecks(ctx, state) {
   const authPurgeAttempt = await rpc(
     a.session,
     'purge_expired_workplaces',
-    { p_batch_limit: 10 },
+    {
+      p_batch_limit: 10,
+    },
     d1.deviceId,
   );
   assert.ok(authPurgeAttempt.status === 401 || authPurgeAttempt.status === 403);
-
-  const purgeRes1 = await admin.rpc('purge_expired_workplaces', { p_batch_limit: 10 });
+  const purgeRes1 = await admin.rpc('purge_expired_workplaces', {
+    p_batch_limit: 10,
+  });
   assert.ifError(purgeRes1.error);
   assert.equal(purgeRes1.data.purgedCount, 1);
   assert.deepEqual(purgeRes1.data.purgedWorkplaceIds, [pubWpId]);
-
   for (const tbl of [
     'workplaces',
     'workplace_memberships',
@@ -364,7 +337,9 @@ export async function runCloudDeletionChecks(ctx, state) {
   }
 
   // Retrying purge is safe and idempotent
-  const purgeRes2 = await admin.rpc('purge_expired_workplaces', { p_batch_limit: 10 });
+  const purgeRes2 = await admin.rpc('purge_expired_workplaces', {
+    p_batch_limit: 10,
+  });
   assert.ifError(purgeRes2.error);
   assert.equal(purgeRes2.data.purgedCount, 0);
 
@@ -373,7 +348,6 @@ export async function runCloudDeletionChecks(ctx, state) {
     a.session,
     'get_workplace_lifecycle_status',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d3.deviceId,
     },
@@ -381,10 +355,8 @@ export async function runCloudDeletionChecks(ctx, state) {
   );
   assert.equal(statusAfterPurge.status, 200);
   assert.equal(statusAfterPurge.value.lifecycleStatus, 'not_found');
-
   console.log(
     'Cloud Workplace deletion, restore, deadline enforcement, and permanent purge checks passed.',
   );
-
   return state;
 }

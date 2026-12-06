@@ -1,41 +1,38 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-
 export async function runProtocolAndRealtimeChecks(ctx, state) {
   const { admin, rpc, table } = ctx;
   const { a, b, d1, workplaceId, now } = state;
-  // Verify the supported protocol and reject unknown versions.
+  // Verify the version-free RPC and uniform write bundle contract.
   const protocolList = await rpc(
     a.session,
     'list_owned_workplaces',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_origin_device_id: d1.deviceId,
     },
     d1.deviceId,
   );
   assert.equal(protocolList.status, 200);
+  assert.equal(Object.hasOwn(protocolList.value, 'contractVersion'), false);
   assert.equal(
     protocolList.value.workplaces.some(w => w.workplaceId === workplaceId),
     true,
   );
-
   const protocolAuditId = `aud-compat-protocol-${randomUUID()}`;
   const protocolPush = await rpc(
     a.session,
     'push_workplace_actions',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: workplaceId,
       p_origin_device_id: d1.deviceId,
       p_actions: [
         {
           actionId: randomUUID(),
-          kind: 'audit.append',
           clientEditedAt: now + 900,
           baseRevisions: {},
           dependencies: [],
-          payload: { auditEvents: [] },
+          tombstones: [],
+          occurrenceClaims: [],
           auditEvents: [
             {
               id: protocolAuditId,
@@ -43,7 +40,10 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
               entityType: 'workplace',
               entityId: workplaceId,
               action: 'UPDATE',
-              changes: JSON.stringify({ schemaVersion: 2, action: 'UPDATE' }),
+              changes: JSON.stringify({
+                schemaVersion: 2,
+                action: 'UPDATE',
+              }),
               timestamp: now + 900,
               createdAt: now + 900,
               source: 'app',
@@ -51,19 +51,31 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
               correlationId: null,
             },
           ],
+          entities: {},
         },
       ],
     },
     d1.deviceId,
   );
   assert.equal(protocolPush.status, 200);
-  assert.equal(protocolPush.value.results[0].status, 'applied');
-
+  assert.deepEqual(Object.keys(protocolPush.value).sort(), ['results', 'workplaceId']);
+  const protocolResult = protocolPush.value.results[0];
+  assert.equal(protocolResult.status, 'applied');
+  assert.deepEqual(Object.keys(protocolResult).sort(), [
+    'acceptedAuditIds',
+    'actionId',
+    'actingUserId',
+    'newRevisions',
+    'occurrenceResolutions',
+    'serverAcceptedAt',
+    'serverSeq',
+    'status',
+  ].sort());
+  assert.deepEqual(protocolResult.occurrenceResolutions, []);
   const protocolPull = await rpc(
     a.session,
     'pull_workplace_changes',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: workplaceId,
       p_origin_device_id: d1.deviceId,
       p_after_seq: protocolPush.value.results[0].serverSeq - 1,
@@ -73,25 +85,70 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
   );
   assert.equal(protocolPull.status, 200);
   assert.equal(protocolPull.value.entries[0].actionId, protocolPush.value.results[0].actionId);
+  assert.deepEqual(Object.keys(protocolPull.value.entries[0]).sort(), [
+    'actionId',
+    'actingUserId',
+    'auditLogs',
+    'clientEditedAt',
+    'entities',
+    'occurrenceResolutions',
+    'originDeviceId',
+    'revisions',
+    'serverAcceptedAt',
+    'serverSeq',
+    'tombstones',
+  ].sort());
+  assert.equal(Object.hasOwn(protocolPull.value.entries[0], 'kind'), false);
 
-  const unsupportedContractPull = await rpc(
+  const legacyAction = await rpc(
     a.session,
-    'pull_workplace_changes',
+    'push_workplace_actions',
     {
-      p_contract_version: 'workplace-sync.v2',
       p_workplace_id: workplaceId,
       p_origin_device_id: d1.deviceId,
-      p_after_seq: 0,
-      p_limit: 10,
+      p_actions: [
+        {
+          actionId: randomUUID(),
+          clientEditedAt: now + 901,
+          baseRevisions: {},
+          dependencies: [],
+          entities: {},
+          tombstones: [],
+          auditEvents: [],
+          kind: 'audit.append',
+        },
+      ],
     },
     d1.deviceId,
   );
-  assert.equal(unsupportedContractPull.status, 400);
-  assert.equal(unsupportedContractPull.value.message, 'CONTRACT_VERSION_UNSUPPORTED');
-
-  console.log(
-    'Sync and unsupported protocol rejection checks passed.',
+  assert.equal(legacyAction.status, 200);
+  assert.equal(legacyAction.value.results[0].status, 'rejected_validation');
+  assert.equal(legacyAction.value.results[0].errorCode, 'INVALID_ACTION_PAYLOAD');
+  const unknownEntity = await rpc(
+    a.session,
+    'push_workplace_actions',
+    {
+      p_workplace_id: workplaceId,
+      p_origin_device_id: d1.deviceId,
+      p_actions: [
+        {
+          actionId: randomUUID(),
+          clientEditedAt: now + 902,
+          baseRevisions: {},
+          dependencies: [],
+          entities: { removedSyncEntity: [] },
+          tombstones: [],
+          auditEvents: [],
+          occurrenceClaims: [],
+        },
+      ],
+    },
+    d1.deviceId,
   );
+  assert.equal(unknownEntity.status, 200);
+  assert.equal(unknownEntity.value.results[0].status, 'rejected_validation');
+  assert.equal(unknownEntity.value.results[0].errorCode, 'INVALID_ACTION_PAYLOAD');
+  console.log('Uniform sync bundle and strict protocol checks passed.');
 
   // 17. Realtime uses a data-free hint table; the full event feed still requires the enrolled Device header.
   let nonOwnerReceivedHint = false;
@@ -101,7 +158,6 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
   const ownerHintReceived = new Promise(resolve => {
     resolveOwnerHint = resolve;
   });
-
   async function subscribeToHints(client, channelName, onInsert) {
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(
@@ -134,14 +190,11 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
         .subscribe((status, error) => {
           if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
             clearTimeout(timeout);
-            reject(
-              new Error(`Realtime hint subscription failed: ${error?.message ?? status}`),
-            );
+            reject(new Error(`Realtime hint subscription failed: ${error?.message ?? status}`));
           }
         });
     });
   }
-
   try {
     await subscribeToHints(a.client, `sync-hints-owner:${workplaceId}`, payload => {
       if (expectedHintSeq !== null && Number(payload.new.server_seq) === expectedHintSeq) {
@@ -151,12 +204,13 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
     await subscribeToHints(b.client, `sync-hints-non-owner:${workplaceId}`, () => {
       nonOwnerReceivedHint = true;
     });
-
     const { data: latestEvent, error: latestEventError } = await admin
       .from('workplace_sync_events')
       .select('server_seq')
       .eq('workplace_id', workplaceId)
-      .order('server_seq', { ascending: false })
+      .order('server_seq', {
+        ascending: false,
+      })
       .limit(1)
       .maybeSingle();
     assert.ifError(latestEventError);
@@ -167,18 +221,18 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
       workplace_id: workplaceId,
       server_seq: hintSeq,
       action_id: hintActionId,
-      kind: 'audit.append',
       acting_user_id: d1.userId,
       origin_device_id: d1.deviceId,
       client_edited_at_ms: now + 2_000,
       server_accepted_at_ms: now + 2_000,
       revisions_json: {},
-      entities_json: { privateMarker: 'must-not-appear-in-hint' },
+      entities_json: {
+        privateMarker: 'must-not-appear-in-hint',
+      },
       tombstones_json: [],
       audit_logs_json: [],
     });
     assert.ifError(insertHintEvent.error);
-
     const ownerPayload = await Promise.race([
       ownerHintReceived,
       new Promise((_, reject) => {
@@ -197,10 +251,8 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
       'workplace_id',
     ]);
     assert.equal(JSON.stringify(ownerPayload).includes('must-not-appear-in-hint'), false);
-
     await new Promise(resolve => setTimeout(resolve, 300));
     assert.equal(nonOwnerReceivedHint, false);
-
     const ownerFeedWithoutDevice = await table(
       a.session,
       `workplace_sync_events?workplace_id=eq.${workplaceId}&server_seq=eq.${hintSeq}`,
@@ -223,7 +275,6 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
     clearTimeout(ownerHintTimeout);
     await Promise.all([a.client.removeAllChannels(), b.client.removeAllChannels()]);
   }
-
   console.log(
     'Realtime hint delivery, hint-only payload, owner isolation, and device-gated full-feed checks passed.',
   );

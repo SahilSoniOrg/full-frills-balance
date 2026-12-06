@@ -7,6 +7,7 @@ export async function runSnapshotChecks(ctx, state) {
   // 11. PR 4: Staged publish, incomplete upload invisibility, idempotent retry, duplicate rejection, excluded payload rejection, and download
   const pubWpId = randomUUID();
   const pubIdempotencyKey = `pub-${randomUUID()}`;
+  let attemptId = randomUUID();
   const accBankId = `acc-bank-${randomUUID()}`;
   const accFoodId = `acc-food-${randomUUID()}`;
   const jrnId = `jrn-${randomUUID()}`;
@@ -14,9 +15,9 @@ export async function runSnapshotChecks(ctx, state) {
   const auditId = `aud-${randomUUID()}`;
 
   const beginArgs = {
-    p_contract_version: 'workplace-sync.v1',
     p_origin_device_id: d1.deviceId,
     p_idempotency_key: pubIdempotencyKey,
+    p_attempt_id: attemptId,
     p_workplace: {
       id: pubWpId,
       name: 'Published Books',
@@ -41,6 +42,12 @@ export async function runSnapshotChecks(ctx, state) {
   const beginRes = await rpc(a.session, 'begin_workplace_publish', beginArgs, d1.deviceId);
   assert.equal(beginRes.status, 200);
   assert.equal(beginRes.value.status, 'staging');
+  assert.deepEqual(Object.keys(beginRes.value).sort(), [
+    'attemptId',
+    'sessionId',
+    'status',
+    'workplaceId',
+  ]);
   const sessionId = beginRes.value.sessionId;
 
   // Incomplete upload must stay invisible to list and download, and finalize must fail
@@ -58,7 +65,6 @@ export async function runSnapshotChecks(ctx, state) {
     a.session,
     'get_workplace_snapshot',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d1.deviceId,
     },
@@ -69,9 +75,9 @@ export async function runSnapshotChecks(ctx, state) {
     a.session,
     'finalize_workplace_publish',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_origin_device_id: d1.deviceId,
       p_session_id: sessionId,
+      p_attempt_id: attemptId,
     },
     d1.deviceId,
   );
@@ -83,9 +89,9 @@ export async function runSnapshotChecks(ctx, state) {
     a.session,
     'upload_workplace_publish_chunk',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_origin_device_id: d1.deviceId,
       p_session_id: sessionId,
+      p_attempt_id: attemptId,
       p_chunk_index: 0,
       p_entity_type: 'balanceSnapshots',
       p_records: [],
@@ -98,9 +104,9 @@ export async function runSnapshotChecks(ctx, state) {
     a.session,
     'upload_workplace_publish_chunk',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_origin_device_id: d1.deviceId,
       p_session_id: sessionId,
+      p_attempt_id: attemptId,
       p_chunk_index: 0,
       p_entity_type: 'transactionInboxRecords',
       p_records: [
@@ -284,15 +290,81 @@ export async function runSnapshotChecks(ctx, state) {
     ],
   ];
 
+  // A restarted client attempt clears the previous attempt's staged chunks.
+  const firstOldAttemptChunk = await rpc(
+    a.session,
+    'upload_workplace_publish_chunk',
+    {
+      p_origin_device_id: d1.deviceId,
+      p_session_id: sessionId,
+      p_attempt_id: attemptId,
+      p_chunk_index: 0,
+      p_entity_type: validChunks[0][0],
+      p_records: validChunks[0][1],
+    },
+    d1.deviceId,
+  );
+  assert.equal(firstOldAttemptChunk.status, 200);
+  const staleAttemptId = attemptId;
+  attemptId = randomUUID();
+  const restarted = await rpc(
+    a.session,
+    'begin_workplace_publish',
+    { ...beginArgs, p_attempt_id: attemptId },
+    d1.deviceId,
+  );
+  assert.equal(restarted.status, 200);
+  assert.equal(restarted.value.status, 'staging');
+  assert.equal(restarted.value.attemptId, attemptId);
+  const staleChunk = await rpc(
+    a.session,
+    'upload_workplace_publish_chunk',
+    {
+      p_origin_device_id: d1.deviceId,
+      p_session_id: sessionId,
+      p_attempt_id: staleAttemptId,
+      p_chunk_index: 1,
+      p_entity_type: validChunks[0][0],
+      p_records: validChunks[0][1],
+    },
+    d1.deviceId,
+  );
+  assert.equal(staleChunk.status, 400);
+  assert.equal(staleChunk.value.message, 'PUBLISH_ATTEMPT_MISMATCH');
+  const staleFinalize = await rpc(
+    a.session,
+    'finalize_workplace_publish',
+    {
+      p_origin_device_id: d1.deviceId,
+      p_session_id: sessionId,
+      p_attempt_id: staleAttemptId,
+    },
+    d1.deviceId,
+  );
+  assert.equal(staleFinalize.status, 400);
+  assert.equal(staleFinalize.value.message, 'PUBLISH_ATTEMPT_MISMATCH');
+  const incompleteRestart = await rpc(
+    a.session,
+    'finalize_workplace_publish',
+    {
+      p_origin_device_id: d1.deviceId,
+      p_session_id: sessionId,
+      p_attempt_id: attemptId,
+    },
+    d1.deviceId,
+  );
+  assert.equal(incompleteRestart.status, 400);
+  assert.equal(incompleteRestart.value.message, 'INCOMPLETE_PUBLISH_SNAPSHOT');
+
   for (let i = 0; i < validChunks.length; i++) {
     const [entityType, records] = validChunks[i];
     const chunkRes = await rpc(
       a.session,
       'upload_workplace_publish_chunk',
       {
-        p_contract_version: 'workplace-sync.v1',
         p_origin_device_id: d1.deviceId,
         p_session_id: sessionId,
+        p_attempt_id: attemptId,
         p_chunk_index: i,
         p_entity_type: entityType,
         p_records: records,
@@ -300,6 +372,14 @@ export async function runSnapshotChecks(ctx, state) {
       d1.deviceId,
     );
     assert.equal(chunkRes.status, 200);
+    if (i === 0) {
+      assert.deepEqual(Object.keys(chunkRes.value).sort(), [
+        'attemptId',
+        'chunkIndex',
+        'recordCount',
+        'sessionId',
+      ]);
+    }
   }
 
   // Finalize creates ownership + checkpoint 1
@@ -307,13 +387,23 @@ export async function runSnapshotChecks(ctx, state) {
     a.session,
     'finalize_workplace_publish',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_origin_device_id: d1.deviceId,
       p_session_id: sessionId,
+      p_attempt_id: attemptId,
     },
     d1.deviceId,
   );
   assert.equal(finalRes.status, 200);
+  assert.deepEqual(Object.keys(finalRes.value).sort(), [
+    'acceptedAuditIds',
+    'attemptId',
+    'checkpoint',
+    'ownerUserId',
+    'publishedByDeviceId',
+    'revisions',
+    'serverAcceptedAt',
+    'workplaceId',
+  ]);
   assert.equal(finalRes.value.workplaceId, pubWpId);
   assert.equal(finalRes.value.checkpoint, 1);
 
@@ -322,23 +412,38 @@ export async function runSnapshotChecks(ctx, state) {
     a.session,
     'finalize_workplace_publish',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_origin_device_id: d1.deviceId,
       p_session_id: sessionId,
+      p_attempt_id: attemptId,
     },
     d1.deviceId,
   );
   assert.equal(retryFinal.status, 200);
   assert.deepEqual(retryFinal.value, finalRes.value);
+  const completedBegin = await rpc(
+    a.session,
+    'begin_workplace_publish',
+    { ...beginArgs, p_attempt_id: attemptId },
+    d1.deviceId,
+  );
+  assert.equal(completedBegin.status, 200);
+  assert.equal(completedBegin.value.status, 'completed');
+  assert.deepEqual(Object.keys(completedBegin.value).sort(), [
+    'result',
+    'sessionId',
+    'status',
+    'workplaceId',
+  ]);
+  assert.deepEqual(completedBegin.value.result, finalRes.value);
 
   // Duplicate publish under a new idempotency key is rejected (never merges or overwrites)
   const dupPublish = await rpc(
     a.session,
     'begin_workplace_publish',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_origin_device_id: d1.deviceId,
       p_idempotency_key: `pub-${randomUUID()}`,
+      p_attempt_id: randomUUID(),
       p_workplace: {
         id: pubWpId,
         name: 'Attempted Overwrite',
@@ -370,7 +475,6 @@ export async function runSnapshotChecks(ctx, state) {
     a.session,
     'get_workplace_snapshot',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d1.deviceId,
     },
@@ -386,7 +490,6 @@ export async function runSnapshotChecks(ctx, state) {
     b.session,
     'get_workplace_snapshot',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: db.deviceId,
     },
@@ -399,7 +502,6 @@ export async function runSnapshotChecks(ctx, state) {
     a.session,
     'get_workplace_snapshot',
     {
-      p_contract_version: 'workplace-sync.v1',
       p_workplace_id: pubWpId,
       p_origin_device_id: d2.deviceId,
     },
