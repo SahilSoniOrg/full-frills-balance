@@ -83,6 +83,28 @@ export interface IncrementalSyncRunResult {
 
 const classifyRpcError = classifySyncRpcError;
 
+export function emptyIncrementalSyncRunResult(
+  workplaceId: WorkplaceId,
+  skippedReason: IncrementalSyncRunResult['skippedReason'],
+  overrides?: { checkpoint?: number; pausedForUnsupportedContract?: boolean },
+): IncrementalSyncRunResult {
+  return {
+    workplaceId,
+    skippedReason,
+    pushedAppliedCount: 0,
+    pushedDuplicateCount: 0,
+    pushedConvergedCount: 0,
+    pushedConflictCount: 0,
+    pushedHeldCount: 0,
+    pushedValidationFailureCount: 0,
+    pulledEntryCount: 0,
+    pullConflictCount: 0,
+    checkpoint: overrides?.checkpoint ?? 0,
+    pausedForUnsupportedContract: overrides?.pausedForUnsupportedContract ?? false,
+  };
+}
+
+
 function computeRetryBackoffMs(attemptCount: number): number {
   const exponent = Math.max(0, Math.min(attemptCount, 6));
   return Math.min(MAX_RETRY_BACKOFF_MS, BASE_RETRY_BACKOFF_MS * Math.pow(2, exponent));
@@ -165,20 +187,11 @@ export class WorkplaceIncrementalSyncService {
       skippedReason: IncrementalSyncRunResult['skippedReason'],
       checkpoint = 0,
       pausedForUnsupportedContract = false,
-    ): IncrementalSyncRunResult => ({
-      workplaceId,
-      skippedReason,
-      pushedAppliedCount: 0,
-      pushedDuplicateCount: 0,
-      pushedConvergedCount: 0,
-      pushedConflictCount: 0,
-      pushedHeldCount: 0,
-      pushedValidationFailureCount: 0,
-      pulledEntryCount: 0,
-      pullConflictCount: 0,
-      checkpoint,
-      pausedForUnsupportedContract,
-    });
+    ): IncrementalSyncRunResult =>
+      emptyIncrementalSyncRunResult(workplaceId, skippedReason, {
+        checkpoint,
+        pausedForUnsupportedContract,
+      });
 
     if (!this.providedClient && !isSupabaseConfigured()) {
       return emptyResult('not_configured');

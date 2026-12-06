@@ -7,6 +7,7 @@ import type { SyncMode } from './outboxContracts';
 import { getSupabaseClient } from './supabaseClient';
 import { isSupabaseConfigured } from './supabaseConfig';
 import {
+  emptyIncrementalSyncRunResult,
   workplaceIncrementalSyncService,
   WorkplaceIncrementalSyncService,
   type IncrementalSyncOptions,
@@ -199,20 +200,9 @@ export class WorkplaceSyncWorker {
   ): Promise<IncrementalSyncRunResult> {
     const existing = await workplaceSyncStateRepository.findState(workplaceId);
     if (!existing?.cloudWorkplaceId) {
-      return {
-        workplaceId,
-        skippedReason: 'not_synced',
-        pushedAppliedCount: 0,
-        pushedDuplicateCount: 0,
-        pushedConvergedCount: 0,
-        pushedConflictCount: 0,
-        pushedHeldCount: 0,
-        pushedValidationFailureCount: 0,
-        pulledEntryCount: 0,
-        pullConflictCount: 0,
+      return emptyIncrementalSyncRunResult(workplaceId, 'not_synced', {
         checkpoint: existing?.lastAcceptedCheckpoint ?? 0,
-        pausedForUnsupportedContract: false,
-      };
+      });
     }
 
     const updated = await workplaceSyncStateRepository.upsertState(workplaceId, {
@@ -221,20 +211,10 @@ export class WorkplaceSyncWorker {
 
     if (mode === 'off') {
       this.pauseWorkplace(workplaceId);
-      return {
-        workplaceId,
-        skippedReason: 'sync_off',
-        pushedAppliedCount: 0,
-        pushedDuplicateCount: 0,
-        pushedConvergedCount: 0,
-        pushedConflictCount: 0,
-        pushedHeldCount: 0,
-        pushedValidationFailureCount: 0,
-        pulledEntryCount: 0,
-        pullConflictCount: 0,
+      return emptyIncrementalSyncRunResult(workplaceId, 'sync_off', {
         checkpoint: updated.lastAcceptedCheckpoint,
         pausedForUnsupportedContract: updated.syncPausedReason === 'update_required',
-      };
+      });
     }
 
     if (this.canSubscribeRealtime(updated)) {
