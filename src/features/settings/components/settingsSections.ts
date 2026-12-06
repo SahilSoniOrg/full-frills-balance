@@ -17,6 +17,8 @@ export type SettingsActions = {
   onMaintenance: (target?: string) => void;
   onAbout: (target?: string) => void;
   onDeviceSettings: (target?: string) => void;
+  onCloudAccount: (target?: string) => void;
+  onSyncConflicts: (target?: string) => void;
 };
 
 /**
@@ -54,6 +56,8 @@ export type SettingsSearchCapabilities = {
   gmailCaptureConnected: boolean;
   /** Account recognition help: flag on and Gmail connected. */
   gmailCaptureAccountHelp: boolean;
+  /** Cloud account search rows when this build has Supabase configured. */
+  cloudSync: boolean;
 };
 
 export const DEFAULT_SETTINGS_SEARCH_CAPABILITIES: SettingsSearchCapabilities = {
@@ -62,6 +66,7 @@ export const DEFAULT_SETTINGS_SEARCH_CAPABILITIES: SettingsSearchCapabilities = 
   gmailCapture: false,
   gmailCaptureConnected: false,
   gmailCaptureAccountHelp: false,
+  cloudSync: false,
 };
 
 export type SettingsSearchItem = Omit<SettingsEntry, 'focusId' | 'action' | 'hub' | 'gate'> & {
@@ -99,6 +104,8 @@ export function getSettingsEntries(copyTone?: CopyToneId): SettingsEntry[] {
   const captureCopy = catalog.transactionCapture;
   const gmailCopy = catalog.gmailCapture;
   const privacyCopy = catalog.privacyNotice;
+  const cloudCopy = catalog.cloudAccount;
+  const conflictCopy = catalog.syncConflicts;
   const {
     sections: sec,
     hub,
@@ -116,6 +123,7 @@ export function getSettingsEntries(copyTone?: CopyToneId): SettingsEntry[] {
       row('profile', Icon.User, sec.profile, hub.profileDescription, [], { searchable: false, hub: { testID: 'settings-profile' } }),
       row('profile-name', Icon.User, me.yourName, me.yourNameDesc, ['account', 'name', 'profile', 'user']),
       row('devices', Icon.Settings, sec.devicesAndSessions, hub.devicesDescription, ['device', 'session', 'sms import', 'android'], { action: 'onDeviceSettings' }),
+      row('cloud-account', Icon.User, cloudCopy.title, cloudCopy.searchDescription, ['cloud', 'account', 'sync', 'sign in', 'publish', 'download'], { action: 'onCloudAccount', gate: 'cloudSync' }),
     ]),
     ...screen(hubSections.workplaces, 'onCurrentWorkplace', [
       row('workplace', Icon.Briefcase, hubSections.currentWorkplaceTitle, hubSections.currentWorkplaceDesc, ['workplace', 'space', 'books', 'records', 'rename', 'icon'], {
@@ -125,6 +133,7 @@ export function getSettingsEntries(copyTone?: CopyToneId): SettingsEntry[] {
       row('currency', Icon.Bank, s.currency.title, s.currency.description, ['workplace', 'space', 'money', 'currency code', 'default currency']),
       row('safe-to-spend-forecast', Icon.Safe, me.forecastTitle, me.forecastDesc, ['workplace', 'space', 'money', 'safe to spend', 'forecast', 'horizon', '30 days', '60 days', '90 days']),
       row('delete-workplace', Icon.Delete, hubSections.deleteWorkplaceTitle, hubSections.deleteWorkplaceDesc, ['workplace', 'space', 'delete', 'remove', 'danger']),
+      row('sync-conflicts', Icon.Alert, conflictCopy.reviewRowTitle, conflictCopy.reviewRowSubtitleEmpty, ['sync', 'conflict', 'conflicts', 'cloud', 'review'], { action: 'onSyncConflicts' }),
     ]),
     ...screen(hubSections.transactions, 'onCaptureWorkspace', [
       row('capture-review', Icon.Zap, captureCopy.title, captureCopy.description, ['capture', 'review', 'transactions', 'automatic', 'matching'], {

@@ -8,7 +8,8 @@ import {
   type WorkplaceSyncStateRecord,
 } from '@/src/services/sync';
 import { workplaceService } from '@/src/services/WorkplaceService';
-import { confirm } from '@/src/services/feedback/alerts';
+import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
+import { confirm, toast } from '@/src/services/feedback/alerts';
 import { Icon } from '@/src/types/domainIcons';
 import { asWorkplaceId } from '@/src/types/ids';
 
@@ -184,5 +185,27 @@ describe('workplace settings', () => {
       result.current.onReviewSyncConflicts();
     });
     expect(AppNavigation.toSyncConflicts).toHaveBeenCalledTimes(1);
+  });
+
+  it('warns when a sync run finishes with conflicts', async () => {
+    jest.mocked(workplaceSyncWorker.syncNow).mockResolvedValueOnce({
+      workplaceId: 'home' as never,
+      skippedReason: null,
+      pushedAppliedCount: 0,
+      pushedDuplicateCount: 0,
+      pushedConvergedCount: 0,
+      pushedConflictCount: 1,
+      pushedHeldCount: 0,
+      pushedValidationFailureCount: 0,
+      pulledEntryCount: 0,
+      pullConflictCount: 1,
+      checkpoint: 1,
+    });
+    const { result } = renderHook(useWorkplaceSettingsViewModel);
+    await act(async () => {
+      await result.current.onRetrySync();
+    });
+    expect(toast.warning).toHaveBeenCalledWith(CLOUD_ACCOUNT_STRINGS.syncConflictsNotice(2));
+    expect(toast.success).not.toHaveBeenCalled();
   });
 });

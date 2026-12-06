@@ -8,7 +8,11 @@ export interface SyncOutcomeNotice {
   message: string;
 }
 
-/** Maps a sync run's skip reason to the notice shown to the user. */
+function conflictCount(result: IncrementalSyncRunResult): number {
+  return result.pushedConflictCount + result.pullConflictCount;
+}
+
+/** Maps a sync run to the notice shown to the user. */
 export function syncOutcomeNotice(
   result: IncrementalSyncRunResult,
   successMessage: string,
@@ -25,6 +29,21 @@ export function syncOutcomeNotice(
   }
   if (result.skippedReason === 'cloud_expired') {
     return { severity: 'warning', message: CLOUD_ACCOUNT_STRINGS.cloudExpiredStatusLabel };
+  }
+
+  const conflicts = conflictCount(result);
+  const failures = result.pushedValidationFailureCount;
+  if (conflicts > 0 && failures > 0) {
+    return {
+      severity: 'warning',
+      message: CLOUD_ACCOUNT_STRINGS.syncConflictsAndValidationNotice(conflicts, failures),
+    };
+  }
+  if (conflicts > 0) {
+    return { severity: 'warning', message: CLOUD_ACCOUNT_STRINGS.syncConflictsNotice(conflicts) };
+  }
+  if (failures > 0) {
+    return { severity: 'warning', message: CLOUD_ACCOUNT_STRINGS.syncValidationNotice(failures) };
   }
   return { severity: 'success', message: successMessage };
 }

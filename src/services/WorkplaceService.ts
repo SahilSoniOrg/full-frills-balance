@@ -28,6 +28,10 @@ export class WorkplaceService {
     return workplaceSettingsRepository.patch(workplaceId, updater);
   }
 
+  hydratePreferencesStore(): Promise<void> {
+    return workplaceSettingsRepository.hydratePreferencesStore();
+  }
+
   private transitionQueue: Promise<void> = Promise.resolve();
 
   private serializeTransition<T>(operation: () => Promise<T>): Promise<T> {

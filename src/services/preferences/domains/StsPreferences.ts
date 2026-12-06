@@ -16,12 +16,6 @@ export class StsPreferences {
     return this.forWorkplace(this.requireActiveWorkplaceId());
   }
 
-  setSafeToSpendDays(days: number): void {
-    const workplaceId = this.device.activeWorkplaceId;
-    if (!workplaceId) return;
-    this.workplace.update(workplaceId, { safeToSpendDays: days });
-  }
-
   forWorkplace(workplaceId: WorkplaceId | undefined): number {
     if (!workplaceId) return AppConfig.defaults.safeToSpendDays;
     return this.workplace.getSnapshot(workplaceId).safeToSpendDays;

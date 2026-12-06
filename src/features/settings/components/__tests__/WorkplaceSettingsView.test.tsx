@@ -1,7 +1,9 @@
 import { Icon } from '@/src/components/core';
 import { WorkplaceSettingsView } from '@/src/features/settings/components/WorkplaceSettingsView';
-import type { WorkplaceSettingsViewModel } from '@/src/features/settings/hooks/useWorkplaceSettingsViewModel';
-import type { WorkplaceSyncSettingsSlice } from '@/src/features/settings/hooks/useWorkplaceSyncSettings';
+import type {
+  WorkplaceSettingsViewModel,
+  WorkplaceSyncSettingsSlice,
+} from '@/src/features/settings/hooks/useWorkplaceSettingsViewModel';
 import { DEFAULT_COPY_TONE_ID, setActiveCopyTone } from '@/src/constants/copy/copyTone';
 import { preferences } from '@/src/services/preferences';
 import { render } from '@/src/testing/render';

@@ -33,12 +33,13 @@ describe('StsPreferences', () => {
     expect(sts.safeToSpendDays).toBe(AppConfig.defaults.safeToSpendDays);
   });
 
-  it('persists safeToSpendDays on the active workplace only', () => {
-    const { sts, snapshots } = createStores('wp-1' as WorkplaceId);
-    sts.setSafeToSpendDays(60);
+  it('reads the active workplace horizon after settings update the store', () => {
+    const { sts, workplace, snapshots } = createStores('wp-1' as WorkplaceId);
+    workplace.update('wp-1' as WorkplaceId, { safeToSpendDays: 60 });
     expect(sts.safeToSpendDays).toBe(60);
     expect(snapshots.get('wp-1')?.safeToSpendDays).toBe(60);
-    expect(snapshots.get('wp-2')).toBeUndefined();
+    workplace.update('wp-2' as WorkplaceId, { safeToSpendDays: 90 });
+    expect(sts.safeToSpendDays).toBe(60);
   });
 
   it('reads a specific workplace horizon', () => {

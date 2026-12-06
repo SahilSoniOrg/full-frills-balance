@@ -2,6 +2,7 @@ import { workplaceService } from '@/src/services/WorkplaceService';
 import { AppConfig } from '@/src/constants/app-config';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { toast } from '@/src/services/feedback/alerts';
+import { preferences } from '@/src/services/preferences';
 import {
   loadAccountMatcherPageData,
   observeAccountMatcherEvidenceChanges,
@@ -50,6 +51,13 @@ export function useAccountMatcherManagementViewModel(
     // Journal IDs are the subscription key; the loaded object changes on every refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [journalIdsKey, workplaceId]);
+
+  useEffect(() => {
+    const subscription = preferences.workplace
+      .observe(workplaceId, 'accountMatcherSuppressions')
+      .subscribe(() => setSuppressionVersion(value => value + 1));
+    return () => subscription.unsubscribe();
+  }, [workplaceId]);
 
   useEffect(() => {
     let active = true;

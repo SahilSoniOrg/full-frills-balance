@@ -7,7 +7,7 @@ import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { asWorkplaceId, type WorkplaceId } from '@/src/types/ids';
 import { act, render, renderHook, waitFor } from '@testing-library/react-native';
 import React from 'react';
-import { BehaviorSubject } from 'rxjs';
+import { BehaviorSubject, Subject } from 'rxjs';
 
 const WP_A = asWorkplaceId('11111111-1111-4111-8111-111111111111');
 const WP_B = asWorkplaceId('22222222-2222-4222-8222-222222222222');
@@ -108,6 +108,35 @@ describe('useSyncConflictsViewModel', () => {
     jest
       .mocked(workplaceConflictResolutionService.listOpenConflicts)
       .mockResolvedValue([makeRecord()]);
+  });
+
+  it('does not claim the workplace is unsynced while the first load is in flight', async () => {
+    const delayedSynced = new Subject<boolean>();
+    jest
+      .mocked(workplaceConflictResolutionService.observeIsWorkplaceSynced)
+      .mockReturnValue(delayedSynced.asObservable());
+    let resolveRows: (rows: SyncConflictRecord[]) => void = () => {};
+    jest.mocked(workplaceConflictResolutionService.listOpenConflicts).mockReturnValue(
+      new Promise(resolve => {
+        resolveRows = resolve;
+      }),
+    );
+
+    const { result } = renderHook(() => useSyncConflictsViewModel());
+    expect(result.current.loading).toBe(true);
+    expect(result.current.isWorkplaceSynced).toBe(false);
+
+    act(() => {
+      delayedSynced.next(true);
+    });
+    expect(result.current.loading).toBe(true);
+    expect(result.current.isWorkplaceSynced).toBe(false);
+
+    await act(async () => {
+      resolveRows([]);
+    });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.isWorkplaceSynced).toBe(true);
   });
 
   it('scopes conflicts to the active synced workplace and excludes audit logs', async () => {

@@ -1,13 +1,18 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useState } from 'react';
 import { Linking } from 'react-native';
 import { AppConfig } from '@/src/constants/app-config';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
-import { useCloudSignOut } from '@/src/features/settings/hooks/useCloudSignOut';
-import { useCloudWorkplaces } from '@/src/features/settings/hooks/useCloudWorkplaces';
+import { AppRestartContext } from '@/src/contexts/app-shell/AppRestartProvider';
+import { syncOutcomeNotice } from '@/src/features/settings/utils/syncOutcomeNotice';
+import { AppNavigation } from '@/src/navigation/AppNavigation';
+import { analytics } from '@/src/services/analytics';
+import { toast } from '@/src/services/feedback/alerts';
+import { workplaceService } from '@/src/services/WorkplaceService';
 import type { Session } from '@supabase/supabase-js';
 import type { WorkplaceId } from '@/src/types/ids';
 import {
   cloudAuthService,
+  cloudSignOutService,
   isCloudWorkplaceUploadEnabled,
   isSupabaseConfigured,
   SyncAccessDeniedError,
@@ -22,10 +27,12 @@ import {
   SyncWorkplaceDeletionPendingError,
   workplaceCloudDeletionService,
   workplaceSnapshotSyncService,
+  workplaceSyncWorker,
   type DeviceEnrollment,
   type LocalWorkplaceSummary,
   type OwnedWorkplace,
   type PendingDeletionWorkplace,
+  type SignOutWorkSummary,
 } from '@/src/services/sync';
 
 function formatCloudAccountError(cause: unknown): string {
@@ -94,6 +101,7 @@ async function loadCloudSnapshot(configured: boolean): Promise<{
 export function useCloudAccountViewModel() {
   const configured = isSupabaseConfigured();
   const uploadEnabled = isCloudWorkplaceUploadEnabled();
+  const appRestart = useContext(AppRestartContext);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [session, setSession] = useState<Session | null>(null);
@@ -106,6 +114,9 @@ export function useCloudAccountViewModel() {
   const [pendingPublishWorkplaceId, setPendingPublishWorkplaceId] = useState<WorkplaceId | null>(
     null,
   );
+  const [signOutReview, setSignOutReview] = useState<SignOutWorkSummary | null>(null);
+  const [signOutBusy, setSignOutBusy] = useState(false);
+  const [signOutWarning, setSignOutWarning] = useState<string | null>(null);
   const [initialLoading, setInitialLoading] = useState(configured);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -137,8 +148,10 @@ export function useCloudAccountViewModel() {
         const nextNotice = await action();
         applySnapshot(await loadCloudSnapshot(configured));
         if (nextNotice) setNotice(nextNotice);
+        return true;
       } catch (cause) {
         setError(formatCloudAccountError(cause));
+        return false;
       } finally {
         setRefreshing(false);
       }
@@ -164,6 +177,103 @@ export function useCloudAccountViewModel() {
     };
   }, [applySnapshot, configured]);
 
+  const clearSnapshot = useCallback(() => {
+    setSession(null);
+    setEnrollment(null);
+    setWorkplaces([]);
+    setPendingDeletionWorkplaces([]);
+    setLocalWorkplaces([]);
+  }, []);
+  const refreshSnapshot = useCallback(async () => {
+    applySnapshot(await loadCloudSnapshot(configured));
+  }, [applySnapshot, configured]);
+
+  const requestSignOut = useCallback(async () => {
+    setError(null);
+    setNotice(null);
+    setSignOutWarning(null);
+    setPendingPublishWorkplaceId(null);
+    setSignOutBusy(true);
+    try {
+      const summary = await cloudSignOutService.inspectPreSignOutState();
+      setSignOutReview(summary);
+    } catch (cause) {
+      setError(formatCloudAccountError(cause));
+    } finally {
+      setSignOutBusy(false);
+    }
+  }, []);
+
+  const cancelSignOut = useCallback(() => {
+    setSignOutReview(null);
+    setSignOutWarning(null);
+  }, []);
+
+  const openExportBackup = useCallback(() => {
+    AppNavigation.toDataManagementSettings('data-export');
+  }, []);
+
+  const syncBeforeSignOut = useCallback(async () => {
+    setError(null);
+    setNotice(null);
+    setSignOutWarning(null);
+    setSignOutBusy(true);
+    try {
+      const result = await cloudSignOutService.syncBeforeSignOut({
+        enrollment: enrollment ?? undefined,
+      });
+      setSignOutReview(result.summary);
+      await refreshSnapshot();
+      const hasRemainingIssues =
+        result.failedWorkplaceCount > 0 ||
+        result.summary.pendingEditCount > 0 ||
+        result.summary.conflictCount > 0 ||
+        result.summary.failedUploadCount > 0;
+      if (hasRemainingIssues) {
+        const detail = result.errors[0]
+          ? `${CLOUD_ACCOUNT_STRINGS.signOutSyncIncompleteWarning} (${result.errors[0]})`
+          : CLOUD_ACCOUNT_STRINGS.signOutSyncIncompleteWarning;
+        setSignOutWarning(detail);
+      } else {
+        setNotice(CLOUD_ACCOUNT_STRINGS.signOutSyncCleanNotice);
+      }
+    } catch (cause) {
+      setSignOutWarning(formatCloudAccountError(cause));
+      try {
+        setSignOutReview(await cloudSignOutService.inspectPreSignOutState());
+      } catch {
+        // Keep last shown counts if inspection also fails
+      }
+    } finally {
+      setSignOutBusy(false);
+    }
+  }, [enrollment, refreshSnapshot]);
+
+  const confirmSignOut = useCallback(async () => {
+    if (!signOutReview) return;
+    setError(null);
+    setNotice(null);
+    setSignOutBusy(true);
+    analytics.track('factory_reset');
+    appRestart?.beginReset();
+    try {
+      const result = await cloudSignOutService.confirmSignOutAndReset();
+      setSignOutReview(null);
+      setSignOutWarning(null);
+      setPendingPublishWorkplaceId(null);
+      clearSnapshot();
+      if (result.resetWarnings.length > 0) {
+        toast.warning(CLOUD_ACCOUNT_STRINGS.resetCleanupWarning);
+      }
+      appRestart?.requireRestart({ type: 'RESET' });
+    } catch (cause) {
+      appRestart?.cancelReset();
+      setError(formatCloudAccountError(cause));
+    } finally {
+      setSignOutBusy(false);
+    }
+  }, [appRestart, clearSnapshot, signOutReview]);
+
   const retry = () => run(async () => {});
   const signIn = () =>
     run(async () => {
@@ -179,51 +289,65 @@ export function useCloudAccountViewModel() {
       }
     });
 
-  const clearSnapshot = useCallback(() => {
-    setSession(null);
-    setEnrollment(null);
-    setWorkplaces([]);
-    setPendingDeletionWorkplaces([]);
-    setLocalWorkplaces([]);
-  }, []);
-  const refreshSnapshot = useCallback(async () => {
-    applySnapshot(await loadCloudSnapshot(configured));
-  }, [applySnapshot, configured]);
-  const {
-    signOutReview,
-    setSignOutReview,
-    signOutBusy,
-    signOutWarning,
-    requestSignOut,
-    cancelSignOut,
-    openExportBackup,
-    syncBeforeSignOut,
-    confirmSignOut,
-  } = useCloudSignOut({
-    enrollment,
-    formatError: formatCloudAccountError,
-    refreshSnapshot,
-    clearSnapshot,
-    setError,
-    setNotice,
-    setPendingPublishWorkplaceId,
-  });
+  const requestPublishWorkplace = (workplaceId: WorkplaceId) => {
+    setError(null);
+    setSignOutReview(null);
+    setPendingPublishWorkplaceId(workplaceId);
+  };
 
-  const {
-    requestPublishWorkplace,
-    cancelPublishWorkplace,
-    confirmPublishWorkplace,
-    downloadCloudWorkplace,
-    restoreCloudWorkplace,
-    syncWorkplaceNow,
-  } = useCloudWorkplaces({
-    enrollment,
-    pendingPublishWorkplaceId,
-    setPendingPublishWorkplaceId,
-    setSignOutReview,
-    setError,
-    run,
-  });
+  const cancelPublishWorkplace = () => {
+    setPendingPublishWorkplaceId(null);
+  };
+
+  const confirmPublishWorkplace = () => {
+    if (!pendingPublishWorkplaceId) return;
+    const targetId = pendingPublishWorkplaceId;
+    void run(async () => {
+      await workplaceSnapshotSyncService.publishLocalWorkplace(targetId, {
+        disclosureAccepted: true,
+        enrollment: enrollment ?? undefined,
+      });
+      setPendingPublishWorkplaceId(null);
+      return CLOUD_ACCOUNT_STRINGS.publishSuccess;
+    });
+  };
+
+  const downloadCloudWorkplace = (workplaceId: WorkplaceId) => {
+    void run(async () => {
+      await workplaceSnapshotSyncService.downloadCloudWorkplace(workplaceId, {
+        enrollment: enrollment ?? undefined,
+        activate: false,
+      });
+      return CLOUD_ACCOUNT_STRINGS.downloadSuccess;
+    }).then(succeeded => {
+      if (!succeeded) return;
+      // Switching the active workplace remounts this screen. Wait until the
+      // download flow has finished updating the current screen, then switch.
+      setTimeout(() => {
+        workplaceService.publishActiveWorkplace(workplaceId);
+      }, 0);
+    });
+  };
+
+  const restoreCloudWorkplace = (workplaceId: WorkplaceId) => {
+    void run(async () => {
+      await workplaceCloudDeletionService.restoreCloudWorkplace(workplaceId, {
+        enrollment: enrollment ?? undefined,
+      });
+      return CLOUD_ACCOUNT_STRINGS.restoreCloudSuccess;
+    });
+  };
+
+  const syncWorkplaceNow = (workplaceId: WorkplaceId) => {
+    void run(async () => {
+      const result = await workplaceSyncWorker.syncNow(workplaceId, {
+        enrollment: enrollment ?? undefined,
+      });
+      return syncOutcomeNotice(result, CLOUD_ACCOUNT_STRINGS.syncSuccess, {
+        handleSyncOff: true,
+      }).message;
+    });
+  };
 
   const openPrivacyPolicy = () => {
     void Linking.openURL(AppConfig.links.privacyPolicyUrl);

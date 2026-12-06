@@ -80,6 +80,8 @@ const actions = {
   onMaintenance: fn(),
   onAbout: fn(),
   onDeviceSettings: fn(),
+  onCloudAccount: fn(),
+  onSyncConflicts: fn(),
 };
 
 const screens: Record<string, () => ReactElement> = {

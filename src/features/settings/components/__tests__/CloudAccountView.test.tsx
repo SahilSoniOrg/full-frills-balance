@@ -59,6 +59,12 @@ function makeVm(overrides: Partial<CloudAccountViewModel> = {}): CloudAccountVie
   };
 }
 
+test('hides the sign-in form while the account snapshot is loading', () => {
+  const screen = render(<CloudAccountView vm={makeVm({ loading: true, session: null })} />);
+  expect(screen.queryByText('Sign In')).toBeNull();
+  expect(screen.queryByText('Sign Up')).toBeNull();
+});
+
 test('offers email authentication without exposing workplace actions', () => {
   const vm = makeVm();
   const screen = render(<CloudAccountView vm={vm} />);

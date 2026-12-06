@@ -45,7 +45,7 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
         {vm.notice && <NoticeBanner tone="info" message={vm.notice} />}
         {!vm.configured ? (
           <EmptyStateView title={strings.notConfigured} />
-        ) : !vm.session ? (
+        ) : !vm.loading && !vm.session ? (
           <AppCard>
             <Stack gap="md">
               <AppInputField
@@ -76,7 +76,7 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
               </AppButton>
             </Stack>
           </AppCard>
-        ) : (
+        ) : vm.session ? (
           <>
             <AppCard>
               <Stack gap="sm">
@@ -315,7 +315,7 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
               </ListGroup>
             )}
           </>
-        )}
+        ) : null}
       </Stack>
     </SettingsLayout>
   );

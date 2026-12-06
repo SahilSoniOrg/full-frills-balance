@@ -12,6 +12,7 @@ import {
   type PresentedSyncConflict,
 } from '@/src/features/settings/utils/syncConflictPresentation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { catchError, combineLatest, from, map, of, switchMap } from 'rxjs';
 
 interface SyncConflictsNotice {
   tone: 'info' | 'warning' | 'error';
@@ -74,73 +75,83 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
   const [isWorkplaceSynced, setIsWorkplaceSynced] = useState(false);
   const [conflicts, setConflicts] = useState<PresentedSyncConflict[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<SyncConflictsNotice | null>(null);
-  const [busyConflictId, setBusyConflictId] = useState<string | null>(null);
-  const [busyAction, setBusyAction] = useState<SyncConflictBusyAction>(null);
+  const [errorState, setErrorState] = useState<{
+    workplaceId: typeof workplaceId;
+    message: string;
+  } | null>(null);
+  const [noticeState, setNoticeState] = useState<{
+    workplaceId: typeof workplaceId;
+    notice: SyncConflictsNotice;
+  } | null>(null);
+  const [busyState, setBusyState] = useState<{
+    workplaceId: typeof workplaceId;
+    conflictId: string;
+    action: Exclude<SyncConflictBusyAction, null>;
+  } | null>(null);
+  const error = errorState?.workplaceId === workplaceId ? errorState.message : null;
+  const notice = noticeState?.workplaceId === workplaceId ? noticeState.notice : null;
+  const busyConflictId = busyState?.workplaceId === workplaceId ? busyState.conflictId : null;
+  const busyAction = busyState?.workplaceId === workplaceId ? busyState.action : null;
 
   useEffect(() => {
     let active = true;
-    let initial = true;
     isActiveRef.current = () => active;
-    const subscription = workplaceConflictResolutionService
-      .observeIsWorkplaceSynced(workplaceId)
+    return () => {
+      active = false;
+    };
+  }, [workplaceId]);
+
+  useEffect(() => {
+    let active = true;
+    // One load owns both signals. Publishing them together avoids a frame where
+    // loading is finished and the default "not synced" state looks real.
+    const subscription = combineLatest([
+      workplaceConflictResolutionService.observeIsWorkplaceSynced(workplaceId),
+      workplaceConflictResolutionService.observeOpenConflictCount(workplaceId),
+    ])
+      .pipe(
+        switchMap(([synced]) =>
+          from(workplaceConflictResolutionService.listOpenConflicts(workplaceId)).pipe(
+            map(rows => ({
+              synced,
+              conflicts: presentSyncConflicts(rows),
+              error: null as string | null,
+            })),
+            catchError(cause =>
+              of({
+                synced,
+                conflicts: [] as PresentedSyncConflict[],
+                error: formatConflictError(cause, SYNC_CONFLICTS_STRINGS.loadError),
+              }),
+            ),
+          ),
+        ),
+      )
       .subscribe({
-        next: synced => {
+        next: result => {
           if (!active) return;
-          if (initial) {
-            initial = false;
-            setNotice(null);
-            setBusyConflictId(null);
-            setBusyAction(null);
-            setError(null);
-          }
-          setIsWorkplaceSynced(synced);
+          setIsWorkplaceSynced(result.synced);
+          setConflicts(result.conflicts);
+          setLoadedScope(scope);
+          setErrorState(result.error ? { workplaceId, message: result.error } : null);
+          setLoading(false);
         },
         error: () => {
-          if (active) setError(SYNC_CONFLICTS_STRINGS.loadError);
+          if (!active) return;
+          setLoadedScope(scope);
+          setErrorState({ workplaceId, message: SYNC_CONFLICTS_STRINGS.loadError });
+          setLoading(false);
         },
       });
     return () => {
       active = false;
       subscription.unsubscribe();
     };
-  }, [workplaceId]);
-
-  useEffect(() => {
-    let active = true;
-    let requestVersion = 0;
-    const refresh = () => {
-      const version = ++requestVersion;
-      void workplaceConflictResolutionService
-        .listOpenConflicts(workplaceId)
-        .then(rows => {
-          if (!active || version !== requestVersion) return;
-          setConflicts(presentSyncConflicts(rows));
-          setLoadedScope(scope);
-          setError(null);
-        })
-        .catch(cause => {
-          if (!active || version !== requestVersion) return;
-          setLoadedScope(scope);
-          setError(formatConflictError(cause, SYNC_CONFLICTS_STRINGS.loadError));
-        })
-        .finally(() => {
-          if (active && version === requestVersion) setLoading(false);
-        });
-    };
-    const countSub = workplaceConflictResolutionService
-      .observeOpenConflictCount(workplaceId)
-      .subscribe({ next: refresh, error: refresh });
-    return () => {
-      active = false;
-      countSub.unsubscribe();
-    };
   }, [workplaceId, refreshVersion, scope]);
 
   const retry = useCallback(() => {
     setLoading(true);
-    setError(null);
+    setErrorState(null);
     setRefreshVersion(version => version + 1);
   }, []);
 
@@ -148,11 +159,11 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
     (conflictId: string, choice: ConflictResolutionChoice) => {
       if (busyConflictId !== null) return;
       const isActive = isActiveRef.current;
-      const busy: SyncConflictBusyAction = choice === 'cloud' ? 'keep_cloud' : 'keep_mine';
-      setBusyConflictId(conflictId);
-      setBusyAction(busy);
-      setError(null);
-      setNotice(null);
+      const action: Exclude<SyncConflictBusyAction, null> =
+        choice === 'cloud' ? 'keep_cloud' : 'keep_mine';
+      setBusyState({ workplaceId, conflictId, action });
+      setErrorState(null);
+      setNoticeState(null);
 
       const request =
         choice === 'cloud'
@@ -166,24 +177,30 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
           if (!isActive()) return;
           const invalidatedCount = result.invalidatedActions.length;
           if (choice === 'cloud') {
-            setNotice({
-              tone: invalidatedCount > 0 ? 'warning' : 'info',
-              message: SYNC_CONFLICTS_STRINGS.keepCloudSuccess,
+            setNoticeState({
+              workplaceId,
+              notice: {
+                tone: invalidatedCount > 0 ? 'warning' : 'info',
+                message: SYNC_CONFLICTS_STRINGS.keepCloudSuccess,
+              },
             });
           } else if ('outcome' in result) {
-            setNotice(noticeForMineOutcome(result.outcome, invalidatedCount));
+            setNoticeState({
+              workplaceId,
+              notice: noticeForMineOutcome(result.outcome, invalidatedCount),
+            });
           }
           setRefreshVersion(version => version + 1);
         })
         .catch(cause => {
           if (!isActive()) return;
-          setError(formatConflictError(cause, SYNC_CONFLICTS_STRINGS.resolveError));
+          setErrorState({
+            workplaceId,
+            message: formatConflictError(cause, SYNC_CONFLICTS_STRINGS.resolveError),
+          });
         })
         .finally(() => {
-          if (isActive()) {
-            setBusyConflictId(null);
-            setBusyAction(null);
-          }
+          if (isActive()) setBusyState(null);
         });
     },
     [busyConflictId, workplaceId],
@@ -205,7 +222,7 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
 
   return {
     workplaceName: activeWorkplace.name,
-    isWorkplaceSynced,
+    isWorkplaceSynced: loadedScope === scope ? isWorkplaceSynced : false,
     openConflictCount: loadedScope === scope ? conflicts.length : 0,
     conflicts: loadedScope === scope ? conflicts : [],
     loading: loadedScope !== scope || loading,
