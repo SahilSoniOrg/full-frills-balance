@@ -46,10 +46,7 @@ import {
 } from '@/src/services/sync/outboxContracts';
 import type { JournalId, PlannedPaymentId, WorkplaceId } from '@/src/types/ids';
 import { Model, Q } from '@nozbe/watermelondb';
-import type {
-  JournalSyncIntent,
-  WorkplaceStagedJournalModels,
-} from './journalOutboxTypes';
+import type { JournalSyncIntent, WorkplaceStagedJournalModels } from './journalOutboxTypes';
 
 export type { JournalSyncIntent, WorkplaceStagedJournalModels } from './journalOutboxTypes';
 
@@ -158,7 +155,6 @@ function collectAuditEvents(
   bucket: WorkplaceStagedModels,
   ownedJournalIds: readonly JournalId[],
   ownedInboxIds: readonly string[],
-  now: number,
   plannedPaymentAudit?: { plannedPaymentId: PlannedPaymentId; correlationId?: string },
 ): SyncAuditEventPayload[] {
   const rawLogs: AuditLog[] = [];
@@ -183,14 +179,13 @@ function collectAuditEvents(
       }
     }
   }
-  return serializeStagedAuditEvents(rawLogs, now);
+  return serializeStagedAuditEvents(rawLogs);
 }
 
 function collectInboxRecords(
   bucket: WorkplaceStagedModels,
   journalIds: readonly JournalId[],
   explicitIds: readonly string[],
-  now: number,
 ): { models: TransactionInboxRecord[]; payloads: SyncInboxRecordPayload[] } {
   const candidateModels: TransactionInboxRecord[] = [];
   for (const journalId of journalIds) {
@@ -202,7 +197,7 @@ function collectInboxRecords(
   }
   const models = dedupeById(candidateModels);
   const payloads = models
-    .map(record => serializeSyncInboxRecord(record, now))
+    .map(record => serializeSyncInboxRecord(record))
     .filter((record): record is SyncInboxRecordPayload => record !== null);
   return { models, payloads };
 }
@@ -230,7 +225,6 @@ function collectPeopleDependencies(
 function collectJournalChildren(
   bucket: WorkplaceStagedModels,
   journalIds: readonly JournalId[],
-  now: number,
   metadataJournalIds?: readonly JournalId[],
 ) {
   const txs = dedupeById(journalIds.flatMap(id => bucket.transactionsByJournal.get(id) ?? []));
@@ -248,12 +242,12 @@ function collectJournalChildren(
     metadataRows,
     openItems,
     allocations,
-    serializedTxs: txs.map(tx => serializeSyncTransaction(tx, now)),
+    serializedTxs: txs.map(tx => serializeSyncTransaction(tx)),
     serializedMetadata: metadataRows.length
-      ? serializeSyncJournalMetadata(metadataRows[metadataRows.length - 1], now)
+      ? serializeSyncJournalMetadata(metadataRows[metadataRows.length - 1])
       : null,
-    serializedOpenItems: openItems.map(item => serializeSyncOpenItem(item, now)),
-    serializedAllocations: allocations.map(alloc => serializeSyncSettlementAllocation(alloc, now)),
+    serializedOpenItems: openItems.map(item => serializeSyncOpenItem(item)),
+    serializedAllocations: allocations.map(alloc => serializeSyncSettlementAllocation(alloc)),
     openItemAggregateKeys: openItems.map(item => formatSyncAggregateKey('open_item', item.id)),
     childAccountAndPeopleDeps: [
       ...txs.map(tx => formatSyncAggregateKey('account', tx.accountId)),
@@ -274,15 +268,10 @@ function buildActionForIntent(params: {
   switch (intent.kind) {
     case 'journal.upsert': {
       const journal = requireJournal(journals, intent.journalId);
-      const bundle = collectJournalChildren(bucket, [intent.journalId], now, [intent.journalId]);
-      const inbox = collectInboxRecords(
-        bucket,
-        [intent.journalId],
-        intent.inboxRecordIds ?? [],
-        now,
-      );
+      const bundle = collectJournalChildren(bucket, [intent.journalId], [intent.journalId]);
+      const inbox = collectInboxRecords(bucket, [intent.journalId], intent.inboxRecordIds ?? []);
       const payload: SyncJournalUpsertPayload = {
-        journal: serializeSyncJournal(journal, now),
+        journal: serializeSyncJournal(journal),
         transactions: bundle.serializedTxs,
         journalMetadata: bundle.serializedMetadata,
         openItems: bundle.serializedOpenItems,
@@ -314,7 +303,6 @@ function buildActionForIntent(params: {
           bucket,
           [intent.journalId],
           inbox.models.map(r => r.id),
-          now,
         ),
         clientEditedAt: now,
       };
@@ -324,12 +312,10 @@ function buildActionForIntent(params: {
       const originalJournal = requireJournal(journals, intent.originalJournalId);
       const reversingJournal = requireJournal(journals, intent.reversingJournalId);
       const allJournalIds = [intent.originalJournalId, intent.reversingJournalId];
-      const bundle = collectJournalChildren(bucket, allJournalIds, now, [
-        intent.reversingJournalId,
-      ]);
+      const bundle = collectJournalChildren(bucket, allJournalIds, [intent.reversingJournalId]);
       const payload: SyncJournalReversePayload = {
-        originalJournal: serializeSyncJournal(originalJournal, now),
-        reversingJournal: serializeSyncJournal(reversingJournal, now),
+        originalJournal: serializeSyncJournal(originalJournal),
+        reversingJournal: serializeSyncJournal(reversingJournal),
         transactions: bundle.serializedTxs,
         journalMetadata: bundle.serializedMetadata,
         openItems: bundle.serializedOpenItems,
@@ -359,7 +345,7 @@ function buildActionForIntent(params: {
           aggregateKeys,
         ),
         payload,
-        auditEvents: collectAuditEvents(bucket, allJournalIds, [], now),
+        auditEvents: collectAuditEvents(bucket, allJournalIds, []),
         clientEditedAt: now,
       };
     }
@@ -368,21 +354,21 @@ function buildActionForIntent(params: {
       const mergedJournal = requireJournal(journals, intent.mergedJournalId);
       const sourceJournals = intent.sourceJournalIds.map(id => requireJournal(journals, id));
       const allJournalIds = [intent.mergedJournalId, ...intent.sourceJournalIds];
-      const bundle = collectJournalChildren(bucket, allJournalIds, now, allJournalIds);
+      const bundle = collectJournalChildren(bucket, allJournalIds, allJournalIds);
       const retargetedIdSet = new Set(intent.retargetedMetadataIds ?? []);
       const retargetedMetadata = bundle.metadataRows.filter(row => retargetedIdSet.has(row.id));
       const newMergedMetadata = bundle.metadataRows.filter(
         row => row.journalId === intent.mergedJournalId && !retargetedIdSet.has(row.id),
       );
-      const inbox = collectInboxRecords(bucket, allJournalIds, intent.inboxRecordIds ?? [], now);
+      const inbox = collectInboxRecords(bucket, allJournalIds, intent.inboxRecordIds ?? []);
       const payload: SyncJournalMergePayload = {
-        journal: serializeSyncJournal(mergedJournal, now),
+        journal: serializeSyncJournal(mergedJournal),
         transactions: bundle.serializedTxs,
         journalMetadata: newMergedMetadata.length
-          ? serializeSyncJournalMetadata(newMergedMetadata[newMergedMetadata.length - 1], now)
+          ? serializeSyncJournalMetadata(newMergedMetadata[newMergedMetadata.length - 1])
           : null,
-        sourceJournals: sourceJournals.map(journal => serializeSyncJournal(journal, now)),
-        retargetedMetadata: retargetedMetadata.map(row => serializeSyncJournalMetadata(row, now)),
+        sourceJournals: sourceJournals.map(journal => serializeSyncJournal(journal)),
+        retargetedMetadata: retargetedMetadata.map(row => serializeSyncJournalMetadata(row)),
         inboxRecords: inbox.payloads,
         openItems: bundle.serializedOpenItems,
         settlementAllocations: bundle.serializedAllocations,
@@ -413,7 +399,6 @@ function buildActionForIntent(params: {
           bucket,
           allJournalIds,
           inbox.models.map(r => r.id),
-          now,
         ),
         clientEditedAt: now,
       };
@@ -423,12 +408,12 @@ function buildActionForIntent(params: {
       const captureJournal = requireJournal(journals, intent.captureJournalId);
       const retiredPlannedJournal = requireJournal(journals, intent.retiredPlannedJournalId);
       const allJournalIds = [intent.captureJournalId, intent.retiredPlannedJournalId];
-      const bundle = collectJournalChildren(bucket, allJournalIds, now, [intent.captureJournalId]);
+      const bundle = collectJournalChildren(bucket, allJournalIds, [intent.captureJournalId]);
       const payload: SyncJournalPlanAttachPayload = {
-        captureJournal: serializeSyncJournal(captureJournal, now),
+        captureJournal: serializeSyncJournal(captureJournal),
         transactions: bundle.serializedTxs,
         journalMetadata: bundle.serializedMetadata,
-        retiredPlannedJournal: serializeSyncJournal(retiredPlannedJournal, now),
+        retiredPlannedJournal: serializeSyncJournal(retiredPlannedJournal),
         openItems: bundle.serializedOpenItems,
         settlementAllocations: bundle.serializedAllocations,
       };
@@ -451,7 +436,7 @@ function buildActionForIntent(params: {
           aggregateKeys,
         ),
         payload,
-        auditEvents: collectAuditEvents(bucket, allJournalIds, [], now),
+        auditEvents: collectAuditEvents(bucket, allJournalIds, []),
         clientEditedAt: now,
       };
     }
@@ -460,12 +445,12 @@ function buildActionForIntent(params: {
       const captureJournal = requireJournal(journals, intent.captureJournalId);
       const restoredPlannedJournal = requireJournal(journals, intent.restoredPlannedJournalId);
       const allJournalIds = [intent.captureJournalId, intent.restoredPlannedJournalId];
-      const bundle = collectJournalChildren(bucket, allJournalIds, now, [intent.captureJournalId]);
+      const bundle = collectJournalChildren(bucket, allJournalIds, [intent.captureJournalId]);
       const payload: SyncJournalUndoPlanAttachPayload = {
-        captureJournal: serializeSyncJournal(captureJournal, now),
+        captureJournal: serializeSyncJournal(captureJournal),
         transactions: bundle.serializedTxs,
         journalMetadata: bundle.serializedMetadata,
-        restoredPlannedJournal: serializeSyncJournal(restoredPlannedJournal, now),
+        restoredPlannedJournal: serializeSyncJournal(restoredPlannedJournal),
         openItems: bundle.serializedOpenItems,
         settlementAllocations: bundle.serializedAllocations,
       };
@@ -491,7 +476,7 @@ function buildActionForIntent(params: {
           aggregateKeys,
         ),
         payload,
-        auditEvents: collectAuditEvents(bucket, allJournalIds, [], now),
+        auditEvents: collectAuditEvents(bucket, allJournalIds, []),
         clientEditedAt: now,
       };
     }
@@ -500,9 +485,9 @@ function buildActionForIntent(params: {
       const targetIds = [...new Set(intent.journalIds)];
       if (targetIds.length === 0) return null;
       const targetJournals = targetIds.map(id => requireJournal(journals, id));
-      const bundle = collectJournalChildren(bucket, targetIds, now);
+      const bundle = collectJournalChildren(bucket, targetIds);
       const payload: SyncJournalDeletePayload = {
-        journals: targetJournals.map(journal => serializeSyncJournal(journal, now)),
+        journals: targetJournals.map(journal => serializeSyncJournal(journal)),
         transactions: bundle.serializedTxs,
         openItems: bundle.serializedOpenItems,
         settlementAllocations: bundle.serializedAllocations,
@@ -518,7 +503,7 @@ function buildActionForIntent(params: {
         aggregateKeys,
         dependencies: [],
         payload,
-        auditEvents: collectAuditEvents(bucket, targetIds, [], now),
+        auditEvents: collectAuditEvents(bucket, targetIds, []),
         clientEditedAt: now,
       };
     }
@@ -527,9 +512,9 @@ function buildActionForIntent(params: {
       const targetIds = [...new Set(intent.journalIds)];
       if (targetIds.length === 0) return null;
       const targetJournals = targetIds.map(id => requireJournal(journals, id));
-      const bundle = collectJournalChildren(bucket, targetIds, now);
+      const bundle = collectJournalChildren(bucket, targetIds);
       const payload: SyncJournalRecoverPayload = {
-        journals: targetJournals.map(journal => serializeSyncJournal(journal, now)),
+        journals: targetJournals.map(journal => serializeSyncJournal(journal)),
         transactions: bundle.serializedTxs,
         openItems: bundle.serializedOpenItems,
         settlementAllocations: bundle.serializedAllocations,
@@ -555,7 +540,7 @@ function buildActionForIntent(params: {
           aggregateKeys,
         ),
         payload,
-        auditEvents: collectAuditEvents(bucket, targetIds, [], now),
+        auditEvents: collectAuditEvents(bucket, targetIds, []),
         clientEditedAt: now,
       };
     }
@@ -565,7 +550,7 @@ function buildActionForIntent(params: {
       if (targetIds.length === 0) return null;
       const targetJournals = targetIds.map(id => requireJournal(journals, id));
       const payload: SyncJournalStatusUpdatePayload = {
-        journals: targetJournals.map(journal => serializeSyncJournal(journal, now)),
+        journals: targetJournals.map(journal => serializeSyncJournal(journal)),
       };
       const aggregateKeys = targetIds.map(id => formatSyncAggregateKey('journal', id));
       const dependencies = excludeSelfKeys(
@@ -583,7 +568,7 @@ function buildActionForIntent(params: {
         aggregateKeys,
         dependencies,
         payload,
-        auditEvents: collectAuditEvents(bucket, targetIds, [], now),
+        auditEvents: collectAuditEvents(bucket, targetIds, []),
         clientEditedAt: now,
       };
     }
@@ -630,33 +615,29 @@ function buildActionForIntent(params: {
       const allocations = dedupeById(
         allJournalIds.flatMap(id => bucket.allocationsBySettlementJournal.get(id) ?? []),
       );
-      const inbox = collectInboxRecords(bucket, allJournalIds, intent.inboxRecordIds ?? [], now);
+      const inbox = collectInboxRecords(bucket, allJournalIds, intent.inboxRecordIds ?? []);
       const payload: SyncPlannedPaymentOccurrenceSettlePayload = {
         plannedPaymentId: intent.plannedPaymentId,
         occurrenceDay: intent.occurrenceDay,
-        journal: primaryJournal ? serializeSyncJournal(primaryJournal, now) : null,
+        journal: primaryJournal ? serializeSyncJournal(primaryJournal) : null,
         retiredPlannedJournal: retiredPlannedJournal
-          ? serializeSyncJournal(retiredPlannedJournal, now)
+          ? serializeSyncJournal(retiredPlannedJournal)
           : null,
         ...(extraSkippedJournals.length > 0
           ? {
               additionalSkippedJournals: extraSkippedJournals.map(journal =>
-                serializeSyncJournal(journal, now),
+                serializeSyncJournal(journal),
               ),
             }
           : {}),
-        transactions: txs.map(tx => serializeSyncTransaction(tx, now)),
+        transactions: txs.map(tx => serializeSyncTransaction(tx)),
         journalMetadata: metadataRows.length
-          ? serializeSyncJournalMetadata(metadataRows[metadataRows.length - 1], now)
+          ? serializeSyncJournalMetadata(metadataRows[metadataRows.length - 1])
           : null,
-        openItems: openItems.map(item => serializeSyncOpenItem(item, now)),
-        settlementAllocations: allocations.map(alloc =>
-          serializeSyncSettlementAllocation(alloc, now),
-        ),
+        openItems: openItems.map(item => serializeSyncOpenItem(item)),
+        settlementAllocations: allocations.map(alloc => serializeSyncSettlementAllocation(alloc)),
         inboxRecords: inbox.payloads,
-        plannedPayment: plannedPayment
-          ? serializeSyncPlannedPaymentCursor(plannedPayment, now)
-          : null,
+        plannedPayment: plannedPayment ? serializeSyncPlannedPaymentCursor(plannedPayment) : null,
       };
       const primaryKey = primaryJournal
         ? formatSyncAggregateKey('journal', primaryJournal.id)
@@ -693,7 +674,6 @@ function buildActionForIntent(params: {
           bucket,
           allJournalIds,
           inbox.models.map(record => record.id),
-          now,
           plannedPayment
             ? {
                 plannedPaymentId: intent.plannedPaymentId,

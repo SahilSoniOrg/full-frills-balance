@@ -246,7 +246,7 @@ export async function runPlannedPaymentConvergenceChecks(ctx, state) {
           journalId: jrnPlannedA1,
           status: 'PLANNED',
           amount: 5000,
-          plannedPayment: makePlanPayload(pr8PlanA, 'PR8 Plan A', pr8Day4, pr8Day3), // Attempt to skip ungenerated occurrences -> server must cap to pr8Day2!
+          plannedPayment: makePlanPayload(pr8PlanA, 'PR8 Plan A', pr8Day4, pr8Day3), // Incoming cursor skips ahead; server keeps the computed next occurrence (pr8Day2).
         }),
       ],
     },

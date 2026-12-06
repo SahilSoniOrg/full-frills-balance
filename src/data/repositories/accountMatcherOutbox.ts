@@ -113,9 +113,8 @@ function normalizeIntents(
 function collectMatcherAuditEvents(
   bucket: WorkplaceStagedAccountMatcherModels,
   matcherId: string,
-  now: number,
 ): ReturnType<typeof serializeStagedAuditEvents> {
-  return serializeStagedAuditEvents(bucket.auditLogsByMatcherId.get(matcherId) ?? [], now);
+  return serializeStagedAuditEvents(bucket.auditLogsByMatcherId.get(matcherId) ?? []);
 }
 
 function buildActionForIntent(params: {
@@ -125,7 +124,7 @@ function buildActionForIntent(params: {
 }): EnqueueSyncOutboxActionInput | null {
   const { intent, bucket, now } = params;
   const primaryKey = formatSyncAggregateKey('account_matcher', intent.matcherId);
-  const auditEvents = collectMatcherAuditEvents(bucket, intent.matcherId, now);
+  const auditEvents = collectMatcherAuditEvents(bucket, intent.matcherId);
 
   if (intent.kind === 'account_matcher.delete') {
     const matcher = bucket.destroyedMatchersById.get(intent.matcherId);
@@ -154,7 +153,7 @@ function buildActionForIntent(params: {
   const matcher = bucket.activeMatchersById.get(intent.matcherId);
   if (!matcher) return null;
   const payload: SyncAccountMatcherUpsertPayload = {
-    accountMatcher: serializeSyncAccountMatcher(matcher, now),
+    accountMatcher: serializeSyncAccountMatcher(matcher),
   };
   const dependencies: SyncAggregateKey[] = [formatSyncAggregateKey('account', matcher.accountId)];
   return {

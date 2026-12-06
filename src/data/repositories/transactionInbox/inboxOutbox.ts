@@ -53,9 +53,8 @@ function collectModelsByWorkplace(
 function collectInboxAuditEvents(
   bucket: WorkplaceStagedInboxModels,
   recordId: string,
-  now: number,
 ): ReturnType<typeof serializeStagedAuditEvents> {
-  return serializeStagedAuditEvents(bucket.auditLogsByRecordId.get(recordId) ?? [], now);
+  return serializeStagedAuditEvents(bucket.auditLogsByRecordId.get(recordId) ?? []);
 }
 
 /**
@@ -79,7 +78,7 @@ export function buildInboxRecordOutboxInputsByWorkplaceSync(params: {
     const inputs: EnqueueSyncOutboxActionInput[] = [];
     for (const [recordId, record] of bucket.recordsById) {
       if (claimedInboxRecordIds.has(recordId)) continue;
-      const serialized = serializeSyncInboxRecord(record, now);
+      const serialized = serializeSyncInboxRecord(record);
       if (!serialized) continue;
       const primaryKey = formatSyncAggregateKey('inbox_record', record.id);
       const dependencies: SyncAggregateKey[] = record.linkedJournalId
@@ -95,7 +94,7 @@ export function buildInboxRecordOutboxInputsByWorkplaceSync(params: {
         aggregateKeys: [primaryKey],
         dependencies,
         payload,
-        auditEvents: collectInboxAuditEvents(bucket, record.id, now),
+        auditEvents: collectInboxAuditEvents(bucket, record.id),
         clientEditedAt: now,
       });
     }

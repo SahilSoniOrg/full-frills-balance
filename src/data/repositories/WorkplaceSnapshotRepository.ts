@@ -206,9 +206,8 @@ export class WorkplaceSnapshotRepository {
       database.get<AuditLog>('audit_logs').query(Q.where('workplace_id', workplaceId)).fetch(),
     ]);
 
-    const now = Date.now();
     const serializedInbox = inboxRecords
-      .map(row => serializeSyncInboxRecord(row, now))
+      .map(row => serializeSyncInboxRecord(row))
       .filter((item): item is NonNullable<typeof item> => item !== null);
 
     const serializedAuditLogs = auditLogs
@@ -217,25 +216,25 @@ export class WorkplaceSnapshotRepository {
           SYNCED_AUDIT_ENTITY_TYPES.has(String(row.entityType).toLowerCase()) &&
           !isEmailAuditChanges(row.changes),
       )
-      .map(row => serializeSyncAuditEvent(row, now));
+      .map(row => serializeSyncAuditEvent(row));
 
     const snapshot: SyncWorkplaceSnapshotPayload = {
-      workplace: serializeSyncWorkplace(workplaceRow, now),
+      workplace: serializeSyncWorkplace(workplaceRow),
       workplaceSettings: serializeSyncWorkplaceSettings(workplaceId, settings),
-      accounts: accounts.map(row => serializeSyncAccount(row, now)),
-      accountMetadata: accountMetadata.map(row => serializeSyncAccountMetadata(row, now)),
-      accountMatchers: accountMatchers.map(row => serializeSyncAccountMatcher(row, now)),
-      budgets: budgets.map(row => serializeSyncBudget(row, now)),
-      budgetScopes: budgetScopes.map(row => serializeSyncBudgetScope(row, now)),
-      plannedPayments: plannedPayments.map(row => serializeSyncPlannedPayment(row, now)),
-      journals: journals.map(row => serializeSyncJournal(row, now)),
-      transactions: transactions.map(row => serializeSyncTransaction(row, now)),
-      journalMetadata: journalMetadata.map(row => serializeSyncJournalMetadata(row, now)),
-      people: people.map(row => serializeSyncPerson(row, now)),
-      personAccounts: personAccounts.map(row => serializeSyncPersonAccount(row, now)),
-      openItems: openItems.map(row => serializeSyncOpenItem(row, now)),
+      accounts: accounts.map(row => serializeSyncAccount(row)),
+      accountMetadata: accountMetadata.map(row => serializeSyncAccountMetadata(row)),
+      accountMatchers: accountMatchers.map(row => serializeSyncAccountMatcher(row)),
+      budgets: budgets.map(row => serializeSyncBudget(row)),
+      budgetScopes: budgetScopes.map(row => serializeSyncBudgetScope(row)),
+      plannedPayments: plannedPayments.map(row => serializeSyncPlannedPayment(row)),
+      journals: journals.map(row => serializeSyncJournal(row)),
+      transactions: transactions.map(row => serializeSyncTransaction(row)),
+      journalMetadata: journalMetadata.map(row => serializeSyncJournalMetadata(row)),
+      people: people.map(row => serializeSyncPerson(row)),
+      personAccounts: personAccounts.map(row => serializeSyncPersonAccount(row)),
+      openItems: openItems.map(row => serializeSyncOpenItem(row)),
       settlementAllocations: settlementAllocations.map(row =>
-        serializeSyncSettlementAllocation(row, now),
+        serializeSyncSettlementAllocation(row),
       ),
       transactionInboxRecords: serializedInbox,
       auditLogs: serializedAuditLogs,

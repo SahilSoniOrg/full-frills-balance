@@ -428,10 +428,7 @@ export function isEmailAuditChanges(raw: string): boolean {
   }
 }
 
-export function serializeSyncJournal(
-  journal: JournalRecordSource,
-  fallbackNow = Date.now(),
-): SyncJournalPayload {
+export function serializeSyncJournal(journal: JournalRecordSource): SyncJournalPayload {
   return {
     id: journal.id,
     workplaceId: journal.workplaceId,
@@ -446,16 +443,13 @@ export function serializeSyncJournal(
     totalAmount: journal.totalAmount,
     transactionCount: journal.transactionCount,
     displayType: journal.displayType,
-    createdAt: requiredEpochMs(journal.createdAt, fallbackNow),
-    updatedAt: requiredEpochMs(journal.updatedAt, fallbackNow),
+    createdAt: requiredEpochMs(journal.createdAt, 'journal.createdAt'),
+    updatedAt: requiredEpochMs(journal.updatedAt, 'journal.updatedAt'),
     deletedAt: toEpochMs(journal.deletedAt),
   };
 }
 
-export function serializeSyncTransaction(
-  tx: TransactionRecordSource,
-  fallbackNow = Date.now(),
-): SyncTransactionPayload {
+export function serializeSyncTransaction(tx: TransactionRecordSource): SyncTransactionPayload {
   return {
     id: tx.id,
     workplaceId: tx.workplaceId,
@@ -467,15 +461,14 @@ export function serializeSyncTransaction(
     transactionDate: tx.transactionDate,
     notes: tx.notes ?? null,
     exchangeRate: tx.exchangeRate ?? null,
-    createdAt: requiredEpochMs(tx.createdAt, fallbackNow),
-    updatedAt: requiredEpochMs(tx.updatedAt, fallbackNow),
+    createdAt: requiredEpochMs(tx.createdAt, 'transaction.createdAt'),
+    updatedAt: requiredEpochMs(tx.updatedAt, 'transaction.updatedAt'),
     deletedAt: toEpochMs(tx.deletedAt),
   };
 }
 
 export function serializeSyncJournalMetadata(
   metadata: JournalMetadataRecordSource,
-  fallbackNow = Date.now(),
 ): SyncJournalMetadataPayload {
   return {
     id: metadata.id,
@@ -487,28 +480,24 @@ export function serializeSyncJournalMetadata(
     referenceNumber: metadata.referenceNumber ?? null,
     captureReviewState: metadata.captureReviewState ?? null,
     hasHistoricalSmsEvidence: metadata.hasHistoricalSmsEvidence ?? null,
-    createdAt: requiredEpochMs(metadata.createdAt, fallbackNow),
-    updatedAt: requiredEpochMs(metadata.updatedAt, fallbackNow),
+    createdAt: requiredEpochMs(metadata.createdAt, 'journalMetadata.createdAt'),
+    updatedAt: requiredEpochMs(metadata.updatedAt, 'journalMetadata.updatedAt'),
   };
 }
 
 export function serializeSyncPlannedPaymentCursor(
   payment: PlannedPaymentCursorRecordSource,
-  fallbackNow = Date.now(),
 ): SyncPlannedPaymentCursorPayload {
   return {
     id: payment.id,
     workplaceId: payment.workplaceId,
     nextOccurrence: payment.nextOccurrence,
     status: payment.status,
-    updatedAt: requiredEpochMs(payment.updatedAt, fallbackNow),
+    updatedAt: requiredEpochMs(payment.updatedAt, 'plannedPaymentCursor.updatedAt'),
   };
 }
 
-export function serializeSyncOpenItem(
-  item: OpenItemRecordSource,
-  fallbackNow = Date.now(),
-): SyncOpenItemPayload {
+export function serializeSyncOpenItem(item: OpenItemRecordSource): SyncOpenItemPayload {
   return {
     id: item.id,
     workplaceId: item.workplaceId,
@@ -518,15 +507,14 @@ export function serializeSyncOpenItem(
     direction: item.direction,
     originalAmount: item.originalAmount,
     currencyCode: item.currencyCode,
-    createdAt: requiredEpochMs(item.createdAt, fallbackNow),
-    updatedAt: requiredEpochMs(item.updatedAt, fallbackNow),
+    createdAt: requiredEpochMs(item.createdAt, 'openItem.createdAt'),
+    updatedAt: requiredEpochMs(item.updatedAt, 'openItem.updatedAt'),
     deletedAt: toEpochMs(item.deletedAt),
   };
 }
 
 export function serializeSyncSettlementAllocation(
   allocation: SettlementAllocationRecordSource,
-  fallbackNow = Date.now(),
 ): SyncSettlementAllocationPayload {
   return {
     id: allocation.id,
@@ -538,17 +526,14 @@ export function serializeSyncSettlementAllocation(
     allocationKind: allocation.allocationKind,
     amount: allocation.amount,
     isActive: allocation.isActive,
-    createdAt: requiredEpochMs(allocation.createdAt, fallbackNow),
-    updatedAt: requiredEpochMs(allocation.updatedAt, fallbackNow),
+    createdAt: requiredEpochMs(allocation.createdAt, 'settlementAllocation.createdAt'),
+    updatedAt: requiredEpochMs(allocation.updatedAt, 'settlementAllocation.updatedAt'),
     deletedAt: toEpochMs(allocation.deletedAt),
   };
 }
 
 /** Serializes an SMS or voice inbox row without raw content; excludes email rows completely. */
-export function serializeSyncInboxRecord(
-  record: InboxRecordSource,
-  fallbackNow = Date.now(),
-): SyncInboxRecordPayload | null {
+export function serializeSyncInboxRecord(record: InboxRecordSource): SyncInboxRecordPayload | null {
   if (record.channel !== 'sms' && record.channel !== 'voice') return null;
   return {
     id: record.id,
@@ -577,15 +562,12 @@ export function serializeSyncInboxRecord(
     firstSeenAt: record.firstSeenAt,
     lastScannedAt: record.lastScannedAt,
     processedAt: record.processedAt ?? null,
-    createdAt: requiredEpochMs(record.createdAt, fallbackNow),
-    updatedAt: requiredEpochMs(record.updatedAt, fallbackNow),
+    createdAt: requiredEpochMs(record.createdAt, 'inboxRecord.createdAt'),
+    updatedAt: requiredEpochMs(record.updatedAt, 'inboxRecord.updatedAt'),
   };
 }
 
-export function serializeSyncAuditEvent(
-  log: AuditLogRecordSource,
-  fallbackNow = Date.now(),
-): SyncAuditEventPayload {
+export function serializeSyncAuditEvent(log: AuditLogRecordSource): SyncAuditEventPayload {
   return {
     id: log.id,
     workplaceId: log.workplaceId,
@@ -594,7 +576,7 @@ export function serializeSyncAuditEvent(
     action: log.action,
     changes: sanitizeSyncAuditChanges(log.changes),
     timestamp: log.timestamp,
-    createdAt: requiredEpochMs(log.createdAt, fallbackNow),
+    createdAt: requiredEpochMs(log.createdAt, 'auditEvent.createdAt'),
     source: log.source ?? null,
     eventType: log.eventType ?? null,
     correlationId: log.correlationId ?? null,

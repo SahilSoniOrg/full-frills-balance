@@ -435,8 +435,6 @@ async function seedSyncedLocalWorkplace(checkpoint = 1) {
         row._raw.id = `${WP_ID}:journal:${JRN_EXISTING}`;
         row.workplaceId = WP_ID;
         row.aggregateKey = `journal:${JRN_EXISTING}`;
-        row.entityType = 'journal';
-        row.entityId = JRN_EXISTING;
         row.revision = 1;
         row.serverSeq = 1;
       }),

@@ -78,10 +78,7 @@ interface PersonAccountRecordSource {
 }
 
 /** Serializes a Person row using only Phase 1 sync allowlisted fields. */
-export function serializeSyncPerson(
-  person: PersonRecordSource,
-  fallbackNow = Date.now(),
-): SyncPersonPayload {
+export function serializeSyncPerson(person: PersonRecordSource): SyncPersonPayload {
   return {
     id: person.id,
     workplaceId: person.workplaceId,
@@ -95,8 +92,8 @@ export function serializeSyncPerson(
     email: person.email ?? null,
     isPinned: person.isPinned ?? null,
     archivedAt: toEpochMs(person.archivedAt),
-    createdAt: requiredEpochMs(person.createdAt, fallbackNow),
-    updatedAt: requiredEpochMs(person.updatedAt, fallbackNow),
+    createdAt: requiredEpochMs(person.createdAt, 'person.createdAt'),
+    updatedAt: requiredEpochMs(person.updatedAt, 'person.updatedAt'),
     deletedAt: toEpochMs(person.deletedAt),
   };
 }
@@ -104,15 +101,14 @@ export function serializeSyncPerson(
 /** Serializes a PersonAccount row using only Phase 1 sync allowlisted fields. */
 export function serializeSyncPersonAccount(
   link: PersonAccountRecordSource,
-  fallbackNow = Date.now(),
 ): SyncPersonAccountPayload {
   return {
     id: link.id,
     workplaceId: link.workplaceId,
     personId: link.personId,
     accountId: link.accountId,
-    createdAt: requiredEpochMs(link.createdAt, fallbackNow),
-    updatedAt: requiredEpochMs(link.updatedAt, fallbackNow),
+    createdAt: requiredEpochMs(link.createdAt, 'personAccount.createdAt'),
+    updatedAt: requiredEpochMs(link.updatedAt, 'personAccount.updatedAt'),
     deletedAt: toEpochMs(link.deletedAt),
   };
 }

@@ -346,7 +346,6 @@ function requireAccount(accounts: ReadonlyMap<AccountId, Account>, accountId: Ac
 function collectAccountAuditEvents(
   bucket: WorkplaceStagedAccountModels,
   ownedAccountIds: readonly AccountId[],
-  now: number,
   extra?: {
     journalIds?: readonly JournalId[];
     plannedPaymentIds?: readonly PlannedPaymentId[];
@@ -370,7 +369,7 @@ function collectAccountAuditEvents(
   for (const matcherId of extra?.matcherIds ?? []) {
     rawLogs.push(...(bucket.auditLogsByMatcherId.get(matcherId) ?? []));
   }
-  return serializeStagedAuditEvents(rawLogs, now);
+  return serializeStagedAuditEvents(rawLogs);
 }
 
 function resolveCurrentMetadataForAccount(
@@ -428,15 +427,15 @@ function buildActionForIntent(params: {
         : null;
 
       const payload: SyncAccountUpsertPayload = {
-        account: serializeSyncAccount(account, now),
-        metadata: metadata ? serializeSyncAccountMetadata(metadata, now) : null,
+        account: serializeSyncAccount(account),
+        metadata: metadata ? serializeSyncAccountMetadata(metadata) : null,
         ...(openingJournal
           ? {
               openingBalancesAccount: openingBalancesAccount
-                ? serializeSyncAccount(openingBalancesAccount, now)
+                ? serializeSyncAccount(openingBalancesAccount)
                 : null,
-              openingJournal: serializeSyncJournal(openingJournal, now),
-              openingTransactions: openingTransactions.map(tx => serializeSyncTransaction(tx, now)),
+              openingJournal: serializeSyncJournal(openingJournal),
+              openingTransactions: openingTransactions.map(tx => serializeSyncTransaction(tx)),
             }
           : {}),
       };
@@ -470,7 +469,6 @@ function buildActionForIntent(params: {
         auditEvents: collectAccountAuditEvents(
           bucket,
           [intent.accountId, ...(openingBalancesAccount ? [openingBalancesAccount.id] : [])],
-          now,
           openingJournal ? { journalIds: [openingJournal.id] } : undefined,
         ),
         clientEditedAt: now,
@@ -482,7 +480,7 @@ function buildActionForIntent(params: {
       if (uniqueIds.length === 0) return null;
       const targetAccounts = uniqueIds.map(id => requireAccount(accounts, id));
       const payload: SyncAccountTreeUpdatePayload = {
-        accounts: targetAccounts.map(account => serializeSyncAccount(account, now)),
+        accounts: targetAccounts.map(account => serializeSyncAccount(account)),
       };
       const aggregateKeys = uniqueIds.map(id => formatSyncAggregateKey('account', id));
       const dependencies = excludeSelfKeys(
@@ -509,7 +507,7 @@ function buildActionForIntent(params: {
         dependencies,
         ...(prerequisiteActionIds.length > 0 ? { prerequisiteActionIds } : {}),
         payload,
-        auditEvents: collectAccountAuditEvents(bucket, uniqueIds, now),
+        auditEvents: collectAccountAuditEvents(bucket, uniqueIds),
         clientEditedAt: now,
       };
     }
@@ -517,7 +515,7 @@ function buildActionForIntent(params: {
     case 'account.delete': {
       const account = requireAccount(accounts, intent.accountId);
       const payload: SyncAccountDeletePayload = {
-        account: serializeSyncAccount(account, now),
+        account: serializeSyncAccount(account),
       };
       const primaryKey = formatSyncAggregateKey('account', intent.accountId);
       return {
@@ -531,7 +529,7 @@ function buildActionForIntent(params: {
           intent.accountId,
         ),
         payload,
-        auditEvents: collectAccountAuditEvents(bucket, [intent.accountId], now),
+        auditEvents: collectAccountAuditEvents(bucket, [intent.accountId]),
         clientEditedAt: now,
       };
     }
@@ -544,7 +542,7 @@ function buildActionForIntent(params: {
         existingMetadataByAccount,
       );
       const payload: SyncAccountRecoverPayload = {
-        account: serializeSyncAccount(account, now),
+        account: serializeSyncAccount(account),
       };
       const primaryKey = formatSyncAggregateKey('account', intent.accountId);
       const aggregateKeys = [primaryKey];
@@ -566,7 +564,7 @@ function buildActionForIntent(params: {
         aggregateKeys,
         dependencies,
         payload,
-        auditEvents: collectAccountAuditEvents(bucket, [intent.accountId], now),
+        auditEvents: collectAccountAuditEvents(bucket, [intent.accountId]),
         clientEditedAt: now,
       };
     }
@@ -624,21 +622,21 @@ function buildActionForIntent(params: {
 
       const payload: SyncAccountMergePayload = {
         targetAccountId: intent.targetAccountId,
-        sourceAccounts: sourceAccounts.map(account => serializeSyncAccount(account, now)),
-        movedChildren: movedChildren.map(account => serializeSyncAccount(account, now)),
+        sourceAccounts: sourceAccounts.map(account => serializeSyncAccount(account)),
+        movedChildren: movedChildren.map(account => serializeSyncAccount(account)),
         retargetedAccountMetadata: retargetedAccountMetadata.map(metadata =>
-          serializeSyncAccountMetadata(metadata, now),
+          serializeSyncAccountMetadata(metadata),
         ),
         removedSourceMetadataIds,
-        retargetedTransactions: retargetedTransactions.map(tx => serializeSyncTransaction(tx, now)),
+        retargetedTransactions: retargetedTransactions.map(tx => serializeSyncTransaction(tx)),
         retargetedJournalMetadata: retargetedJournalMetadata.map(row =>
-          serializeSyncJournalMetadata(row, now),
+          serializeSyncJournalMetadata(row),
         ),
-        plannedPayments: plannedPayments.map(payment => serializeSyncPlannedPayment(payment, now)),
-        budgets: budgets.map(budget => serializeSyncBudget(budget, now)),
-        budgetScopes: survivingBudgetScopes.map(scope => serializeSyncBudgetScope(scope, now)),
+        plannedPayments: plannedPayments.map(payment => serializeSyncPlannedPayment(payment)),
+        budgets: budgets.map(budget => serializeSyncBudget(budget)),
+        budgetScopes: survivingBudgetScopes.map(scope => serializeSyncBudgetScope(scope)),
         removedBudgetScopeIds,
-        accountMatchers: accountMatchers.map(matcher => serializeSyncAccountMatcher(matcher, now)),
+        accountMatchers: accountMatchers.map(matcher => serializeSyncAccountMatcher(matcher)),
         deletedAccountMatcherTombstones,
       };
 
@@ -701,7 +699,7 @@ function buildActionForIntent(params: {
               : []),
           ]),
           ...budgets.flatMap(budget =>
-            serializeSyncBudget(budget, now).assetAccountIds.map(accountId =>
+            serializeSyncBudget(budget).assetAccountIds.map(accountId =>
               formatSyncAggregateKey('account', accountId),
             ),
           ),
@@ -718,7 +716,7 @@ function buildActionForIntent(params: {
         dependencies,
         prerequisiteActionIds: findMergePrerequisiteActionIds(existingActions, aggregateKeys),
         payload,
-        auditEvents: collectAccountAuditEvents(bucket, ownedAccountIds, now, {
+        auditEvents: collectAccountAuditEvents(bucket, ownedAccountIds, {
           journalIds: affectedJournalIds,
           plannedPaymentIds,
           budgetIds: affectedBudgetIds,

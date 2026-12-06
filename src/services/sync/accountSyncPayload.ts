@@ -293,10 +293,7 @@ interface AccountMatcherRecordSource {
 }
 
 /** Serializes an Account row using only Phase 1 sync allowlisted fields. */
-export function serializeSyncAccount(
-  account: AccountRecordSource,
-  fallbackNow = Date.now(),
-): SyncAccountPayload {
+export function serializeSyncAccount(account: AccountRecordSource): SyncAccountPayload {
   return {
     id: account.id,
     workplaceId: account.workplaceId,
@@ -311,8 +308,8 @@ export function serializeSyncAccount(
     orderNum: account.orderNum ?? null,
     reconciledAt: toEpochMs(account.reconciledAt),
     archivedAt: toEpochMs(account.archivedAt),
-    createdAt: requiredEpochMs(account.createdAt, fallbackNow),
-    updatedAt: requiredEpochMs(account.updatedAt, fallbackNow),
+    createdAt: requiredEpochMs(account.createdAt, 'account.createdAt'),
+    updatedAt: requiredEpochMs(account.updatedAt, 'account.updatedAt'),
     deletedAt: toEpochMs(account.deletedAt),
   };
 }
@@ -320,7 +317,6 @@ export function serializeSyncAccount(
 /** Serializes an AccountMetadata row using only Phase 1 sync allowlisted fields. */
 export function serializeSyncAccountMetadata(
   metadata: AccountMetadataRecordSource,
-  fallbackNow = Date.now(),
 ): SyncAccountMetadataPayload {
   return {
     id: metadata.id,
@@ -340,15 +336,14 @@ export function serializeSyncAccountMetadata(
     minPaymentOnly: metadata.minPaymentOnly ?? null,
     minimumPaymentPercent: metadata.minimumPaymentPercent ?? null,
     notes: metadata.notes ?? null,
-    createdAt: requiredEpochMs(metadata.createdAt, fallbackNow),
-    updatedAt: requiredEpochMs(metadata.updatedAt, fallbackNow),
+    createdAt: requiredEpochMs(metadata.createdAt, 'accountMetadata.createdAt'),
+    updatedAt: requiredEpochMs(metadata.updatedAt, 'accountMetadata.updatedAt'),
   };
 }
 
 /** Serializes a PlannedPayment row using only Phase 1 sync allowlisted fields. */
 export function serializeSyncPlannedPayment(
   payment: PlannedPaymentRecordSource,
-  fallbackNow = Date.now(),
 ): SyncPlannedPaymentPayload {
   return {
     id: payment.id,
@@ -370,17 +365,14 @@ export function serializeSyncPlannedPayment(
     isAutoPost: payment.isAutoPost,
     recurrenceDay: payment.recurrenceDay ?? null,
     recurrenceMonth: payment.recurrenceMonth ?? null,
-    createdAt: requiredEpochMs(payment.createdAt, fallbackNow),
-    updatedAt: requiredEpochMs(payment.updatedAt, fallbackNow),
+    createdAt: requiredEpochMs(payment.createdAt, 'plannedPayment.createdAt'),
+    updatedAt: requiredEpochMs(payment.updatedAt, 'plannedPayment.updatedAt'),
     deletedAt: toEpochMs(payment.deletedAt),
   };
 }
 
 /** Serializes a Budget row using only Phase 1 sync allowlisted fields. */
-export function serializeSyncBudget(
-  budget: BudgetRecordSource,
-  fallbackNow = Date.now(),
-): SyncBudgetPayload {
+export function serializeSyncBudget(budget: BudgetRecordSource): SyncBudgetPayload {
   return {
     id: budget.id,
     workplaceId: budget.workplaceId,
@@ -395,30 +387,26 @@ export function serializeSyncBudget(
     recurrenceMonth: budget.recurrenceMonth ?? null,
     active: budget.active,
     assetAccountIds: parseFundingAccountIds(budget.assetAccountIds) as AccountId[],
-    createdAt: requiredEpochMs(budget.createdAt, fallbackNow),
-    updatedAt: requiredEpochMs(budget.updatedAt, fallbackNow),
+    createdAt: requiredEpochMs(budget.createdAt, 'budget.createdAt'),
+    updatedAt: requiredEpochMs(budget.updatedAt, 'budget.updatedAt'),
   };
 }
 
 /** Serializes a BudgetScope row using only Phase 1 sync allowlisted fields. */
-export function serializeSyncBudgetScope(
-  scope: BudgetScopeRecordSource,
-  fallbackNow = Date.now(),
-): SyncBudgetScopePayload {
+export function serializeSyncBudgetScope(scope: BudgetScopeRecordSource): SyncBudgetScopePayload {
   return {
     id: scope.id,
     workplaceId: scope.workplaceId,
     budgetId: scope.budgetId,
     accountId: scope.accountId,
-    createdAt: requiredEpochMs(scope.createdAt, fallbackNow),
-    updatedAt: requiredEpochMs(scope.updatedAt, fallbackNow),
+    createdAt: requiredEpochMs(scope.createdAt, 'budgetScope.createdAt'),
+    updatedAt: requiredEpochMs(scope.updatedAt, 'budgetScope.updatedAt'),
   };
 }
 
 /** Serializes an AccountMatcher row using only Phase 1 sync allowlisted fields. */
 export function serializeSyncAccountMatcher(
   matcher: AccountMatcherRecordSource,
-  fallbackNow = Date.now(),
 ): SyncAccountMatcherPayload {
   return {
     id: matcher.id,
@@ -428,7 +416,7 @@ export function serializeSyncAccountMatcher(
     conditionsKey: matcher.conditionsKey,
     isEnabled: matcher.isEnabled,
     provenance: matcher.provenance,
-    createdAt: requiredEpochMs(matcher.createdAt, fallbackNow),
-    updatedAt: requiredEpochMs(matcher.updatedAt, fallbackNow),
+    createdAt: requiredEpochMs(matcher.createdAt, 'accountMatcher.createdAt'),
+    updatedAt: requiredEpochMs(matcher.updatedAt, 'accountMatcher.updatedAt'),
   };
 }

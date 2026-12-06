@@ -226,9 +226,9 @@ function buildHistoricalMetadataInputs(
     const journal = journalById.get(journalId);
     if (!journal) continue;
     const payload: SyncJournalUpsertPayload = {
-      journal: serializeSyncJournal(journal, now),
+      journal: serializeSyncJournal(journal),
       transactions: [],
-      journalMetadata: serializeSyncJournalMetadata(metadata, now),
+      journalMetadata: serializeSyncJournalMetadata(metadata),
       openItems: [],
       settlementAllocations: [],
       inboxRecords: [],

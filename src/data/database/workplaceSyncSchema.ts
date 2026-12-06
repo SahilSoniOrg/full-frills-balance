@@ -67,8 +67,6 @@ ${syncOutboxActionsSql}`,
 export const syncEntityRevisionsColumns = [
   { name: 'workplace_id', type: 'string', isIndexed: true },
   { name: 'aggregate_key', type: 'string', isIndexed: true },
-  { name: 'entity_type', type: 'string', isIndexed: true },
-  { name: 'entity_id', type: 'string', isIndexed: true },
   { name: 'revision', type: 'number' },
   { name: 'server_seq', type: 'number', isOptional: true },
   { name: 'created_at', type: 'number', isIndexed: true },

@@ -24,16 +24,13 @@ interface WorkplaceRecordSource {
 }
 
 /** Serializes a Workplace row using only Phase 1 sync allowlisted fields. */
-export function serializeSyncWorkplace(
-  workplace: WorkplaceRecordSource,
-  fallbackNow = Date.now(),
-): SyncWorkplacePayload {
+export function serializeSyncWorkplace(workplace: WorkplaceRecordSource): SyncWorkplacePayload {
   return {
     id: workplace.id,
     name: workplace.name,
     icon: workplace.icon || 'briefcase',
     defaultCurrencyCode: workplace.defaultCurrencyCode,
-    createdAt: requiredEpochMs(workplace.createdAt, fallbackNow),
-    updatedAt: requiredEpochMs(workplace.updatedAt, fallbackNow),
+    createdAt: requiredEpochMs(workplace.createdAt, 'workplace.createdAt'),
+    updatedAt: requiredEpochMs(workplace.updatedAt, 'workplace.updatedAt'),
   };
 }

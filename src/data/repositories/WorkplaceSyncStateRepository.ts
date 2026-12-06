@@ -7,7 +7,6 @@ import {
   parseSyncCheckpoint,
   parseSyncMode,
   parseSyncPausedReason,
-  splitSyncAggregateKey,
   type SyncAggregateKey,
   type SyncMode,
   type SyncPausedReason,
@@ -157,7 +156,7 @@ export class WorkplaceSyncStateRepository {
     const entries = Object.entries(values).map(([raw, value]) => {
       const key = parseSyncAggregateKey(raw);
       if (!Number.isSafeInteger(value) || value < 1) throw new Error('Invalid entity revision');
-      return { key, value, ...splitSyncAggregateKey(key) };
+      return { key, value };
     });
     if (entries.length === 0) return () => [];
     const rows = await revisions()
@@ -168,7 +167,7 @@ export class WorkplaceSyncStateRepository {
       .fetch();
     const existing = new Map(rows.map(row => [row.aggregateKey, row]));
     return () =>
-      entries.map(({ key, value, entityType, entityId }) => {
+      entries.map(({ key, value }) => {
         const row = existing.get(key);
         return row
           ? row.prepareUpdate(record => {
@@ -180,8 +179,6 @@ export class WorkplaceSyncStateRepository {
               record._raw.id = `${id}:${key}`;
               record.workplaceId = id;
               record.aggregateKey = key;
-              record.entityType = entityType;
-              record.entityId = entityId;
               record.revision = value;
               record.serverSeq = serverSeq;
             });

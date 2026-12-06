@@ -151,9 +151,9 @@ function appendWorkplaceUpdateInputs(
               aggregateKeys: [primaryKey],
               dependencies: [],
               payload: {
-                workplace: serializeSyncWorkplace(workplace, now),
+                workplace: serializeSyncWorkplace(workplace),
               } satisfies SyncWorkplaceUpdatePayload,
-              auditEvents: [serializeSyncAuditEvent(auditLog, now)],
+              auditEvents: [serializeSyncAuditEvent(auditLog)],
               clientEditedAt: now,
             },
           ],

@@ -598,8 +598,6 @@ async function seedBaseWorkplace() {
         row._raw.id = `${WP_ID}:journal:${JRN_1}`;
         row.workplaceId = WP_ID;
         row.aggregateKey = `journal:${JRN_1}`;
-        row.entityType = 'journal';
-        row.entityId = JRN_1;
         row.revision = 1;
         row.serverSeq = 1;
       }),
@@ -607,8 +605,6 @@ async function seedBaseWorkplace() {
         row._raw.id = `${WP_ID}:account:${ACC_BANK}`;
         row.workplaceId = WP_ID;
         row.aggregateKey = `account:${ACC_BANK}`;
-        row.entityType = 'account';
-        row.entityId = ACC_BANK;
         row.revision = 1;
         row.serverSeq = 1;
       }),
@@ -616,8 +612,6 @@ async function seedBaseWorkplace() {
         row._raw.id = `${WP_ID}:account:${ACC_FOOD}`;
         row.workplaceId = WP_ID;
         row.aggregateKey = `account:${ACC_FOOD}`;
-        row.entityType = 'account';
-        row.entityId = ACC_FOOD;
         row.revision = 1;
         row.serverSeq = 1;
       }),
@@ -1105,8 +1099,6 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
           row._raw.id = `${WP_ID}:account:${ACC_TEMP}`;
           row.workplaceId = WP_ID;
           row.aggregateKey = `account:${ACC_TEMP}`;
-          row.entityType = 'account';
-          row.entityId = ACC_TEMP;
           row.revision = 1;
           row.serverSeq = 1;
         }),
@@ -1706,8 +1698,6 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
           row._raw.id = `${WP_ID}:account:${ACC_TEMP}`;
           row.workplaceId = WP_ID;
           row.aggregateKey = `account:${ACC_TEMP}`;
-          row.entityType = 'account';
-          row.entityId = ACC_TEMP;
           row.revision = 1;
           row.serverSeq = 1;
         }),
@@ -2195,8 +2185,6 @@ describe('WorkplaceConflictResolutionService (PR 6)', () => {
                 row._raw.id = `${WP_ID}:journal:${jrnCloud}`;
                 row.workplaceId = WP_ID;
                 row.aggregateKey = `journal:${jrnCloud}`;
-                row.entityType = 'journal';
-                row.entityId = jrnCloud;
                 row.revision = occConflict.acceptedRevision;
                 row.serverSeq = occConflict.acceptedSeq;
               }),

@@ -143,13 +143,12 @@ function collectPlannedPaymentAuditEvents(
   bucket: WorkplaceStagedPlannedPaymentModels,
   plannedPaymentId: PlannedPaymentId,
   deletedJournalIds: readonly JournalId[],
-  now: number,
 ): SyncAuditEventPayload[] {
   const rawLogs: AuditLog[] = [...(bucket.auditLogsByPlannedPaymentId.get(plannedPaymentId) ?? [])];
   for (const journalId of deletedJournalIds) {
     rawLogs.push(...(bucket.auditLogsByJournalId.get(journalId) ?? []));
   }
-  return serializeStagedAuditEvents(rawLogs, now);
+  return serializeStagedAuditEvents(rawLogs);
 }
 
 function buildActionForIntent(params: {
@@ -178,9 +177,9 @@ function buildActionForIntent(params: {
   );
 
   const payload: SyncPlannedPaymentUpsertPayload | SyncPlannedPaymentDeletePayload = {
-    plannedPayment: serializeSyncPlannedPayment(payment, now),
-    deletedJournals: deletedJournals.map(journal => serializeSyncJournal(journal, now)),
-    deletedTransactions: deletedTransactions.map(tx => serializeSyncTransaction(tx, now)),
+    plannedPayment: serializeSyncPlannedPayment(payment),
+    deletedJournals: deletedJournals.map(journal => serializeSyncJournal(journal)),
+    deletedTransactions: deletedTransactions.map(tx => serializeSyncTransaction(tx)),
   };
 
   const primaryKey = formatSyncAggregateKey('planned_payment', payment.id);
@@ -204,7 +203,7 @@ function buildActionForIntent(params: {
       aggregateKeys,
       dependencies,
       payload,
-      auditEvents: collectPlannedPaymentAuditEvents(bucket, payment.id, deletedJournalIds, now),
+      auditEvents: collectPlannedPaymentAuditEvents(bucket, payment.id, deletedJournalIds),
       clientEditedAt: now,
     },
     bundledDeletedJournalIds: deletedJournalIds,

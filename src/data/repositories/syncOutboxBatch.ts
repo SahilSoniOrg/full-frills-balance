@@ -53,13 +53,10 @@ export function excludeSelfKeys(
 }
 
 /** Deduplicates, orders by time, and serializes staged audit logs for an outbox payload. */
-export function serializeStagedAuditEvents(
-  logs: readonly AuditLog[],
-  now: number,
-): SyncAuditEventPayload[] {
+export function serializeStagedAuditEvents(logs: readonly AuditLog[]): SyncAuditEventPayload[] {
   return dedupeById(logs)
     .sort((left, right) => left.timestamp - right.timestamp || left.id.localeCompare(right.id))
-    .map(log => serializeSyncAuditEvent(log, now));
+    .map(log => serializeSyncAuditEvent(log));
 }
 
 interface ResolvedOutboxWorkplace<TIntent, TBucket> {
@@ -80,11 +77,7 @@ export function resolveOutboxWorkplaces<TIntent, TBucket>(params: {
   collectModels: (operations: readonly Model[]) => Map<WorkplaceId, TBucket>;
   hasRelevantModels: (bucket: TBucket) => boolean;
   getWorkplaceId: (intent: TIntent) => WorkplaceId;
-  normalizeIntents: (
-    rawIntents: TIntent[],
-    bucket: TBucket,
-    workplaceId: WorkplaceId,
-  ) => TIntent[];
+  normalizeIntents: (rawIntents: TIntent[], bucket: TBucket, workplaceId: WorkplaceId) => TIntent[];
   clientEditedAt?: number;
 }): ResolvedOutboxWorkplace<TIntent, TBucket>[] {
   const modelsByWorkplace = params.collectModels(params.operations);

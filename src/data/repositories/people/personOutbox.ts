@@ -12,10 +12,7 @@ import {
 } from '@/src/data/repositories/syncOutboxBatch';
 import { serializeSyncAccount } from '@/src/services/sync/accountSyncPayload';
 import { isRecord } from '@/src/services/sync/payloadUtils';
-import {
-  formatSyncAggregateKey,
-  type SyncAggregateKey,
-} from '@/src/services/sync/outboxContracts';
+import { formatSyncAggregateKey, type SyncAggregateKey } from '@/src/services/sync/outboxContracts';
 import {
   serializeSyncPerson,
   serializeSyncPersonAccount,
@@ -272,7 +269,7 @@ function buildActionForIntent(params: {
       const person = bucket.peopleById.get(intent.personId);
       if (!person) return null;
       const payload: SyncPersonUpsertPayload = {
-        person: serializeSyncPerson(person, now),
+        person: serializeSyncPerson(person),
       };
       const primaryKey = formatSyncAggregateKey('person', person.id);
       return {
@@ -283,10 +280,7 @@ function buildActionForIntent(params: {
           aggregateKeys: [primaryKey],
           dependencies: [],
           payload,
-          auditEvents: serializeStagedAuditEvents(
-            bucket.auditLogsByPersonId.get(person.id) ?? [],
-            now,
-          ),
+          auditEvents: serializeStagedAuditEvents(bucket.auditLogsByPersonId.get(person.id) ?? []),
           clientEditedAt: now,
         },
       };
@@ -300,9 +294,9 @@ function buildActionForIntent(params: {
         ? bucket.accountsById.get(link.accountId)
         : undefined;
       const payload: SyncPersonCreateLinkedPayload = {
-        person: serializeSyncPerson(person, now),
-        personAccount: serializeSyncPersonAccount(link, now),
-        ...(createdAccount ? { account: serializeSyncAccount(createdAccount, now) } : {}),
+        person: serializeSyncPerson(person),
+        personAccount: serializeSyncPersonAccount(link),
+        ...(createdAccount ? { account: serializeSyncAccount(createdAccount) } : {}),
       };
       const personKey = formatSyncAggregateKey('person', person.id);
       const linkKey = formatSyncAggregateKey('person_account', link.id);
@@ -333,7 +327,7 @@ function buildActionForIntent(params: {
           aggregateKeys,
           dependencies,
           payload,
-          auditEvents: serializeStagedAuditEvents(auditLogs, now),
+          auditEvents: serializeStagedAuditEvents(auditLogs),
           clientEditedAt: now,
         },
         claimedAccountId: createdAccount?.id,
@@ -345,7 +339,7 @@ function buildActionForIntent(params: {
       const link = bucket.personAccountsById.get(intent.personAccountId);
       if (!link) return null;
       const payload: SyncPersonAccountLinkPayload | SyncPersonAccountUnlinkPayload = {
-        personAccount: serializeSyncPersonAccount(link, now),
+        personAccount: serializeSyncPersonAccount(link),
       };
       const primaryKey = formatSyncAggregateKey('person_account', link.id);
       const dependencies: SyncAggregateKey[] = [
@@ -367,7 +361,7 @@ function buildActionForIntent(params: {
           aggregateKeys: [primaryKey],
           dependencies,
           payload,
-          auditEvents: serializeStagedAuditEvents(auditLogs, now),
+          auditEvents: serializeStagedAuditEvents(auditLogs),
           clientEditedAt: now,
         },
       };

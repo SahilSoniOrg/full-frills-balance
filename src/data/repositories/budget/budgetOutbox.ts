@@ -166,9 +166,8 @@ function normalizeIntents(
 function collectBudgetAuditEvents(
   bucket: WorkplaceStagedBudgetModels,
   budgetId: BudgetId,
-  now: number,
 ): ReturnType<typeof serializeStagedAuditEvents> {
-  return serializeStagedAuditEvents(bucket.auditLogsByBudgetId.get(budgetId) ?? [], now);
+  return serializeStagedAuditEvents(bucket.auditLogsByBudgetId.get(budgetId) ?? []);
 }
 
 function sortBudgetScopes(scopes: Iterable<BudgetScope>): BudgetScope[] {
@@ -203,8 +202,8 @@ function buildActionForIntent(params: {
     }
     const scopes = sortBudgetScopes(scopeMap.values());
 
-    const serializedBudget = serializeSyncBudget(budget, now);
-    const serializedScopes = scopes.map(scope => serializeSyncBudgetScope(scope, now));
+    const serializedBudget = serializeSyncBudget(budget);
+    const serializedScopes = scopes.map(scope => serializeSyncBudgetScope(scope));
     const tombstone: SyncHardDeleteTombstone = {
       entityType: 'budget',
       entityId: budget.id,
@@ -234,7 +233,7 @@ function buildActionForIntent(params: {
       aggregateKeys,
       dependencies,
       payload,
-      auditEvents: collectBudgetAuditEvents(bucket, budget.id, now),
+      auditEvents: collectBudgetAuditEvents(bucket, budget.id),
       clientEditedAt: now,
     };
   }
@@ -254,8 +253,8 @@ function buildActionForIntent(params: {
   }
   const scopes = sortBudgetScopes(scopeMap.values());
 
-  const serializedBudget = serializeSyncBudget(budget, now);
-  const serializedScopes = scopes.map(scope => serializeSyncBudgetScope(scope, now));
+  const serializedBudget = serializeSyncBudget(budget);
+  const serializedScopes = scopes.map(scope => serializeSyncBudgetScope(scope));
   const payload: SyncBudgetUpsertPayload = {
     budget: serializedBudget,
     budgetScopes: serializedScopes,
@@ -277,7 +276,7 @@ function buildActionForIntent(params: {
     aggregateKeys,
     dependencies,
     payload,
-    auditEvents: collectBudgetAuditEvents(bucket, budget.id, now),
+    auditEvents: collectBudgetAuditEvents(bucket, budget.id),
     clientEditedAt: now,
   };
 }

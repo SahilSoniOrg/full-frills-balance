@@ -37,7 +37,6 @@ import {
   parseSyncActionId,
   parseSyncActionKind,
   parseSyncAggregateKey,
-  splitSyncAggregateKey,
   type SyncActionId,
   type SyncActionKind,
   type SyncAggregateKey,
@@ -141,13 +140,10 @@ function prepareRevisionUpsert(
       r.serverSeq = Math.max(r.serverSeq ?? 0, serverSeq);
     });
   }
-  const { entityType, entityId } = splitSyncAggregateKey(aggregateKey);
   return revisions().prepareCreate(r => {
     r._raw.id = `${workplaceId}:${aggregateKey}`;
     r.workplaceId = workplaceId;
     r.aggregateKey = aggregateKey;
-    r.entityType = entityType;
-    r.entityId = entityId;
     r.revision = revision;
     r.serverSeq = serverSeq;
   });

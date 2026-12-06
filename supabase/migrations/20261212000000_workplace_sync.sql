@@ -3441,7 +3441,6 @@ declare
   v_plan public.workplace_planned_payments%rowtype;
   v_incoming_next bigint;
   v_expected_next bigint;
-  v_max_allowed_next bigint;
   v_accepted_next bigint;
   v_accepted_status text;
   v_n integer;
@@ -3486,30 +3485,26 @@ begin
       v_plan.recurrence_month
     );
 
-    -- Upper bound for one legitimate schedule step (with DST tolerance) to prevent skipping.
-    case upper(coalesce(v_plan.interval_type, 'MONTHLY'))
-      when 'DAILY' then
-        v_max_allowed_next := p_occ_day_ms + (v_n::bigint * 86400000) + 3600000;
-      when 'WEEKLY' then
-        v_max_allowed_next := p_occ_day_ms + ((v_n::bigint * 7 + case when v_plan.recurrence_day is not null then 6 else 0 end) * 86400000) + 3600000;
-      when 'MONTHLY' then
-        v_max_allowed_next := p_occ_day_ms + ((v_n::bigint * 31 + 1) * 86400000);
-      when 'YEARLY' then
-        v_max_allowed_next := p_occ_day_ms + ((v_n::bigint * 366 + 1) * 86400000);
-      else
-        v_max_allowed_next := v_expected_next + 86400000;
-    end case;
-
-    if v_incoming_next is not null and v_incoming_next > v_plan.next_occurrence_ms then
-      if v_incoming_next <= v_max_allowed_next then
+    -- One accepted step is exactly compute_next_occurrence_ms. A day-count ceiling
+    -- (n*31+1, n*366+1, and the weekly slack) let an incoming cursor skip
+    -- ungenerated occurrences, for example Jan 31 -> Mar 4 when February is next.
+    -- Daily local-midnight math can differ by one hour across a DST transition;
+    -- that is the only accepted difference, and it cannot skip a day.
+    if v_expected_next > v_plan.next_occurrence_ms then
+      if v_incoming_next is not null
+         and v_incoming_next > v_plan.next_occurrence_ms
+         and (
+           v_incoming_next = v_expected_next
+           or (
+             upper(coalesce(v_plan.interval_type, 'MONTHLY')) = 'DAILY'
+             and abs(v_incoming_next - v_expected_next) <= 3600000
+           )
+         )
+      then
         v_accepted_next := v_incoming_next;
       else
-        -- Clamp attempts to jump past ungenerated occurrences to one accepted step.
         v_accepted_next := v_expected_next;
       end if;
-    elsif v_incoming_next is null then
-      -- Advance monotonically by one schedule step for accepted progress at the current cursor.
-      v_accepted_next := v_expected_next;
     end if;
 
     if v_plan.end_date_ms is not null and v_accepted_next > v_plan.end_date_ms then
