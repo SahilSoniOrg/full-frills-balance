@@ -20,7 +20,14 @@ export function selectEligibleOutboxBatch(
   limit: number,
 ): SyncOutboxActionRecord[] {
   const earliestWriter = new Map<SyncAggregateKey, SyncOutboxActionRecord>();
+  const failedCreateKeys = new Set<SyncAggregateKey>();
   for (const action of actions) {
+    if (action.status === 'failed_validation') {
+      for (const key of writtenKeys(action)) {
+        if (action.baseRevisions[key] == null) failedCreateKeys.add(key);
+      }
+      continue;
+    }
     for (const key of writtenKeys(action)) {
       if (!earliestWriter.has(key)) earliestWriter.set(key, action);
     }
@@ -36,7 +43,8 @@ export function selectEligibleOutboxBatch(
     if (
       action.dependencies.some(key => {
         const writer = earliestWriter.get(key);
-        if (!writer || writer === action) return false;
+        if (!writer) return failedCreateKeys.has(key);
+        if (writer === action) return false;
         return writer.sequenceNum < action.sequenceNum || writer.baseRevisions[key] == null;
       })
     )

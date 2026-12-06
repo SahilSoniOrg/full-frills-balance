@@ -3630,6 +3630,10 @@ declare
   v_rows jsonb;
   v_metadata jsonb;
   v_journal_ids text[] := array[]::text[];
+  v_touched_account_ids text[] := array[]::text[];
+  v_touched_budget_ids text[] := array[]::text[];
+  v_touched_journal_ids text[] := array[]::text[];
+  v_parent_id text;
   v_id text;
 begin
   if v_entities ? 'workplace' then
@@ -3659,15 +3663,23 @@ begin
 
   for v_id in select jsonb_array_elements_text(coalesce(v_entities -> 'clearedAccountMetadataAccountIds', '[]'::jsonb)) loop
     delete from public.workplace_account_metadata where workplace_id = p_workplace_id and account_id = v_id;
+    v_touched_account_ids := array_append(v_touched_account_ids, v_id);
   end loop;
   for v_id in select jsonb_array_elements_text(coalesce(v_entities -> 'removedAccountMetadataIds', '[]'::jsonb)) loop
-    delete from public.workplace_account_metadata where workplace_id = p_workplace_id and id = v_id;
+    delete from public.workplace_account_metadata where workplace_id = p_workplace_id and id = v_id returning account_id into v_parent_id;
+    if found then
+      v_touched_account_ids := array_append(v_touched_account_ids, v_parent_id);
+    end if;
   end loop;
   for v_id in select jsonb_array_elements_text(coalesce(v_entities -> 'replaceBudgetScopeBudgetIds', '[]'::jsonb)) loop
     delete from public.workplace_budget_scopes where workplace_id = p_workplace_id and budget_id = v_id;
+    v_touched_budget_ids := array_append(v_touched_budget_ids, v_id);
   end loop;
   for v_id in select jsonb_array_elements_text(coalesce(v_entities -> 'removedBudgetScopeIds', '[]'::jsonb)) loop
-    delete from public.workplace_budget_scopes where workplace_id = p_workplace_id and id = v_id;
+    delete from public.workplace_budget_scopes where workplace_id = p_workplace_id and id = v_id returning budget_id into v_parent_id;
+    if found then
+      v_touched_budget_ids := array_append(v_touched_budget_ids, v_parent_id);
+    end if;
   end loop;
 
   for v_elem in select * from jsonb_array_elements(coalesce(v_entities -> 'accounts', '[]'::jsonb)) loop
@@ -3676,6 +3688,7 @@ begin
   end loop;
   for v_elem in select * from jsonb_array_elements(coalesce(v_entities -> 'accountMetadata', '[]'::jsonb)) loop
     perform sync_internal.upsert_account_metadata_row(p_workplace_id, v_elem);
+    v_touched_account_ids := array_append(v_touched_account_ids, v_elem ->> 'accountId');
   end loop;
   for v_elem in select * from jsonb_array_elements(coalesce(v_entities -> 'accountMatchers', '[]'::jsonb)) loop
     v_rev := sync_internal.upsert_account_matcher_row(p_workplace_id, v_elem);
@@ -3687,6 +3700,7 @@ begin
   end loop;
   for v_elem in select * from jsonb_array_elements(coalesce(v_entities -> 'budgetScopes', '[]'::jsonb)) loop
     perform sync_internal.upsert_budget_scope_row(p_workplace_id, v_elem);
+    v_touched_budget_ids := array_append(v_touched_budget_ids, v_elem ->> 'budgetId');
   end loop;
   for v_elem in select * from jsonb_array_elements(coalesce(v_entities -> 'plannedPayments', '[]'::jsonb)) loop
     v_rev := sync_internal.upsert_planned_payment_row(p_workplace_id, v_elem);
@@ -3770,9 +3784,11 @@ begin
 
   for v_elem in select * from jsonb_array_elements(coalesce(v_entities -> 'transactions', '[]'::jsonb)) loop
     perform sync_internal.upsert_transaction_row(p_workplace_id, v_elem);
+    v_touched_journal_ids := array_append(v_touched_journal_ids, v_elem ->> 'journalId');
   end loop;
   for v_elem in select * from jsonb_array_elements(coalesce(v_entities -> 'journalMetadata', '[]'::jsonb)) loop
     perform sync_internal.upsert_journal_metadata_row(p_workplace_id, v_elem);
+    v_touched_journal_ids := array_append(v_touched_journal_ids, v_elem ->> 'journalId');
   end loop;
   for v_elem in select * from jsonb_array_elements(coalesce(v_entities -> 'personAccounts', '[]'::jsonb)) loop
     v_rev := sync_internal.upsert_person_account_row(p_workplace_id, v_elem);
@@ -3780,9 +3796,11 @@ begin
   end loop;
   for v_elem in select * from jsonb_array_elements(coalesce(v_entities -> 'openItems', '[]'::jsonb)) loop
     perform sync_internal.upsert_open_item_row(p_workplace_id, v_elem);
+    v_touched_journal_ids := array_append(v_touched_journal_ids, v_elem ->> 'originatingJournalId');
   end loop;
   for v_elem in select * from jsonb_array_elements(coalesce(v_entities -> 'settlementAllocations', '[]'::jsonb)) loop
     perform sync_internal.upsert_settlement_allocation_row(p_workplace_id, v_elem);
+    v_touched_journal_ids := array_append(v_touched_journal_ids, v_elem ->> 'settlementJournalId');
   end loop;
   for v_elem in select * from jsonb_array_elements(coalesce(v_entities -> 'inboxRecords', '[]'::jsonb)) loop
     v_rev := sync_internal.upsert_inbox_record_row(p_workplace_id, v_elem);
@@ -3847,6 +3865,44 @@ begin
       case when v_tomb ->> 'entityType' = 'budget' then 'budget:' else 'account_matcher:' end || (v_tomb ->> 'entityId'),
       v_rev
     );
+  end loop;
+
+  for v_id in select distinct unnest(v_touched_account_ids) loop
+    if v_id is not null and not (v_new_revisions ? ('account:' || v_id)) then
+      update public.workplace_accounts
+      set revision = revision + 1,
+          updated_at_ms = greatest(updated_at_ms, p_now_ms)
+      where workplace_id = p_workplace_id and id = v_id
+      returning revision into v_rev;
+      if found then
+        v_new_revisions := v_new_revisions || jsonb_build_object('account:' || v_id, v_rev);
+      end if;
+    end if;
+  end loop;
+  for v_id in select distinct unnest(v_touched_budget_ids) loop
+    if v_id is not null and not (v_new_revisions ? ('budget:' || v_id)) then
+      update public.workplace_budgets
+      set revision = revision + 1,
+          updated_at_ms = greatest(updated_at_ms, p_now_ms)
+      where workplace_id = p_workplace_id and id = v_id
+      returning revision into v_rev;
+      if found then
+        v_new_revisions := v_new_revisions || jsonb_build_object('budget:' || v_id, v_rev);
+      end if;
+    end if;
+  end loop;
+  for v_id in select distinct unnest(v_touched_journal_ids) loop
+    if v_id is not null and not (v_new_revisions ? ('journal:' || v_id)) then
+      update public.workplace_journals
+      set revision = revision + 1,
+          updated_at_ms = greatest(updated_at_ms, p_now_ms)
+      where workplace_id = p_workplace_id and id = v_id
+      returning revision into v_rev;
+      if found then
+        v_new_revisions := v_new_revisions || jsonb_build_object('journal:' || v_id, v_rev);
+        v_journal_ids := array_append(v_journal_ids, v_id);
+      end if;
+    end if;
   end loop;
 
   perform sync_internal.assert_active_references(p_workplace_id);

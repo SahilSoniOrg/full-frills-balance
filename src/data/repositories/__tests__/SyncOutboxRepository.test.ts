@@ -1,5 +1,9 @@
 import { database } from '@/src/data/database/Database';
-import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
+import {
+  syncOutboxRepository,
+  unappliedStatuses,
+} from '@/src/data/repositories/SyncOutboxRepository';
+import { selectEligibleOutboxBatch } from '@/src/data/repositories/syncOutboxDependencyGraph';
 import { formatSyncAggregateKey } from '@/src/domain/sync/writeBundle';
 import { asWorkplaceId } from '@/src/types/ids';
 import { resetDatabase } from '@/src/testing/resetDatabase';
@@ -99,4 +103,30 @@ it('keeps retry state and advances later edits only when the earlier edit was ac
   ).toEqual([later.actionId]);
   expect(await syncOutboxRepository.discardActions(workplaceId, [later.actionId])).toBe(1);
   expect(await syncOutboxRepository.listPendingActions(workplaceId)).toEqual([]);
+});
+
+it('does not allow failed_validation actions to deadlock subsequent pending edits on the same aggregate', async () => {
+  const failedUpdate = await enqueueSyncWrite({
+    workplaceId,
+    primaryAggregateKey: key,
+    aggregateKeys: [key],
+    baseRevisions: { [key]: 1 },
+    dependencies: [],
+    bundle: input.bundle,
+  });
+  await syncOutboxRepository.applyBatchTransitions(workplaceId, [
+    { kind: 'validation_failure', actionId: failedUpdate.actionId, code: 'BAD', message: 'bad' },
+  ]);
+  const validFollowUp = await enqueueSyncWrite({
+    workplaceId,
+    primaryAggregateKey: key,
+    aggregateKeys: [key],
+    baseRevisions: { [key]: 1 },
+    dependencies: [],
+    bundle: input.bundle,
+  });
+  const all = await syncOutboxRepository.listActions(workplaceId, { statuses: unappliedStatuses });
+  expect(selectEligibleOutboxBatch(all, Date.now(), false, 10).map(a => a.actionId)).toEqual([
+    validFollowUp.actionId,
+  ]);
 });

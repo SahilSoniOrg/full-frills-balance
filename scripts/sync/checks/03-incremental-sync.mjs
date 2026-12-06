@@ -406,6 +406,86 @@ export async function runIncrementalSyncChecks(ctx, state) {
   assert.equal(missingDepAndInvalid.value.results[1].status, 'rejected_validation');
   assert.equal(missingDepAndInvalid.value.results[2].status, 'rejected_validation');
   assert.match(missingDepAndInvalid.value.results[2].errorMessage, /broken transaction reference/);
+
+  // Child-only write (journalMetadata without journal row) must bump parent journal revision and trigger conflicts.
+  const childOnlyD1 = await rpc(
+    a.session,
+    'push_workplace_actions',
+    {
+      p_workplace_id: pubWpId,
+      p_origin_device_id: d1.deviceId,
+      p_actions: [
+        {
+          actionId: randomUUID(),
+          clientEditedAt: now + 250,
+          baseRevisions: { [`journal:${jrnDev1}`]: 1 },
+          dependencies: [],
+          auditEvents: [],
+          entities: {
+            journalMetadata: [
+              {
+                id: `jm-${jrnDev1}`,
+                workplaceId: pubWpId,
+                journalId: jrnDev1,
+                importSource: null,
+                originalSmsId: null,
+                metadataJson: JSON.stringify({ note: 'child-only' }),
+                referenceNumber: 'REF-1',
+                captureReviewState: null,
+                hasHistoricalSmsEvidence: null,
+                createdAt: now + 250,
+                updatedAt: now + 250,
+              },
+            ],
+          },
+        },
+      ],
+    },
+    d1.deviceId,
+  );
+  assert.equal(childOnlyD1.status, 200);
+  assert.equal(childOnlyD1.value.results[0].status, 'applied');
+  assert.equal(childOnlyD1.value.results[0].newRevisions[`journal:${jrnDev1}`], 2);
+
+  const staleChildOnlyD3 = await rpc(
+    a.session,
+    'push_workplace_actions',
+    {
+      p_workplace_id: pubWpId,
+      p_origin_device_id: d3.deviceId,
+      p_actions: [
+        {
+          actionId: randomUUID(),
+          clientEditedAt: now + 251,
+          baseRevisions: { [`journal:${jrnDev1}`]: 1 },
+          dependencies: [],
+          auditEvents: [],
+          entities: {
+            journalMetadata: [
+              {
+                id: `jm-${jrnDev1}`,
+                workplaceId: pubWpId,
+                journalId: jrnDev1,
+                importSource: null,
+                originalSmsId: null,
+                metadataJson: JSON.stringify({ note: 'stale-child-only' }),
+                referenceNumber: 'REF-2',
+                captureReviewState: null,
+                hasHistoricalSmsEvidence: null,
+                createdAt: now + 251,
+                updatedAt: now + 251,
+              },
+            ],
+          },
+        },
+      ],
+    },
+    d3.deviceId,
+  );
+  assert.equal(staleChildOnlyD3.status, 200);
+  assert.equal(staleChildOnlyD3.value.results[0].status, 'conflict');
+  assert.equal(staleChildOnlyD3.value.results[0].conflict.acceptedRevision, 2);
+
   console.log(
     'PR 5 live incremental push/pull, idempotency, conflicts, and access/validation denial checks passed.',
   );
