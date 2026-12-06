@@ -12,8 +12,9 @@ import {
   type SyncEntityType,
 } from './keys';
 import * as rows from './rowDecoders';
-import type { SyncWorkplaceSnapshotPayload } from './snapshot';
+import type { SyncWorkplaceSnapshotPayload } from './rows';
 import { SyncContractValidationError } from './validation';
+import { integer, positiveInteger, wireArray, wireObject, wireString } from './wire';
 
 export * from './keys';
 
@@ -126,23 +127,6 @@ export interface SyncPullEntry extends SyncWriteBundle {
   occurrenceResolutions: SyncOccurrenceResolution[];
 }
 
-export function wireObject(value: unknown): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value))
-    throw new SyncContractValidationError('Expected sync object');
-  return Object.fromEntries(Object.entries(value));
-}
-
-export function wireString(value: unknown): string {
-  if (typeof value !== 'string' || !value.length)
-    throw new SyncContractValidationError('Expected sync string');
-  return value;
-}
-
-export function wireArray<T>(value: unknown, decode: (entry: unknown) => T): T[] {
-  if (!Array.isArray(value)) throw new SyncContractValidationError('Expected sync array');
-  return value.map(decode);
-}
-
 export function decodeOccurrenceResolution(value: unknown): SyncOccurrenceResolution {
   const row = wireObject(value);
   return {
@@ -223,8 +207,6 @@ export function bundleAggregateKeys(
   ];
 }
 
-export const decodeDependency = parseSyncAggregateKey;
-
 export function bundleDependencies(bundle: SyncWriteBundle): SyncAggregateKey[] {
   const { entities } = bundle;
   const keys = new Set<SyncAggregateKey>();
@@ -266,19 +248,6 @@ export function bundleDependencies(bundle: SyncWriteBundle): SyncAggregateKey[] 
   for (const row of entities.inboxRecords ?? [])
     add('journal', row.linkedJournalId, row.duplicateJournalId);
   return [...keys];
-}
-
-function integer(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
-    throw new SyncContractValidationError('Expected nonnegative sync integer');
-  }
-  return value;
-}
-
-function positiveInteger(value: unknown): number {
-  const result = integer(value);
-  if (!result) throw new SyncContractValidationError('Expected positive sync integer');
-  return result;
 }
 
 function uuid(value: unknown): string {

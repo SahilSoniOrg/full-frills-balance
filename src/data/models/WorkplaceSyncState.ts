@@ -1,9 +1,11 @@
-import BaseScopedModel from '@/src/data/models/BaseScopedModel';
-import { field, date, readonly } from '@nozbe/watermelondb/decorators';
+import { Model } from '@nozbe/watermelondb';
+import { date, field, readonly } from '@nozbe/watermelondb/decorators';
+import type { WorkplaceId } from '@/src/types/ids';
 
-export default class WorkplaceSyncState extends BaseScopedModel {
+export default class WorkplaceSyncState extends Model {
   static table = 'workplace_sync_states';
 
+  @field('workplace_id') workplaceId!: WorkplaceId;
   @field('cloud_workplace_id') cloudWorkplaceId?: string;
   @field('cloud_device_enrollment_id') cloudDeviceEnrollmentId?: string;
   @field('sync_mode') syncMode!: string;

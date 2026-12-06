@@ -1,9 +1,11 @@
-import BaseScopedModel from '@/src/data/models/BaseScopedModel';
-import { field, date, readonly } from '@nozbe/watermelondb/decorators';
+import { Model } from '@nozbe/watermelondb';
+import { date, field, readonly } from '@nozbe/watermelondb/decorators';
+import type { WorkplaceId } from '@/src/types/ids';
 
-export default class SyncOutboxAction extends BaseScopedModel {
+export default class SyncOutboxAction extends Model {
   static table = 'sync_outbox_actions';
 
+  @field('workplace_id') workplaceId!: WorkplaceId;
   @field('action_id') actionId!: string;
   @field('sequence_num') sequenceNum!: number;
   @field('status') status!: string;

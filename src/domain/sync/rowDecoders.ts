@@ -16,10 +16,11 @@ import type {
   SyncPersonPayload,
   SyncWorkplacePayload,
   SyncWorkplaceSettingsPayload,
+  SyncWorkplaceSnapshotPayload,
 } from './rows';
 import { SyncContractValidationError } from './validation';
 import type { SyncAuditEventPayload } from './keys';
-import type { SyncWorkplaceSnapshotPayload } from './snapshot';
+import { array, boolean, id, nullable, number, oneOf, record, string, timestamp } from './wire';
 import {
   AccountSubtype,
   AccountType,
@@ -44,54 +45,6 @@ import {
   asTransactionId,
   asWorkplaceId,
 } from '@/src/types/ids';
-
-function record(value: unknown, label: string): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value))
-    throw new SyncContractValidationError(`Expected object for ${label}`);
-  return value as Record<string, unknown>;
-}
-
-function string(value: unknown, label: string): string {
-  if (typeof value !== 'string')
-    throw new SyncContractValidationError(`Expected string for ${label}`);
-  return value;
-}
-
-function id(value: unknown, label: string): string {
-  const result = string(value, label);
-  if (!result.trim().length)
-    throw new SyncContractValidationError(`Expected nonempty ID for ${label}`);
-  return result;
-}
-
-function number(value: unknown, label: string): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new SyncContractValidationError(`Expected finite number for ${label}`);
-  }
-  return value;
-}
-
-function timestamp(value: unknown, label: string): number {
-  const result = number(value, label);
-  if (!Number.isSafeInteger(result) || result < 0) {
-    throw new SyncContractValidationError(`Expected nonnegative integer for ${label}`);
-  }
-  return result;
-}
-
-function nullable<T>(
-  value: unknown,
-  label: string,
-  parse: (value: unknown, label: string) => T,
-): T | null {
-  return value == null ? null : parse(value, label);
-}
-
-function oneOf<T extends string>(value: unknown, label: string, values: readonly T[]): T {
-  const match = values.find(item => item === value);
-  if (match === undefined) throw new SyncContractValidationError(`Invalid value for ${label}`);
-  return match;
-}
 
 export function decodeSyncWorkplace(value: unknown): SyncWorkplacePayload {
   const r = record(value, 'workplace');
@@ -184,21 +137,6 @@ export function decodeSyncTransaction(value: unknown): SyncTransactionPayload {
   };
 }
 
-function boolean(value: unknown, label: string): boolean {
-  if (typeof value !== 'boolean')
-    throw new SyncContractValidationError(`Expected boolean for ${label}`);
-  return value;
-}
-
-function array<T>(
-  value: unknown,
-  label: string,
-  decode: (value: unknown, label: string) => T,
-): T[] {
-  if (!Array.isArray(value)) throw new SyncContractValidationError(`Expected array for ${label}`);
-  return value.map((entry, index) => decode(entry, `${label}[${index}]`));
-}
-
 function accountId(value: unknown, label: string) {
   return asAccountId(id(value, label));
 }
@@ -261,6 +199,14 @@ export function decodeSyncAccountMatcher(value: unknown): SyncAccountMatcherPayl
 
 export function decodeSyncBudget(value: unknown): SyncBudgetPayload {
   const r = record(value, 'budget');
+  const intervalType = string(r.intervalType, 'budget.intervalType').trim();
+  if (!intervalType) {
+    throw new SyncContractValidationError('Expected nonempty string for budget.intervalType');
+  }
+  const intervalN = number(r.intervalN, 'budget.intervalN');
+  if (!Number.isInteger(intervalN) || intervalN <= 0) {
+    throw new SyncContractValidationError('Expected positive integer for budget.intervalN');
+  }
   return {
     id: asBudgetId(id(r.id, 'budget.id')),
     workplaceId: asWorkplaceId(id(r.workplaceId, 'budget.workplaceId')),
@@ -268,8 +214,8 @@ export function decodeSyncBudget(value: unknown): SyncBudgetPayload {
     amount: number(r.amount, 'budget.amount'),
     currencyCode: string(r.currencyCode, 'budget.currencyCode'),
     startMonth: string(r.startMonth, 'budget.startMonth'),
-    intervalType: string(r.intervalType, 'budget.intervalType'),
-    intervalN: number(r.intervalN, 'budget.intervalN'),
+    intervalType,
+    intervalN,
     startDate: nullable(r.startDate, 'budget.startDate', timestamp),
     recurrenceDay: nullable(r.recurrenceDay, 'budget.recurrenceDay', number),
     recurrenceMonth: nullable(r.recurrenceMonth, 'budget.recurrenceMonth', number),
@@ -477,34 +423,6 @@ export function decodeSyncAuditEvent(value: unknown): SyncAuditEventPayload {
     source: nullable(r.source, 'auditEvent.source', string),
     eventType: nullable(r.eventType, 'auditEvent.eventType', string),
     correlationId: nullable(r.correlationId, 'auditEvent.correlationId', string),
-  };
-}
-
-export function decodeSyncJournalPatch(value: unknown) {
-  const r = record(value, 'journal patch');
-  return {
-    id: journalId(r.id, 'journal.id'),
-    status:
-      r.status === undefined
-        ? undefined
-        : oneOf(r.status, 'journal.status', Object.values(JournalStatus)),
-    deletedAt:
-      r.deletedAt === undefined ? undefined : nullable(r.deletedAt, 'journal.deletedAt', timestamp),
-    updatedAt: r.updatedAt === undefined ? undefined : timestamp(r.updatedAt, 'journal.updatedAt'),
-  };
-}
-
-export function decodeSyncInboxPatch(value: unknown) {
-  const r = record(value, 'inbox patch');
-  return {
-    id: id(r.id, 'inboxRecord.id'),
-    processingStatus: oneOf(
-      r.processingStatus,
-      'inboxRecord.processingStatus',
-      Object.values(InboxProcessingStatus),
-    ),
-    linkedJournalId: nullable(r.linkedJournalId, 'inboxRecord.linkedJournalId', journalId),
-    updatedAt: timestamp(r.updatedAt, 'inboxRecord.updatedAt'),
   };
 }
 

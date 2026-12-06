@@ -11,6 +11,10 @@ import {
   syncConflictsSql,
 } from './workplaceSyncSchema';
 import { AppConfig } from '@/src/constants';
+import {
+  DEFAULT_BUDGET_INTERVAL_N,
+  DEFAULT_BUDGET_INTERVAL_TYPE,
+} from '@/src/domain/budget/budgetInterval';
 import { deviceSmsInboxColumns } from './deviceSmsInboxSchema';
 import { CREATE_LEDGER_READ_INDEXES_SQL } from './ledgerReadIndexes';
 import {
@@ -1278,18 +1282,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS open_items_active_wp_journal_account ON open_i
         unsafeExecuteSql(syncEntityRevisionsSql),
         unsafeExecuteSql(workplaceSettingsSql),
         unsafeExecuteSql(syncConflictsSql),
-      ],
-    },
-    {
-      toVersion: 42,
-      steps: [
         unsafeExecuteSql(`
           UPDATE budgets
-          SET interval_type = 'MONTHLY'
+          SET interval_type = '${DEFAULT_BUDGET_INTERVAL_TYPE}'
           WHERE interval_type IS NULL OR TRIM(interval_type) = '';
 
           UPDATE budgets
-          SET interval_n = 1
+          SET interval_n = ${DEFAULT_BUDGET_INTERVAL_N}
           WHERE interval_n IS NULL OR interval_n <= 0;
         `),
       ],

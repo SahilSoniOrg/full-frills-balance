@@ -11,7 +11,7 @@ export const workplaceSyncStatesColumns = [
   { name: 'sync_paused_reason', type: 'string', isOptional: true },
   { name: 'cloud_deletion_requested_at', type: 'number', isOptional: true },
   { name: 'cloud_deletion_expires_at', type: 'number', isOptional: true },
-  { name: 'created_at', type: 'number', isIndexed: true },
+  { name: 'created_at', type: 'number' },
   { name: 'updated_at', type: 'number' },
 ] satisfies Parameters<typeof tableSchema>[0]['columns'];
 
@@ -45,7 +45,7 @@ export const syncOutboxActionsColumns = [
   { name: 'next_retry_at', type: 'number', isOptional: true },
   { name: 'last_error_code', type: 'string', isOptional: true },
   { name: 'last_error_message', type: 'string', isOptional: true },
-  { name: 'server_seq', type: 'number', isOptional: true, isIndexed: true },
+  { name: 'server_seq', type: 'number', isOptional: true },
   { name: 'server_accepted_at', type: 'number', isOptional: true },
   { name: 'created_at', type: 'number' },
   { name: 'updated_at', type: 'number' },
@@ -66,10 +66,10 @@ ${syncOutboxActionsSql}`,
 
 export const syncEntityRevisionsColumns = [
   { name: 'workplace_id', type: 'string' },
-  { name: 'aggregate_key', type: 'string', isIndexed: true },
+  { name: 'aggregate_key', type: 'string' },
   { name: 'revision', type: 'number' },
   { name: 'server_seq', type: 'number', isOptional: true },
-  { name: 'created_at', type: 'number', isIndexed: true },
+  { name: 'created_at', type: 'number' },
   { name: 'updated_at', type: 'number' },
 ] satisfies Parameters<typeof tableSchema>[0]['columns'];
 
@@ -87,7 +87,7 @@ ${syncEntityRevisionsSql}`,
 export const workplaceSettingsColumns = [
   { name: 'workplace_id', type: 'string' },
   { name: 'settings_json', type: 'string' },
-  { name: 'created_at', type: 'number', isIndexed: true },
+  { name: 'created_at', type: 'number' },
   { name: 'updated_at', type: 'number' },
 ] satisfies Parameters<typeof tableSchema>[0]['columns'];
 
@@ -105,12 +105,12 @@ ${workplaceSettingsSql}`,
 export const syncConflictsColumns = [
   { name: 'workplace_id', type: 'string' },
   { name: 'conflict_id', type: 'string' },
-  { name: 'action_id', type: 'string', isIndexed: true },
-  { name: 'aggregate_key', type: 'string', isIndexed: true },
-  { name: 'entity_type', type: 'string', isIndexed: true },
-  { name: 'entity_id', type: 'string', isIndexed: true },
-  { name: 'status', type: 'string', isIndexed: true },
-  { name: 'conflict_reason', type: 'string', isIndexed: true },
+  { name: 'action_id', type: 'string' },
+  { name: 'aggregate_key', type: 'string' },
+  { name: 'entity_type', type: 'string' },
+  { name: 'entity_id', type: 'string' },
+  { name: 'status', type: 'string' },
+  { name: 'conflict_reason', type: 'string' },
   { name: 'accepted_revision', type: 'number' },
   { name: 'observed_at_seq', type: 'number' },
   { name: 'replacement_action_id', type: 'string', isOptional: true },
@@ -121,7 +121,7 @@ export const syncConflictsColumns = [
   { name: 'accepted_state_json', type: 'string' },
   { name: 'proposed_base_revision', type: 'number', isOptional: true },
   { name: 'proposed_action_json', type: 'string' },
-  { name: 'created_at', type: 'number', isIndexed: true },
+  { name: 'created_at', type: 'number' },
   { name: 'updated_at', type: 'number' },
 ] satisfies Parameters<typeof tableSchema>[0]['columns'];
 

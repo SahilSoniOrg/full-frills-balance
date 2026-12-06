@@ -1,4 +1,5 @@
 import { asWorkplaceId, type Brand, type WorkplaceId } from '@/src/types/ids';
+import { isRecord } from './wire';
 
 export type SyncActionId = Brand<string, 'SyncActionId'>;
 export type SyncAggregateKey = Brand<string, 'SyncAggregateKey'>;
@@ -81,8 +82,7 @@ export function splitSyncAggregateKey(key: SyncAggregateKey): {
   return { entityType, entityId: parsed.slice(separator + 1) };
 }
 export function parseSyncBaseRevisions(value: unknown): SyncBaseRevisions {
-  if (typeof value !== 'object' || value === null || Array.isArray(value))
-    throw new Error('Invalid sync base revisions');
+  if (!isRecord(value)) throw new Error('Invalid sync base revisions');
   const revisions: SyncBaseRevisions = {};
   for (const [rawKey, revision] of Object.entries(value)) {
     const key = parseSyncAggregateKey(rawKey);
@@ -96,9 +96,8 @@ export function parseSyncBaseRevisions(value: unknown): SyncBaseRevisions {
   return revisions;
 }
 export function parseSyncHardDeleteTombstone(value: unknown): SyncHardDeleteTombstone {
-  if (typeof value !== 'object' || value === null || Array.isArray(value))
-    throw new Error('Invalid tombstone');
-  const record = value as Record<string, unknown>;
+  if (!isRecord(value)) throw new Error('Invalid tombstone');
+  const record = value;
   // Additive wire evolution: validate known fields and skip unrecognized additions.
   if (
     (record.entityType !== 'budget' && record.entityType !== 'account_matcher') ||

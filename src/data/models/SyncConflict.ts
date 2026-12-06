@@ -1,9 +1,11 @@
-import BaseScopedModel from '@/src/data/models/BaseScopedModel';
+import { Model } from '@nozbe/watermelondb';
 import { date, field, readonly } from '@nozbe/watermelondb/decorators';
+import type { WorkplaceId } from '@/src/types/ids';
 
-export default class SyncConflict extends BaseScopedModel {
+export default class SyncConflict extends Model {
   static table = 'sync_conflicts';
 
+  @field('workplace_id') workplaceId!: WorkplaceId;
   @field('conflict_id') conflictId!: string;
   @field('action_id') actionId!: string;
   @field('aggregate_key') aggregateKey!: string;

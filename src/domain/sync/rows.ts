@@ -28,6 +28,7 @@ import type {
   WorkplaceId,
 } from '@/src/types/ids';
 import type { PlannedPaymentFxMode } from '@/src/types/plainDtos';
+import type { SyncAuditEventPayload } from './keys';
 export interface SyncAccountPayload {
   id: AccountId;
   workplaceId: WorkplaceId;
@@ -286,4 +287,24 @@ export interface SyncWorkplaceSettingsPayload {
   dismissedPatternIds: string[];
   accountMatcherSuppressions: AccountMatcherSuppression[];
   safeToSpendDays: number;
+}
+
+export interface SyncWorkplaceSnapshotPayload {
+  workplace: SyncWorkplacePayload;
+  workplaceSettings: SyncWorkplaceSettingsPayload;
+  accounts: SyncAccountPayload[];
+  accountMetadata: SyncAccountMetadataPayload[];
+  accountMatchers: SyncAccountMatcherPayload[];
+  budgets: SyncBudgetPayload[];
+  budgetScopes: SyncBudgetScopePayload[];
+  plannedPayments: SyncPlannedPaymentPayload[];
+  journals: SyncJournalPayload[];
+  transactions: SyncTransactionPayload[];
+  journalMetadata: SyncJournalMetadataPayload[];
+  people: SyncPersonPayload[];
+  personAccounts: SyncPersonAccountPayload[];
+  openItems: SyncOpenItemPayload[];
+  settlementAllocations: SyncSettlementAllocationPayload[];
+  transactionInboxRecords: SyncInboxRecordPayload[];
+  auditLogs: SyncAuditEventPayload[];
 }
