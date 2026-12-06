@@ -1,3 +1,11 @@
+import type {
+  SyncJournalPayload,
+  SyncTransactionPayload,
+  SyncJournalMetadataPayload,
+  SyncOpenItemPayload,
+  SyncSettlementAllocationPayload,
+  SyncInboxRecordPayload,
+} from '@/src/domain/sync/rows';
 import { hashLegacySmsFingerprint } from '@/src/domain/transaction-intelligence/smsFingerprintHash';
 import { isPrivateMetadataKey } from '@/src/domain/transaction-intelligence/smsPrivateMetadata';
 import type { SyncAuditEventPayload } from '@/src/services/sync/outboxContracts';
@@ -7,7 +15,6 @@ import type {
   InboxProcessingStatus,
   JournalDisplayType,
   JournalStatus,
-  PlannedPaymentStatus,
   TransactionDirection,
   TransactionType,
 } from '@/src/types/enums';
@@ -21,202 +28,17 @@ import type {
   TransactionId,
   WorkplaceId,
 } from '@/src/types/ids';
+export type {
+  SyncJournalPayload,
+  SyncTransactionPayload,
+  SyncJournalMetadataPayload,
+  SyncOpenItemPayload,
+  SyncSettlementAllocationPayload,
+  SyncInboxRecordPayload,
+} from '@/src/domain/sync/rows';
 
 export function isExcludedRawSyncKey(key: string): boolean {
   return isPrivateMetadataKey(key);
-}
-
-export interface SyncJournalPayload {
-  id: JournalId;
-  workplaceId: WorkplaceId;
-  journalDate: number;
-  description: string | null;
-  notes: string | null;
-  currencyCode: string;
-  status: JournalStatus;
-  originalJournalId: JournalId | null;
-  reversingJournalId: JournalId | null;
-  plannedPaymentId: PlannedPaymentId | null;
-  totalAmount: number;
-  transactionCount: number;
-  displayType: JournalDisplayType;
-  createdAt: number;
-  updatedAt: number;
-  deletedAt: number | null;
-}
-
-export interface SyncTransactionPayload {
-  id: TransactionId;
-  workplaceId: WorkplaceId;
-  journalId: JournalId;
-  accountId: AccountId;
-  amount: number;
-  transactionType: TransactionType;
-  currencyCode: string;
-  transactionDate: number;
-  notes: string | null;
-  exchangeRate: number | null;
-  createdAt: number;
-  updatedAt: number;
-  deletedAt: number | null;
-}
-
-export interface SyncJournalMetadataPayload {
-  id: string;
-  workplaceId: WorkplaceId;
-  journalId: JournalId;
-  importSource: string | null;
-  originalSmsId: string | null;
-  metadataJson: string | null;
-  referenceNumber: string | null;
-  captureReviewState: string | null;
-  hasHistoricalSmsEvidence: boolean | null;
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface SyncOpenItemPayload {
-  id: OpenItemId;
-  workplaceId: WorkplaceId;
-  personId: PersonId;
-  originatingJournalId: JournalId;
-  accountId: AccountId;
-  direction: 'receivable' | 'payable';
-  originalAmount: number;
-  currencyCode: string;
-  createdAt: number;
-  updatedAt: number;
-  deletedAt: number | null;
-}
-
-export interface SyncSettlementAllocationPayload {
-  id: SettlementAllocationId;
-  workplaceId: WorkplaceId;
-  personId: PersonId;
-  openItemId: OpenItemId;
-  settlementJournalId: JournalId;
-  accountId: AccountId;
-  allocationKind: 'repayment' | 'write_off' | 'auto_settle';
-  amount: number;
-  isActive: boolean;
-  createdAt: number;
-  updatedAt: number;
-  deletedAt: number | null;
-}
-
-export interface SyncInboxRecordPayload {
-  id: string;
-  workplaceId: WorkplaceId;
-  channel: 'sms' | 'voice';
-  deviceSourceId: string;
-  inputDate: number;
-  inputFingerprint: string;
-  parseStatus: InboxParseStatus;
-  parsedAmount: number | null;
-  parsedCurrencyCode: string | null;
-  parsedMerchant: string | null;
-  parsedAccountSource: string | null;
-  referenceNumber: string | null;
-  direction: TransactionDirection;
-  processingStatus: InboxProcessingStatus;
-  linkedJournalId: JournalId | null;
-  duplicateJournalId: JournalId | null;
-  duplicateConfidence: number | null;
-  parseConfidence: number | null;
-  parseReason: string | null;
-  metadataJson: string | null;
-  firstSeenAt: number;
-  lastScannedAt: number;
-  processedAt: number | null;
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface SyncJournalUpsertPayload {
-  journal: SyncJournalPayload;
-  transactions: SyncTransactionPayload[];
-  journalMetadata: SyncJournalMetadataPayload | null;
-  openItems: SyncOpenItemPayload[];
-  settlementAllocations: SyncSettlementAllocationPayload[];
-  inboxRecords: SyncInboxRecordPayload[];
-}
-
-export interface SyncJournalReversePayload {
-  originalJournal: SyncJournalPayload;
-  reversingJournal: SyncJournalPayload;
-  transactions: SyncTransactionPayload[];
-  journalMetadata: SyncJournalMetadataPayload | null;
-  openItems: SyncOpenItemPayload[];
-  settlementAllocations: SyncSettlementAllocationPayload[];
-}
-
-export interface SyncJournalMergePayload {
-  journal: SyncJournalPayload;
-  transactions: SyncTransactionPayload[];
-  journalMetadata: SyncJournalMetadataPayload | null;
-  sourceJournals: SyncJournalPayload[];
-  retargetedMetadata: SyncJournalMetadataPayload[];
-  inboxRecords: SyncInboxRecordPayload[];
-  openItems: SyncOpenItemPayload[];
-  settlementAllocations: SyncSettlementAllocationPayload[];
-}
-
-export interface SyncJournalPlanAttachPayload {
-  captureJournal: SyncJournalPayload;
-  transactions: SyncTransactionPayload[];
-  journalMetadata: SyncJournalMetadataPayload | null;
-  retiredPlannedJournal: SyncJournalPayload;
-  openItems: SyncOpenItemPayload[];
-  settlementAllocations: SyncSettlementAllocationPayload[];
-}
-
-export interface SyncJournalUndoPlanAttachPayload {
-  captureJournal: SyncJournalPayload;
-  transactions: SyncTransactionPayload[];
-  journalMetadata: SyncJournalMetadataPayload | null;
-  restoredPlannedJournal: SyncJournalPayload;
-  openItems: SyncOpenItemPayload[];
-  settlementAllocations: SyncSettlementAllocationPayload[];
-}
-
-export interface SyncJournalDeletePayload {
-  journals: SyncJournalPayload[];
-  transactions: SyncTransactionPayload[];
-  openItems: SyncOpenItemPayload[];
-  settlementAllocations: SyncSettlementAllocationPayload[];
-}
-
-export interface SyncJournalRecoverPayload {
-  journals: SyncJournalPayload[];
-  transactions: SyncTransactionPayload[];
-  openItems: SyncOpenItemPayload[];
-  settlementAllocations: SyncSettlementAllocationPayload[];
-}
-
-export interface SyncJournalStatusUpdatePayload {
-  journals: SyncJournalPayload[];
-}
-
-interface SyncPlannedPaymentCursorPayload {
-  id: PlannedPaymentId;
-  workplaceId: WorkplaceId;
-  nextOccurrence: number;
-  status: PlannedPaymentStatus;
-  updatedAt: number;
-}
-
-export interface SyncPlannedPaymentOccurrenceSettlePayload {
-  plannedPaymentId: PlannedPaymentId;
-  occurrenceDay: number;
-  journal: SyncJournalPayload | null;
-  retiredPlannedJournal: SyncJournalPayload | null;
-  additionalSkippedJournals?: SyncJournalPayload[];
-  transactions: SyncTransactionPayload[];
-  journalMetadata: SyncJournalMetadataPayload | null;
-  openItems: SyncOpenItemPayload[];
-  settlementAllocations: SyncSettlementAllocationPayload[];
-  inboxRecords: SyncInboxRecordPayload[];
-  plannedPayment: SyncPlannedPaymentCursorPayload | null;
 }
 
 interface JournalRecordSource {
@@ -337,14 +159,6 @@ interface AuditLogRecordSource {
   source?: string | null;
   eventType?: string | null;
   correlationId?: string | null;
-}
-
-interface PlannedPaymentCursorRecordSource {
-  id: PlannedPaymentId;
-  workplaceId: WorkplaceId;
-  nextOccurrence: number;
-  status: PlannedPaymentStatus;
-  updatedAt: Date | number;
 }
 
 function normalizedKey(key: string): string {
@@ -482,18 +296,6 @@ export function serializeSyncJournalMetadata(
     hasHistoricalSmsEvidence: metadata.hasHistoricalSmsEvidence ?? null,
     createdAt: requiredEpochMs(metadata.createdAt, 'journalMetadata.createdAt'),
     updatedAt: requiredEpochMs(metadata.updatedAt, 'journalMetadata.updatedAt'),
-  };
-}
-
-export function serializeSyncPlannedPaymentCursor(
-  payment: PlannedPaymentCursorRecordSource,
-): SyncPlannedPaymentCursorPayload {
-  return {
-    id: payment.id,
-    workplaceId: payment.workplaceId,
-    nextOccurrence: payment.nextOccurrence,
-    status: payment.status,
-    updatedAt: requiredEpochMs(payment.updatedAt, 'plannedPaymentCursor.updatedAt'),
   };
 }
 

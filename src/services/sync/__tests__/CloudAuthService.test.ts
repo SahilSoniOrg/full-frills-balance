@@ -5,7 +5,6 @@ import { clearCloudSyncIdentity, getCachedDeviceEnrollment } from '../deviceEnro
 import {
   SyncAccessDeniedError,
   SyncAuthRequiredError,
-  SyncContractVersionUnsupportedError,
   SyncDeviceNotEnrolledError,
 } from '../contracts';
 
@@ -41,7 +40,6 @@ const rpc = jest.fn(
     if (method === 'list_owned_workplaces') {
       return {
         data: {
-          contractVersion: 'workplace-sync.v1',
           workplaces: [
             {
               workplaceId,
@@ -57,7 +55,7 @@ const rpc = jest.fn(
         error: null,
       };
     }
-    return { data: { contractVersion: 'workplace-sync.v1', workplaces: [] }, error: null };
+    return { data: { workplaces: [] }, error: null };
   },
 );
 const auth = {
@@ -98,7 +96,7 @@ test('authentication and enrollment only call identity and enrollment APIs', asy
   expect(rpc.mock.calls.map(([name]) => name)).toEqual(['enroll_device']);
 });
 
-test('lists owned workplaces with the contract version and enrolled device id', async () => {
+test('lists owned workplaces with the enrolled device ID', async () => {
   const result = await service.listOwnedCloudWorkplaces();
   expect(result.workplaces).toHaveLength(1);
   expect(result.workplaces[0].workplaceId).toBe(workplaceId);
@@ -106,7 +104,6 @@ test('lists owned workplaces with the contract version and enrolled device id', 
   expect(rpc).toHaveBeenLastCalledWith(
     'list_owned_workplaces',
     expect.objectContaining({
-      p_contract_version: 'workplace-sync.v1',
       p_origin_device_id: deviceIds[0],
     }),
   );
@@ -133,7 +130,7 @@ test('clears cached device enrollment on sign-in switch and sign-out even if rem
   expect(getCachedDeviceEnrollment()).toBeNull();
 });
 
-test('maps cross-user, foreign-device, revoked-device, and version errors at the boundary', async () => {
+test('maps cross-user, foreign-device, and revoked-device errors at the boundary', async () => {
   const enrollment = await service.enrollCurrentDevice();
 
   rpc.mockResolvedValueOnce({ data: null, error: { message: 'WORKPLACE_ACCESS_DENIED' } });
@@ -148,9 +145,4 @@ test('maps cross-user, foreign-device, revoked-device, and version errors at the
 
   rpc.mockResolvedValueOnce({ data: null, error: { message: 'DEVICE_REVOKED' } });
   await expect(service.enrollCurrentDevice()).rejects.toBeInstanceOf(SyncDeviceNotEnrolledError);
-
-  rpc.mockResolvedValueOnce({ data: null, error: { message: 'CONTRACT_VERSION_UNSUPPORTED' } });
-  await expect(service.listOwnedCloudWorkplaces(enrollment)).rejects.toBeInstanceOf(
-    SyncContractVersionUnsupportedError,
-  );
 });

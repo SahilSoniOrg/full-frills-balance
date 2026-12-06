@@ -33,26 +33,8 @@ import {
   setTimestamps,
 } from '@/src/data/repositories/syncEntityRowPrep';
 import { workplaceSettingsRepository } from '@/src/data/repositories/WorkplaceSettingsRepository';
-import type {
-  SyncAccountMatcherPayload,
-  SyncAccountMetadataPayload,
-  SyncAccountPayload,
-  SyncBudgetPayload,
-  SyncBudgetScopePayload,
-  SyncPlannedPaymentPayload,
-} from '@/src/services/sync/accountSyncPayload';
-import type {
-  SyncInboxRecordPayload,
-  SyncJournalMetadataPayload,
-  SyncJournalPayload,
-  SyncOpenItemPayload,
-  SyncSettlementAllocationPayload,
-  SyncTransactionPayload,
-} from '@/src/services/sync/journalSyncPayload';
-import type {
-  SyncPersonAccountPayload,
-  SyncPersonPayload,
-} from '@/src/services/sync/personSyncPayload';
+import type { SyncTransactionPayload } from '@/src/domain/sync/rows';
+import type { SyncBeforeImages, SyncWriteBundle } from '@/src/domain/sync/writeBundle';
 import {
   normalizeSyncedWorkplaceSettings,
   type SyncWorkplaceSettingsPayload,
@@ -84,26 +66,6 @@ export interface SyncEntityBundleLoaded {
   inboxById?: Map<string, TransactionInboxRecord>;
 }
 
-/** Synced payloads to upsert. Absent or empty lists are skipped. */
-export interface SyncEntityBundle {
-  workplace?: SyncWorkplacePayload;
-  workplaceSettings?: SyncWorkplaceSettingsPayload;
-  accounts?: readonly SyncAccountPayload[];
-  accountMetadata?: readonly SyncAccountMetadataPayload[];
-  accountMatchers?: readonly SyncAccountMatcherPayload[];
-  budgets?: readonly SyncBudgetPayload[];
-  budgetScopes?: readonly SyncBudgetScopePayload[];
-  plannedPayments?: readonly SyncPlannedPaymentPayload[];
-  journals?: readonly SyncJournalPayload[];
-  transactions?: readonly SyncTransactionPayload[];
-  journalMetadata?: readonly SyncJournalMetadataPayload[];
-  people?: readonly SyncPersonPayload[];
-  personAccounts?: readonly SyncPersonAccountPayload[];
-  openItems?: readonly SyncOpenItemPayload[];
-  settlementAllocations?: readonly SyncSettlementAllocationPayload[];
-  inboxRecords?: readonly SyncInboxRecordPayload[];
-}
-
 export interface ApplySyncEntityBundleResult {
   ops: Model[];
   updatedSettings: SyncWorkplaceSettingsPayload | null;
@@ -111,37 +73,110 @@ export interface ApplySyncEntityBundleResult {
 
 export interface ApplySyncEntityBundleParams {
   workplaceId: WorkplaceId;
-  bundle: SyncEntityBundle;
+  bundle: SyncWriteBundle;
+  removeCreated?: SyncBeforeImages['created'];
   loaded?: SyncEntityBundleLoaded;
-  /**
-   * Write each prepared row back into `loaded` so a later pull entry updates the
-   * staged model. Conflict apply leaves this off and dedupes ops itself.
-   */
-  rememberPrepared?: boolean;
   /** Snapshot import creates the workplace shell. Pull only updates an existing row. */
   createWorkplaceIfMissing?: boolean;
-  onTransaction?: (payload: SyncTransactionPayload, existing: Transaction | undefined) => void;
+  onTransaction?: (
+    payload: SyncTransactionPayload | undefined,
+    existing: Transaction | undefined,
+  ) => void;
 }
 
-/**
- * Upserts synced entity payloads against already-loaded rows.
- * Pull apply, conflict keep-cloud / keep-mine, and snapshot import share this path.
- * Tombstones, budget-scope replacement, active-override bookkeeping, and outbox
- * enqueue stay with the caller.
- */
 export function applySyncEntityBundle(
   params: ApplySyncEntityBundleParams,
 ): ApplySyncEntityBundleResult {
   const {
     workplaceId,
-    bundle,
+    bundle: { entities: bundle, tombstones },
     loaded,
-    rememberPrepared = false,
+    removeCreated,
     createWorkplaceIfMissing = false,
     onTransaction,
   } = params;
   const ops: Model[] = [];
   let updatedSettings: SyncWorkplaceSettingsPayload | null = null;
+
+  if (loaded) {
+    const budgetsDeleted = new Set(
+      tombstones.filter(row => row.entityType === 'budget').map(row => row.entityId),
+    );
+    const accountMetadataCleared = new Set(bundle.clearedAccountMetadataAccountIds);
+    const budgetScopesReplaced = new Set(bundle.replaceBudgetScopeBudgetIds);
+    const removals: Model[] = [];
+    const remove = (
+      records: Map<string, Model> | undefined,
+      ids: readonly string[] | undefined,
+      incoming: readonly { id: string }[] | undefined,
+    ) => {
+      const kept = new Set(incoming?.map(row => row.id));
+      for (const id of new Set(ids)) {
+        const row = records?.get(id);
+        if (row && !kept.has(id)) removals.push(row);
+      }
+    };
+    remove(loaded.accountsById, removeCreated?.accounts, bundle.accounts);
+    remove(
+      loaded.accountMetaById,
+      [
+        ...(removeCreated?.accountMetadata ?? []),
+        ...(bundle.removedAccountMetadataIds ?? []),
+        ...[...(loaded.accountMetaById?.values() ?? [])]
+          .filter(row => accountMetadataCleared.has(row.accountId))
+          .map(row => row.id),
+      ],
+      bundle.accountMetadata,
+    );
+    remove(
+      loaded.matchersById,
+      [
+        ...(removeCreated?.accountMatchers ?? []),
+        ...tombstones.filter(row => row.entityType === 'account_matcher').map(row => row.entityId),
+      ],
+      bundle.accountMatchers,
+    );
+    remove(
+      loaded.budgetsById,
+      [...(removeCreated?.budgets ?? []), ...budgetsDeleted],
+      bundle.budgets,
+    );
+    remove(
+      loaded.budgetScopesById,
+      [
+        ...(removeCreated?.budgetScopes ?? []),
+        ...(bundle.removedBudgetScopeIds ?? []),
+        ...[...(loaded.budgetScopesById?.values() ?? [])]
+          .filter(row => budgetScopesReplaced.has(row.budgetId) || budgetsDeleted.has(row.budgetId))
+          .map(row => row.id),
+      ],
+      bundle.budgetScopes,
+    );
+    remove(loaded.plansById, removeCreated?.plannedPayments, bundle.plannedPayments);
+    remove(loaded.journalsById, removeCreated?.journals, bundle.journals);
+    remove(loaded.txById, removeCreated?.transactions, bundle.transactions);
+    remove(loaded.journalMetaById, removeCreated?.journalMetadata, bundle.journalMetadata);
+    remove(loaded.peopleById, removeCreated?.people, bundle.people);
+    remove(loaded.personAccountsById, removeCreated?.personAccounts, bundle.personAccounts);
+    remove(loaded.openItemsById, removeCreated?.openItems, bundle.openItems);
+    remove(
+      loaded.settlementsById,
+      removeCreated?.settlementAllocations,
+      bundle.settlementAllocations,
+    );
+    remove(loaded.inboxById, removeCreated?.inboxRecords, bundle.inboxRecords);
+    if (
+      removeCreated?.workplaceSettings?.length &&
+      !bundle.workplaceSettings &&
+      loaded.workplaceSettings
+    ) {
+      removals.push(loaded.workplaceSettings);
+    }
+    for (const row of removals) {
+      if (row instanceof Transaction) onTransaction?.(undefined, row);
+      ops.push(row.prepareDestroyPermanently());
+    }
+  }
 
   if (bundle.workplace) {
     const existing = loaded?.workplace ?? null;
@@ -163,21 +198,13 @@ export function applySyncEntityBundle(
     );
   }
 
-  upsertMany(
-    bundle.accounts,
-    loaded?.accountsById,
-    prepareSyncedAccount,
-    workplaceId,
-    ops,
-    rememberPrepared,
-  );
+  upsertMany(bundle.accounts, loaded?.accountsById, prepareSyncedAccount, workplaceId, ops);
   upsertMany(
     bundle.accountMetadata,
     loaded?.accountMetaById,
     prepareSyncedAccountMetadata,
     workplaceId,
     ops,
-    rememberPrepared,
   );
   upsertMany(
     bundle.accountMatchers,
@@ -185,23 +212,14 @@ export function applySyncEntityBundle(
     prepareSyncedAccountMatcher,
     workplaceId,
     ops,
-    rememberPrepared,
   );
-  upsertMany(
-    bundle.budgets,
-    loaded?.budgetsById,
-    prepareSyncedBudget,
-    workplaceId,
-    ops,
-    rememberPrepared,
-  );
+  upsertMany(bundle.budgets, loaded?.budgetsById, prepareSyncedBudget, workplaceId, ops);
   upsertMany(
     bundle.budgetScopes,
     loaded?.budgetScopesById,
     prepareSyncedBudgetScope,
     workplaceId,
     ops,
-    rememberPrepared,
   );
   upsertMany(
     bundle.plannedPayments,
@@ -209,23 +227,14 @@ export function applySyncEntityBundle(
     prepareSyncedPlannedPayment,
     workplaceId,
     ops,
-    rememberPrepared,
   );
-  upsertMany(
-    bundle.journals,
-    loaded?.journalsById,
-    prepareSyncedJournal,
-    workplaceId,
-    ops,
-    rememberPrepared,
-  );
+  upsertMany(bundle.journals, loaded?.journalsById, prepareSyncedJournal, workplaceId, ops);
   upsertMany(
     bundle.transactions,
     loaded?.txById,
     prepareSyncedTransaction,
     workplaceId,
     ops,
-    rememberPrepared,
     onTransaction,
   );
   upsertMany(
@@ -234,48 +243,24 @@ export function applySyncEntityBundle(
     prepareSyncedJournalMetadata,
     workplaceId,
     ops,
-    rememberPrepared,
   );
-  upsertMany(
-    bundle.people,
-    loaded?.peopleById,
-    prepareSyncedPerson,
-    workplaceId,
-    ops,
-    rememberPrepared,
-  );
+  upsertMany(bundle.people, loaded?.peopleById, prepareSyncedPerson, workplaceId, ops);
   upsertMany(
     bundle.personAccounts,
     loaded?.personAccountsById,
     prepareSyncedPersonAccount,
     workplaceId,
     ops,
-    rememberPrepared,
   );
-  upsertMany(
-    bundle.openItems,
-    loaded?.openItemsById,
-    prepareSyncedOpenItem,
-    workplaceId,
-    ops,
-    rememberPrepared,
-  );
+  upsertMany(bundle.openItems, loaded?.openItemsById, prepareSyncedOpenItem, workplaceId, ops);
   upsertMany(
     bundle.settlementAllocations,
     loaded?.settlementsById,
     prepareSyncedSettlementAllocation,
     workplaceId,
     ops,
-    rememberPrepared,
   );
-  upsertMany(
-    bundle.inboxRecords,
-    loaded?.inboxById,
-    prepareSyncedInboxRecord,
-    workplaceId,
-    ops,
-    rememberPrepared,
-  );
+  upsertMany(bundle.inboxRecords, loaded?.inboxById, prepareSyncedInboxRecord, workplaceId, ops);
 
   return { ops, updatedSettings };
 }
@@ -320,15 +305,13 @@ function upsertMany<P extends { id: string }, M extends Model>(
   prepare: (existing: M | undefined, workplaceId: WorkplaceId, payload: P) => M,
   workplaceId: WorkplaceId,
   ops: Model[],
-  rememberPrepared: boolean,
   onItem?: (payload: P, existing: M | undefined) => void,
 ): void {
   if (!items || items.length === 0) return;
-  for (const item of items) {
+  for (const item of new Map(items.map(item => [item.id, item])).values()) {
     const existing = existingById?.get(item.id);
     onItem?.(item, existing);
     const op = prepare(existing, workplaceId, item);
-    if (rememberPrepared) existingById?.set(item.id, op);
     ops.push(op);
   }
 }

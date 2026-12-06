@@ -1,18 +1,7 @@
+import type { SyncWorkplacePayload } from '@/src/domain/sync/rows';
 import { requiredEpochMs } from '@/src/services/sync/payloadUtils';
 import type { WorkplaceId } from '@/src/types/ids';
-
-export interface SyncWorkplacePayload {
-  id: WorkplaceId;
-  name: string;
-  icon: string;
-  defaultCurrencyCode: string;
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface SyncWorkplaceUpdatePayload {
-  workplace: SyncWorkplacePayload;
-}
+export type { SyncWorkplacePayload } from '@/src/domain/sync/rows';
 
 interface WorkplaceRecordSource {
   id: WorkplaceId;

@@ -7,4 +7,3 @@ export {
   type PersonProfileInput,
   type PersonProfilePatch,
 } from './PersonWriteRepository';
-export type { PersonSyncIntent } from './personOutbox';

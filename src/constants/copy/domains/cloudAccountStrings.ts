@@ -105,7 +105,6 @@ export const CLOUD_ACCOUNT_STRINGS = {
   authRequiredError: 'Sign in to access your cloud account.',
   deviceNotEnrolledError: 'This device is not enrolled. Try signing in again.',
   accessDeniedError: 'You do not have permission to access these cloud workplaces.',
-  contractUnsupportedError: 'Update the app to connect to cloud sync.',
   uploadGatedError: 'Cloud upload is currently disabled in this build.',
   disclosureRequiredError: 'Review and accept the plaintext cloud upload disclosure first.',
   alreadyPublishedError: 'This Workplace is already published to cloud sync.',

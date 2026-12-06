@@ -5,7 +5,6 @@ import { auditRepository } from '@/src/data/repositories/AuditRepository';
 import {
   runAccountingWriteSession,
   stageModelWrite,
-  stagePlannedPaymentSyncIntent,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
 import { observeQueryWithModelChanges } from '@/src/data/repositories/observeQueryWithModelChanges';
@@ -176,25 +175,25 @@ export class PlannedPaymentRepository {
         pp.updatedAt = now;
         pp.workplaceId = workplaceId;
       });
-      stageModelWrite(session, [
-        created,
-        auditRepository.prepareLog(
-          {
-            entityType: 'planned_payment',
-            entityId: created.id,
-            eventType: 'planned_payment.created',
-            action: AuditAction.CREATE,
-            changes: { after: plannedPaymentAuditSnapshot(created) },
-            undoable: false,
-          },
-          workplaceId,
-        ),
-      ]);
-      stagePlannedPaymentSyncIntent(session, {
-        kind: 'planned_payment.upsert',
-        workplaceId,
-        plannedPaymentId: created.id,
-      });
+      stageModelWrite(
+        session,
+        [
+          created,
+          auditRepository.prepareLog(
+            {
+              entityType: 'planned_payment',
+              entityId: created.id,
+              eventType: 'planned_payment.created',
+              action: AuditAction.CREATE,
+              changes: { after: plannedPaymentAuditSnapshot(created) },
+              undoable: false,
+            },
+            workplaceId,
+          ),
+        ],
+        [{ workplaceId }],
+      );
+
       return created;
     });
     return result;
@@ -215,27 +214,27 @@ export class PlannedPaymentRepository {
       pp.updatedAt = new Date();
       pp.workplaceId = workplaceId;
     });
-    stageModelWrite(session, () => [
-      created,
-      auditRepository.prepareLog(
-        {
-          entityType: 'planned_payment',
-          entityId: created.id,
-          eventType: 'planned_payment.created',
-          source: 'system',
-          correlationId,
-          action: AuditAction.CREATE,
-          changes: { after: plannedPaymentAuditSnapshot(created) },
-          undoable: false,
-        },
-        workplaceId,
-      ),
-    ]);
-    stagePlannedPaymentSyncIntent(session, {
-      kind: 'planned_payment.upsert',
-      workplaceId,
-      plannedPaymentId: id,
-    });
+    stageModelWrite(
+      session,
+      () => [
+        created,
+        auditRepository.prepareLog(
+          {
+            entityType: 'planned_payment',
+            entityId: created.id,
+            eventType: 'planned_payment.created',
+            source: 'system',
+            correlationId,
+            action: AuditAction.CREATE,
+            changes: { after: plannedPaymentAuditSnapshot(created) },
+            undoable: false,
+          },
+          workplaceId,
+        ),
+      ],
+      [{ workplaceId }],
+    );
+
     return created;
   }
 
@@ -270,12 +269,8 @@ export class PlannedPaymentRepository {
             workplaceId,
           ),
         ];
-      });
-      stagePlannedPaymentSyncIntent(session, {
-        kind: 'planned_payment.upsert',
-        workplaceId,
-        plannedPaymentId: pp.id,
-      });
+      }, [{ workplaceId }]);
+
       return record;
     });
   }
@@ -381,12 +376,7 @@ export class PlannedPaymentRepository {
             workplaceId,
           ),
         ];
-      });
-      stagePlannedPaymentSyncIntent(session, {
-        kind: 'planned_payment.upsert',
-        workplaceId,
-        plannedPaymentId: id,
-      });
+      }, [{ workplaceId }]);
     });
   }
 
@@ -433,12 +423,8 @@ export class PlannedPaymentRepository {
           workplaceId,
         ),
       ];
-    });
-    stagePlannedPaymentSyncIntent(session, {
-      kind: 'planned_payment.upsert',
-      workplaceId,
-      plannedPaymentId: record.id,
-    });
+    }, [{ workplaceId }]);
+
     return record;
   }
 
@@ -449,29 +435,29 @@ export class PlannedPaymentRepository {
   ): Promise<PlannedPayment> {
     const record = await this.find(workplaceId, id);
     if (!record) throw new Error('Planned payment not found');
-    stageModelWrite(session, () => [
-      this.prepareDelete(workplaceId, record),
-      auditRepository.prepareLog(
-        {
-          entityType: 'planned_payment',
-          entityId: record.id,
-          eventType: 'planned_payment.deleted',
-          source: 'app',
-          action: AuditAction.DELETE,
-          changes: {
-            before: plannedPaymentAuditSnapshot(record),
-            after: { deletedAt: new Date() },
+    stageModelWrite(
+      session,
+      () => [
+        this.prepareDelete(workplaceId, record),
+        auditRepository.prepareLog(
+          {
+            entityType: 'planned_payment',
+            entityId: record.id,
+            eventType: 'planned_payment.deleted',
+            source: 'app',
+            action: AuditAction.DELETE,
+            changes: {
+              before: plannedPaymentAuditSnapshot(record),
+              after: { deletedAt: new Date() },
+            },
+            undoable: false,
           },
-          undoable: false,
-        },
-        workplaceId,
-      ),
-    ]);
-    stagePlannedPaymentSyncIntent(session, {
-      kind: 'planned_payment.delete',
-      workplaceId,
-      plannedPaymentId: record.id,
-    });
+          workplaceId,
+        ),
+      ],
+      [{ workplaceId }],
+    );
+
     return record;
   }
 
@@ -541,19 +527,17 @@ export class PlannedPaymentRepository {
     correlationId?: string,
   ): Promise<void> {
     const records = await this.loadMergeRecords(workplaceId, sourceAccountIds, targetAccountId);
-    const affectedRecords = new Map(
-      [...records.sourceFrom, ...records.sourceTo].map(record => [record.id, record]),
+    stageModelWrite(
+      session,
+      () =>
+        this.prepareLoadedMergeOperations(
+          records,
+          sourceAccountIds,
+          targetAccountId,
+          correlationId,
+        ),
+      [{ workplaceId }],
     );
-    stageModelWrite(session, () =>
-      this.prepareLoadedMergeOperations(records, sourceAccountIds, targetAccountId, correlationId),
-    );
-    for (const record of affectedRecords.values()) {
-      stagePlannedPaymentSyncIntent(session, {
-        kind: 'planned_payment.upsert',
-        workplaceId,
-        plannedPaymentId: record.id,
-      });
-    }
   }
 
   private async loadMergeRecords(

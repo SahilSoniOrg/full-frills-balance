@@ -1,3 +1,4 @@
+import { readOutboxAction } from './SyncOutboxRepository';
 import { database } from '@/src/data/database/Database';
 import Account from '@/src/data/models/Account';
 import AccountMatcher from '@/src/data/models/AccountMatcher';
@@ -26,7 +27,7 @@ import {
   serializeSyncPlannedPayment,
 } from '@/src/services/sync/accountSyncPayload';
 import { SyncWorkplaceAlreadyLocalError } from '@/src/services/sync/contracts';
-import type { SyncWorkplaceSnapshotPayload } from '@/src/services/sync/syncSnapshotTypes';
+import type { SyncWorkplaceSnapshotPayload } from '@/src/domain/sync/snapshot';
 import {
   isEmailAuditChanges,
   serializeSyncAuditEvent,
@@ -259,14 +260,19 @@ export class WorkplaceSnapshotRepository {
     },
   ): Promise<void> {
     await database.write(async () => {
-      const statesCollection = database.get<WorkplaceSyncState>('workplace_sync_states');
-      const [existingState] = await statesCollection
-        .query(Q.where('workplace_id', workplaceId))
-        .fetch();
-      const prepareRevisions = await workplaceSyncStateRepository.prepareEntityRevisionUpserts(
+      const prepareState = await workplaceSyncStateRepository.prepareAcceptedState(
         workplaceId,
         params.revisions,
         params.checkpoint,
+        {
+          cloudWorkplaceId: params.cloudWorkplaceId,
+          cloudDeviceEnrollmentId: params.cloudDeviceEnrollmentId,
+          syncMode: 'automatic',
+          lastAcceptedCheckpoint: params.checkpoint,
+          lastSyncedAt: params.serverAcceptedAt,
+          lastSyncError: null,
+          syncPausedReason: null,
+        },
       );
       const outboxToPrune =
         params.maxIncludedOutboxSeq > 0
@@ -279,30 +285,26 @@ export class WorkplaceSnapshotRepository {
               .fetch()
           : [];
 
-      const stateOp = existingState
-        ? existingState.prepareUpdate(row => {
-            row.cloudWorkplaceId = params.cloudWorkplaceId;
-            row.cloudDeviceEnrollmentId = params.cloudDeviceEnrollmentId;
-            row.syncMode = 'automatic';
-            row.lastAcceptedCheckpoint = Math.max(row.lastAcceptedCheckpoint, params.checkpoint);
-            row.lastSyncedAt = params.serverAcceptedAt;
-            row.lastSyncError = undefined;
-            row.syncPausedReason = undefined;
-          })
-        : statesCollection.prepareCreate(row => {
-            row._raw.id = workplaceId;
-            row.workplaceId = workplaceId;
-            row.cloudWorkplaceId = params.cloudWorkplaceId;
-            row.cloudDeviceEnrollmentId = params.cloudDeviceEnrollmentId;
-            row.syncMode = 'automatic';
-            row.lastAcceptedCheckpoint = params.checkpoint;
-            row.lastSyncedAt = params.serverAcceptedAt;
-          });
-
+      const remaining = await database
+        .get<SyncOutboxAction>('sync_outbox_actions')
+        .query(
+          Q.where('workplace_id', workplaceId),
+          Q.where('sequence_num', Q.gt(params.maxIncludedOutboxSeq)),
+          Q.where('status', 'pending'),
+        )
+        .fetch();
+      const rebase = remaining.map(row => {
+        const action = readOutboxAction(row);
+        const revisions = { ...action.baseRevisions };
+        for (const key of action.aggregateKeys) revisions[key] = params.revisions[key] ?? null;
+        return row.prepareUpdate(record => {
+          record.baseRevisionsJson = JSON.stringify(revisions);
+        });
+      });
       await database.batch([
-        stateOp,
-        ...prepareRevisions(),
+        ...prepareState(),
         ...outboxToPrune.map(row => row.prepareDestroyPermanently()),
+        ...rebase,
       ]);
     });
   }
@@ -347,6 +349,27 @@ export class WorkplaceSnapshotRepository {
         );
       }
 
+      const rebuildRequests = snapshot.accounts
+        .filter(acc => acc.deletedAt === null)
+        .map(acc => ({
+          workplaceId,
+          accountId: acc.id,
+          fromDate: earliestTxDateByAccount.get(acc.id) ?? 0,
+        }));
+      const prepareRebuilds = await balanceRebuildIntentRepository.prepareUpserts(rebuildRequests);
+
+      const prepareState = await workplaceSyncStateRepository.prepareAcceptedState(
+        workplaceId,
+        params.revisions,
+        params.checkpoint,
+        {
+          cloudWorkplaceId: workplaceId,
+          cloudDeviceEnrollmentId: params.cloudDeviceEnrollmentId,
+          syncMode: 'automatic',
+          lastAcceptedCheckpoint: params.checkpoint,
+          lastSyncedAt: params.serverSnapshotAt,
+        },
+      );
       const ops: Model[] = [];
 
       // Workplace shell, settings, and entity tables. No outbox enqueue.
@@ -355,22 +378,25 @@ export class WorkplaceSnapshotRepository {
           workplaceId,
           createWorkplaceIfMissing: true,
           bundle: {
-            workplace: snapshot.workplace,
-            workplaceSettings: snapshot.workplaceSettings,
-            accounts: snapshot.accounts,
-            accountMetadata: snapshot.accountMetadata,
-            accountMatchers: snapshot.accountMatchers,
-            budgets: snapshot.budgets,
-            budgetScopes: snapshot.budgetScopes,
-            plannedPayments: snapshot.plannedPayments,
-            journals: snapshot.journals,
-            transactions: snapshot.transactions,
-            journalMetadata: snapshot.journalMetadata,
-            people: snapshot.people,
-            personAccounts: snapshot.personAccounts,
-            openItems: snapshot.openItems,
-            settlementAllocations: snapshot.settlementAllocations,
-            inboxRecords: snapshot.transactionInboxRecords,
+            tombstones: [],
+            entities: {
+              workplace: snapshot.workplace,
+              workplaceSettings: snapshot.workplaceSettings,
+              accounts: snapshot.accounts,
+              accountMetadata: snapshot.accountMetadata,
+              accountMatchers: snapshot.accountMatchers,
+              budgets: snapshot.budgets,
+              budgetScopes: snapshot.budgetScopes,
+              plannedPayments: snapshot.plannedPayments,
+              journals: snapshot.journals,
+              transactions: snapshot.transactions,
+              journalMetadata: snapshot.journalMetadata,
+              people: snapshot.people,
+              personAccounts: snapshot.personAccounts,
+              openItems: snapshot.openItems,
+              settlementAllocations: snapshot.settlementAllocations,
+              inboxRecords: snapshot.transactionInboxRecords,
+            },
           },
         }).ops,
       );
@@ -379,38 +405,7 @@ export class WorkplaceSnapshotRepository {
         ops.push(prepareSyncedAuditLog(workplaceId, log));
       }
 
-      // 12. Local sync state + entity revisions + balance rebuild intents
-      ops.push(
-        database.get<WorkplaceSyncState>('workplace_sync_states').prepareCreate(row => {
-          row._raw.id = workplaceId;
-          row.workplaceId = workplaceId;
-          row.cloudWorkplaceId = workplaceId;
-          row.cloudDeviceEnrollmentId = params.cloudDeviceEnrollmentId;
-          row.syncMode = 'automatic';
-          row.lastAcceptedCheckpoint = params.checkpoint;
-          row.lastSyncedAt = params.serverSnapshotAt;
-        }),
-      );
-
-      const prepareRevisions = await workplaceSyncStateRepository.prepareEntityRevisionUpserts(
-        workplaceId,
-        params.revisions,
-        params.checkpoint,
-      );
-      ops.push(...prepareRevisions());
-
-      const rebuildRequests = snapshot.accounts
-        .filter(acc => acc.deletedAt === null)
-        .map(acc => ({
-          workplaceId,
-          accountId: acc.id,
-          fromDate: earliestTxDateByAccount.get(acc.id) ?? 0,
-        }));
-      if (rebuildRequests.length > 0) {
-        const prepareRebuilds =
-          await balanceRebuildIntentRepository.prepareUpserts(rebuildRequests);
-        ops.push(...prepareRebuilds());
-      }
+      ops.push(...prepareState(), ...prepareRebuilds());
 
       await database.batch(ops);
     });

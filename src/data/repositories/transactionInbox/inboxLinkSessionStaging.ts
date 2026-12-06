@@ -1,3 +1,4 @@
+import { formatSyncAggregateKey as key } from '@/src/domain/sync/writeBundle';
 import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
 import { AuditAction, InboxProcessingStatus } from '@/src/types/enums';
 import type { AuditEventType } from '@/src/types/auditEvents';
@@ -10,7 +11,7 @@ import {
 } from '@/src/data/repositories/inboxAuditState';
 import {
   runAccountingWriteSession,
-  stageJournalSyncIntent,
+  stageSyncGroup,
   stageModelWrite,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
@@ -248,13 +249,6 @@ export async function stageInboxUpsertInSession(
         safeData.channel === 'email' ? [] : [{ workplaceId: safeData.workplaceId }],
       );
     }
-    if (safeData.channel !== 'email' && safeData.linkedJournalId) {
-      stageJournalSyncIntent(session, {
-        kind: 'journal.upsert',
-        workplaceId: safeData.workplaceId,
-        journalId: safeData.linkedJournalId,
-      });
-    }
   }
 }
 
@@ -279,13 +273,13 @@ export async function stageInboxLinkByIdInSession(
   });
   if (record.channel !== 'sms') {
     const model = await inboxCollection().find(record.id);
-    stageModelWrite(session, () => [prepareInboxLink(model, journalId, disposition)]);
+    stageModelWrite(session, () => [prepareInboxLink(model, journalId, disposition)], [
+      { workplaceId },
+    ]);
     if (record.channel !== 'email') {
-      stageJournalSyncIntent(session, {
-        kind: 'journal.upsert',
-        workplaceId,
-        journalId,
-        inboxRecordIds: [model.id],
+      stageSyncGroup(session, {
+        workplaceId: workplaceId,
+        roots: [key('journal', journalId), ...[model.id].map(id => key('inbox_record', id))],
       });
     }
     return;
@@ -341,13 +335,11 @@ export async function persistInboxUnlink(
       model = rows[0] ?? null;
     }
     if (!model) throw new Error('Inbox record not found');
-    stageModelWrite(session, () => [prepareInboxUnlink(model)]);
+    stageModelWrite(session, () => [prepareInboxUnlink(model)], [{ workplaceId }]);
     if (record.channel !== 'email') {
-      stageJournalSyncIntent(session, {
-        kind: 'journal.upsert',
-        workplaceId,
-        journalId,
-        inboxRecordIds: [model.id],
+      stageSyncGroup(session, {
+        workplaceId: workplaceId,
+        roots: [key('journal', journalId), ...[model.id].map(id => key('inbox_record', id))],
       });
     }
   });

@@ -64,16 +64,3 @@ export function isConflictEligibleEntityType(
 ): entityType is SyncConflictEntityType {
   return CONFLICT_ENTITY_SET.has(entityType);
 }
-
-export function assertConflictEligible(
-  entityType: string,
-  actionKind?: string,
-): SyncConflictEntityType {
-  if (entityType === 'audit' || actionKind === 'audit.append') {
-    throw new SyncConflictInvariantError('Audit logs are append-only and never enter Conflicts');
-  }
-  if (!isConflictEligibleEntityType(entityType)) {
-    throw new SyncConflictInvariantError(`Unsupported conflict entity type: ${entityType}`);
-  }
-  return entityType;
-}

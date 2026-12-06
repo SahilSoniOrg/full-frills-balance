@@ -1,3 +1,4 @@
+import { enqueueSyncWrite } from '@/src/testing/syncFixtures';
 import { AppConfig } from '@/src/constants/app-config';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { database } from '@/src/data/database/Database';
@@ -13,12 +14,7 @@ import { AccountSubtype, AccountType } from '@/src/types/enums';
 import { asAccountId, asWorkplaceId } from '@/src/types/ids';
 import { CloudAuthService } from '../CloudAuthService';
 import { CloudSignOutService } from '../CloudSignOutService';
-import {
-  SYNC_CONTRACT_VERSION,
-  type CloudUserId,
-  type DeviceEnrollment,
-  type DeviceEnrollmentId,
-} from '../contracts';
+import { type CloudUserId, type DeviceEnrollment, type DeviceEnrollmentId } from '../contracts';
 import {
   cacheDeviceEnrollment,
   clearCloudSyncIdentity,
@@ -136,8 +132,8 @@ function makeAccountUpsertPayload(workplaceId: typeof WP_SYNCED_PUB) {
       id: ACC_SYNCED,
       workplaceId,
       name: 'Synced Bank Updated',
-      accountType: 'ASSET',
-      accountSubtype: 'BANK_CHECKING',
+      accountType: AccountType.ASSET,
+      accountSubtype: AccountSubtype.BANK_CHECKING,
       currencyCode: 'INR',
       parentAccountId: null,
       description: null,
@@ -166,22 +162,26 @@ describe('CloudSignOutService (PR 9a)', () => {
   });
 
   it('reports accurate counts for local-only Workplaces, pending edits, conflicts, and failed uploads, and cancellation preserves all local data', async () => {
-    await syncOutboxRepository.enqueue({
+    await enqueueSyncWrite({
       workplaceId: WP_SYNCED_PUB,
       actionId: ACTION_1,
-      kind: 'account.upsert',
       primaryAggregateKey: formatSyncAggregateKey('account', ACC_SYNCED),
       baseRevisions: { [formatSyncAggregateKey('account', ACC_SYNCED)]: 1 },
-      payload: makeAccountUpsertPayload(WP_SYNCED_PUB),
+      bundle: {
+        entities: { accounts: [makeAccountUpsertPayload(WP_SYNCED_PUB).account] },
+        tombstones: [],
+      },
       clientEditedAt: NOW,
     });
-    await syncOutboxRepository.enqueue({
+    await enqueueSyncWrite({
       workplaceId: WP_SYNCED_PUB,
       actionId: ACTION_2,
-      kind: 'account.upsert',
       primaryAggregateKey: formatSyncAggregateKey('account', ACC_SYNCED),
       baseRevisions: { [formatSyncAggregateKey('account', ACC_SYNCED)]: 1 },
-      payload: makeAccountUpsertPayload(WP_SYNCED_PUB),
+      bundle: {
+        entities: { accounts: [makeAccountUpsertPayload(WP_SYNCED_PUB).account] },
+        tombstones: [],
+      },
       clientEditedAt: NOW + 1,
     });
     await syncOutboxRepository.applyBatchTransitions(WP_SYNCED_PUB, [
@@ -209,7 +209,6 @@ describe('CloudSignOutService (PR 9a)', () => {
           row.acceptedSeq = 6;
           row.acceptedAt = NOW;
           row.acceptedStateJson = '{}';
-          row.proposedActionKind = 'account.upsert';
           row.proposedActionJson = '{}';
         }),
       );
@@ -235,13 +234,15 @@ describe('CloudSignOutService (PR 9a)', () => {
   });
 
   it('updates counts accurately across sync-before-sign-out success, failure, and unresolved-conflict paths', async () => {
-    await syncOutboxRepository.enqueue({
+    await enqueueSyncWrite({
       workplaceId: WP_SYNCED_PUB,
       actionId: ACTION_1,
-      kind: 'account.upsert',
       primaryAggregateKey: formatSyncAggregateKey('account', ACC_SYNCED),
       baseRevisions: { [formatSyncAggregateKey('account', ACC_SYNCED)]: 1 },
-      payload: makeAccountUpsertPayload(WP_SYNCED_PUB),
+      bundle: {
+        entities: { accounts: [makeAccountUpsertPayload(WP_SYNCED_PUB).account] },
+        tombstones: [],
+      },
       clientEditedAt: NOW,
     });
 
@@ -254,27 +255,25 @@ describe('CloudSignOutService (PR 9a)', () => {
         if (pushMode === 'conflict') {
           return {
             data: {
-              contractVersion: SYNC_CONTRACT_VERSION,
               workplaceId: args.p_workplace_id,
               results: [
                 {
                   actionId: ACTION_1,
                   status: 'conflict',
                   conflict: {
-                    conflictId: 'cnf-push-1',
-                    actionId: ACTION_1,
-                    workplaceId: args.p_workplace_id,
+                    conflictId: 'conflict-1',
                     aggregateKey: formatSyncAggregateKey('account', ACC_SYNCED),
-                    entityType: 'account',
-                    entityId: ACC_SYNCED,
                     conflictReason: 'revision_mismatch',
+                    proposedBaseRevision: 1,
                     acceptedRevision: 2,
-                    acceptedSeq: 6,
+                    acceptedSeq: 2,
                     acceptedAt: NOW,
                     acceptedByDeviceId: DEVICE_ID,
-                    acceptedState: {},
-                    proposedBaseRevision: 1,
-                    proposedActionKind: 'account.upsert',
+                    observedAtSeq: 2,
+                    acceptedState: {
+                      entities: { accounts: [makeAccountUpsertPayload(WP_SYNCED_PUB).account] },
+                      tombstones: [],
+                    },
                   },
                 },
               ],
@@ -284,7 +283,6 @@ describe('CloudSignOutService (PR 9a)', () => {
         }
         return {
           data: {
-            contractVersion: SYNC_CONTRACT_VERSION,
             workplaceId: args.p_workplace_id,
             results: [
               {
@@ -295,6 +293,7 @@ describe('CloudSignOutService (PR 9a)', () => {
                 actingUserId: USER_ID,
                 newRevisions: { [formatSyncAggregateKey('account', ACC_SYNCED)]: 2 },
                 acceptedAuditIds: [],
+                occurrenceResolutions: [],
               },
             ],
           },
@@ -307,7 +306,6 @@ describe('CloudSignOutService (PR 9a)', () => {
           pushMode === 'success' && args.p_workplace_id === WP_SYNCED_PUB ? 6 : afterSeq;
         return {
           data: {
-            contractVersion: SYNC_CONTRACT_VERSION,
             workplaceId: args.p_workplace_id,
             fromSeq: afterSeq,
             nextSeq,
@@ -369,13 +367,15 @@ describe('CloudSignOutService (PR 9a)', () => {
 
     // 3. Clean success path: reset conflict/outbox with fresh pending action and verify all clear
     await seedMixedWorkplaces();
-    await syncOutboxRepository.enqueue({
+    await enqueueSyncWrite({
       workplaceId: WP_SYNCED_PUB,
       actionId: ACTION_1,
-      kind: 'account.upsert',
       primaryAggregateKey: formatSyncAggregateKey('account', ACC_SYNCED),
       baseRevisions: { [formatSyncAggregateKey('account', ACC_SYNCED)]: 1 },
-      payload: makeAccountUpsertPayload(WP_SYNCED_PUB),
+      bundle: {
+        entities: { accounts: [makeAccountUpsertPayload(WP_SYNCED_PUB).account] },
+        tombstones: [],
+      },
       clientEditedAt: NOW,
     });
     pushMode = 'success';

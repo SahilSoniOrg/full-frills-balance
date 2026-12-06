@@ -97,11 +97,6 @@ export async function applyAccountArchiveChanges(
       ...prepareArchiveAuditLogs(workplaceId, prepared.auditEntries, correlationId),
     ],
     result: undefined,
-    syncIntents: [...archiveTargets, ...unarchiveTargets].map(account => ({
-      kind: 'account.upsert' as const,
-      workplaceId,
-      accountId: account.id,
-    })),
   }));
 
   trackArchiveAnalytics(archiveTargets, unarchiveTargets);

@@ -39,7 +39,6 @@ jest.mock('@/src/services/sync', () => ({
     removeFromThisDevice: jest.fn().mockResolvedValue({ status: 'committed', warnings: [] }),
     deleteFromCloudAndThisDevice: jest.fn().mockResolvedValue({
       cloudDeletion: {
-        contractVersion: 'workplace-sync.v1',
         workplaceId: 'home',
         lifecycleStatus: 'deletion_pending',
         deletionRequestedAt: 1796300000000,
@@ -49,7 +48,6 @@ jest.mock('@/src/services/sync', () => ({
       localDeletion: { status: 'committed', warnings: [] },
     }),
     restoreCloudWorkplace: jest.fn().mockResolvedValue({
-      contractVersion: 'workplace-sync.v1',
       workplaceId: 'home',
       lifecycleStatus: 'active',
       restored: true,

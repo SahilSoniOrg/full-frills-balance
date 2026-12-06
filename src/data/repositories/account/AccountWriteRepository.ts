@@ -1,5 +1,6 @@
+import { formatSyncAggregateKey as key } from '@/src/domain/sync/writeBundle';
 import {
-  stageAccountSyncIntent,
+  stageSyncGroup,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
 import Account from '@/src/data/models/Account';
@@ -183,12 +184,13 @@ export class AccountWriteRepository {
     openingJournalId: JournalId,
     openingBalancesAccountId?: AccountId,
   ): void {
-    stageAccountSyncIntent(session, {
-      kind: 'account.upsert',
-      workplaceId,
-      accountId,
-      openingJournalId,
-      ...(openingBalancesAccountId ? { openingBalancesAccountId } : {}),
+    stageSyncGroup(session, {
+      workplaceId: workplaceId,
+      roots: [
+        key('account', accountId),
+        key('journal', openingJournalId),
+        ...(openingBalancesAccountId ? [key('account', openingBalancesAccountId)] : []),
+      ],
     });
   }
 }

@@ -14,11 +14,9 @@ import {
   parseRequestWorkplaceDeletionResponse,
   parseRestoreWorkplaceResponse,
   parseWorkplaceLifecycleStatusResponse,
-  SYNC_CONTRACT_VERSION,
   SyncAccessDeniedError,
   SyncAuthRequiredError,
   SyncContractValidationError,
-  SyncContractVersionUnsupportedError,
   SyncDeviceNotEnrolledError,
   SyncWorkplaceDeletionExpiredError,
   type DeviceEnrollment,
@@ -63,7 +61,6 @@ function isNonRetryableError(error: unknown): boolean {
     error instanceof SyncAuthRequiredError ||
     error instanceof SyncDeviceNotEnrolledError ||
     error instanceof SyncAccessDeniedError ||
-    error instanceof SyncContractVersionUnsupportedError ||
     error instanceof SyncContractValidationError ||
     error instanceof SyncWorkplaceDeletionExpiredError
   );
@@ -162,7 +159,6 @@ export class WorkplaceCloudDeletionService {
 
     const invokeRequest = async (): Promise<RequestWorkplaceDeletionResponse> => {
       const { data, error } = await this.client.rpc('request_workplace_deletion', {
-        p_contract_version: SYNC_CONTRACT_VERSION,
         p_workplace_id: workplaceId,
         p_origin_device_id: enrollment.deviceId,
       });
@@ -210,7 +206,6 @@ export class WorkplaceCloudDeletionService {
   ): Promise<PendingDeletionWorkplacesResponse> {
     const enrollment = await this.auth.resolveEnrollment(options.enrollment);
     const { data, error } = await this.client.rpc('list_pending_deletion_workplaces', {
-      p_contract_version: SYNC_CONTRACT_VERSION,
       p_origin_device_id: enrollment.deviceId,
     });
     if (error) throw classifySyncRpcError(error);
@@ -224,7 +219,6 @@ export class WorkplaceCloudDeletionService {
   ): Promise<WorkplaceLifecycleStatusResponse> {
     const enrollment = await this.auth.resolveEnrollment(options.enrollment);
     const { data, error } = await this.client.rpc('get_workplace_lifecycle_status', {
-      p_contract_version: SYNC_CONTRACT_VERSION,
       p_workplace_id: workplaceId,
       p_origin_device_id: enrollment.deviceId,
     });
@@ -249,7 +243,6 @@ export class WorkplaceCloudDeletionService {
   ): Promise<RestoreWorkplaceResponse> {
     const enrollment = await this.auth.resolveEnrollment(options.enrollment);
     const { data, error } = await this.client.rpc('restore_workplace', {
-      p_contract_version: SYNC_CONTRACT_VERSION,
       p_workplace_id: workplaceId,
       p_origin_device_id: enrollment.deviceId,
     });

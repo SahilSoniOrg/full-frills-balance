@@ -184,6 +184,36 @@ export class WorkplaceSyncStateRepository {
             });
       });
   }
+  async prepareAcceptedState(
+    id: WorkplaceId,
+    values: Readonly<Record<string, number>>,
+    serverSeq: number,
+    patch?: StatePatch,
+  ): Promise<() => Model[]> {
+    const [prepareRevisions, existing] = await Promise.all([
+      this.prepareEntityRevisionUpserts(id, values, serverSeq),
+      patch ? this.findRow(id) : Promise.resolve(undefined),
+    ]);
+    return () => [
+      ...prepareRevisions(),
+      ...(patch
+        ? [
+            this.prepareState(id, existing, {
+              ...patch,
+              ...(patch.lastAcceptedCheckpoint === undefined
+                ? {}
+                : {
+                    lastAcceptedCheckpoint: Math.max(
+                      existing?.lastAcceptedCheckpoint ?? 0,
+                      patch.lastAcceptedCheckpoint,
+                    ),
+                  }),
+            }),
+          ]
+        : []),
+    ];
+  }
+
   async advanceCheckpoint(
     id: WorkplaceId,
     next: number,

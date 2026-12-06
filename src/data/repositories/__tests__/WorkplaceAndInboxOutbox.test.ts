@@ -35,13 +35,13 @@ describe('WorkplaceRepository and TransactionInboxRepository atomic outbox stagi
 
     const actions = await syncOutboxRepository.listActions(WP);
     expect(actions).toHaveLength(1);
-    expect(actions[0].kind).toBe('workplace.update');
+
     expect(actions[0].primaryAggregateKey).toBe(workplaceKey);
     expect(actions[0].baseRevisions).toEqual({ [workplaceKey]: 4 });
     expect(actions[0].dependencies).toEqual([]);
     expect(actions[0].auditEvents).toHaveLength(1);
     expect(actions[0].auditEvents[0].eventType).toBe('workplace.updated');
-    expect((actions[0].payload as { workplace: { name: string; icon: string } }).workplace).toEqual(
+    expect(actions[0].bundle.entities.workplace).toEqual(
       expect.objectContaining({ id: WP, name: 'Household', icon: 'home' }),
     );
 
@@ -96,13 +96,13 @@ describe('WorkplaceRepository and TransactionInboxRepository atomic outbox stagi
 
     const actions = await syncOutboxRepository.listActions(WP);
     expect(actions).toHaveLength(1);
-    expect(actions[0].kind).toBe('inbox_record.upsert');
+
     expect(actions[0].dependencies).toEqual([]);
-    const payload = actions[0].payload as { inboxRecord: Record<string, unknown> };
-    expect(payload.inboxRecord.channel).toBe('sms');
-    expect(payload.inboxRecord.processingStatus).toBe(InboxProcessingStatus.DISMISSED);
-    expect('rawBody' in payload.inboxRecord).toBe(false);
-    expect('senderAddress' in payload.inboxRecord).toBe(false);
+    const inboxRecord = actions[0].bundle.entities.inboxRecords![0];
+    expect(inboxRecord.channel).toBe('sms');
+    expect(inboxRecord.processingStatus).toBe(InboxProcessingStatus.DISMISSED);
+    expect('rawBody' in inboxRecord).toBe(false);
+    expect('senderAddress' in inboxRecord).toBe(false);
   });
 
   it('stages inbox_record.upsert for standalone voice updates and excludes email inbox rows', async () => {
@@ -156,17 +156,15 @@ describe('WorkplaceRepository and TransactionInboxRepository atomic outbox stagi
     await transactionInboxRepository.persistStatus(WP, voiceId, InboxProcessingStatus.DISMISSED);
     const actions = await syncOutboxRepository.listActions(WP);
     expect(actions).toHaveLength(1);
-    expect(actions[0].kind).toBe('inbox_record.upsert');
+
     expect(actions[0].primaryAggregateKey).toBe(formatSyncAggregateKey('inbox_record', voiceId));
-    expect(actions[0].payload).toEqual(
+    expect(actions[0].bundle.entities.inboxRecords).toEqual([
       expect.objectContaining({
-        inboxRecord: expect.objectContaining({
-          id: voiceId,
-          channel: 'voice',
-          processingStatus: InboxProcessingStatus.DISMISSED,
-        }),
+        id: voiceId,
+        channel: 'voice',
+        processingStatus: InboxProcessingStatus.DISMISSED,
       }),
-    );
+    ]);
   });
 
   it('stages inbox_record.upsert with journal dependency on repairParsedSmsMerchants', async () => {
@@ -207,19 +205,17 @@ describe('WorkplaceRepository and TransactionInboxRepository atomic outbox stagi
 
     const actions = await syncOutboxRepository.listActions(WP);
     expect(actions).toHaveLength(1);
-    expect(actions[0].kind).toBe('inbox_record.upsert');
+
     expect(actions[0].primaryAggregateKey).toBe(
       formatSyncAggregateKey('inbox_record', smsRecordId),
     );
     expect(actions[0].dependencies).toEqual([formatSyncAggregateKey('journal', JOURNAL_ID)]);
-    expect(actions[0].payload).toEqual(
+    expect(actions[0].bundle.entities.inboxRecords).toEqual([
       expect.objectContaining({
-        inboxRecord: expect.objectContaining({
-          id: smsRecordId,
-          parsedMerchant: 'Blue Tokai',
-          linkedJournalId: JOURNAL_ID,
-        }),
+        id: smsRecordId,
+        parsedMerchant: 'Blue Tokai',
+        linkedJournalId: JOURNAL_ID,
       }),
-    );
+    ]);
   });
 });

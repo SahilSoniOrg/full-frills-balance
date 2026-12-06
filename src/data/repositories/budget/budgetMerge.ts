@@ -203,7 +203,10 @@ export async function mergeBudgetAccountsInSession(
     targetAccountId,
     loaders,
   );
-  stageModelWrite(session, () =>
-    prepareLoadedBudgetMergeOperations(records, sourceAccountIds, targetAccountId, correlationId),
+  stageModelWrite(
+    session,
+    () =>
+      prepareLoadedBudgetMergeOperations(records, sourceAccountIds, targetAccountId, correlationId),
+    [{ workplaceId }],
   );
 }

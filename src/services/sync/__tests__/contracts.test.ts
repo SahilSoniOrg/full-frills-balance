@@ -1,8 +1,8 @@
 import {
   parseDeviceEnrollmentResponse,
   parseOwnedWorkplacesResponse,
+  parsePushActionsResponse,
   parseSupabaseConfig,
-  SyncContractVersionUnsupportedError,
 } from '../contracts';
 
 const userId = '11111111-1111-4111-8111-111111111111';
@@ -50,20 +50,15 @@ test('validates device boundaries', () => {
     }),
   ).toThrow();
 });
-test('rejects unsupported contracts and invalid configuration; skips additive fields', () => {
-  expect(() =>
-    parseOwnedWorkplacesResponse({ contractVersion: 'v2', workplaces: [], futureField: 1 }),
-  ).toThrow(SyncContractVersionUnsupportedError);
+test('validates configuration and skips additive response fields', () => {
   expect(
     parseOwnedWorkplacesResponse({
-      contractVersion: 'workplace-sync.v1',
       workplaces: [],
       unexpected: true,
     }).workplaces,
   ).toEqual([]);
   expect(
     parseOwnedWorkplacesResponse({
-      contractVersion: 'workplace-sync.v1',
       workplaces: [
         {
           workplaceId,
@@ -88,13 +83,48 @@ test('rejects unsupported contracts and invalid configuration; skips additive fi
       publishedAt: 100,
     },
   ]);
-  expect(
-    parseOwnedWorkplacesResponse({ contractVersion: 'workplace-sync.v1', workplaces: [] })
-      .workplaces,
-  ).toEqual([]);
+  expect(parseOwnedWorkplacesResponse({ workplaces: [] }).workplaces).toEqual([]);
   expect(parseSupabaseConfig({ url: '', anonKey: '' })).toBeNull();
   expect(parseSupabaseConfig({ url: 'https://example.test', anonKey: 'public' })).toEqual({
     url: 'https://example.test',
     anonKey: 'public',
   });
+});
+
+test('decodes only the fields for the server push result status', () => {
+  const actionId = '11111111-1111-4111-8111-111111111112';
+  const rejected = {
+    actionId,
+    status: 'rejected_dependency',
+    missingDependency: 'account:missing',
+    errorCode: 'MISSING_DEPENDENCY',
+    errorMessage: 'Missing account',
+  };
+  const applied = {
+    actionId,
+    status: 'applied',
+    serverSeq: 4,
+    serverAcceptedAt: 110,
+    actingUserId: userId,
+    newRevisions: { 'journal:canonical': 2 },
+    acceptedAuditIds: [],
+    occurrenceResolutions: [
+      {
+        plannedPaymentId: 'plan',
+        occurrenceDayMs: 100,
+        proposedJournalId: 'legacy',
+        canonicalJournalId: 'canonical',
+      },
+    ],
+  };
+  expect(parsePushActionsResponse({ workplaceId, results: [rejected] }).results).toEqual([
+    rejected,
+  ]);
+  expect(parsePushActionsResponse({ workplaceId, results: [applied] }).results).toEqual([applied]);
+  expect(() =>
+    parsePushActionsResponse({
+      workplaceId,
+      results: [{ ...applied, occurrenceResolutions: undefined }],
+    }),
+  ).toThrow();
 });

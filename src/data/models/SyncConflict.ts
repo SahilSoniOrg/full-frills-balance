@@ -12,12 +12,14 @@ export default class SyncConflict extends BaseScopedModel {
   @field('status') status!: string;
   @field('conflict_reason') conflictReason!: string;
   @field('accepted_revision') acceptedRevision!: number;
+  @field('observed_at_seq') observedAtSeq!: number;
+  @field('replacement_action_id') replacementActionId?: string;
+  @field('replacement_accepted_seq') replacementAcceptedSeq?: number;
   @field('accepted_seq') acceptedSeq!: number;
   @field('accepted_at') acceptedAt!: number;
   @field('accepted_by_device_id') acceptedByDeviceId?: string;
   @field('accepted_state_json') acceptedStateJson!: string;
   @field('proposed_base_revision') proposedBaseRevision?: number;
-  @field('proposed_action_kind') proposedActionKind!: string;
   @field('proposed_action_json') proposedActionJson!: string;
   @readonly @date('created_at') createdAt!: Date;
   @readonly @date('updated_at') updatedAt!: Date;

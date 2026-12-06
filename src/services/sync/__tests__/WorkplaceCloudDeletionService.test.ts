@@ -1,3 +1,4 @@
+import { enqueueSyncWrite } from '@/src/testing/syncFixtures';
 import { AppConfig } from '@/src/constants/app-config';
 import { database } from '@/src/data/database/Database';
 import Account from '@/src/data/models/Account';
@@ -5,7 +6,6 @@ import SyncConflict from '@/src/data/models/SyncConflict';
 import SyncOutboxAction from '@/src/data/models/SyncOutboxAction';
 import Workplace from '@/src/data/models/Workplace';
 import WorkplaceSyncState from '@/src/data/models/WorkplaceSyncState';
-import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
 import { asWorkplaceId, type WorkplaceId } from '@/src/types/ids';
 import { AccountType } from '@/src/types/enums';
@@ -13,7 +13,6 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { CloudAuthService } from '../CloudAuthService';
 import { CloudSignOutService } from '../CloudSignOutService';
 import {
-  SYNC_CONTRACT_VERSION,
   SyncWorkplaceDeletionExpiredError,
   type CloudUserId,
   type DeviceEnrollment,
@@ -92,29 +91,30 @@ async function seedSyncedWorkplace(
         row.acceptedSeq = 5;
         row.acceptedAt = 1796295000000;
         row.acceptedStateJson = '{}';
-        row.proposedActionKind = 'account.upsert';
         row.proposedActionJson = '{}';
       });
     }
   });
 
   if (options.withOutboxAction) {
-    await syncOutboxRepository.enqueue({
+    await enqueueSyncWrite({
       workplaceId,
       actionId: parseSyncActionId('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'),
-      kind: 'workplace.update',
       primaryAggregateKey: formatSyncAggregateKey('workplace', workplaceId),
       aggregateKeys: [formatSyncAggregateKey('workplace', workplaceId)],
       baseRevisions: { [formatSyncAggregateKey('workplace', workplaceId)]: 1 },
       dependencies: [],
-      payload: {
-        workplace: {
-          id: workplaceId,
-          name: 'Cloud Books Edited Offline',
-          icon: 'briefcase',
-          defaultCurrencyCode: 'INR',
-          createdAt: 1796200000000,
-          updatedAt: 1796296000000,
+      bundle: {
+        tombstones: [],
+        entities: {
+          workplace: {
+            id: workplaceId,
+            name: 'Cloud Books Edited Offline',
+            icon: 'briefcase',
+            defaultCurrencyCode: 'INR',
+            createdAt: 1796200000000,
+            updatedAt: 1796296000000,
+          },
         },
       },
       auditEvents: [],
@@ -220,7 +220,6 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
         }
         return {
           data: {
-            contractVersion: SYNC_CONTRACT_VERSION,
             workplaceId: TEST_WP_ID,
             lifecycleStatus: 'deletion_pending',
             deletionRequestedAt: requestedAt,
@@ -306,7 +305,6 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
       if (name === 'get_workplace_lifecycle_status') {
         return {
           data: {
-            contractVersion: SYNC_CONTRACT_VERSION,
             workplaceId: TEST_WP_ID,
             lifecycleStatus: serverStatus,
             deletionRequestedAt: serverStatus === 'deletion_pending' ? 1796300000000 : null,
@@ -319,7 +317,6 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
       if (name === 'pull_workplace_changes') {
         return {
           data: {
-            contractVersion: SYNC_CONTRACT_VERSION,
             workplaceId: TEST_WP_ID,
             fromSeq: 7,
             nextSeq: 7,
@@ -334,7 +331,6 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
         serverStatus = 'active';
         return {
           data: {
-            contractVersion: SYNC_CONTRACT_VERSION,
             workplaceId: TEST_WP_ID,
             lifecycleStatus: 'active',
             restored: true,
@@ -397,7 +393,6 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
       if (name === 'get_workplace_lifecycle_status') {
         return {
           data: {
-            contractVersion: SYNC_CONTRACT_VERSION,
             workplaceId: TEST_WP_ID,
             lifecycleStatus: 'not_found',
             deletionRequestedAt: null,

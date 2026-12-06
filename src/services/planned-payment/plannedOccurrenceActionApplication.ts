@@ -1,3 +1,4 @@
+import { plannedOccurrenceJournalId } from '@/src/domain/planned-payment/occurrenceIdentity';
 import { MetadataKeys, MetadataSources } from '@/src/constants/ledger-constants';
 import type PlannedPayment from '@/src/data/models/PlannedPayment';
 import type { AccountingWriteSession } from '@/src/data/repositories/AccountingWriteSession';
@@ -211,6 +212,7 @@ export async function applyOccurrenceAction(
               : buildPlannedPaymentTransferLines(payment),
           status: posting ? JournalStatus.POSTED : JournalStatus.PLANNED,
           plannedPaymentId: payment.id,
+          createJournalId: plannedOccurrenceJournalId(payment.workplaceId, payment.id, dayStart),
           ...(context
             ? {
                 metadata: plannedPaymentFxMetadata(
@@ -325,6 +327,7 @@ export async function applyOccurrenceAction(
           ...(context ? { metadata: plannedPaymentFxMetadata(context) } : {}),
           status: JournalStatus.SKIPPED,
           plannedPaymentId: payment.id,
+          createJournalId: plannedOccurrenceJournalId(payment.workplaceId, payment.id, dayStart),
         },
         payment.workplaceId,
         {
@@ -413,6 +416,7 @@ export async function applyOccurrenceAction(
               : buildPlannedPaymentTransferLines(payment),
           status: JournalStatus.POSTED,
           plannedPaymentId: payment.id,
+          createJournalId: plannedOccurrenceJournalId(payment.workplaceId, payment.id, dayStart),
           metadata: context
             ? {
                 ...plannedPaymentFxMetadata(context, {

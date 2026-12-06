@@ -1,5 +1,4 @@
 import {
-  stageJournalSyncIntent,
   stageModelWrite,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
@@ -75,19 +74,23 @@ async function stageSoftDelete(
   const transactions = allTransactions.filter(transaction => !transaction.deletedAt);
   const transactionsByJournal = groupTransactionsByJournal(transactions);
   const deletedAt = nextDeletionTimestamp([...journals, ...allTransactions]);
-  stageModelWrite(session, () => [
-    ...journals.map(journal => prepareDeletedAt(journal, deletedAt, deletedAt)),
-    ...transactions.map(transaction => prepareDeletedAt(transaction, deletedAt, deletedAt)),
-    ...journals.map(journal =>
-      prepareDeleteAudit(
-        journal,
-        transactionsByJournal.get(journal.id) ?? [],
-        deletedAt,
-        workplaceId,
-        auditMetadata,
+  stageModelWrite(
+    session,
+    () => [
+      ...journals.map(journal => prepareDeletedAt(journal, deletedAt, deletedAt)),
+      ...transactions.map(transaction => prepareDeletedAt(transaction, deletedAt, deletedAt)),
+      ...journals.map(journal =>
+        prepareDeleteAudit(
+          journal,
+          transactionsByJournal.get(journal.id) ?? [],
+          deletedAt,
+          workplaceId,
+          auditMetadata,
+        ),
       ),
-    ),
-  ]);
+    ],
+    [{ workplaceId }],
+  );
   return { deletedAt, transactions };
 }
 
@@ -125,11 +128,7 @@ export async function stageDelete(
     action: 'delete',
     deletedAt,
   });
-  stageJournalSyncIntent(session, {
-    kind: 'journal.delete',
-    workplaceId,
-    journalIds: [journalId],
-  });
+
   return rebuildImpactFor([journal], transactions);
 }
 
@@ -151,11 +150,7 @@ export async function stageBulkDelete(
     action: 'delete',
     deletedAt,
   });
-  stageJournalSyncIntent(session, {
-    kind: 'journal.delete',
-    workplaceId,
-    journalIds: journals.map(journal => journal.id),
-  });
+
   return {
     ...rebuildImpactFor(journals, transactions),
     undoToken: {
@@ -198,11 +193,6 @@ export async function stageDeleteUnpostedByPlannedPayment(
     journals,
     scheduledFrom === undefined ? undefined : { source: 'app', undoable: false },
   );
-  stageJournalSyncIntent(session, {
-    kind: 'journal.delete',
-    workplaceId,
-    journalIds: journals.map(journal => journal.id),
-  });
 }
 
 /** Restores a deleted journal only when its posted entries still satisfy current rules. */
@@ -255,16 +245,15 @@ export async function stageRecover(
   }
 
   const now = new Date();
-  stageModelWrite(session, () => [
-    prepareDeletedAt(journal, undefined, now),
-    ...restoreTransactions.map(transaction => prepareDeletedAt(transaction, undefined, now)),
-    prepareRestoreAudit(journalId, previousDeletedAt, now, workplaceId, auditMetadata),
-  ]);
-  stageJournalSyncIntent(session, {
-    kind: 'journal.recover',
-    workplaceId,
-    journalIds: [journalId],
-  });
+  stageModelWrite(
+    session,
+    () => [
+      prepareDeletedAt(journal, undefined, now),
+      ...restoreTransactions.map(transaction => prepareDeletedAt(transaction, undefined, now)),
+      prepareRestoreAudit(journalId, previousDeletedAt, now, workplaceId, auditMetadata),
+    ],
+    [{ workplaceId }],
+  );
 
   return {
     journal,
@@ -346,18 +335,17 @@ export async function stageBulkRestore(
   await restoreJournalPeopleInSession(session, workplaceId, journalIds, deletedAt!);
   const previousDeletedAtById = new Map(journals.map(journal => [journal.id, journal.deletedAt]));
   const now = new Date();
-  stageModelWrite(session, () => [
-    ...journals.map(journal => prepareDeletedAt(journal, undefined, now)),
-    ...tokenTransactions.map(transaction => prepareDeletedAt(transaction!, undefined, now)),
-    ...journals.map(journal =>
-      prepareRestoreAudit(journal.id, previousDeletedAtById.get(journal.id), now, workplaceId),
-    ),
-  ]);
-  stageJournalSyncIntent(session, {
-    kind: 'journal.recover',
-    workplaceId,
-    journalIds,
-  });
+  stageModelWrite(
+    session,
+    () => [
+      ...journals.map(journal => prepareDeletedAt(journal, undefined, now)),
+      ...tokenTransactions.map(transaction => prepareDeletedAt(transaction!, undefined, now)),
+      ...journals.map(journal =>
+        prepareRestoreAudit(journal.id, previousDeletedAtById.get(journal.id), now, workplaceId),
+      ),
+    ],
+    [{ workplaceId }],
+  );
 
   return rebuildImpactFor(journals, [...resultingTransactionsByJournal.values()].flat());
 }
@@ -422,41 +410,40 @@ export async function stageRevertToPlanned(
   });
   const now = new Date();
 
-  stageModelWrite(session, () => [
-    journal.prepareUpdate(record => {
-      record.status = JournalStatus.PLANNED;
-      record.journalDate = revertTime;
-      record.updatedAt = now;
-    }),
-    ...transactions.map(transaction =>
-      transaction.prepareUpdate(record => {
-        record.transactionDate = revertTime;
+  stageModelWrite(
+    session,
+    () => [
+      journal.prepareUpdate(record => {
+        record.status = JournalStatus.PLANNED;
+        record.journalDate = revertTime;
         record.updatedAt = now;
       }),
-    ),
-    auditRepository.prepareLog(
-      {
-        entityType: 'journal',
-        entityId: journalId,
-        eventType: auditMetadata?.eventType ?? 'journal.reverted_to_planned',
-        source: auditMetadata?.source,
-        correlationId: auditMetadata?.correlationId,
-        revertsLogId: auditMetadata?.revertsLogId,
-        undoable: auditMetadata?.undoable,
-        action: AuditAction.UPDATE,
-        changes: {
-          before: { status: previousStatus, journalDate: currentJournalDate },
-          after: { status: JournalStatus.PLANNED, journalDate: revertTime },
+      ...transactions.map(transaction =>
+        transaction.prepareUpdate(record => {
+          record.transactionDate = revertTime;
+          record.updatedAt = now;
+        }),
+      ),
+      auditRepository.prepareLog(
+        {
+          entityType: 'journal',
+          entityId: journalId,
+          eventType: auditMetadata?.eventType ?? 'journal.reverted_to_planned',
+          source: auditMetadata?.source,
+          correlationId: auditMetadata?.correlationId,
+          revertsLogId: auditMetadata?.revertsLogId,
+          undoable: auditMetadata?.undoable,
+          action: AuditAction.UPDATE,
+          changes: {
+            before: { status: previousStatus, journalDate: currentJournalDate },
+            after: { status: JournalStatus.PLANNED, journalDate: revertTime },
+          },
         },
-      },
-      workplaceId,
-    ),
-  ]);
-  stageJournalSyncIntent(session, {
-    kind: 'journal.upsert',
-    workplaceId,
-    journalId,
-  });
+        workplaceId,
+      ),
+    ],
+    [{ workplaceId }],
+  );
 
   return {
     journal,
@@ -511,36 +498,32 @@ export async function stageNonPostedStatuses(
       updatedAt: new Date(),
     });
   }
-  stageModelWrite(session, () =>
-    validatedUpdates.flatMap(({ journal, previousStatus, status, updatedAt }) => [
-      journal.prepareUpdate(record => {
-        record.status = status;
-        record.updatedAt = updatedAt;
-      }),
-      auditRepository.prepareLog(
-        {
-          entityType: 'journal',
-          entityId: journal.id,
-          eventType: auditMetadata?.eventType ?? 'journal.status_changed',
-          action: AuditAction.UPDATE,
-          source: auditMetadata?.source,
-          correlationId: auditMetadata?.correlationId,
-          revertsLogId: auditMetadata?.revertsLogId,
-          undoable: auditMetadata?.undoable,
-          changes: {
-            before: { status: previousStatus },
-            after: { status },
+  stageModelWrite(
+    session,
+    () =>
+      validatedUpdates.flatMap(({ journal, previousStatus, status, updatedAt }) => [
+        journal.prepareUpdate(record => {
+          record.status = status;
+          record.updatedAt = updatedAt;
+        }),
+        auditRepository.prepareLog(
+          {
+            entityType: 'journal',
+            entityId: journal.id,
+            eventType: auditMetadata?.eventType ?? 'journal.status_changed',
+            action: AuditAction.UPDATE,
+            source: auditMetadata?.source,
+            correlationId: auditMetadata?.correlationId,
+            revertsLogId: auditMetadata?.revertsLogId,
+            undoable: auditMetadata?.undoable,
+            changes: {
+              before: { status: previousStatus },
+              after: { status },
+            },
           },
-        },
-        workplaceId,
-      ),
-    ]),
+          workplaceId,
+        ),
+      ]),
+    [{ workplaceId }],
   );
-  if (validatedUpdates.length > 0) {
-    stageJournalSyncIntent(session, {
-      kind: 'journal.status_update',
-      workplaceId,
-      journalIds: validatedUpdates.map(update => update.journal.id),
-    });
-  }
 }

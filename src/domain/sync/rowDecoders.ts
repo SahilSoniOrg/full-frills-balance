@@ -6,26 +6,20 @@ import type {
   SyncBudgetPayload,
   SyncBudgetScopePayload,
   SyncPlannedPaymentPayload,
-} from '@/src/services/sync/accountSyncPayload';
-import type { SyncWorkplaceSnapshotPayload } from '@/src/services/sync/syncSnapshotTypes';
-import { SyncContractValidationError } from '@/src/services/sync/contracts';
-import type {
   SyncInboxRecordPayload,
   SyncJournalMetadataPayload,
   SyncJournalPayload,
   SyncOpenItemPayload,
   SyncSettlementAllocationPayload,
   SyncTransactionPayload,
-} from '@/src/services/sync/journalSyncPayload';
-import type { SyncAuditEventPayload } from '@/src/services/sync/outboxContracts';
-import type {
   SyncPersonAccountPayload,
   SyncPersonPayload,
-} from '@/src/services/sync/personSyncPayload';
-import { isRecord } from '@/src/services/sync/payloadUtils';
-import type { SyncWorkplacePayload } from '@/src/services/sync/workplaceSyncPayload';
-import type { SyncWorkplaceSettingsPayload } from '@/src/services/sync/workplaceSettingsSyncPayload';
-import { isValidIconName } from '@/src/types/domainIcons';
+  SyncWorkplacePayload,
+  SyncWorkplaceSettingsPayload,
+} from './rows';
+import { SyncContractValidationError } from './validation';
+import type { SyncAuditEventPayload } from './keys';
+import type { SyncWorkplaceSnapshotPayload } from './snapshot';
 import {
   AccountSubtype,
   AccountType,
@@ -52,8 +46,9 @@ import {
 } from '@/src/types/ids';
 
 function record(value: unknown, label: string): Record<string, unknown> {
-  if (!isRecord(value)) throw new SyncContractValidationError(`Expected object for ${label}`);
-  return value;
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    throw new SyncContractValidationError(`Expected object for ${label}`);
+  return value as Record<string, unknown>;
 }
 
 function string(value: unknown, label: string): string {
@@ -364,7 +359,7 @@ export function decodeSyncPerson(value: unknown): SyncPersonPayload {
     workplaceId: asWorkplaceId(id(r.workplaceId, 'person.workplaceId')),
     name: string(r.name, 'person.name'),
     notes: nullable(r.notes, 'person.notes', string),
-    icon: isValidIconName(icon) ? icon : null,
+    icon,
     color: nullable(r.color, 'person.color', string),
     defaultCurrencyCode: nullable(r.defaultCurrencyCode, 'person.defaultCurrencyCode', string),
     paymentHandle: nullable(r.paymentHandle, 'person.paymentHandle', string),

@@ -1,53 +1,8 @@
-import type { SyncAccountPayload } from '@/src/services/sync/accountSyncPayload';
+import type { SyncPersonPayload, SyncPersonAccountPayload } from '@/src/domain/sync/rows';
 import { requiredEpochMs, toEpochMs } from '@/src/services/sync/payloadUtils';
 import type { IconName } from '@/src/types/domainIcons';
 import type { AccountId, PersonAccountId, PersonId, WorkplaceId } from '@/src/types/ids';
-
-export interface SyncPersonPayload {
-  id: PersonId;
-  workplaceId: WorkplaceId;
-  name: string;
-  notes: string | null;
-  icon: IconName | null;
-  color: string | null;
-  defaultCurrencyCode: string | null;
-  paymentHandle: string | null;
-  phone: string | null;
-  email: string | null;
-  isPinned: boolean | null;
-  archivedAt: number | null;
-  createdAt: number;
-  updatedAt: number;
-  deletedAt: number | null;
-}
-
-export interface SyncPersonAccountPayload {
-  id: PersonAccountId;
-  workplaceId: WorkplaceId;
-  personId: PersonId;
-  accountId: AccountId;
-  createdAt: number;
-  updatedAt: number;
-  deletedAt: number | null;
-}
-
-export interface SyncPersonUpsertPayload {
-  person: SyncPersonPayload;
-}
-
-export interface SyncPersonCreateLinkedPayload {
-  person: SyncPersonPayload;
-  personAccount: SyncPersonAccountPayload;
-  account?: SyncAccountPayload;
-}
-
-export interface SyncPersonAccountLinkPayload {
-  personAccount: SyncPersonAccountPayload;
-}
-
-export interface SyncPersonAccountUnlinkPayload {
-  personAccount: SyncPersonAccountPayload;
-}
+export type { SyncPersonPayload, SyncPersonAccountPayload } from '@/src/domain/sync/rows';
 
 interface PersonRecordSource {
   id: PersonId;

@@ -1,3 +1,5 @@
+import BaseScopedModel from '@/src/data/models/BaseScopedModel';
+import Workplace from '@/src/data/models/Workplace';
 import { database } from '@/src/data/database/Database';
 import Account from '@/src/data/models/Account';
 import OpenItem from '@/src/data/models/OpenItem';
@@ -15,19 +17,15 @@ import {
   mergeCaptureSources,
   withCaptureSources,
 } from '@/src/domain/transaction-intelligence/captureMetadata';
-import type { AccountSyncIntent } from '@/src/data/repositories/account/accountOutbox';
-import type { AccountMatcherSyncIntent } from '@/src/data/repositories/accountMatcherOutbox';
-import type { BudgetSyncIntent } from '@/src/data/repositories/budget/budgetOutbox';
-import type { JournalSyncIntent } from '@/src/data/repositories/journal/journalOutbox';
-import type { PersonSyncIntent } from '@/src/data/repositories/people/personOutbox';
-import type { PlannedPaymentSyncIntent } from '@/src/data/repositories/plannedPaymentOutbox';
+import { captureSyncBeforeImages } from '@/src/data/models/SyncTrackedModel';
+import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import {
-  createSessionSyncState,
-  flushSessionSyncOutboxSync,
-  preloadSessionSyncData,
-  type SessionSyncState,
-  type SyncOutboxPreloadTarget,
-} from '@/src/data/repositories/syncOutboxSessionFlush';
+  collectSyncWriteSet,
+  listLocalSyncWorkplaceIds,
+  preloadSettingsWrites,
+  prepareSettingsWrites,
+  type SyncGroup,
+} from '@/src/data/repositories/syncWriteSetBuilder';
 import type { WorkplaceSettingsUpdater } from '@/src/data/repositories/WorkplaceSettingsRepository';
 import { preferences } from '@/src/services/preferences';
 
@@ -51,7 +49,10 @@ interface SessionState {
   deletedOpenItemIds: Set<string>;
   captureMetadata: Map<JournalId, CaptureMetadataMutation>;
   rebuildIntents: Map<string, BalanceRebuildRequest>;
-  sync: SessionSyncState;
+  syncGroups: SyncGroup[];
+  workplaceIds: Set<WorkplaceId>;
+  hasUnscopedWrite: boolean;
+  workplaceSettingsPatches: Map<WorkplaceId, WorkplaceSettingsUpdater[]>;
   closed: boolean;
 }
 
@@ -100,62 +101,51 @@ export async function runAccountingWriteSession<T>(
       deletedOpenItemIds: new Set(),
       captureMetadata: new Map(),
       rebuildIntents: new Map(),
-      sync: createSessionSyncState(),
+      syncGroups: [],
+      workplaceIds: new Set(),
+      hasUnscopedWrite: false,
+      workplaceSettingsPatches: new Map(),
       closed: false,
     };
     sessionStates.set(session, state);
 
     try {
       const result = await work(session);
-      const eagerOperations = state.operations.filter(
-        (operation): operation is Model => typeof operation !== 'function',
-      );
-      const openItemJournalRefs = [
-        ...[...state.openItemPatches.values()].map(({ item }) => ({
-          workplaceId: item.workplaceId,
-          journalId: item.originatingJournalId,
-        })),
-        ...[...state.stagedOpenItems.values()].map(item => ({
-          workplaceId: item.workplaceId,
-          journalId: item.originatingJournalId,
-        })),
-        ...[...state.stagedAllocations.values()].map(allocation => ({
-          workplaceId: allocation.workplaceId,
-          journalId: allocation.settlementJournalId,
-        })),
-      ];
-
-      const [prepareIntents, preloadedSync] = await Promise.all([
+      const [prepareIntents, settingsRows, workplaceIds] = await Promise.all([
         state.rebuildIntents.size
           ? balanceRebuildIntentRepository.prepareUpserts([...state.rebuildIntents.values()])
           : Promise.resolve(undefined),
-        preloadSessionSyncData({
-          syncState: state.sync,
-          eagerOperations,
-          captureMetadata: state.captureMetadata,
-          openItemJournalRefs,
-        }),
+        preloadSettingsWrites([...state.workplaceSettingsPatches.keys()]),
+        state.hasUnscopedWrite ? listLocalSyncWorkplaceIds() : Promise.resolve([]),
       ]);
-
-      // All async reads have settled. From here through database.batch(), model
-      // preparation and outbox serialization run synchronously without awaiting.
-      const operations = state.operations.flatMap(operation =>
-        typeof operation === 'function' ? operation() : [operation],
-      );
-      for (const mutation of state.captureMetadata.values()) {
-        for (const writer of mutation.writers.values()) {
-          operations.push(
-            ...writer.write(withCaptureSources(writer.metadataJson, mutation.sources)),
-          );
+      const outboxContext = await syncOutboxRepository.preloadEnqueueContext([
+        ...state.workplaceIds,
+        ...state.workplaceSettingsPatches.keys(),
+        ...[...state.captureMetadata.values()].map(mutation => mutation.workplaceId),
+        ...workplaceIds,
+      ]);
+      const { operations, projectedSettings } = captureSyncBeforeImages(images => {
+        const operations = state.operations.flatMap(operation =>
+          typeof operation === 'function' ? operation() : [operation],
+        );
+        const emailOnly = new Set<JournalId>();
+        for (const [journalId, mutation] of state.captureMetadata) {
+          if (!mutation.hasNonEmailWrite && mutation.writers.size) emailOnly.add(journalId);
+          for (const writer of mutation.writers.values()) {
+            operations.push(
+              ...writer.write(withCaptureSources(writer.metadataJson, mutation.sources)),
+            );
+          }
         }
-      }
-      const { operations: syncOperations, projectedSettings } = flushSessionSyncOutboxSync({
-        syncState: state.sync,
-        preloaded: preloadedSync,
-        operations,
+        const settings = prepareSettingsWrites(state.workplaceSettingsPatches, settingsRows);
+        operations.push(...settings.operations);
+        const writes = collectSyncWriteSet(operations, images, state.syncGroups, emailOnly);
+        operations.push(
+          ...syncOutboxRepository.prepareEnqueueBatchSync(writes, outboxContext).operations(),
+        );
+        if (prepareIntents) operations.push(...prepareIntents());
+        return { operations, projectedSettings: settings.projectedSettings };
       });
-      if (prepareIntents) operations.push(...prepareIntents());
-      operations.push(...syncOperations);
       if (operations.length) await database.batch(...operations);
       for (const { workplaceId, settings } of projectedSettings) {
         preferences.workplace.projectSyncedSettings(workplaceId, settings);
@@ -200,6 +190,7 @@ export function stageOpenItemUpdate(
   const current = state.openItemPatches.get(item.id);
   state.openItemPatches.set(item.id, { item, patch: { ...current?.patch, ...patch } });
   if (!current) {
+    state.workplaceIds.add(item.workplaceId);
     state.operations.push(() => {
       const update = state.openItemPatches.get(item.id);
       return update
@@ -363,48 +354,10 @@ export function stageJournalCaptureMetadataWrite(
   });
 }
 
-/** @internal Stages a durable account sync outbox intent for flush with this session's batch. */
-export function stageAccountSyncIntent(
-  session: AccountingWriteSession,
-  intent: AccountSyncIntent,
-): void {
-  getOpenState(session).sync.accountIntents.push(intent);
-}
-
-export function stageAccountMatcherSyncIntent(
-  session: AccountingWriteSession,
-  intent: AccountMatcherSyncIntent,
-): void {
-  getOpenState(session).sync.accountMatcherIntents.push(intent);
-}
-
-export function stageBudgetSyncIntent(
-  session: AccountingWriteSession,
-  intent: BudgetSyncIntent,
-): void {
-  getOpenState(session).sync.budgetIntents.push(intent);
-}
-
-export function stagePersonSyncIntent(
-  session: AccountingWriteSession,
-  intent: PersonSyncIntent,
-): void {
-  getOpenState(session).sync.personIntents.push(intent);
-}
-
-export function stagePlannedPaymentSyncIntent(
-  session: AccountingWriteSession,
-  intent: PlannedPaymentSyncIntent,
-): void {
-  getOpenState(session).sync.plannedPaymentIntents.push(intent);
-}
-
-/** @internal Stages a durable journal sync outbox intent for flush with this session's batch. */
-export function stageJournalSyncIntent(
-  session: AccountingWriteSession,
-  intent: JournalSyncIntent,
-): void {
-  getOpenState(session).sync.journalIntents.push(intent);
+export function stageSyncGroup(session: AccountingWriteSession, group: SyncGroup): void {
+  const state = getOpenState(session);
+  state.workplaceIds.add(group.workplaceId);
+  state.syncGroups.push(group);
 }
 
 /** Stages an allowlisted workplace_settings update + outbox action in the same batch. */
@@ -413,7 +366,7 @@ export function stageWorkplaceSettingsPatch(
   workplaceId: WorkplaceId,
   updater: WorkplaceSettingsUpdater,
 ): void {
-  const patches = getOpenState(session).sync.workplaceSettingsPatches;
+  const patches = getOpenState(session).workplaceSettingsPatches;
   const existing = patches.get(workplaceId);
   if (existing) existing.push(updater);
   else patches.set(workplaceId, [updater]);
@@ -430,6 +383,7 @@ export function stageAccountCreation(
     throw new Error(`Account ${account.id} was staged more than once`);
   }
   state.createdAccounts.push(account);
+  state.workplaceIds.add(account.workplaceId);
   state.operations.push(...operations);
 }
 
@@ -437,12 +391,21 @@ export function stageAccountCreation(
 export function stageModelWrite(
   session: AccountingWriteSession,
   operations: readonly Model[] | (() => readonly Model[]),
-  syncOutboxPreloadTargets: readonly SyncOutboxPreloadTarget[] = [],
+  targets: readonly { workplaceId: WorkplaceId; journalIds?: readonly JournalId[] }[] = [],
 ): void {
   const state = getOpenState(session);
-  state.sync.preloadTargets.push(...syncOutboxPreloadTargets);
-  if (typeof operations === 'function') state.operations.push(operations);
-  else state.operations.push(...operations);
+  for (const target of targets) state.workplaceIds.add(target.workplaceId);
+  if (typeof operations === 'function') {
+    if (!targets.length) state.hasUnscopedWrite = true;
+    state.operations.push(operations);
+  } else {
+    for (const row of operations) {
+      if (row instanceof Workplace) state.workplaceIds.add(row.id);
+      else if (row instanceof BaseScopedModel && row.workplaceId)
+        state.workplaceIds.add(row.workplaceId);
+    }
+    state.operations.push(...operations);
+  }
 }
 
 /** @internal Includes not-yet-committed accounts when validating a journal. */
@@ -467,6 +430,7 @@ export function stagePersonAccountCreation(
     throw new Error(`Account ${link.accountId} was already staged for a person in this session`);
   }
   state.createdPersonAccounts.push(link);
+  state.workplaceIds.add(link.workplaceId);
   state.operations.push(...operations);
 }
 

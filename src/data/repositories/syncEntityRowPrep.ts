@@ -1,3 +1,4 @@
+import { isValidIconName } from '@/src/types/domainIcons';
 import type { Model } from '@nozbe/watermelondb';
 import { database } from '@/src/data/database/Database';
 import Account from '@/src/data/models/Account';
@@ -359,7 +360,7 @@ export function prepareSyncedPerson(
     row => {
       row.name = person.name;
       row.notes = person.notes ?? undefined;
-      row.icon = (person.icon ?? undefined) as Person['icon'];
+      row.icon = isValidIconName(person.icon) ? person.icon : undefined;
       row.color = person.color ?? undefined;
       row.defaultCurrencyCode = person.defaultCurrencyCode ?? undefined;
       row.paymentHandle = person.paymentHandle ?? undefined;

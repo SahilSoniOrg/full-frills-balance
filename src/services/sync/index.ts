@@ -15,7 +15,6 @@ export type {
 export {
   SyncAccessDeniedError,
   SyncAuthRequiredError,
-  SyncContractVersionUnsupportedError,
   SyncDeviceNotEnrolledError,
   SyncDisclosureRequiredError,
   SyncNotConfiguredError,

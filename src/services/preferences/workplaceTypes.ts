@@ -1,6 +1,14 @@
+import type {
+  AccountMatcherSuppression,
+  AutomaticTransactionCapturePreferences,
+} from '@/src/types/syncedWorkplacePreferences';
 import { AppConfig } from '@/src/constants/app-config';
 import { AccountId } from '@/src/types/ids';
 import type { CaptureCategoryDefault } from '@/src/domain/transaction-intelligence/categoryDefaults';
+export type {
+  AccountMatcherSuppression,
+  AutomaticTransactionCapturePreferences,
+} from '@/src/types/syncedWorkplacePreferences';
 
 /** Settings that change what a workplace's books mean or write. */
 export interface WorkplacePreferences {
@@ -23,19 +31,6 @@ export interface WorkplacePreferences {
   accountMatcherSuppressions?: AccountMatcherSuppression[];
   accountMatcherRefreshPending?: boolean;
   safeToSpendDays: number;
-}
-
-export interface AutomaticTransactionCapturePreferences {
-  enabled: boolean;
-  enabledAt?: number;
-  /** Durable roles keyed by economic kind and currency, e.g. expense:INR. */
-  uncategorizedAccountIds: Record<string, AccountId>;
-}
-
-export interface AccountMatcherSuppression {
-  accountId: AccountId;
-  conditionsKey: string;
-  reason: 'dismissed' | 'forgotten';
 }
 
 /** Same account and conditions collapse to one row. Forgotten beats dismissed. */

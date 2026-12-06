@@ -16,57 +16,16 @@ import Transaction from '@/src/data/models/Transaction';
 import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
 import Workplace from '@/src/data/models/Workplace';
 import WorkplaceSettings from '@/src/data/models/WorkplaceSettings';
-import {
-  applySyncEntityBundle,
-  type SyncEntityBundle,
-} from '@/src/data/repositories/applySyncEntityBundle';
-import {
-  isRowSoftDeleted,
-  prepareSyncedAuditLog,
-  rawOf,
-} from '@/src/data/repositories/syncEntityRowPrep';
-import type {
-  SyncAccountMatcherPayload,
-  SyncAccountMetadataPayload,
-  SyncAccountPayload,
-  SyncBudgetPayload,
-  SyncBudgetScopePayload,
-  SyncPlannedPaymentPayload,
-} from '@/src/services/sync/accountSyncPayload';
-import type { SyncPullChangeEntry } from '@/src/services/sync/contracts';
-import type {
-  SyncInboxRecordPayload,
-  SyncJournalMetadataPayload,
-  SyncJournalPayload,
-  SyncOpenItemPayload,
-  SyncSettlementAllocationPayload,
-  SyncTransactionPayload,
-} from '@/src/services/sync/journalSyncPayload';
+import { prepareSyncedAuditLog, isRowSoftDeleted, rawOf } from './syncEntityRowPrep';
 import {
   splitSyncAggregateKey,
   type SyncAggregateKey,
   type SyncAuditEventPayload,
-  type SyncHardDeleteTombstone,
-} from '@/src/services/sync/outboxContracts';
-import type {
-  SyncPersonAccountPayload,
-  SyncPersonPayload,
-} from '@/src/services/sync/personSyncPayload';
-import type { SyncWorkplaceSettingsPayload } from '@/src/services/sync/workplaceSettingsSyncPayload';
-import type { SyncWorkplacePayload } from '@/src/services/sync/workplaceSyncPayload';
-import type { AccountId, WorkplaceId } from '@/src/types/ids';
+  type SyncBeforeImages,
+  type SyncWriteBundle,
+} from '@/src/domain/sync/writeBundle';
+import type { WorkplaceId } from '@/src/types/ids';
 import { Model, Q } from '@nozbe/watermelondb';
-
-export function arrayField<T>(obj: Record<string, unknown>, key: string): T[] {
-  const val = obj[key];
-  return Array.isArray(val) ? (val as T[]) : [];
-}
-
-function recordField<T>(obj: Record<string, unknown>, key: string): T | undefined {
-  const value = obj[key];
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
-  return value as T;
-}
 
 export interface SyncEntityIdCollection {
   needWorkplace: boolean;
@@ -197,54 +156,45 @@ export function addAggregateKeyToIdCollection(
   }
 }
 
-export function collectIdsFromPulledEntries(
-  entries: readonly SyncPullChangeEntry[],
+export function collectBundleIds(
+  { entities, tombstones }: SyncWriteBundle,
   ids: SyncEntityIdCollection,
+  created?: SyncBeforeImages['created'],
 ): void {
-  for (const entry of entries) {
-    const ent = entry.entities;
-    if (ent.workplace) ids.needWorkplace = true;
-    if (ent.workplaceSettings) ids.needSettings = true;
-    for (const a of arrayField<SyncAccountPayload>(ent, 'accounts')) ids.accountIds.add(a.id);
-    for (const m of arrayField<SyncAccountMetadataPayload>(ent, 'accountMetadata'))
-      ids.accountMetaIds.add(m.id);
-    for (const id of arrayField<string>(ent, 'clearedAccountMetadataAccountIds'))
-      ids.accountMetaAccountIds.add(id);
-    for (const id of arrayField<string>(ent, 'removedAccountMetadataIds'))
-      ids.accountMetaIds.add(id);
-    for (const m of arrayField<SyncAccountMatcherPayload>(ent, 'accountMatchers'))
-      ids.matcherIds.add(m.id);
-    for (const b of arrayField<SyncBudgetPayload>(ent, 'budgets')) ids.budgetIds.add(b.id);
-    for (const s of arrayField<SyncBudgetScopePayload>(ent, 'budgetScopes'))
-      ids.budgetScopeIds.add(s.id);
-    for (const id of arrayField<string>(ent, 'replaceBudgetScopeBudgetIds'))
-      ids.budgetScopeBudgetIds.add(id);
-    for (const id of arrayField<string>(ent, 'removedBudgetScopeIds')) ids.budgetScopeIds.add(id);
-    for (const p of arrayField<SyncPlannedPaymentPayload>(ent, 'plannedPayments'))
-      ids.planIds.add(p.id);
-    for (const j of arrayField<SyncJournalPayload>(ent, 'journals')) ids.journalIds.add(j.id);
-    for (const t of arrayField<SyncTransactionPayload>(ent, 'transactions')) ids.txIds.add(t.id);
-    for (const m of arrayField<SyncJournalMetadataPayload>(ent, 'journalMetadata'))
-      ids.journalMetaIds.add(m.id);
-    for (const p of arrayField<SyncPersonPayload>(ent, 'people')) ids.personIds.add(p.id);
-    for (const pa of arrayField<SyncPersonAccountPayload>(ent, 'personAccounts'))
-      ids.personAccountIds.add(pa.id);
-    for (const oi of arrayField<SyncOpenItemPayload>(ent, 'openItems')) ids.openItemIds.add(oi.id);
-    for (const sa of arrayField<SyncSettlementAllocationPayload>(ent, 'settlementAllocations'))
-      ids.settlementIds.add(sa.id);
-    for (const inb of arrayField<SyncInboxRecordPayload>(ent, 'inboxRecords'))
-      ids.inboxIds.add(inb.id);
-    for (const tomb of entry.tombstones as SyncHardDeleteTombstone[]) {
-      if (tomb.entityType === 'budget') {
-        ids.budgetIds.add(tomb.entityId);
-        ids.budgetScopeBudgetIds.add(tomb.entityId);
-      } else if (tomb.entityType === 'account_matcher') {
-        ids.matcherIds.add(tomb.entityId);
-      }
-    }
-    for (const aud of entry.auditLogs as SyncAuditEventPayload[]) {
-      if (aud?.id) ids.auditIds.add(aud.id);
-    }
+  ids.needWorkplace ||= Boolean(entities.workplace);
+  ids.needSettings ||= Boolean(entities.workplaceSettings || created?.workplaceSettings?.length);
+  const add = (
+    destination: Set<string>,
+    rows?: readonly { id: string }[],
+    createdIds?: readonly string[],
+  ) => {
+    for (const row of rows ?? []) destination.add(row.id);
+    for (const id of createdIds ?? []) destination.add(id);
+  };
+  add(ids.accountIds, entities.accounts, created?.accounts);
+  add(ids.accountMetaIds, entities.accountMetadata, created?.accountMetadata);
+  add(ids.matcherIds, entities.accountMatchers, created?.accountMatchers);
+  add(ids.budgetIds, entities.budgets, created?.budgets);
+  add(ids.budgetScopeIds, entities.budgetScopes, created?.budgetScopes);
+  add(ids.planIds, entities.plannedPayments, created?.plannedPayments);
+  add(ids.journalIds, entities.journals, created?.journals);
+  add(ids.txIds, entities.transactions, created?.transactions);
+  add(ids.journalMetaIds, entities.journalMetadata, created?.journalMetadata);
+  add(ids.personIds, entities.people, created?.people);
+  add(ids.personAccountIds, entities.personAccounts, created?.personAccounts);
+  add(ids.openItemIds, entities.openItems, created?.openItems);
+  add(ids.settlementIds, entities.settlementAllocations, created?.settlementAllocations);
+  add(ids.inboxIds, entities.inboxRecords, created?.inboxRecords);
+  for (const id of entities.clearedAccountMetadataAccountIds ?? [])
+    ids.accountMetaAccountIds.add(id);
+  for (const id of entities.removedAccountMetadataIds ?? []) ids.accountMetaIds.add(id);
+  for (const id of entities.replaceBudgetScopeBudgetIds ?? []) ids.budgetScopeBudgetIds.add(id);
+  for (const id of entities.removedBudgetScopeIds ?? []) ids.budgetScopeIds.add(id);
+  for (const tombstone of tombstones) {
+    if (tombstone.entityType === 'budget') {
+      ids.budgetIds.add(tombstone.entityId);
+      ids.budgetScopeBudgetIds.add(tombstone.entityId);
+    } else ids.matcherIds.add(tombstone.entityId);
   }
 }
 
@@ -476,126 +426,4 @@ export function stageIdempotentAuditLogs(
     }
   }
   return createdIds;
-}
-
-export function applyPulledEntryEntities(params: {
-  workplaceId: WorkplaceId;
-  entry: SyncPullChangeEntry;
-  loaded: LoadedSyncEntities;
-  stageOp: (table: string, id: string, op: Model) => void;
-  onRebuildAccount: (accountId: AccountId, dateMs: number) => void;
-}): SyncWorkplaceSettingsPayload | null {
-  const { workplaceId, entry, loaded, stageOp, onRebuildAccount } = params;
-  const ent = entry.entities;
-  let updatedSettings: SyncWorkplaceSettingsPayload | null = null;
-
-  const stageBundle = (bundle: SyncEntityBundle) => {
-    const applied = applySyncEntityBundle({
-      workplaceId,
-      bundle,
-      loaded,
-      rememberPrepared: true,
-      onTransaction: (tx, existing) => {
-        onRebuildAccount(tx.accountId, tx.transactionDate);
-        if (existing) onRebuildAccount(existing.accountId, existing.transactionDate);
-      },
-    });
-    for (const op of applied.ops) stageOp(op.table, op.id, op);
-    if (applied.updatedSettings) updatedSettings = applied.updatedSettings;
-  };
-
-  stageBundle({
-    workplace: recordField<SyncWorkplacePayload>(ent, 'workplace'),
-    workplaceSettings: recordField<SyncWorkplaceSettingsPayload>(ent, 'workplaceSettings'),
-    accounts: arrayField<SyncAccountPayload>(ent, 'accounts'),
-  });
-
-  for (const accId of arrayField<string>(ent, 'clearedAccountMetadataAccountIds')) {
-    for (const meta of loaded.accountMetaById.values()) {
-      if (rawOf(meta).account_id === accId) {
-        stageOp('account_metadata', meta.id, meta.prepareDestroyPermanently());
-        loaded.accountMetaById.delete(meta.id);
-      }
-    }
-  }
-  for (const metaId of arrayField<string>(ent, 'removedAccountMetadataIds')) {
-    const existing = loaded.accountMetaById.get(metaId);
-    if (existing) {
-      stageOp('account_metadata', existing.id, existing.prepareDestroyPermanently());
-      loaded.accountMetaById.delete(metaId);
-    }
-  }
-  stageBundle({
-    accountMetadata: arrayField<SyncAccountMetadataPayload>(ent, 'accountMetadata'),
-    accountMatchers: arrayField<SyncAccountMatcherPayload>(ent, 'accountMatchers'),
-    budgets: arrayField<SyncBudgetPayload>(ent, 'budgets'),
-  });
-
-  const incomingBudgetScopes = arrayField<SyncBudgetScopePayload>(ent, 'budgetScopes');
-  const incomingScopeIds = new Set(incomingBudgetScopes.map(scope => scope.id));
-  for (const budgetId of arrayField<string>(ent, 'replaceBudgetScopeBudgetIds')) {
-    for (const scope of loaded.budgetScopesById.values()) {
-      if (rawOf(scope).budget_id === budgetId && !incomingScopeIds.has(scope.id)) {
-        stageOp('budget_scopes', scope.id, scope.prepareDestroyPermanently());
-        loaded.budgetScopesById.delete(scope.id);
-      }
-    }
-  }
-  for (const scopeId of arrayField<string>(ent, 'removedBudgetScopeIds')) {
-    const existing = loaded.budgetScopesById.get(scopeId);
-    if (existing) {
-      stageOp('budget_scopes', existing.id, existing.prepareDestroyPermanently());
-      loaded.budgetScopesById.delete(scopeId);
-    }
-  }
-  stageBundle({
-    budgetScopes: incomingBudgetScopes,
-    plannedPayments: arrayField<SyncPlannedPaymentPayload>(ent, 'plannedPayments'),
-    journals: arrayField<SyncJournalPayload>(ent, 'journals'),
-    transactions: arrayField<SyncTransactionPayload>(ent, 'transactions'),
-    journalMetadata: arrayField<SyncJournalMetadataPayload>(ent, 'journalMetadata'),
-    people: arrayField<SyncPersonPayload>(ent, 'people'),
-    personAccounts: arrayField<SyncPersonAccountPayload>(ent, 'personAccounts'),
-    openItems: arrayField<SyncOpenItemPayload>(ent, 'openItems'),
-    settlementAllocations: arrayField<SyncSettlementAllocationPayload>(
-      ent,
-      'settlementAllocations',
-    ),
-    inboxRecords: arrayField<SyncInboxRecordPayload>(ent, 'inboxRecords'),
-  });
-
-  for (const rawTomb of entry.tombstones as SyncHardDeleteTombstone[]) {
-    if (rawTomb.entityType === 'budget') {
-      const existingBudget = loaded.budgetsById.get(rawTomb.entityId);
-      if (existingBudget) {
-        stageOp('budgets', existingBudget.id, existingBudget.prepareDestroyPermanently());
-        loaded.budgetsById.delete(rawTomb.entityId);
-      }
-      for (const scope of loaded.budgetScopesById.values()) {
-        if (rawOf(scope).budget_id === rawTomb.entityId) {
-          stageOp('budget_scopes', scope.id, scope.prepareDestroyPermanently());
-          loaded.budgetScopesById.delete(scope.id);
-        }
-      }
-    } else if (rawTomb.entityType === 'account_matcher') {
-      const existingMatcher = loaded.matchersById.get(rawTomb.entityId);
-      if (existingMatcher) {
-        stageOp(
-          'account_matchers',
-          existingMatcher.id,
-          existingMatcher.prepareDestroyPermanently(),
-        );
-        loaded.matchersById.delete(rawTomb.entityId);
-      }
-    }
-  }
-
-  stageIdempotentAuditLogs(
-    workplaceId,
-    entry.auditLogs as SyncAuditEventPayload[],
-    loaded.existingAuditIds,
-    stageOp,
-  );
-
-  return updatedSettings;
 }

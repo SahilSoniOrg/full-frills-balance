@@ -1,7 +1,6 @@
 import {
   formatSyncAggregateKey,
   splitSyncAggregateKey,
-  parseSyncActionKind,
   parseSyncOutboxActionStatus,
   parseSyncMode,
   parseSyncActionId,
@@ -30,10 +29,8 @@ describe('sync outbox boundary contracts', () => {
       entityType: 'account',
       entityId: 'system:opening',
     });
-    expect(parseSyncActionKind('budget.delete')).toBe('budget.delete');
     expect(parseSyncOutboxActionStatus('held')).toBe('held');
     expect(parseSyncMode('off')).toBe('off');
-    expect(() => parseSyncActionKind('invalid')).toThrow();
     expect(() => parseSyncOutboxActionStatus('invalid')).toThrow();
     expect(() => parseSyncMode('invalid')).toThrow();
   });
@@ -52,19 +49,12 @@ describe('sync outbox boundary contracts', () => {
     }
   });
 
-  it.each([
-    ['budget.delete', 'budget'],
-    ['account_matcher.delete', 'account_matcher'],
-  ] as const)('validates %s tombstones', (kind, entityType) => {
+  it.each(['budget', 'account_matcher'] as const)('validates %s tombstones', entityType => {
     const tombstone = { entityType, entityId: 'id', workplaceId: 'workplace', deletedAt: 1 };
-    expect(parseSyncHardDeleteTombstone(kind, tombstone)).toEqual(tombstone);
-    expect(() =>
-      parseSyncHardDeleteTombstone(kind, { ...tombstone, entityType: 'other' }),
-    ).toThrow();
-    expect(() => parseSyncHardDeleteTombstone(kind, { ...tombstone, workplaceId: '' })).toThrow();
-    expect(() => parseSyncHardDeleteTombstone(kind, { ...tombstone, deletedAt: -1 })).toThrow();
-    expect(parseSyncHardDeleteTombstone(kind, { ...tombstone, rawBody: 'leak' })).toEqual(
-      tombstone,
-    );
+    expect(parseSyncHardDeleteTombstone(tombstone)).toEqual(tombstone);
+    expect(() => parseSyncHardDeleteTombstone({ ...tombstone, entityType: 'other' })).toThrow();
+    expect(() => parseSyncHardDeleteTombstone({ ...tombstone, workplaceId: '' })).toThrow();
+    expect(() => parseSyncHardDeleteTombstone({ ...tombstone, deletedAt: -1 })).toThrow();
+    expect(parseSyncHardDeleteTombstone({ ...tombstone, rawBody: 'leak' })).toEqual(tombstone);
   });
 });

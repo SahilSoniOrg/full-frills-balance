@@ -1,3 +1,4 @@
+import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import { AppState, type AppStateStatus, Platform } from 'react-native';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
@@ -29,6 +30,7 @@ export class WorkplaceSyncWorker {
   private running = false;
   private appState: AppStateStatus = AppState.currentState;
   private appStateSub: { remove: () => void } | null = null;
+  private outboxCleanup: (() => void) | null = null;
   private onlineCleanup: (() => void) | null = null;
   private readonly channelsByWorkplace = new Map<WorkplaceId, RealtimeChannel>();
   private readonly hintTimersByWorkplace = new Map<WorkplaceId, ReturnType<typeof setTimeout>>();
@@ -54,6 +56,9 @@ export class WorkplaceSyncWorker {
   start(): () => void {
     if (this.running) return () => this.stop();
     this.running = true;
+    this.outboxCleanup = syncOutboxRepository.subscribeToCommittedEnqueues(workplaceId => {
+      if (this.appState === 'active') this.handleRealtimeHint(workplaceId);
+    });
 
     // 1. Startup catch-up + subscribe Realtime wake-up hints
     void this.catchUpAll('startup');
@@ -82,6 +87,8 @@ export class WorkplaceSyncWorker {
   stop(): void {
     if (!this.running) return;
     this.running = false;
+    this.outboxCleanup?.();
+    this.outboxCleanup = null;
     this.appStateSub?.remove();
     this.appStateSub = null;
     this.onlineCleanup?.();

@@ -1,8 +1,8 @@
-import { Model } from '@nozbe/watermelondb';
+import SyncTrackedModel from './SyncTrackedModel';
 import { field } from '@nozbe/watermelondb/decorators';
 import { WorkplaceId } from '@/src/types/ids';
 
-export default class BaseScopedModel<ID extends string = string> extends Model {
+export default class BaseScopedModel<ID extends string = string> extends SyncTrackedModel {
   @field('workplace_id') workplaceId!: WorkplaceId;
 
   // Override id to support branded nominal types in subclasses

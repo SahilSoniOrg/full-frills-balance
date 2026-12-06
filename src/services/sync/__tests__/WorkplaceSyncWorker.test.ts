@@ -1,3 +1,5 @@
+import { AccountSubtype, AccountType } from '@/src/types/enums';
+import { enqueueSyncWrite } from '@/src/testing/syncFixtures';
 import { AppConfig } from '@/src/constants/app-config';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { AppState, type AppStateStatus } from 'react-native';
@@ -6,12 +8,7 @@ import WorkplaceSyncState from '@/src/data/models/WorkplaceSyncState';
 import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
 import { asAccountId, asWorkplaceId } from '@/src/types/ids';
-import {
-  SYNC_CONTRACT_VERSION,
-  type CloudUserId,
-  type DeviceEnrollment,
-  type DeviceEnrollmentId,
-} from '../contracts';
+import { type CloudUserId, type DeviceEnrollment, type DeviceEnrollmentId } from '../contracts';
 import { formatSyncAggregateKey, parseSyncActionId } from '../outboxContracts';
 import {
   WorkplaceIncrementalSyncService,
@@ -153,6 +150,27 @@ describe('WorkplaceSyncWorker', () => {
     });
     expect(syncWorkplace).toHaveBeenCalledTimes(5);
 
+    await enqueueSyncWrite({
+      workplaceId: WP_ID,
+      primaryAggregateKey: formatSyncAggregateKey('workplace', WP_ID),
+      bundle: {
+        entities: {
+          workplace: {
+            id: WP_ID,
+            name: 'Edited while active',
+            icon: 'briefcase',
+            defaultCurrencyCode: 'INR',
+            createdAt: 100,
+            updatedAt: 110,
+          },
+        },
+        tombstones: [],
+      },
+    });
+    jest.advanceTimersByTime(300);
+    await Promise.resolve();
+    expect(syncWorkplace).toHaveBeenCalledTimes(6);
+
     stop();
     expect(mockClient.removeChannel).toHaveBeenCalledWith(mockChannel);
   });
@@ -169,7 +187,6 @@ describe('WorkplaceSyncWorker', () => {
       if (name === 'push_workplace_actions') {
         return {
           data: {
-            contractVersion: SYNC_CONTRACT_VERSION,
             workplaceId: WP_ID,
             results: [
               {
@@ -180,6 +197,7 @@ describe('WorkplaceSyncWorker', () => {
                 actingUserId: USER_ID,
                 newRevisions: { [formatSyncAggregateKey('account', ACC_ID)]: 1 },
                 acceptedAuditIds: [],
+                occurrenceResolutions: [],
               },
             ],
           },
@@ -189,7 +207,6 @@ describe('WorkplaceSyncWorker', () => {
       if (name === 'pull_workplace_changes') {
         return {
           data: {
-            contractVersion: SYNC_CONTRACT_VERSION,
             workplaceId: WP_ID,
             fromSeq: 1,
             nextSeq: 2,
@@ -230,32 +247,35 @@ describe('WorkplaceSyncWorker', () => {
     expect(mockClient.removeChannel).toHaveBeenCalledWith(mockChannel);
 
     // Make an offline edit while Off
-    await syncOutboxRepository.enqueue({
+    await enqueueSyncWrite({
       workplaceId: WP_ID,
       actionId: ACTION_1,
-      kind: 'account.upsert',
       primaryAggregateKey: formatSyncAggregateKey('account', ACC_ID),
       baseRevisions: { [formatSyncAggregateKey('account', ACC_ID)]: null },
-      payload: {
-        account: {
-          id: ACC_ID,
-          workplaceId: WP_ID,
-          name: 'Offline Cash',
-          accountType: 'ASSET',
-          accountSubtype: 'CASH',
-          currencyCode: 'INR',
-          parentAccountId: null,
-          description: null,
-          icon: null,
-          color: null,
-          orderNum: null,
-          reconciledAt: null,
-          archivedAt: null,
-          createdAt: NOW,
-          updatedAt: NOW,
-          deletedAt: null,
+      bundle: {
+        tombstones: [],
+        entities: {
+          accounts: [
+            {
+              id: ACC_ID,
+              workplaceId: WP_ID,
+              name: 'Offline Cash',
+              accountType: AccountType.ASSET,
+              accountSubtype: AccountSubtype.CASH,
+              currencyCode: 'INR',
+              parentAccountId: null,
+              description: null,
+              icon: null,
+              color: null,
+              orderNum: null,
+              reconciledAt: null,
+              archivedAt: null,
+              createdAt: NOW,
+              updatedAt: NOW,
+              deletedAt: null,
+            },
+          ],
         },
-        metadata: null,
       },
       clientEditedAt: NOW,
     });

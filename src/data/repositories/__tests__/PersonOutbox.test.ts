@@ -12,11 +12,6 @@ import {
   updatePerson,
 } from '@/src/services/people';
 import { formatSyncAggregateKey } from '@/src/services/sync/outboxContracts';
-import type {
-  SyncPersonAccountUnlinkPayload,
-  SyncPersonCreateLinkedPayload,
-  SyncPersonUpsertPayload,
-} from '@/src/services/sync/personSyncPayload';
 import { resetDatabase } from '@/src/testing/resetDatabase';
 import { AccountSubtype, AccountType } from '@/src/types/enums';
 import type { WorkplaceId } from '@/src/types/ids';
@@ -43,12 +38,6 @@ describe('Person and PersonAccount sync outbox', () => {
 
     const actions = await syncOutboxRepository.listActions(wp);
     expect(actions).toHaveLength(4);
-    expect(actions.map(a => a.kind)).toEqual([
-      'person.upsert',
-      'person.upsert',
-      'person.upsert',
-      'person.upsert',
-    ]);
 
     const personKey = formatSyncAggregateKey('person', person.id);
     for (const action of actions) {
@@ -60,8 +49,8 @@ describe('Person and PersonAccount sync outbox', () => {
       expect(action.auditEvents[0].entityId).toBe(person.id);
     }
 
-    const createPayload = actions[0].payload as SyncPersonUpsertPayload;
-    expect(createPayload.person).toEqual({
+    const createPayload = actions[0].bundle.entities;
+    expect(createPayload.people![0]).toEqual({
       id: person.id,
       workplaceId: wp,
       name: 'Ada',
@@ -78,21 +67,18 @@ describe('Person and PersonAccount sync outbox', () => {
       updatedAt: expect.any(Number),
       deletedAt: null,
     });
-    expect('_status' in createPayload.person).toBe(false);
-    expect('_changed' in createPayload.person).toBe(false);
+    expect('_status' in createPayload.people![0]).toBe(false);
+    expect('_changed' in createPayload.people![0]).toBe(false);
 
-    const updatePayload = actions[1].payload as SyncPersonUpsertPayload;
-    expect(updatePayload.person.name).toBe('Ada Lovelace');
-    expect(updatePayload.person.notes).toBeNull();
+    const updatePayload = actions[1].bundle.entities;
+    expect(updatePayload.people![0].name).toBe('Ada Lovelace');
+    expect(updatePayload.people![0].notes).toBeNull();
 
-    const archivePayload = actions[2].payload as SyncPersonUpsertPayload;
-    expect(typeof archivePayload.person.archivedAt).toBe('number');
+    const archivePayload = actions[2].bundle.entities;
+    expect(typeof archivePayload.people![0].archivedAt).toBe('number');
 
-    const unarchivePayload = actions[3].payload as SyncPersonUpsertPayload;
-    expect(unarchivePayload.person.archivedAt).toBeNull();
-    expect(actions[1].prerequisiteActionIds).toContain(actions[0].actionId);
-    expect(actions[2].prerequisiteActionIds).toContain(actions[1].actionId);
-    expect(actions[3].prerequisiteActionIds).toContain(actions[2].actionId);
+    const unarchivePayload = actions[3].bundle.entities;
+    expect(unarchivePayload.people![0].archivedAt).toBeNull();
   });
 
   it('enqueues person.create_linked with the existing account as a dependency when creating with initialAccountId', async () => {
@@ -106,27 +92,24 @@ describe('Person and PersonAccount sync outbox', () => {
     const person = await createPerson(wp, { name: 'Ada', initialAccountId: account.id });
 
     const actions = await syncOutboxRepository.listActions(wp);
-    expect(actions.map(a => a.kind)).toEqual(['account.upsert', 'person.create_linked']);
 
-    const [accountAction, createLinked] = actions;
+    const [, createLinked] = actions;
     expect(createLinked.primaryAggregateKey).toBe(formatSyncAggregateKey('person', person.id));
     expect(createLinked.aggregateKeys).toEqual([
       formatSyncAggregateKey('person', person.id),
       expect.stringMatching(/^person_account:/),
     ]);
     expect(createLinked.dependencies).toEqual([formatSyncAggregateKey('account', account.id)]);
-    expect(createLinked.prerequisiteActionIds).toEqual(
-      expect.arrayContaining([accountAction.actionId]),
-    );
-    const payload = createLinked.payload as SyncPersonCreateLinkedPayload;
-    expect(payload.person.id).toBe(person.id);
-    expect(payload.personAccount).toMatchObject({
+
+    const payload = createLinked.bundle.entities;
+    expect(payload.people![0].id).toBe(person.id);
+    expect(payload.personAccounts![0]).toMatchObject({
       workplaceId: wp,
       personId: person.id,
       accountId: account.id,
       deletedAt: null,
     });
-    expect(payload.account).toBeUndefined();
+    expect(payload.accounts?.[0]).toBeUndefined();
     expect(createLinked.auditEvents).toHaveLength(2);
     expect(createLinked.auditEvents.every(event => event.entityType === 'person')).toBe(true);
     expect(createLinked.auditEvents.some(event => event.changes.includes('linkedAccountId'))).toBe(
@@ -141,18 +124,23 @@ describe('Person and PersonAccount sync outbox', () => {
     });
 
     const actions = await syncOutboxRepository.listActions(wp);
-    expect(actions.map(a => a.kind)).toEqual(['person.create_linked']);
+
     const createLinked = actions[0];
-    expect(createLinked.aggregateKeys).toEqual([
-      formatSyncAggregateKey('person', person.id),
-      expect.stringMatching(/^person_account:/),
-      formatSyncAggregateKey('account', account.id),
-    ]);
+    expect(new Set(createLinked.aggregateKeys)).toEqual(
+      new Set([
+        formatSyncAggregateKey('person', person.id),
+        formatSyncAggregateKey('account', account.id),
+        formatSyncAggregateKey(
+          'person_account',
+          createLinked.bundle.entities.personAccounts![0].id,
+        ),
+      ]),
+    );
     expect(createLinked.dependencies).toEqual([]);
-    const payload = createLinked.payload as SyncPersonCreateLinkedPayload;
-    expect(payload.person.id).toBe(person.id);
-    expect(payload.personAccount.accountId).toBe(account.id);
-    expect(payload.account).toMatchObject({
+    const payload = createLinked.bundle.entities;
+    expect(payload.people![0].id).toBe(person.id);
+    expect(payload.personAccounts![0].accountId).toBe(account.id);
+    expect(payload.accounts?.[0]).toMatchObject({
       id: account.id,
       workplaceId: wp,
       name: account.name,
@@ -172,16 +160,11 @@ describe('Person and PersonAccount sync outbox', () => {
     expect(second.id).toBe(first.id);
 
     const actions = await syncOutboxRepository.listActions(wp);
-    expect(actions.map(a => a.kind)).toEqual([
-      'person.upsert',
-      'account.upsert',
-      'person_account.link',
-    ]);
-    expect(actions[2].prerequisiteActionIds).toEqual(
-      expect.arrayContaining([actions[0].actionId, actions[1].actionId]),
+
+    expect(actions).toHaveLength(2);
+    expect(actions[1].auditEvents.some(event => event.changes.includes('linkedAccountId'))).toBe(
+      true,
     );
-    expect(actions[2].auditEvents).toHaveLength(1);
-    expect(actions[2].auditEvents[0].changes).toContain('linkedAccountId');
   });
 
   it('routes unlink audit logs to person_account.unlink and chains subsequent account.delete', async () => {
@@ -198,20 +181,16 @@ describe('Person and PersonAccount sync outbox', () => {
     await accountWriteRepository.delete(wp, account);
 
     const actions = await syncOutboxRepository.listActions(wp);
-    expect(actions.map(a => a.kind)).toEqual([
-      'account.upsert',
-      'person.upsert',
-      'person_account.link',
-      'person_account.unlink',
-      'account.delete',
-    ]);
 
-    const linkAction = actions.find(action => action.kind === 'person_account.link')!;
+    const linkAction = actions.find(action =>
+      action.bundle.entities.personAccounts?.some(row => row.deletedAt === null),
+    )!;
     expect(linkAction.auditEvents).toHaveLength(1);
     expect(linkAction.auditEvents[0].changes).toContain('linkedAccountId');
 
-    const unlinkAction = actions.find(action => action.kind === 'person_account.unlink')!;
-    const deleteAction = actions.find(action => action.kind === 'account.delete')!;
+    const unlinkAction = actions.find(action =>
+      action.bundle.entities.personAccounts?.some(row => row.deletedAt !== null),
+    )!;
     expect(unlinkAction.primaryAggregateKey).toBe(
       formatSyncAggregateKey('person_account', link.id),
     );
@@ -219,14 +198,12 @@ describe('Person and PersonAccount sync outbox', () => {
       formatSyncAggregateKey('person', person.id),
       formatSyncAggregateKey('account', account.id),
     ]);
-    const unlinkPayload = unlinkAction.payload as SyncPersonAccountUnlinkPayload;
-    expect(unlinkPayload.personAccount.id).toBe(link.id);
-    expect(typeof unlinkPayload.personAccount.deletedAt).toBe('number');
+    const unlinkPayload = unlinkAction.bundle.entities;
+    expect(unlinkPayload.personAccounts![0].id).toBe(link.id);
+    expect(typeof unlinkPayload.personAccounts![0].deletedAt).toBe('number');
     expect(unlinkAction.auditEvents).toHaveLength(1);
     expect(unlinkAction.auditEvents[0].entityType).toBe('person');
     expect(unlinkAction.auditEvents[0].changes).toContain(account.id);
-
-    expect(deleteAction.prerequisiteActionIds).toContain(unlinkAction.actionId);
   });
 
   it('splits person profile audit logs and unlink audit logs when both occur in one session', async () => {
@@ -248,14 +225,12 @@ describe('Person and PersonAccount sync outbox', () => {
 
     const actions = await syncOutboxRepository.listActions(wp);
     const updateAction = actions.find(
-      action =>
-        action.kind === 'person.upsert' &&
-        (action.payload as SyncPersonUpsertPayload).person.name === 'Katherine Johnson',
+      action => action.bundle.entities.people?.[0]?.name === 'Katherine Johnson',
     )!;
-    const unlinkAction = actions.find(action => action.kind === 'person_account.unlink')!;
+    const unlinkAction = actions.find(action =>
+      action.bundle.entities.personAccounts?.some(row => row.deletedAt !== null),
+    )!;
 
-    expect(updateAction.kind).toBe('person.upsert');
-    expect(unlinkAction.kind).toBe('person_account.unlink');
     expect(updateAction.auditEvents).toHaveLength(1);
     expect(updateAction.auditEvents[0].changes).not.toContain('unlinkedAccountId');
     expect(unlinkAction.auditEvents).toHaveLength(1);

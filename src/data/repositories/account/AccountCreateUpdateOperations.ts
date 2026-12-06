@@ -3,7 +3,6 @@ import {
   getStagedPersonAccounts,
   runAccountingWriteSession,
   stageAccountCreation,
-  stageAccountSyncIntent,
   stageBalanceRebuildIntents,
   stageModelWrite,
   type AccountingWriteSession,
@@ -37,9 +36,7 @@ export async function commitAccountMutationPlan<T>(
   return runAccountingWriteSession(async session => {
     const plan = await prepare();
     stageModelWrite(session, plan.prepareOps);
-    for (const intent of plan.syncIntents ?? []) {
-      stageAccountSyncIntent(session, intent);
-    }
+
     if (plan.rebuildRequest) {
       stageBalanceRebuildIntents(
         session,
@@ -248,11 +245,7 @@ export async function createAccountInSession(
   const prepared = prepareAccountCreateOps(payload, options.audit ? { audit: options.audit } : {});
   const operations = [...prepared.ops];
   stageAccountCreation(session, prepared.account, operations);
-  stageAccountSyncIntent(session, {
-    kind: 'account.upsert',
-    workplaceId: data.workplaceId,
-    accountId: prepared.account.id,
-  });
+
   return prepared.account;
 }
 
@@ -470,13 +463,6 @@ export async function updateAccount(
         ...(options.extraOps?.(currentAccount, currentMetadata) ?? []),
       ],
       result: { account: currentAccount, commitFacts: plan.commitFacts },
-      syncIntents: [
-        {
-          kind: 'account.upsert',
-          workplaceId: plan.workplaceId,
-          accountId: currentAccount.id,
-        },
-      ],
     };
   });
 }

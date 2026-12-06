@@ -1,12 +1,10 @@
 import { SYNC_CONFLICTS_STRINGS } from '@/src/constants/copy/domains/syncConflictsStrings';
+import type { SyncConflictReason, SyncWriteBundle } from '@/src/domain/sync/writeBundle';
 import {
   isConflictEligibleEntityType,
   SYNC_CONFLICT_ENTITY_CAPABILITIES,
   type SyncConflictEntityType,
 } from '@/src/services/sync/conflictEntityTypes';
-import type { SyncConflictReason } from '@/src/services/sync/contracts';
-import type { SyncActionKind } from '@/src/services/sync/outboxContracts';
-import { isRecord } from '@/src/services/sync/payloadUtils';
 import type { SyncConflictRecord } from '@/src/services/sync/WorkplaceConflictResolutionService';
 
 export interface PresentedSyncConflict {
@@ -24,106 +22,89 @@ export interface PresentedSyncConflict {
   proposedActionLabel: string;
 }
 
-type UnknownRecord = Record<string, unknown>;
-
-const TITLE_KEYS = ['name', 'description', 'parsedMerchant', 'conditionsKey'] as const;
-
-function asString(value: unknown): string | null {
-  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
-}
-
-function shortRef(id: string): string {
-  return id.length <= 12 ? id : `${id.slice(0, 8)}…`;
-}
-
-function prettifyActionKind(kind: SyncActionKind): string {
-  const tail = kind.includes('.') ? kind.slice(kind.indexOf('.') + 1) : kind;
-  return tail
-    .split(/[._]/)
-    .filter(Boolean)
-    .map(part => (part.length > 0 ? part[0].toUpperCase() + part.slice(1) : ''))
-    .join(' ');
-}
-
-function extractProposedPayload(proposedAction: unknown): UnknownRecord {
-  if (!isRecord(proposedAction)) return {};
-  return isRecord(proposedAction.payload) ? proposedAction.payload : {};
-}
-
-function recordFromPayload(payload: UnknownRecord): UnknownRecord | null {
-  for (const value of Object.values(payload)) {
-    if (isRecord(value) && typeof value.id === 'string') return value;
+function getEntity(bundle: SyncWriteBundle, type: SyncConflictEntityType, id: string) {
+  const e = bundle.entities;
+  switch (type) {
+    case 'workplace':
+      return e.workplace;
+    case 'workplace_settings':
+      return e.workplaceSettings;
+    case 'account':
+      return e.accounts?.find(row => row.id === id);
+    case 'account_matcher':
+      return e.accountMatchers?.find(row => row.id === id);
+    case 'budget':
+      return e.budgets?.find(row => row.id === id);
+    case 'planned_payment':
+      return e.plannedPayments?.find(row => row.id === id);
+    case 'journal':
+      return e.journals?.find(row => row.id === id);
+    case 'person':
+      return e.people?.find(row => row.id === id);
+    case 'person_account':
+      return e.personAccounts?.find(row => row.id === id);
+    case 'inbox_record':
+      return e.inboxRecords?.find(row => row.id === id);
   }
-  return null;
 }
 
-function titleFromPayload(payload: UnknownRecord, entityId: string, entityType: SyncConflictEntityType): string {
-  const record = recordFromPayload(payload);
-  if (record) {
-    for (const key of TITLE_KEYS) {
-      const value = asString(record[key]);
-      if (value) return value;
-    }
-  }
-  return `${SYNC_CONFLICTS_STRINGS.entityLabels[entityType]} ${shortRef(entityId)}`;
+function deleted(bundle: SyncWriteBundle, type: SyncConflictEntityType, id: string) {
+  const row = getEntity(bundle, type, id);
+  return Boolean(
+    (row && 'deletedAt' in row && row.deletedAt !== null) ||
+    bundle.tombstones.some(tombstone => tombstone.entityType === type && tombstone.entityId === id),
+  );
 }
 
-function isCloudDeletedState(conflict: SyncConflictRecord, accepted: UnknownRecord): boolean {
-  if (conflict.conflictReason === 'accepted_deletion') return true;
-  if (accepted.deleted === true) return true;
-  if (isRecord(accepted.tombstone)) return true;
-  const record = recordFromPayload(accepted);
-  if (record && record.deletedAt !== null && record.deletedAt !== undefined) return true;
-  return false;
+function title(row: ReturnType<typeof getEntity>): string | undefined {
+  if (!row) return undefined;
+  if ('name' in row) return row.name.trim();
+  if ('description' in row) return row.description?.trim();
+  if ('parsedMerchant' in row) return row.parsedMerchant?.trim();
+  if ('conditionsKey' in row) return row.conditionsKey.trim();
+  return undefined;
 }
 
-/**
- * Projects a persisted `SyncConflictRecord` into a safe UI model.
- * Returns `null` for non-conflict-eligible records such as append-only `audit` logs.
- */
 export function presentSyncConflict(conflict: SyncConflictRecord): PresentedSyncConflict | null {
-  if (
-    conflict.entityType === 'audit' ||
-    conflict.proposedActionKind === 'audit.append' ||
-    !isConflictEligibleEntityType(conflict.entityType)
-  ) {
-    return null;
-  }
-
-  const entityType = conflict.entityType;
-  const accepted = isRecord(conflict.acceptedState) ? conflict.acceptedState : {};
-  const payload = extractProposedPayload(conflict.proposedAction);
-  const isCloudDeleted = isCloudDeletedState(conflict, accepted);
+  const { entityType, entityId, acceptedState, conflictReason } = conflict;
+  if (!isConflictEligibleEntityType(entityType)) return null;
+  const local = conflict.proposedAction.bundle;
+  const entityLabel = SYNC_CONFLICTS_STRINGS.entityLabels[entityType];
+  const reasonCopy = SYNC_CONFLICTS_STRINGS.reasonLabels[conflictReason];
+  const shortId = entityId.length <= 12 ? entityId : `${entityId.slice(0, 8)}…`;
   const recordTitle =
     entityType === 'workplace_settings'
-      ? SYNC_CONFLICTS_STRINGS.entityLabels.workplace_settings
-      : titleFromPayload(payload, conflict.entityId, entityType);
-
-  const reasonCopy = SYNC_CONFLICTS_STRINGS.reasonLabels[conflict.conflictReason];
+      ? entityLabel
+      : title(getEntity(local, entityType, entityId)) ||
+        title(getEntity(acceptedState, entityType, entityId)) ||
+        `${entityLabel} ${shortId}`;
   return {
     conflictId: conflict.conflictId,
     entityType,
-    entityLabel: SYNC_CONFLICTS_STRINGS.entityLabels[entityType],
+    entityLabel,
     recordTitle,
-    conflictReason: conflict.conflictReason,
+    conflictReason,
     reasonBadge: reasonCopy.badge,
     reasonDetail: reasonCopy.detail,
-    isCloudDeleted,
+    isCloudDeleted:
+      conflictReason === 'accepted_deletion' || deleted(acceptedState, entityType, entityId),
     supportsDeletionReinstatement:
       SYNC_CONFLICT_ENTITY_CAPABILITIES[entityType].supportsDeletionReinstatement,
     acceptedRevision: conflict.acceptedRevision,
     proposedBaseRevision: conflict.proposedBaseRevision,
-    proposedActionLabel: prettifyActionKind(conflict.proposedActionKind),
+    proposedActionLabel: deleted(local, entityType, entityId)
+      ? 'Delete'
+      : conflict.proposedBaseRevision === null
+        ? 'Create'
+        : 'Edit',
   };
 }
 
 export function presentSyncConflicts(
   conflicts: readonly SyncConflictRecord[],
 ): PresentedSyncConflict[] {
-  const result: PresentedSyncConflict[] = [];
-  for (const conflict of conflicts) {
+  return conflicts.flatMap(conflict => {
     const presented = presentSyncConflict(conflict);
-    if (presented) result.push(presented);
-  }
-  return result;
+    return presented ? [presented] : [];
+  });
 }

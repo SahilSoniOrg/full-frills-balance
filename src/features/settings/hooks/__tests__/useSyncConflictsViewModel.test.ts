@@ -1,3 +1,4 @@
+import { conflictFixture, journalRow } from '@/src/testing/syncFixtures';
 import { SyncConflictsView } from '@/src/features/settings/components/SyncConflictsView';
 import { useSyncConflictsViewModel } from '@/src/features/settings/hooks/useSyncConflictsViewModel';
 import { workplaceConflictResolutionService, type SyncConflictRecord } from '@/src/services/sync';
@@ -77,39 +78,14 @@ jest.mock('@/src/services/sync', () => ({
 }));
 
 function makeRecord(overrides: Partial<SyncConflictRecord> = {}): SyncConflictRecord {
-  return {
+  return conflictFixture({
     workplaceId: WP_A,
     conflictId: 'cnf-1',
     actionId: ACT_1,
-    aggregateKey: formatSyncAggregateKey('journal', 'jrn-1'),
-    entityType: 'journal',
     entityId: 'jrn-1',
-    status: 'open',
-    conflictReason: 'revision_mismatch',
-    acceptedRevision: 2,
-    acceptedSeq: 10,
-    acceptedAt: Date.UTC(2026, 11, 4),
-    acceptedByDeviceId: 'dev-1',
-    acceptedState: {
-      journal: { id: 'jrn-1', description: 'Cloud coffee', totalAmount: 200, currencyCode: 'INR' },
-    },
-    proposedBaseRevision: 1,
-    proposedActionKind: 'journal.upsert',
-    proposedAction: {
-      kind: 'journal.upsert',
-      payload: {
-        journal: {
-          id: 'jrn-1',
-          description: 'Local coffee',
-          totalAmount: 250,
-          currencyCode: 'INR',
-        },
-      },
-    },
-    createdAt: Date.UTC(2026, 11, 4),
-    updatedAt: Date.UTC(2026, 11, 4),
+    aggregateKey: formatSyncAggregateKey('journal', 'jrn-1'),
     ...overrides,
-  };
+  });
 }
 
 describe('useSyncConflictsViewModel', () => {
@@ -142,7 +118,6 @@ describe('useSyncConflictsViewModel', () => {
         entityType: 'audit',
         entityId: 'aud-1',
         aggregateKey: formatSyncAggregateKey('audit', 'aud-1'),
-        proposedActionKind: 'audit.append',
       }),
     ]);
 
@@ -208,9 +183,7 @@ describe('useSyncConflictsViewModel', () => {
       invalidatedActions: [
         {
           actionId: ACT_2,
-          missingDependency: formatSyncAggregateKey('account', 'acc-1'),
-          errorCode: 'DEPENDENCY_MISSING_AFTER_RESOLUTION',
-          errorMessage: 'Required record account:acc-1 no longer exists after conflict resolution',
+          missingDependencies: [formatSyncAggregateKey('account', 'acc-1')],
         },
       ],
       appliedAcceptedState: true,
@@ -240,12 +213,8 @@ describe('useSyncConflictsViewModel', () => {
       actionId: ACT_2,
       acceptedRevision: 5,
       acceptedState: {
-        journal: {
-          id: 'jrn-1',
-          description: 'Even newer cloud edit',
-          totalAmount: 400,
-          currencyCode: 'INR',
-        },
+        entities: { journals: [journalRow('Even newer cloud edit', 'jrn-1', WP_A)] },
+        tombstones: [],
       },
     });
 

@@ -7,11 +7,6 @@ import {
 } from '@/src/services/accounts/accountMatcherCommands';
 import { mergeAccounts } from '@/src/services/accounts/accountMergeCommands';
 import { preferences } from '@/src/services/preferences';
-import type {
-  SyncAccountMatcherDeletePayload,
-  SyncAccountMatcherUpsertPayload,
-  SyncAccountMergePayload,
-} from '@/src/services/sync/accountSyncPayload';
 import { formatSyncAggregateKey } from '@/src/services/sync/outboxContracts';
 import { resetDatabase } from '@/src/testing/resetDatabase';
 import type { AccountMatcherDefinitionV1 } from '@/src/types/accountMatcher';
@@ -88,15 +83,8 @@ describe('AccountMatcher sync outbox', () => {
     await setAccountMatcherEnabled(wp, matcher.id, true);
 
     const actions = await syncOutboxRepository.listActions(wp);
-    expect(actions.map(action => action.kind)).toEqual([
-      'account.upsert',
-      'account_matcher.upsert',
-      'account_matcher.upsert',
-      'account_matcher.upsert',
-      'account_matcher.upsert',
-    ]);
 
-    const [accountAction, createAction, updateAction, disableAction, enableAction] = actions;
+    const [, createAction, updateAction, disableAction, enableAction] = actions;
     const accountKey = formatSyncAggregateKey('account', account.id);
     const matcherKey = formatSyncAggregateKey('account_matcher', matcher.id);
 
@@ -109,8 +97,8 @@ describe('AccountMatcher sync outbox', () => {
       expect(action.auditEvents[0].entityId).toBe(matcher.id);
     }
 
-    const createPayload = createAction.payload as SyncAccountMatcherUpsertPayload;
-    expect(createPayload.accountMatcher).toEqual({
+    const createPayload = createAction.bundle.entities;
+    expect(createPayload.accountMatchers![0]).toEqual({
       id: matcher.id,
       workplaceId: wp,
       accountId: account.id,
@@ -124,25 +112,23 @@ describe('AccountMatcher sync outbox', () => {
       createdAt: expect.any(Number),
       updatedAt: expect.any(Number),
     });
-    expect('_status' in createPayload.accountMatcher).toBe(false);
-    expect('_changed' in createPayload.accountMatcher).toBe(false);
+    expect('_status' in createPayload.accountMatchers![0]).toBe(false);
+    expect('_changed' in createPayload.accountMatchers![0]).toBe(false);
     expect(createAction.auditEvents[0].eventType).toBe('account_matcher.created');
-    expect(createAction.prerequisiteActionIds).toContain(accountAction.actionId);
 
-    const updatePayload = updateAction.payload as SyncAccountMatcherUpsertPayload;
-    expect(updatePayload.accountMatcher.definitionJson).toBe(JSON.stringify(UPDATED_DEFINITION));
+    const updatePayload = updateAction.bundle.entities;
+    expect(updatePayload.accountMatchers![0].definitionJson).toBe(
+      JSON.stringify(UPDATED_DEFINITION),
+    );
     expect(updateAction.auditEvents[0].eventType).toBe('account_matcher.updated');
-    expect(updateAction.prerequisiteActionIds).toContain(createAction.actionId);
 
-    const disablePayload = disableAction.payload as SyncAccountMatcherUpsertPayload;
-    expect(disablePayload.accountMatcher.isEnabled).toBe(false);
+    const disablePayload = disableAction.bundle.entities;
+    expect(disablePayload.accountMatchers![0].isEnabled).toBe(false);
     expect(disableAction.auditEvents[0].eventType).toBe('account_matcher.disabled');
-    expect(disableAction.prerequisiteActionIds).toContain(updateAction.actionId);
 
-    const enablePayload = enableAction.payload as SyncAccountMatcherUpsertPayload;
-    expect(enablePayload.accountMatcher.isEnabled).toBe(true);
+    const enablePayload = enableAction.bundle.entities;
+    expect(enablePayload.accountMatchers![0].isEnabled).toBe(true);
     expect(enableAction.auditEvents[0].eventType).toBe('account_matcher.enabled');
-    expect(enableAction.prerequisiteActionIds).toContain(disableAction.actionId);
   });
 
   it('enqueues account_matcher.delete tombstone alongside workplace_settings.update on forget', async () => {
@@ -154,9 +140,8 @@ describe('AccountMatcher sync outbox', () => {
     await forgetAccountMatcher(wp, matcher.id);
 
     const actions = await syncOutboxRepository.listActions(wp);
-    const deleteAction = actions.find(action => action.kind === 'account_matcher.delete');
-    const settingsAction = actions.find(action => action.kind === 'workplace_settings.update');
-    const createAction = actions.find(action => action.kind === 'account_matcher.upsert')!;
+    const deleteAction = actions.find(action => action.bundle.tombstones.length > 0);
+    const settingsAction = actions.find(action => action.bundle.entities.workplaceSettings);
 
     expect(deleteAction).toBeDefined();
     expect(settingsAction).toBeDefined();
@@ -166,18 +151,16 @@ describe('AccountMatcher sync outbox', () => {
     expect(deleteAction!.aggregateKeys).toEqual([
       formatSyncAggregateKey('account_matcher', matcher.id),
     ]);
-    expect(deleteAction!.dependencies).toEqual([formatSyncAggregateKey('account', account.id)]);
-    expect(deleteAction!.prerequisiteActionIds).toContain(createAction.actionId);
 
-    const payload = deleteAction!.payload as SyncAccountMatcherDeletePayload;
-    expect(payload).toEqual({
-      tombstone: {
+    const payload = deleteAction!.bundle;
+    expect(payload.tombstones).toEqual([
+      {
         entityType: 'account_matcher',
         entityId: matcher.id,
         workplaceId: wp,
         deletedAt: expect.any(Number),
       },
-    });
+    ]);
     expect(deleteAction!.auditEvents).toHaveLength(1);
     expect(deleteAction!.auditEvents[0].eventType).toBe('account_matcher.forgotten');
     expect(deleteAction!.auditEvents[0].action).toBe('DELETE');
@@ -198,17 +181,11 @@ describe('AccountMatcher sync outbox', () => {
     expect(moved.id).toBe(matcher.id);
 
     const actions = await syncOutboxRepository.listActions(wp);
-    const matcherActions = actions.filter(action => action.kind.startsWith('account_matcher.'));
-    expect(matcherActions.map(action => action.kind)).toEqual([
-      'account_matcher.upsert',
-      'account_matcher.upsert',
-    ]);
+    const matcherActions = actions.filter(action => action.bundle.entities.accountMatchers?.length);
 
     const moveAction = matcherActions[1];
     expect(moveAction.dependencies).toEqual([formatSyncAggregateKey('account', target.id)]);
-    expect((moveAction.payload as SyncAccountMatcherUpsertPayload).accountMatcher.accountId).toBe(
-      target.id,
-    );
+    expect(moveAction.bundle.entities.accountMatchers![0].accountId).toBe(target.id);
     expect(moveAction.auditEvents.map(event => event.eventType)).toEqual(['account_matcher.moved']);
   });
 
@@ -235,13 +212,10 @@ describe('AccountMatcher sync outbox', () => {
     expect(saved.id).toBe(targetMatcher.id);
 
     const added = (await syncOutboxRepository.listActions(wp)).slice(beforeCount);
-    expect(added.map(action => action.kind)).toEqual([
-      'account_matcher.delete',
-      'account_matcher.upsert',
-    ]);
 
-    const [deleteAction, upsertAction] = added;
-    expect((deleteAction.payload as SyncAccountMatcherDeletePayload).tombstone).toMatchObject({
+    const deleteAction = added.find(action => action.bundle.tombstones.length)!;
+    const upsertAction = added.find(action => action.bundle.entities.accountMatchers?.length)!;
+    expect(deleteAction.bundle.tombstones[0]).toMatchObject({
       entityType: 'account_matcher',
       entityId: moving.id,
       workplaceId: wp,
@@ -250,9 +224,9 @@ describe('AccountMatcher sync outbox', () => {
       'account_matcher.forgotten',
     ]);
 
-    const upsertPayload = upsertAction.payload as SyncAccountMatcherUpsertPayload;
-    expect(upsertPayload.accountMatcher.id).toBe(targetMatcher.id);
-    expect(upsertPayload.accountMatcher.isEnabled).toBe(false);
+    const upsertPayload = upsertAction.bundle.entities;
+    expect(upsertPayload.accountMatchers![0].id).toBe(targetMatcher.id);
+    expect(upsertPayload.accountMatchers![0].isEnabled).toBe(false);
     expect(upsertAction.auditEvents.map(event => event.eventType)).toEqual([
       'account_matcher.disabled',
     ]);
@@ -280,15 +254,16 @@ describe('AccountMatcher sync outbox', () => {
     await mergeAccounts(wp, target.id, [source.id]);
 
     const added = (await syncOutboxRepository.listActions(wp)).slice(beforeCount);
-    expect(added.filter(action => action.kind.startsWith('account_matcher.'))).toEqual([]);
 
-    const mergeAction = added.find(action => action.kind === 'account.merge');
+    const mergeAction = added.find(action =>
+      action.bundle.entities.accounts?.some(row => row.id === source.id && row.deletedAt !== null),
+    );
     expect(mergeAction).toBeDefined();
-    const payload = mergeAction!.payload as SyncAccountMergePayload;
-    expect(payload.accountMatchers.map(matcher => matcher.id)).toEqual(
+    const payload = mergeAction!.bundle;
+    expect(payload.entities.accountMatchers!.map(matcher => matcher.id)).toEqual(
       expect.arrayContaining([sourceOnly.id, targetColliding.id]),
     );
-    expect(payload.deletedAccountMatcherTombstones).toEqual([
+    expect(payload.tombstones).toEqual([
       expect.objectContaining({
         entityType: 'account_matcher',
         entityId: sourceColliding.id,

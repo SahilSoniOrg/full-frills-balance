@@ -6,14 +6,14 @@ export default class SyncOutboxAction extends BaseScopedModel {
 
   @field('action_id') actionId!: string;
   @field('sequence_num') sequenceNum!: number;
-  @field('kind') kind!: string;
   @field('status') status!: string;
   @field('primary_aggregate_key') primaryAggregateKey!: string;
   @field('aggregate_keys_json') aggregateKeysJson!: string;
   @field('base_revisions_json') baseRevisionsJson!: string;
   @field('dependencies_json') dependenciesJson!: string;
-  @field('prerequisite_action_ids_json') prerequisiteActionIdsJson!: string;
-  @field('payload_json') payloadJson!: string;
+  @field('bundle_json') bundleJson!: string;
+  @field('before_images_json') beforeImagesJson!: string;
+  @field('occurrence_claims_json') occurrenceClaimsJson?: string;
   @field('audit_events_json') auditEventsJson!: string;
   @field('client_edited_at') clientEditedAt!: number;
   @field('attempt_count') attemptCount!: number;

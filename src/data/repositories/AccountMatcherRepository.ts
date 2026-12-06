@@ -2,7 +2,6 @@ import { database } from '@/src/data/database/Database';
 import AccountMatcher from '@/src/data/models/AccountMatcher';
 import { auditRepository } from '@/src/data/repositories/AuditRepository';
 import {
-  stageAccountMatcherSyncIntent,
   stageModelWrite,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
@@ -278,19 +277,8 @@ export class AccountMatcherRepository {
         );
       }
       return operations;
-    });
-    stageAccountMatcherSyncIntent(session, {
-      kind: 'account_matcher.upsert',
-      workplaceId,
-      matcherId: matcher.id,
-    });
-    if (moving && moving.id !== matcher.id) {
-      stageAccountMatcherSyncIntent(session, {
-        kind: 'account_matcher.upsert',
-        workplaceId,
-        matcherId: moving.id,
-      });
-    }
+    }, [{ workplaceId }]);
+
     return matcher;
   }
 
@@ -300,14 +288,11 @@ export class AccountMatcherRepository {
     record: AccountMatcher,
     isEnabled: boolean,
   ): void {
-    stageModelWrite(session, () =>
-      this.prepareChanges(workplaceId, [record], [{ ...snapshot(record), isEnabled }]),
+    stageModelWrite(
+      session,
+      () => this.prepareChanges(workplaceId, [record], [{ ...snapshot(record), isEnabled }]),
+      [{ workplaceId }],
     );
-    stageAccountMatcherSyncIntent(session, {
-      kind: 'account_matcher.upsert',
-      workplaceId,
-      matcherId: record.id,
-    });
   }
 
   forgetInSession(
@@ -315,12 +300,9 @@ export class AccountMatcherRepository {
     workplaceId: WorkplaceId,
     record: AccountMatcher,
   ): void {
-    stageModelWrite(session, () => this.prepareChanges(workplaceId, [record], []));
-    stageAccountMatcherSyncIntent(session, {
-      kind: 'account_matcher.delete',
-      workplaceId,
-      matcherId: record.id,
-    });
+    stageModelWrite(session, () => this.prepareChanges(workplaceId, [record], []), [
+      { workplaceId },
+    ]);
   }
 
   async mergeAccountsInSession(
@@ -345,7 +327,7 @@ export class AccountMatcherRepository {
         'system',
         correlationId,
       );
-    });
+    }, [{ workplaceId }]);
   }
 }
 

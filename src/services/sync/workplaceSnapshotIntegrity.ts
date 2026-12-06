@@ -2,7 +2,7 @@ import { evaluateJournalBalance } from '@/src/domain/accounting/journalBalanceEv
 import { getCurrencyPrecision } from '@/src/domain/money/currencyPrecision';
 import { JournalStatus } from '@/src/types/enums';
 import { SyncContractValidationError } from './contracts';
-import type { SyncWorkplaceSnapshotPayload } from './syncSnapshotTypes';
+import type { SyncWorkplaceSnapshotPayload } from '@/src/domain/sync/snapshot';
 
 export const SYNC_SNAPSHOT_ARRAY_KEYS = [
   'accounts',

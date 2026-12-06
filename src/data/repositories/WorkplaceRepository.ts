@@ -209,6 +209,7 @@ export class WorkplaceRepository {
         after.defaultCurrencyCode = data.defaultCurrencyCode;
       }
 
+      if (!Object.keys(after).length) return;
       stageModelWrite(session, () => {
         const now = new Date();
         const update = current.prepareUpdate(w => {
@@ -218,7 +219,6 @@ export class WorkplaceRepository {
             w.defaultCurrencyCode = data.defaultCurrencyCode;
           w.updatedAt = now;
         });
-        if (Object.keys(after).length === 0) return [update];
         return [
           update,
           auditRepository.prepareLog(

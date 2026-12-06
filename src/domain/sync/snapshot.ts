@@ -1,27 +1,22 @@
+import type { SyncAuditEventPayload } from './keys';
 import type {
-  SyncAccountMatcherPayload,
-  SyncAccountMetadataPayload,
   SyncAccountPayload,
+  SyncAccountMetadataPayload,
+  SyncPlannedPaymentPayload,
   SyncBudgetPayload,
   SyncBudgetScopePayload,
-  SyncPlannedPaymentPayload,
-} from '@/src/services/sync/accountSyncPayload';
-import type {
-  SyncInboxRecordPayload,
-  SyncJournalMetadataPayload,
+  SyncAccountMatcherPayload,
   SyncJournalPayload,
+  SyncTransactionPayload,
+  SyncJournalMetadataPayload,
   SyncOpenItemPayload,
   SyncSettlementAllocationPayload,
-  SyncTransactionPayload,
-} from '@/src/services/sync/journalSyncPayload';
-import type { SyncAuditEventPayload } from '@/src/services/sync/outboxContracts';
-import type {
-  SyncPersonAccountPayload,
+  SyncInboxRecordPayload,
   SyncPersonPayload,
-} from '@/src/services/sync/personSyncPayload';
-import type { SyncWorkplaceSettingsPayload } from '@/src/services/sync/workplaceSettingsSyncPayload';
-import type { SyncWorkplacePayload } from '@/src/services/sync/workplaceSyncPayload';
-
+  SyncPersonAccountPayload,
+  SyncWorkplacePayload,
+  SyncWorkplaceSettingsPayload,
+} from './rows';
 export interface SyncWorkplaceSnapshotPayload {
   workplace: SyncWorkplacePayload;
   workplaceSettings: SyncWorkplaceSettingsPayload;
@@ -40,9 +35,4 @@ export interface SyncWorkplaceSnapshotPayload {
   settlementAllocations: SyncSettlementAllocationPayload[];
   transactionInboxRecords: SyncInboxRecordPayload[];
   auditLogs: SyncAuditEventPayload[];
-}
-
-export interface SyncInboxRecordUpsertPayload {
-  inboxRecord: SyncInboxRecordPayload;
-  journalMetadata?: SyncJournalMetadataPayload | null;
 }

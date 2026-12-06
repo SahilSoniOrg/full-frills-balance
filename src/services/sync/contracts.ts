@@ -1,15 +1,28 @@
-import type { Brand, WorkplaceId } from '@/src/types/ids';
+import type { WorkplaceId } from '@/src/types/ids';
+import type {
+  CloudUserId,
+  DeviceEnrollmentId,
+  SyncConflictProposal,
+  SyncConflictReason,
+  SyncPullEntry,
+  SyncPushActionResult,
+} from '@/src/domain/sync/writeBundle';
+import { SyncContractValidationError } from '@/src/domain/sync/validation';
+export { parsePushActionsResponse, parsePullChangesResponse } from '@/src/domain/sync/writeBundle';
+export { SyncContractValidationError };
+export type {
+  CloudUserId,
+  DeviceEnrollmentId,
+  SyncConflictProposal,
+  SyncConflictReason,
+  SyncPullEntry,
+  SyncPushActionResult,
+};
 
-export type CloudUserId = Brand<string, 'CloudUserId'>;
-export type DeviceEnrollmentId = Brand<string, 'DeviceEnrollmentId'>;
-export const SYNC_CONTRACT_VERSION = 'workplace-sync.v1';
 const CLOUD_WORKPLACE_DELETION_RETENTION_DAYS = 30;
 export const CLOUD_WORKPLACE_DELETION_RETENTION_MS =
   CLOUD_WORKPLACE_DELETION_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
-function isUnsupportedSyncContractErrorMessage(message: string): boolean {
-  return message.includes('CONTRACT_VERSION_UNSUPPORTED');
-}
 type DevicePlatform = 'ios' | 'android' | 'web' | 'unknown';
 interface CloudIdentity {
   userId: CloudUserId;
@@ -41,8 +54,6 @@ export class SyncNotConfiguredError extends Error {}
 export class SyncAuthRequiredError extends Error {}
 export class SyncDeviceNotEnrolledError extends Error {}
 export class SyncAccessDeniedError extends Error {}
-export class SyncContractVersionUnsupportedError extends Error {}
-export class SyncContractValidationError extends Error {}
 export class SyncUploadGatedError extends Error {}
 export class SyncDisclosureRequiredError extends Error {}
 export class SyncWorkplaceAlreadyPublishedError extends Error {}
@@ -74,9 +85,6 @@ function parseDeletionErrorTimestamp(message: string): number | null {
 
 export function classifySyncRpcError(error: { message: string }): Error {
   const msg = error.message;
-  if (isUnsupportedSyncContractErrorMessage(msg)) {
-    return new SyncContractVersionUnsupportedError(msg);
-  }
   if (msg.includes('WORKPLACE_DELETION_EXPIRED')) {
     return new SyncWorkplaceDeletionExpiredError(msg, parseDeletionErrorTimestamp(msg));
   }
@@ -153,18 +161,21 @@ export interface SyncPublishWorkplaceResponse {
   checkpoint: number;
   revisions: Record<string, number>;
   acceptedAuditIds: string[];
+  attemptId: string;
 }
 
-interface SyncBeginPublishResponse {
-  sessionId: string;
-  status: 'staging' | 'completed';
-  workplaceId: WorkplaceId;
-  result?: SyncPublishWorkplaceResponse;
-}
+type SyncBeginPublishResponse =
+  | { sessionId: string; workplaceId: WorkplaceId; status: 'staging'; attemptId: string }
+  | {
+      sessionId: string;
+      workplaceId: WorkplaceId;
+      status: 'completed';
+      result: SyncPublishWorkplaceResponse;
+    };
 
 interface SyncUploadChunkResponse {
   sessionId: string;
-  status: 'staging' | 'completed';
+  attemptId: string;
   chunkIndex: number;
   recordCount: number;
 }
@@ -200,12 +211,6 @@ function object(value: unknown, allowedKeys?: readonly string[]): Record<string,
     }
   }
   return picked;
-}
-function versionedObject(value: unknown, allowedKeys: readonly string[]): Record<string, unknown> {
-  const raw = object(value);
-  if (raw.contractVersion !== SYNC_CONTRACT_VERSION)
-    throw new SyncContractVersionUnsupportedError('Unsupported sync contract');
-  return object(raw, allowedKeys);
 }
 function string(value: unknown): string {
   if (typeof value !== 'string' || value.length === 0)
@@ -254,7 +259,7 @@ export function parseDeviceEnrollmentResponse(value: unknown): DeviceEnrollment 
   };
 }
 export function parseOwnedWorkplacesResponse(value: unknown): OwnedWorkplacesResponse {
-  const data = versionedObject(value, ['contractVersion', 'workplaces']);
+  const data = object(value, ['workplaces']);
   if (!Array.isArray(data.workplaces)) throw new SyncContractValidationError('Invalid workplaces');
   return {
     workplaces: data.workplaces.map(item => {
@@ -314,8 +319,7 @@ function parseRevisionsMap(value: unknown): Record<string, number> {
 }
 
 export function parsePublishWorkplaceResponse(value: unknown): SyncPublishWorkplaceResponse {
-  const data = versionedObject(value, [
-    'contractVersion',
+  const data = object(value, [
     'workplaceId',
     'ownerUserId',
     'publishedByDeviceId',
@@ -323,6 +327,7 @@ export function parsePublishWorkplaceResponse(value: unknown): SyncPublishWorkpl
     'checkpoint',
     'revisions',
     'acceptedAuditIds',
+    'attemptId',
   ]);
   if (!Array.isArray(data.acceptedAuditIds))
     throw new SyncContractValidationError('Invalid acceptedAuditIds');
@@ -335,50 +340,38 @@ export function parsePublishWorkplaceResponse(value: unknown): SyncPublishWorkpl
     checkpoint: positiveInteger(data.checkpoint),
     revisions: parseRevisionsMap(data.revisions),
     acceptedAuditIds,
+    attemptId: uuid(data.attemptId),
   };
 }
 
 export function parseBeginPublishResponse(value: unknown): SyncBeginPublishResponse {
-  const data = versionedObject(value, [
-    'contractVersion',
-    'sessionId',
-    'status',
-    'workplaceId',
-    'result',
-  ]);
+  const data = object(value, ['sessionId', 'status', 'workplaceId', 'result', 'attemptId']);
   if (data.status !== 'staging' && data.status !== 'completed')
     throw new SyncContractValidationError('Invalid publish session status');
-  const result =
-    data.status === 'completed' ? parsePublishWorkplaceResponse(data.result) : undefined;
-  return {
-    sessionId: uuid(data.sessionId),
-    status: data.status,
-    workplaceId: uuid(data.workplaceId) as WorkplaceId,
-    ...(result ? { result } : {}),
-  };
+  const sessionId = uuid(data.sessionId);
+  const workplaceId = uuid(data.workplaceId) as WorkplaceId;
+  return data.status === 'completed'
+    ? {
+        sessionId,
+        workplaceId,
+        status: data.status,
+        result: parsePublishWorkplaceResponse(data.result),
+      }
+    : { sessionId, workplaceId, status: data.status, attemptId: uuid(data.attemptId) };
 }
 
 export function parseUploadChunkResponse(value: unknown): SyncUploadChunkResponse {
-  const data = versionedObject(value, [
-    'contractVersion',
-    'sessionId',
-    'status',
-    'chunkIndex',
-    'recordCount',
-  ]);
-  if (data.status !== 'staging' && data.status !== 'completed')
-    throw new SyncContractValidationError('Invalid publish chunk status');
+  const data = object(value);
   return {
     sessionId: uuid(data.sessionId),
-    status: data.status,
+    attemptId: uuid(data.attemptId),
     chunkIndex: integer(data.chunkIndex),
     recordCount: integer(data.recordCount),
   };
 }
 
 export function parseDownloadSnapshotResponse(value: unknown): SyncDownloadSnapshotResponse {
-  const data = versionedObject(value, [
-    'contractVersion',
+  const data = object(value, [
     'workplaceId',
     'checkpoint',
     'serverSnapshotAt',
@@ -403,8 +396,7 @@ export function parseDownloadSnapshotResponse(value: unknown): SyncDownloadSnaps
 }
 
 export function parseDownloadAuditPageResponse(value: unknown): SyncDownloadAuditPageResponse {
-  const data = versionedObject(value, [
-    'contractVersion',
+  const data = object(value, [
     'workplaceId',
     'checkpoint',
     'auditLogs',
@@ -425,262 +417,10 @@ export function parseDownloadAuditPageResponse(value: unknown): SyncDownloadAudi
   };
 }
 
-export type SyncConflictReason =
-  | 'revision_mismatch'
-  | 'accepted_deletion'
-  | 'unique_constraint'
-  | 'invariant_violation'
-  | 'planned_occurrence_diverged';
-
-export interface SyncConflictProposalPayload {
-  conflictId: string;
-  actionId: string;
-  workplaceId: WorkplaceId;
-  aggregateKey: string;
-  entityType: string;
-  entityId: string;
-  conflictReason: SyncConflictReason;
-  acceptedRevision: number;
-  acceptedSeq: number;
-  acceptedAt: number;
-  acceptedByDeviceId: string | null;
-  acceptedState: Record<string, unknown>;
-  proposedBaseRevision: number | null;
-  proposedActionKind: string;
-}
-
-type SyncPushActionStatus =
-  | 'applied'
-  | 'duplicate_idempotent'
-  | 'planned_occurrence_converged'
-  | 'conflict'
-  | 'rejected_dependency'
-  | 'rejected_validation';
-
-export interface SyncPushActionResult {
-  actionId: string;
-  status: SyncPushActionStatus;
-  serverSeq?: number;
-  serverAcceptedAt?: number;
-  actingUserId?: CloudUserId;
-  newRevisions?: Record<string, number>;
-  acceptedAuditIds?: string[];
-  canonicalJournalId?: string;
-  nextOccurrence?: number;
-  plannedPaymentStatus?: string;
-  conflict?: SyncConflictProposalPayload;
-  missingDependency?: string;
-  errorCode?: string;
-  errorMessage?: string;
-}
-
-interface SyncPushActionsResponse {
-  workplaceId: WorkplaceId;
-  results: SyncPushActionResult[];
-}
-
-export interface SyncPullChangeEntry {
-  serverSeq: number;
-  actionId: string;
-  kind: string;
-  actingUserId: CloudUserId;
-  originDeviceId: DeviceEnrollmentId;
-  clientEditedAt: number;
-  serverAcceptedAt: number;
-  revisions: Record<string, number>;
-  entities: Record<string, unknown>;
-  tombstones: unknown[];
-  auditLogs: unknown[];
-}
-
-interface SyncPullChangesResponse {
-  workplaceId: WorkplaceId;
-  fromSeq: number;
-  nextSeq: number;
-  hasMore: boolean;
-  latestServerSeq: number;
-  entries: SyncPullChangeEntry[];
-}
-
-const CONFLICT_REASONS = new Set<string>([
-  'revision_mismatch',
-  'accepted_deletion',
-  'unique_constraint',
-  'invariant_violation',
-  'planned_occurrence_diverged',
-]);
-
-const PUSH_RESULT_STATUSES = new Set<string>([
-  'applied',
-  'duplicate_idempotent',
-  'planned_occurrence_converged',
-  'conflict',
-  'rejected_dependency',
-  'rejected_validation',
-]);
-
-function parseConflictProposal(value: unknown): SyncConflictProposalPayload {
-  const data = object(value, [
-    'conflictId',
-    'actionId',
-    'workplaceId',
-    'aggregateKey',
-    'entityType',
-    'entityId',
-    'conflictReason',
-    'acceptedRevision',
-    'acceptedSeq',
-    'acceptedAt',
-    'acceptedByDeviceId',
-    'acceptedState',
-    'proposedBaseRevision',
-    'proposedActionKind',
-  ]);
-  const reason = string(data.conflictReason);
-  if (!CONFLICT_REASONS.has(reason)) {
-    throw new SyncContractValidationError(`Invalid conflictReason: ${reason}`);
-  }
-  const acceptedByDeviceId =
-    data.acceptedByDeviceId === null ? null : string(data.acceptedByDeviceId);
-  const proposedBaseRevision =
-    data.proposedBaseRevision === null ? null : positiveInteger(data.proposedBaseRevision);
-  return {
-    conflictId: string(data.conflictId),
-    actionId: string(data.actionId),
-    workplaceId: uuid(data.workplaceId) as WorkplaceId,
-    aggregateKey: string(data.aggregateKey),
-    entityType: string(data.entityType),
-    entityId: string(data.entityId),
-    conflictReason: reason as SyncConflictReason,
-    acceptedRevision: positiveInteger(data.acceptedRevision),
-    acceptedSeq: positiveInteger(data.acceptedSeq),
-    acceptedAt: integer(data.acceptedAt),
-    acceptedByDeviceId,
-    acceptedState: object(data.acceptedState),
-    proposedBaseRevision,
-    proposedActionKind: string(data.proposedActionKind),
-  };
-}
-
-export function parsePushActionsResponse(value: unknown): SyncPushActionsResponse {
-  const data = versionedObject(value, ['contractVersion', 'workplaceId', 'results']);
-  if (!Array.isArray(data.results)) throw new SyncContractValidationError('Invalid push results');
-  return {
-    workplaceId: uuid(data.workplaceId) as WorkplaceId,
-    results: data.results.map(item => {
-      const row = object(item, [
-        'actionId',
-        'status',
-        'serverSeq',
-        'serverAcceptedAt',
-        'actingUserId',
-        'newRevisions',
-        'acceptedAuditIds',
-        'canonicalJournalId',
-        'nextOccurrence',
-        'plannedPaymentStatus',
-        'conflict',
-        'missingDependency',
-        'errorCode',
-        'errorMessage',
-      ]);
-      const status = string(row.status);
-      if (!PUSH_RESULT_STATUSES.has(status)) {
-        throw new SyncContractValidationError(`Invalid push result status: ${status}`);
-      }
-      const parsed: SyncPushActionResult = {
-        actionId: string(row.actionId),
-        status: status as SyncPushActionStatus,
-      };
-      if (row.serverSeq !== undefined && row.serverSeq !== null)
-        parsed.serverSeq = positiveInteger(row.serverSeq);
-      if (row.serverAcceptedAt !== undefined && row.serverAcceptedAt !== null)
-        parsed.serverAcceptedAt = integer(row.serverAcceptedAt);
-      if (row.actingUserId !== undefined && row.actingUserId !== null)
-        parsed.actingUserId = uuid(row.actingUserId) as CloudUserId;
-      if (row.newRevisions !== undefined && row.newRevisions !== null)
-        parsed.newRevisions = parseRevisionsMap(row.newRevisions);
-      if (row.acceptedAuditIds !== undefined && row.acceptedAuditIds !== null) {
-        if (!Array.isArray(row.acceptedAuditIds))
-          throw new SyncContractValidationError('Invalid acceptedAuditIds');
-        parsed.acceptedAuditIds = row.acceptedAuditIds.map(id => string(id));
-      }
-      if (row.canonicalJournalId !== undefined && row.canonicalJournalId !== null)
-        parsed.canonicalJournalId = string(row.canonicalJournalId);
-      if (row.nextOccurrence !== undefined && row.nextOccurrence !== null)
-        parsed.nextOccurrence = integer(row.nextOccurrence);
-      if (row.plannedPaymentStatus !== undefined && row.plannedPaymentStatus !== null)
-        parsed.plannedPaymentStatus = string(row.plannedPaymentStatus);
-      if (row.conflict !== undefined && row.conflict !== null)
-        parsed.conflict = parseConflictProposal(row.conflict);
-      if (row.missingDependency !== undefined && row.missingDependency !== null)
-        parsed.missingDependency = string(row.missingDependency);
-      if (row.errorCode !== undefined && row.errorCode !== null)
-        parsed.errorCode = string(row.errorCode);
-      if (row.errorMessage !== undefined && row.errorMessage !== null)
-        parsed.errorMessage = string(row.errorMessage);
-      return parsed;
-    }),
-  };
-}
-
-export function parsePullChangesResponse(value: unknown): SyncPullChangesResponse {
-  const data = versionedObject(value, [
-    'contractVersion',
-    'workplaceId',
-    'fromSeq',
-    'nextSeq',
-    'hasMore',
-    'latestServerSeq',
-    'entries',
-  ]);
-  if (typeof data.hasMore !== 'boolean') throw new SyncContractValidationError('Invalid hasMore');
-  if (!Array.isArray(data.entries)) throw new SyncContractValidationError('Invalid entries');
-  return {
-    workplaceId: uuid(data.workplaceId) as WorkplaceId,
-    fromSeq: integer(data.fromSeq),
-    nextSeq: integer(data.nextSeq),
-    hasMore: data.hasMore,
-    latestServerSeq: integer(data.latestServerSeq),
-    entries: data.entries.map(item => {
-      const row = object(item, [
-        'serverSeq',
-        'actionId',
-        'kind',
-        'actingUserId',
-        'originDeviceId',
-        'clientEditedAt',
-        'serverAcceptedAt',
-        'revisions',
-        'entities',
-        'tombstones',
-        'auditLogs',
-      ]);
-      if (!Array.isArray(row.tombstones))
-        throw new SyncContractValidationError('Invalid tombstones');
-      if (!Array.isArray(row.auditLogs)) throw new SyncContractValidationError('Invalid auditLogs');
-      return {
-        serverSeq: positiveInteger(row.serverSeq),
-        actionId: uuid(row.actionId),
-        kind: string(row.kind),
-        actingUserId: uuid(row.actingUserId) as CloudUserId,
-        originDeviceId: uuid(row.originDeviceId) as DeviceEnrollmentId,
-        clientEditedAt: integer(row.clientEditedAt),
-        serverAcceptedAt: integer(row.serverAcceptedAt),
-        revisions: parseRevisionsMap(row.revisions),
-        entities: object(row.entities),
-        tombstones: row.tombstones,
-        auditLogs: row.auditLogs,
-      };
-    }),
-  };
-}
-
 export function parseRequestWorkplaceDeletionResponse(
   value: unknown,
 ): RequestWorkplaceDeletionResponse {
-  const data = versionedObject(value, [
-    'contractVersion',
+  const data = object(value, [
     'workplaceId',
     'lifecycleStatus',
     'deletionRequestedAt',
@@ -707,7 +447,7 @@ export function parseRequestWorkplaceDeletionResponse(
 export function parsePendingDeletionWorkplacesResponse(
   value: unknown,
 ): PendingDeletionWorkplacesResponse {
-  const data = versionedObject(value, ['contractVersion', 'workplaces']);
+  const data = object(value, ['workplaces']);
   if (!Array.isArray(data.workplaces)) throw new SyncContractValidationError('Invalid workplaces');
   return {
     workplaces: data.workplaces.map(item => {
@@ -751,13 +491,7 @@ export function parsePendingDeletionWorkplacesResponse(
 }
 
 export function parseRestoreWorkplaceResponse(value: unknown): RestoreWorkplaceResponse {
-  const data = versionedObject(value, [
-    'contractVersion',
-    'workplaceId',
-    'lifecycleStatus',
-    'restored',
-    'alreadyActive',
-  ]);
+  const data = object(value, ['workplaceId', 'lifecycleStatus', 'restored', 'alreadyActive']);
   if (data.lifecycleStatus !== 'active')
     throw new SyncContractValidationError('Invalid lifecycleStatus');
   if (typeof data.restored !== 'boolean' || typeof data.alreadyActive !== 'boolean')
@@ -773,8 +507,7 @@ export function parseRestoreWorkplaceResponse(value: unknown): RestoreWorkplaceR
 export function parseWorkplaceLifecycleStatusResponse(
   value: unknown,
 ): WorkplaceLifecycleStatusResponse {
-  const data = versionedObject(value, [
-    'contractVersion',
+  const data = object(value, [
     'workplaceId',
     'lifecycleStatus',
     'deletionRequestedAt',

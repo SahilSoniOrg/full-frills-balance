@@ -1,21 +1,13 @@
+import type { SyncWorkplaceSettingsPayload } from '@/src/domain/sync/rows';
 import { AppConfig } from '@/src/constants/app-config';
-import type { EnqueueSyncOutboxActionInput } from '@/src/data/repositories/SyncOutboxRepository';
-import {
-  parseCategoryDefaults,
-  type CaptureCategoryDefault,
-} from '@/src/domain/transaction-intelligence/categoryDefaults';
+import { parseCategoryDefaults } from '@/src/domain/transaction-intelligence/categoryDefaults';
 import {
   unionSuppressions,
-  type AccountMatcherSuppression,
-  type AutomaticTransactionCapturePreferences,
   type WorkplacePreferences,
 } from '@/src/services/preferences/workplaceTypes';
-import {
-  formatSyncAggregateKey,
-  type SyncAggregateKey,
-  type SyncAuditEventPayload,
-} from '@/src/services/sync/outboxContracts';
+import { formatSyncAggregateKey, type SyncAggregateKey } from '@/src/services/sync/outboxContracts';
 import type { WorkplaceId } from '@/src/types/ids';
+export type { SyncWorkplaceSettingsPayload } from '@/src/domain/sync/rows';
 
 export const SYNCED_WORKPLACE_PREFERENCE_KEYS = [
   'autoSettlePeopleBalances',
@@ -35,22 +27,6 @@ const DEFAULT_SYNCED_WORKPLACE_SETTINGS: SyncedWorkplaceSettings = {
   dismissedPatternIds: [],
   safeToSpendDays: AppConfig.defaults.safeToSpendDays,
 };
-
-export interface SyncWorkplaceSettingsPayload {
-  workplaceId: WorkplaceId;
-  autoSettlePeopleBalances: boolean;
-  automaticTransactionCapture: AutomaticTransactionCapturePreferences | null;
-  openCaptureMerchants: string[];
-  captureDescriptionDefaults: Record<string, string>;
-  captureCategoryDefaults: CaptureCategoryDefault[];
-  dismissedPatternIds: string[];
-  accountMatcherSuppressions: AccountMatcherSuppression[];
-  safeToSpendDays: number;
-}
-
-interface SyncWorkplaceSettingsUpdatePayload {
-  workplaceSettings: SyncWorkplaceSettingsPayload;
-}
 
 function pickSyncedWorkplaceSettings(
   input: Partial<WorkplacePreferences>,
@@ -259,26 +235,4 @@ export function extractWorkplaceSettingsAccountDependencies(
   return [...accountIds]
     .sort((left, right) => left.localeCompare(right))
     .map(id => formatSyncAggregateKey('account', id));
-}
-
-export function buildWorkplaceSettingsOutboxInput(
-  workplaceId: WorkplaceId,
-  settings: SyncedWorkplaceSettings,
-  options?: {
-    clientEditedAt?: number;
-    auditEvents?: readonly SyncAuditEventPayload[];
-  },
-): EnqueueSyncOutboxActionInput {
-  const normalized = normalizeSyncedWorkplaceSettings(settings);
-  return {
-    workplaceId,
-    kind: 'workplace_settings.update',
-    primaryAggregateKey: formatSyncAggregateKey('workplace_settings', workplaceId),
-    dependencies: extractWorkplaceSettingsAccountDependencies(normalized),
-    payload: {
-      workplaceSettings: serializeSyncWorkplaceSettings(workplaceId, normalized),
-    } satisfies SyncWorkplaceSettingsUpdatePayload,
-    auditEvents: [...(options?.auditEvents ?? [])],
-    clientEditedAt: options?.clientEditedAt ?? Date.now(),
-  };
 }

@@ -1,13 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { snapshotService } from '@/src/data/cache/SnapshotService';
 import { syncConflictRepository } from '@/src/data/repositories/SyncConflictRepository';
-import {
-  findReleasableHeldActionIds,
-  selectEligibleOutboxBatch,
-} from '@/src/data/repositories/syncOutboxDependencyGraph';
+import { selectEligibleOutboxBatch } from '@/src/data/repositories/syncOutboxDependencyGraph';
+import type { SyncPushAction } from '@/src/domain/sync/writeBundle';
 import {
   syncOutboxRepository,
   type SyncOutboxBatchTransition,
+  unappliedStatuses,
 } from '@/src/data/repositories/SyncOutboxRepository';
 import { syncPullApplyRepository } from '@/src/data/repositories/SyncPullApplyRepository';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
@@ -22,7 +21,6 @@ import {
   parsePullChangesResponse,
   parsePushActionsResponse,
   parseWorkplaceLifecycleStatusResponse,
-  SYNC_CONTRACT_VERSION,
   SyncAccessDeniedError,
   SyncAuthRequiredError,
   SyncContractValidationError,
@@ -30,9 +28,7 @@ import {
   SyncWorkplaceDeletionExpiredError,
   SyncWorkplaceDeletionPendingError,
   type DeviceEnrollment,
-  type SyncPushActionResult,
 } from './contracts';
-import type { SyncOutboxActionRecord } from './outboxContracts';
 import { getSupabaseClient } from './supabaseClient';
 import { isCloudWorkplaceUploadEnabled, isSupabaseConfigured } from './supabaseConfig';
 import { applyWorkplaceLifecycleStatus } from './workplaceLifecycleStatus';
@@ -214,36 +210,21 @@ export class WorkplaceIncrementalSyncService {
     const canUpload = isCloudWorkplaceUploadEnabled();
     let pushErrorMessage: string | null = null;
 
-    // 1. Drain eligible outbox actions (push) if upload is enabled.
-    if (canUpload) {
-      const pushOutcome = await this.drainOutbox(workplaceId, enrollment, options, nowMs, result);
-      pushErrorMessage = pushOutcome.errorMessage;
-      if (pushOutcome.paused) {
-        return result;
-      }
-    }
+    let retryHeldAfterPull = canUpload;
+    while (true) {
+      const priorPullCount = result.pulledEntryCount;
+      const pushed = canUpload
+        ? await this.drainOutbox(workplaceId, enrollment, options, nowMs, result)
+        : null;
+      if (pushed?.paused) return result;
+      pushErrorMessage = pushed?.errorMessage ?? null;
 
-    // 2. Pull changes strictly after local checkpoint until caught up.
-    const pullPaused = await this.pullChanges(workplaceId, enrollment, nowMs, result);
-    if (pullPaused) {
-      return result;
-    }
+      if (await this.pullChanges(workplaceId, enrollment, nowMs, result)) return result;
+      if (!pushed || pushed.errorMessage || result.pulledEntryCount === priorPullCount) break;
 
-    // 3. Release held actions if dependencies may now be satisfied after pull, and drain once more.
-    if (canUpload && result.pulledEntryCount > 0) {
-      const releasedCount = await this.releaseUnblockedHeldActions(workplaceId);
-      if (releasedCount > 0) {
-        const followUpPush = await this.drainOutbox(
-          workplaceId,
-          enrollment,
-          options,
-          nowMs,
-          result,
-        );
-        if (followUpPush.errorMessage) {
-          pushErrorMessage = followUpPush.errorMessage;
-        }
-      }
+      const released = retryHeldAfterPull ? await this.releaseUnblockedHeldActions(workplaceId) : 0;
+      retryHeldAfterPull = false;
+      if (!pushed.needsPull && !released) break;
     }
 
     if (pushErrorMessage) {
@@ -289,7 +270,6 @@ export class WorkplaceIncrementalSyncService {
     result: IncrementalSyncRunResult,
   ): Promise<boolean> {
     const rpcRes = await this.client.rpc('get_workplace_lifecycle_status', {
-      p_contract_version: SYNC_CONTRACT_VERSION,
       p_workplace_id: workplaceId,
       p_origin_device_id: enrollment.deviceId,
     });
@@ -335,7 +315,6 @@ export class WorkplaceIncrementalSyncService {
     if (err instanceof SyncAccessDeniedError) {
       // Verify whether the cloud Workplace was permanently purged after the 30-day window.
       const statusRpc = await this.client.rpc('get_workplace_lifecycle_status', {
-        p_contract_version: SYNC_CONTRACT_VERSION,
         p_workplace_id: workplaceId,
         p_origin_device_id: enrollment.deviceId,
       });
@@ -406,7 +385,7 @@ export class WorkplaceIncrementalSyncService {
     options: IncrementalSyncOptions,
     nowMs: number,
     result: IncrementalSyncRunResult,
-  ): Promise<{ paused: boolean; errorMessage: string | null }> {
+  ): Promise<{ paused: boolean; errorMessage: string | null; needsPull?: boolean }> {
     // Requeue any stale in_flight actions from a prior crash/lost response so they retry
     // with the exact same actionId.
     await syncOutboxRepository.requeueInFlight(workplaceId);
@@ -415,7 +394,9 @@ export class WorkplaceIncrementalSyncService {
     const forceRetry = Boolean(options.forceRetry);
 
     while (true) {
-      const allActions = await syncOutboxRepository.listActions(workplaceId);
+      const allActions = await syncOutboxRepository.listActions(workplaceId, {
+        statuses: unappliedStatuses,
+      });
       const batch = selectEligibleOutboxBatch(allActions, nowMs, forceRetry, batchSize);
       if (batch.length === 0) break;
 
@@ -426,19 +407,17 @@ export class WorkplaceIncrementalSyncService {
       );
       if (claimed.length === 0) break;
 
-      const validActions: SyncOutboxActionRecord[] = claimed;
-      const envelopes = claimed.map(action => ({
+      const envelopes: SyncPushAction[] = claimed.map(action => ({
+        ...action.bundle,
         actionId: action.actionId,
-        kind: action.kind,
         clientEditedAt: action.clientEditedAt,
         baseRevisions: action.baseRevisions,
         dependencies: action.dependencies,
-        payload: action.payload,
         auditEvents: action.auditEvents,
+        ...(action.occurrenceClaims?.length ? { occurrenceClaims: action.occurrenceClaims } : {}),
       }));
 
       const rpcRes = await this.client.rpc('push_workplace_actions', {
-        p_contract_version: SYNC_CONTRACT_VERSION,
         p_workplace_id: workplaceId,
         p_origin_device_id: enrollment.deviceId,
         p_actions: envelopes,
@@ -461,7 +440,7 @@ export class WorkplaceIncrementalSyncService {
         }
         await syncOutboxRepository.applyBatchTransitions(
           workplaceId,
-          validActions.map(action => ({
+          claimed.map(action => ({
             kind: 'retryable_failure' as const,
             actionId: action.actionId,
             code: 'PUSH_FAILED',
@@ -476,20 +455,17 @@ export class WorkplaceIncrementalSyncService {
       }
 
       const parsed = parsePushActionsResponse(rpcRes.data);
-
-      const resultById = new Map<string, SyncPushActionResult>(
-        parsed.results.map(r => [r.actionId, r]),
-      );
-
+      if (parsed.workplaceId !== workplaceId) {
+        throw new SyncContractValidationError('Push response workplaceId mismatch');
+      }
+      const resultById = new Map(parsed.results.map(item => [item.actionId, item]));
+      const transitions: SyncOutboxBatchTransition[] = [];
       let madeProgress = false;
-      const batchTransitions: SyncOutboxBatchTransition[] = [];
-      const complexOutcomes: { action: SyncOutboxActionRecord; outcome: SyncPushActionResult }[] =
-        [];
-
-      for (const action of validActions) {
+      let needsPull = false;
+      for (const action of claimed) {
         const outcome = resultById.get(action.actionId);
         if (!outcome) {
-          batchTransitions.push({
+          transitions.push({
             kind: 'retryable_failure',
             actionId: action.actionId,
             code: 'MISSING_PUSH_RESULT',
@@ -498,104 +474,52 @@ export class WorkplaceIncrementalSyncService {
           });
           continue;
         }
-
-        if (outcome.status === 'applied' || outcome.status === 'duplicate_idempotent') {
-          if (outcome.serverSeq === undefined) {
-            batchTransitions.push({
-              kind: 'retryable_failure',
+        madeProgress = true;
+        switch (outcome.status) {
+          case 'applied':
+          case 'duplicate_idempotent':
+            transitions.push({
+              kind: 'applied',
               actionId: action.actionId,
-              code: 'MISSING_SERVER_SEQ',
-              message: 'Successful push result omitted serverSeq',
-              nextRetryAt: nowMs + computeRetryBackoffMs(action.attemptCount),
+              serverSeq: outcome.serverSeq,
+              serverAcceptedAt: outcome.serverAcceptedAt,
+              newRevisions: outcome.newRevisions,
             });
-            continue;
-          }
-          batchTransitions.push({
-            kind: 'applied',
-            actionId: action.actionId,
-            serverSeq: outcome.serverSeq,
-            serverAcceptedAt: outcome.serverAcceptedAt,
-            newRevisions: outcome.newRevisions,
-          });
-          if (outcome.status === 'applied') result.pushedAppliedCount++;
-          else result.pushedDuplicateCount++;
-          madeProgress = true;
-        } else if (
-          outcome.status === 'planned_occurrence_converged' ||
-          (outcome.status === 'conflict' && outcome.conflict)
-        ) {
-          complexOutcomes.push({ action, outcome });
-          madeProgress = true;
-        } else if (outcome.status === 'rejected_dependency') {
-          batchTransitions.push({
-            kind: 'held',
-            actionId: action.actionId,
-            code: outcome.errorCode ?? 'MISSING_DEPENDENCY',
-            message:
-              outcome.errorMessage ?? `Missing dependency ${outcome.missingDependency ?? ''}`,
-          });
-          result.pushedHeldCount++;
-          madeProgress = true;
-        } else if (outcome.status === 'rejected_validation') {
-          batchTransitions.push({
-            kind: 'validation_failure',
-            actionId: action.actionId,
-            code: outcome.errorCode ?? 'INVALID_ACTION_PAYLOAD',
-            message: outcome.errorMessage ?? 'Action rejected by server validation',
-          });
-          result.pushedValidationFailureCount++;
-          madeProgress = true;
+            if (outcome.status === 'applied') result.pushedAppliedCount++;
+            else result.pushedDuplicateCount++;
+            if (outcome.occurrenceResolutions.length) {
+              result.pushedConvergedCount++;
+              needsPull = true;
+            }
+            break;
+          case 'conflict':
+            await syncConflictRepository.recordPushConflict(workplaceId, outcome.conflict, action);
+            result.pushedConflictCount++;
+            break;
+          case 'rejected_dependency':
+            transitions.push({
+              kind: 'held',
+              actionId: action.actionId,
+              code: outcome.errorCode,
+              message: outcome.errorMessage,
+            });
+            result.pushedHeldCount++;
+            break;
+          case 'rejected_validation':
+            transitions.push({
+              kind: 'validation_failure',
+              actionId: action.actionId,
+              code: outcome.errorCode,
+              message: outcome.errorMessage,
+            });
+            result.pushedValidationFailureCount++;
+            break;
         }
       }
+      await syncOutboxRepository.applyBatchTransitions(workplaceId, transitions);
 
-      if (batchTransitions.length > 0) {
-        await syncOutboxRepository.applyBatchTransitions(workplaceId, batchTransitions);
-      }
-
-      for (const { action, outcome } of complexOutcomes) {
-        if (outcome.status === 'planned_occurrence_converged') {
-          const payloadObj =
-            action.payload && typeof action.payload === 'object'
-              ? (action.payload as Record<string, unknown>)
-              : {};
-          const jrnObj =
-            payloadObj.journal && typeof payloadObj.journal === 'object'
-              ? (payloadObj.journal as { id?: string; plannedPaymentId?: string | null })
-              : payloadObj.captureJournal && typeof payloadObj.captureJournal === 'object'
-                ? (payloadObj.captureJournal as { id?: string; plannedPaymentId?: string | null })
-                : null;
-          const duplicateJournalId = typeof jrnObj?.id === 'string' ? jrnObj.id : null;
-          const plannedPaymentId =
-            typeof payloadObj.plannedPaymentId === 'string'
-              ? payloadObj.plannedPaymentId
-              : typeof jrnObj?.plannedPaymentId === 'string'
-                ? jrnObj.plannedPaymentId
-                : null;
-          const convergedRes = await syncPullApplyRepository.applyPushOccurrenceConvergence({
-            workplaceId,
-            actionId: action.actionId,
-            canonicalJournalId: outcome.canonicalJournalId ?? duplicateJournalId,
-            duplicateJournalId,
-            plannedPaymentId,
-            nextOccurrence: outcome.nextOccurrence,
-            plannedPaymentStatus: outcome.plannedPaymentStatus,
-            serverSeq: outcome.serverSeq,
-            serverAcceptedAt: outcome.serverAcceptedAt,
-            newRevisions: outcome.newRevisions,
-            syncedAt: nowMs,
-          });
-          this.finalizeLocalEffects(workplaceId, {
-            clearCache: convergedRes.retiredDuplicateJournal,
-            flushRebuilds: convergedRes.rebuildAccountIds.length > 0,
-            label: 'Post-convergence',
-          });
-          result.pushedConvergedCount++;
-        } else if (outcome.status === 'conflict' && outcome.conflict) {
-          await syncConflictRepository.recordPushConflict(workplaceId, outcome.conflict, action);
-          result.pushedConflictCount++;
-        }
-      }
-
+      // The pull supplies the canonical rows and revision before another bundle can edit them.
+      if (needsPull) return { paused: false, errorMessage: null, needsPull };
       if (!madeProgress) break;
     }
 
@@ -616,7 +540,6 @@ export class WorkplaceIncrementalSyncService {
 
     while (true) {
       const rpcRes = await this.client.rpc('pull_workplace_changes', {
-        p_contract_version: SYNC_CONTRACT_VERSION,
         p_workplace_id: workplaceId,
         p_origin_device_id: enrollment.deviceId,
         p_after_seq: afterSeq,
@@ -684,11 +607,7 @@ export class WorkplaceIncrementalSyncService {
   }
 
   private async releaseUnblockedHeldActions(workplaceId: WorkplaceId): Promise<number> {
-    const allActions = await syncOutboxRepository.listActions(workplaceId);
-    const releasableIds = findReleasableHeldActionIds(allActions);
-    if (releasableIds.length === 0) return 0;
-    const released = await syncOutboxRepository.releaseHeld(workplaceId, releasableIds);
-    return released.length;
+    return (await syncOutboxRepository.releaseHeld(workplaceId)).length;
   }
 }
 

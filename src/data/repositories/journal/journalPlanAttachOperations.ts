@@ -1,7 +1,8 @@
+import { formatSyncAggregateKey as key } from '@/src/domain/sync/writeBundle';
 import { MetadataKeys } from '@/src/constants/ledger-constants';
 import {
   stageJournalCaptureMetadataWrite,
-  stageJournalSyncIntent,
+  stageSyncGroup,
   stageModelWrite,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
@@ -413,14 +414,19 @@ export async function stagePlanAttach(
       ),
     ];
     return ops;
-  });
-  stageJournalSyncIntent(session, {
-    kind: 'journal.plan_attach',
-    workplaceId,
-    captureJournalId: captureJournal.id,
-    plannedPaymentId: input.plannedPaymentId,
-    retiredPlannedJournalId: plannedJournal.id,
-    mintedPlannedTwinInSession: Boolean(input.stagedPlannedJournal),
+  }, [{ workplaceId }]);
+  stageSyncGroup(session, {
+    workplaceId: workplaceId,
+    roots: [key('journal', captureJournal.id), key('journal', plannedJournal.id)],
+    occurrenceClaims: [
+      {
+        kind: 'journal',
+        plannedPaymentId: input.plannedPaymentId,
+        occurrenceDayMs: input.occurrenceDay,
+        journalId: captureJournal.id,
+        advanceCursor: false,
+      },
+    ],
   });
 
   const affected = new Set<AccountId>([
@@ -649,60 +655,69 @@ export async function stageUndoPlanAttach(
     );
   }
 
-  stageModelWrite(session, () => [
-    captureJournal.prepareUpdate(record => {
-      // Optional FK: null clears the Planned Payment link on undo.
-      (record as { plannedPaymentId?: PlannedPaymentId | null }).plannedPaymentId = null;
-      record.description = restoredDescription;
-      record.notes = restoredNotes;
-      record.totalAmount = validated.totalAmount;
-      record.transactionCount = restoredLines.length;
-      record.displayType = validated.displayType;
-      record.updatedAt = now;
-    }),
-    ...currentTransactions.map(transaction => prepareDeletedAt(transaction, now, now)),
-    ...restoredLines.map(line =>
-      journalTables.transactions.prepareCreate(record => {
-        record.journalId = captureJournalId;
-        record.workplaceId = workplaceId;
-        record.accountId = line.accountId;
-        record.amount = line.amount;
-        record.transactionType = line.transactionType;
-        record.currencyCode = validated.accountsById.get(line.accountId)!.currencyCode;
-        record.transactionDate = captureJournal.journalDate;
-        record.notes = line.notes;
-        record.exchangeRate = line.exchangeRate;
-        record.runningBalance = null;
-        record.createdAt = now;
+  stageModelWrite(
+    session,
+    () => [
+      captureJournal.prepareUpdate(record => {
+        // Optional FK: null clears the Planned Payment link on undo.
+        (record as { plannedPaymentId?: PlannedPaymentId | null }).plannedPaymentId = null;
+        record.description = restoredDescription;
+        record.notes = restoredNotes;
+        record.totalAmount = validated.totalAmount;
+        record.transactionCount = restoredLines.length;
+        record.displayType = validated.displayType;
         record.updatedAt = now;
       }),
-    ),
-    prepareDeletedAt(plannedJournal, undefined, now),
-    ...restorePlannedTransactions.map(transaction => prepareDeletedAt(transaction, undefined, now)),
-    auditRepository.prepareLog(
-      {
-        entityType: 'journal',
-        entityId: captureJournalId,
-        eventType: 'journal.reverted',
-        source: 'app',
-        correlationId: auditMetadata?.correlationId,
-        revertsLogId: auditMetadata?.revertsLogId,
-        undoable: false,
-        action: AuditAction.UPDATE,
-        changes: {
-          before: after,
-          after: before,
+      ...currentTransactions.map(transaction => prepareDeletedAt(transaction, now, now)),
+      ...restoredLines.map(line =>
+        journalTables.transactions.prepareCreate(record => {
+          record.journalId = captureJournalId;
+          record.workplaceId = workplaceId;
+          record.accountId = line.accountId;
+          record.amount = line.amount;
+          record.transactionType = line.transactionType;
+          record.currencyCode = validated.accountsById.get(line.accountId)!.currencyCode;
+          record.transactionDate = captureJournal.journalDate;
+          record.notes = line.notes;
+          record.exchangeRate = line.exchangeRate;
+          record.runningBalance = null;
+          record.createdAt = now;
+          record.updatedAt = now;
+        }),
+      ),
+      prepareDeletedAt(plannedJournal, undefined, now),
+      ...restorePlannedTransactions.map(transaction =>
+        prepareDeletedAt(transaction, undefined, now),
+      ),
+      auditRepository.prepareLog(
+        {
+          entityType: 'journal',
+          entityId: captureJournalId,
+          eventType: 'journal.reverted',
+          source: 'app',
+          correlationId: auditMetadata?.correlationId,
+          revertsLogId: auditMetadata?.revertsLogId,
+          undoable: false,
+          action: AuditAction.UPDATE,
+          changes: {
+            before: after,
+            after: before,
+          },
         },
-      },
-      workplaceId,
-    ),
-  ]);
-  stageJournalSyncIntent(session, {
-    kind: 'journal.undo_plan_attach',
-    workplaceId,
-    captureJournalId,
-    restoredPlannedJournalId: retiredId,
-    plannedPaymentId: plannedJournal.plannedPaymentId,
+        workplaceId,
+      ),
+    ],
+    [{ workplaceId }],
+  );
+  stageSyncGroup(session, {
+    workplaceId: workplaceId,
+    roots: [
+      key('journal', captureJournalId),
+      key('journal', retiredId),
+      ...(plannedJournal.plannedPaymentId
+        ? [key('planned_payment', plannedJournal.plannedPaymentId)]
+        : []),
+    ],
   });
 
   return {

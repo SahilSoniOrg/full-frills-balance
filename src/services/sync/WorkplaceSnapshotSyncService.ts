@@ -1,3 +1,4 @@
+import { generator } from '@/src/utils/idGenerator';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { AppConfig } from '@/src/constants/app-config';
 import { snapshotService } from '@/src/data/cache/SnapshotService';
@@ -18,7 +19,6 @@ import {
   parseDownloadSnapshotResponse,
   parsePublishWorkplaceResponse,
   parseUploadChunkResponse,
-  SYNC_CONTRACT_VERSION,
   SyncContractValidationError,
   SyncDisclosureRequiredError,
   SyncUploadGatedError,
@@ -33,8 +33,9 @@ import {
   getOrCreatePendingPublishIntent,
   hasAcceptedPlaintextUploadDisclosure,
   recordPlaintextUploadDisclosureAccepted,
+  recordStagedPublishAttempt,
 } from './pendingPublishStore';
-import { decodeSyncAuditEvent, decodeSyncSnapshot } from './syncRowDecoders';
+import { decodeSyncAuditEvent, decodeSyncSnapshot } from '@/src/domain/sync/rowDecoders';
 import { getSupabaseClient } from './supabaseClient';
 import {
   chunkSyncWorkplaceSnapshot,
@@ -45,6 +46,7 @@ import { isCloudWorkplaceUploadEnabled } from './supabaseConfig';
 import { toProjectableSyncedSettings } from './workplaceSettingsSyncPayload';
 
 const DEFAULT_SYNC_AUDIT_PAGE_SIZE = 500;
+const publishingWorkplaces = new Map<WorkplaceId, Promise<SyncPublishWorkplaceResponse>>();
 
 interface PublishLocalWorkplaceOptions {
   disclosureAccepted?: boolean;
@@ -86,9 +88,22 @@ export class WorkplaceSnapshotSyncService {
    * Explicitly publishes one local-only Workplace to Supabase as a new cloud Workplace
    * using staged chunks and an atomic finalize step.
    */
-  async publishLocalWorkplace(
+  publishLocalWorkplace(
     workplaceId: WorkplaceId,
     options: PublishLocalWorkplaceOptions = {},
+  ): Promise<SyncPublishWorkplaceResponse> {
+    const current = publishingWorkplaces.get(workplaceId);
+    if (current) return current;
+    const publishing = this.publish(workplaceId, options).finally(() =>
+      publishingWorkplaces.delete(workplaceId),
+    );
+    publishingWorkplaces.set(workplaceId, publishing);
+    return publishing;
+  }
+
+  private async publish(
+    workplaceId: WorkplaceId,
+    options: PublishLocalWorkplaceOptions,
   ): Promise<SyncPublishWorkplaceResponse> {
     if (!isCloudWorkplaceUploadEnabled()) {
       throw new SyncUploadGatedError(
@@ -122,8 +137,9 @@ export class WorkplaceSnapshotSyncService {
 
     const chunks = chunkSyncWorkplaceSnapshot(snapshot, DEFAULT_SYNC_SNAPSHOT_CHUNK_SIZE);
 
+    const attempt = { attemptId: generator(), maxIncludedOutboxSeq: maxOutboxSequenceNum };
     const beginRes = await this.client.rpc('begin_workplace_publish', {
-      p_contract_version: SYNC_CONTRACT_VERSION,
+      p_attempt_id: attempt.attemptId,
       p_origin_device_id: enrollment.deviceId,
       p_idempotency_key: pendingIntent.idempotencyKey,
       p_workplace: snapshot.workplace,
@@ -133,27 +149,44 @@ export class WorkplaceSnapshotSyncService {
     if (beginRes.error) throwSyncRpcError(beginRes.error);
     const began = parseBeginPublishResponse(beginRes.data);
 
+    if (began.workplaceId !== workplaceId) {
+      throw new SyncContractValidationError('Server returned mismatched workplaceId on publish');
+    }
     let publishResult: SyncPublishWorkplaceResponse;
-    if (began.status === 'completed' && began.result) {
+    let includedAttempt = pendingIntent.stagedAttempt;
+    if (began.status === 'completed') {
       publishResult = began.result;
     } else {
+      if (began.attemptId !== attempt.attemptId) {
+        throw new SyncContractValidationError('Server returned mismatched publish attempt');
+      }
+      recordStagedPublishAttempt(pendingIntent, attempt);
+      includedAttempt = attempt;
       for (const chunk of chunks) {
         const chunkRes = await this.client.rpc('upload_workplace_publish_chunk', {
-          p_contract_version: SYNC_CONTRACT_VERSION,
           p_origin_device_id: enrollment.deviceId,
           p_session_id: began.sessionId,
+          p_attempt_id: attempt.attemptId,
           p_chunk_index: chunk.chunkIndex,
           p_entity_type: chunk.entityType,
           p_records: chunk.records,
         });
         if (chunkRes.error) throwSyncRpcError(chunkRes.error);
-        parseUploadChunkResponse(chunkRes.data);
+        const uploaded = parseUploadChunkResponse(chunkRes.data);
+        if (
+          uploaded.sessionId !== began.sessionId ||
+          uploaded.attemptId !== attempt.attemptId ||
+          uploaded.chunkIndex !== chunk.chunkIndex ||
+          uploaded.recordCount !== chunk.records.length
+        ) {
+          throw new SyncContractValidationError('Server returned mismatched publish chunk receipt');
+        }
       }
 
       const finalRes = await this.client.rpc('finalize_workplace_publish', {
-        p_contract_version: SYNC_CONTRACT_VERSION,
         p_origin_device_id: enrollment.deviceId,
         p_session_id: began.sessionId,
+        p_attempt_id: attempt.attemptId,
       });
       if (finalRes.error) throwSyncRpcError(finalRes.error);
       publishResult = parsePublishWorkplaceResponse(finalRes.data);
@@ -163,13 +196,18 @@ export class WorkplaceSnapshotSyncService {
       throw new SyncContractValidationError('Server returned mismatched workplaceId on publish');
     }
 
+    if (!includedAttempt || publishResult.attemptId !== includedAttempt.attemptId) {
+      throw new SyncContractValidationError(
+        'Missing local cutoff for the completed publish attempt',
+      );
+    }
     await workplaceSnapshotRepository.commitPublishedWorkplaceState(workplaceId, {
       cloudWorkplaceId: publishResult.workplaceId,
       cloudDeviceEnrollmentId: enrollment.deviceId,
       checkpoint: publishResult.checkpoint,
       serverAcceptedAt: publishResult.serverAcceptedAt,
       revisions: publishResult.revisions,
-      maxIncludedOutboxSeq: maxOutboxSequenceNum,
+      maxIncludedOutboxSeq: includedAttempt.maxIncludedOutboxSeq,
     });
     clearPendingPublishIntent(workplaceId);
 
@@ -195,7 +233,6 @@ export class WorkplaceSnapshotSyncService {
 
     const auditLimit = DEFAULT_SYNC_AUDIT_PAGE_SIZE;
     const firstRes = await this.client.rpc('get_workplace_snapshot', {
-      p_contract_version: SYNC_CONTRACT_VERSION,
       p_workplace_id: workplaceId,
       p_origin_device_id: enrollment.deviceId,
       p_audit_limit: auditLimit,
@@ -222,7 +259,6 @@ export class WorkplaceSnapshotSyncService {
         );
       }
       const pageRes = await this.client.rpc('get_workplace_snapshot', {
-        p_contract_version: SYNC_CONTRACT_VERSION,
         p_workplace_id: workplaceId,
         p_origin_device_id: enrollment.deviceId,
         p_audit_limit: auditLimit,

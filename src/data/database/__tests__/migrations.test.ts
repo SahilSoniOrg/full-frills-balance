@@ -113,7 +113,9 @@ apply_steps(payload['steps'])
 names = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'index', 'trigger')")]
 sync_columns = [r[1] for r in db.execute("PRAGMA table_info(workplace_sync_states)")]
 people = db.execute("SELECT * FROM people").fetchall()
-print(json.dumps(dict(names=names, people=people, sync_columns=sync_columns)))
+outbox_columns = [row[1] for row in db.execute("pragma table_info(sync_outbox_actions)")]
+conflict_columns = [row[1] for row in db.execute("pragma table_info(sync_conflicts)")]
+print(json.dumps(dict(names=names, people=people, sync_columns=sync_columns, outbox_columns=outbox_columns, conflict_columns=conflict_columns)))
 `,
       { steps: migration?.steps },
     );
@@ -147,7 +149,16 @@ print(json.dumps(dict(names=names, people=people, sync_columns=sync_columns)))
         'cloud_deletion_expires_at',
       ]),
     });
-    expect(JSON.parse(result.stdout).sync_columns).not.toContain('contract_version');
+    const columns = JSON.parse(result.stdout);
+    expect(columns.sync_columns).not.toContain('contract_version');
+    expect(columns.outbox_columns).toEqual(
+      expect.arrayContaining(['bundle_json', 'before_images_json', 'occurrence_claims_json']),
+    );
+    expect(columns.outbox_columns).not.toContain('kind');
+    expect(columns.outbox_columns).not.toContain('prerequisite_action_ids_json');
+    expect(columns.conflict_columns).toEqual(
+      expect.arrayContaining(['observed_at_seq', 'replacement_action_id']),
+    );
   });
 
   it('upgrades v41 by backfilling invalid budget intervals', () => {

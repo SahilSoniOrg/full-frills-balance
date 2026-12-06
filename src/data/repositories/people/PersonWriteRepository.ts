@@ -10,7 +10,6 @@ import {
   getSessionDeletedOpenItemIds,
   stageModelWrite,
   stagePersonAccountCreation,
-  stagePersonSyncIntent,
   stageOpenItem,
   stageOpenItemUpdate,
   stageOpenItemDeletion,
@@ -114,30 +113,34 @@ export class PersonWriteRepository {
       r.createdAt = new Date();
       r.updatedAt = new Date();
     });
-    stageModelWrite(s, () => [
-      x,
-      auditRepository.prepareLog(
-        {
-          entityType: 'person',
-          entityId: x.id,
-          action: AuditAction.CREATE,
-          changes: {
-            name,
-            notes,
-            icon,
-            color,
-            defaultCurrencyCode,
-            paymentHandle,
-            phone,
-            email,
-            isPinned,
+    stageModelWrite(
+      s,
+      () => [
+        x,
+        auditRepository.prepareLog(
+          {
+            entityType: 'person',
+            entityId: x.id,
+            action: AuditAction.CREATE,
+            changes: {
+              name,
+              notes,
+              icon,
+              color,
+              defaultCurrencyCode,
+              paymentHandle,
+              phone,
+              email,
+              isPinned,
+            },
+            displayName: name,
           },
-          displayName: name,
-        },
-        w,
-      ),
-    ]);
-    stagePersonSyncIntent(s, { kind: 'person.upsert', workplaceId: w, personId: x.id });
+          w,
+        ),
+      ],
+      [{ workplaceId: w }],
+    );
+
     return x;
   }
   async updatePersonInSession(
@@ -167,23 +170,27 @@ export class PersonWriteRepository {
     if ('email' in patch) normalizedPatch.email = trimOptionalText(patch.email);
     if ('isPinned' in patch) normalizedPatch.isPinned = Boolean(patch.isPinned);
 
-    stageModelWrite(s, () => [
-      x.prepareUpdate(r => {
-        Object.assign(r, normalizedPatch);
-        r.updatedAt = new Date();
-      }),
-      auditRepository.prepareLog(
-        {
-          entityType: 'person',
-          entityId: id,
-          action: AuditAction.UPDATE,
-          changes: normalizedPatch,
-          displayName: normalizedPatch.name ?? x.name,
-        },
-        w,
-      ),
-    ]);
-    stagePersonSyncIntent(s, { kind: 'person.upsert', workplaceId: w, personId: id });
+    stageModelWrite(
+      s,
+      () => [
+        x.prepareUpdate(r => {
+          Object.assign(r, normalizedPatch);
+          r.updatedAt = new Date();
+        }),
+        auditRepository.prepareLog(
+          {
+            entityType: 'person',
+            entityId: id,
+            action: AuditAction.UPDATE,
+            changes: normalizedPatch,
+            displayName: normalizedPatch.name ?? x.name,
+          },
+          w,
+        ),
+      ],
+      [{ workplaceId: w }],
+    );
+
     return x;
   }
   async setPersonArchivedInSession(
@@ -193,17 +200,21 @@ export class PersonWriteRepository {
     archived: boolean,
   ) {
     const x = await this.person(w, id);
-    stageModelWrite(s, () => [
-      x.prepareUpdate(r => {
-        r.archivedAt = archived ? new Date() : undefined;
-        r.updatedAt = new Date();
-      }),
-      auditRepository.prepareLog(
-        { entityType: 'person', entityId: id, action: AuditAction.UPDATE, changes: { archived } },
-        w,
-      ),
-    ]);
-    stagePersonSyncIntent(s, { kind: 'person.upsert', workplaceId: w, personId: id });
+    stageModelWrite(
+      s,
+      () => [
+        x.prepareUpdate(r => {
+          r.archivedAt = archived ? new Date() : undefined;
+          r.updatedAt = new Date();
+        }),
+        auditRepository.prepareLog(
+          { entityType: 'person', entityId: id, action: AuditAction.UPDATE, changes: { archived } },
+          w,
+        ),
+      ],
+      [{ workplaceId: w }],
+    );
+
     return x;
   }
   async linkAccountInSession(
@@ -245,11 +256,7 @@ export class PersonWriteRepository {
         w,
       ),
     ]);
-    stagePersonSyncIntent(s, {
-      kind: 'person_account.link',
-      workplaceId: w,
-      personAccountId: x.id,
-    });
+
     return x;
   }
   async unlinkAccountInSession(
@@ -270,26 +277,26 @@ export class PersonWriteRepository {
     const link = matches[0];
     if (!link) throw new Error('Account is not linked to this person');
     const deletedAt = new Date();
-    stageModelWrite(s, () => [
-      link.prepareUpdate(r => {
-        r.deletedAt = deletedAt;
-        r.updatedAt = deletedAt;
-      }),
-      auditRepository.prepareLog(
-        {
-          entityType: 'person',
-          entityId: p,
-          action: AuditAction.UPDATE,
-          changes: { unlinkedAccountId: a },
-        },
-        w,
-      ),
-    ]);
-    stagePersonSyncIntent(s, {
-      kind: 'person_account.unlink',
-      workplaceId: w,
-      personAccountId: link.id,
-    });
+    stageModelWrite(
+      s,
+      () => [
+        link.prepareUpdate(r => {
+          r.deletedAt = deletedAt;
+          r.updatedAt = deletedAt;
+        }),
+        auditRepository.prepareLog(
+          {
+            entityType: 'person',
+            entityId: p,
+            action: AuditAction.UPDATE,
+            changes: { unlinkedAccountId: a },
+          },
+          w,
+        ),
+      ],
+      [{ workplaceId: w }],
+    );
+
     return link;
   }
   async upsertOpenItemInSession(
@@ -334,7 +341,7 @@ export class PersonWriteRepository {
         r.createdAt = new Date();
         r.updatedAt = new Date();
       });
-      stageModelWrite(s, [x]);
+      stageModelWrite(s, [x], [{ workplaceId: w }]);
       stageOpenItem(s, x);
     }
     return x;
@@ -383,7 +390,7 @@ export class PersonWriteRepository {
         r.updatedAt = new Date();
       }),
     );
-    stageModelWrite(s, xs);
+    stageModelWrite(s, xs, [{ workplaceId: w }]);
     xs.forEach(x => stageSettlementAllocation(s, x));
     return xs;
   }

@@ -55,7 +55,7 @@ describe('WorkplaceSettingsRepository', () => {
     // Outbox action enqueued atomically with conflict key workplace_settings:<workplaceId>
     const actions = await syncOutboxRepository.listActions(WP);
     expect(actions).toHaveLength(1);
-    expect(actions[0].kind).toBe('workplace_settings.update');
+
     expect(actions[0].primaryAggregateKey).toBe(formatSyncAggregateKey('workplace_settings', WP));
     expect(actions[0].dependencies).toEqual([]);
     expect(actions[0].auditEvents).toHaveLength(1);
@@ -133,10 +133,10 @@ describe('WorkplaceSettingsRepository', () => {
     await transactionCaptureService.setEnabled(WP, true);
 
     const actions = await syncOutboxRepository.listActions(WP);
-    const settingsAction = actions.find(action => action.kind === 'workplace_settings.update');
+    const settingsAction = actions.find(action => action.bundle.entities.workplaceSettings);
     const createdCaptureAccountActions = actions.filter(
       action =>
-        action.kind === 'account.upsert' &&
+        Boolean(action.bundle.entities.accounts?.length) &&
         action.primaryAggregateKey.startsWith(`account:capture-${WP}-`),
     );
 
@@ -145,7 +145,6 @@ describe('WorkplaceSettingsRepository', () => {
     for (const accountAction of createdCaptureAccountActions) {
       expect(settingsAction!.sequenceNum).toBeGreaterThan(accountAction.sequenceNum);
       expect(settingsAction!.dependencies).toContain(accountAction.primaryAggregateKey);
-      expect(settingsAction!.prerequisiteActionIds).toContain(accountAction.actionId);
     }
   });
 
@@ -193,16 +192,21 @@ describe('WorkplaceSettingsRepository', () => {
     expect(persisted.captureCategoryDefaults?.[0].financialAccountId).toBe(target.id);
 
     const actions = await syncOutboxRepository.listActions(WP);
-    const mergeAction = actions.find(action => action.kind === 'account.merge');
-    const settingsActions = actions.filter(action => action.kind === 'workplace_settings.update');
-    const remappedSettingsAction = settingsActions[settingsActions.length - 1];
-
-    expect(mergeAction).toBeDefined();
-    expect(remappedSettingsAction.sequenceNum).toBeGreaterThan(mergeAction!.sequenceNum);
-    expect(remappedSettingsAction.dependencies).toContain(
-      formatSyncAggregateKey('account', target.id),
-    );
-    expect(remappedSettingsAction.prerequisiteActionIds).toContain(mergeAction!.actionId);
+    expect(
+      actions.find(action =>
+        action.bundle.entities.accounts?.some(row => row.id === source.id && row.deletedAt),
+      ),
+    ).toMatchObject({
+      bundle: {
+        entities: {
+          workplaceSettings: {
+            accountMatcherSuppressions: [
+              { accountId: target.id, conditionsKey: 'k1', reason: 'dismissed' },
+            ],
+          },
+        },
+      },
+    });
   });
 
   it('hydrates SQLite rows and backfills legacy MMKV settings once without enqueuing outbox actions', async () => {

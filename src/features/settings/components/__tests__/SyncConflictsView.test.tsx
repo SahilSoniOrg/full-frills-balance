@@ -1,3 +1,4 @@
+import { conflictFixture, journalRow } from '@/src/testing/syncFixtures';
 import { SyncConflictsView } from '@/src/features/settings/components/SyncConflictsView';
 import type { SyncConflictsViewModel } from '@/src/features/settings/hooks/useSyncConflictsViewModel';
 import { presentSyncConflict } from '@/src/features/settings/utils/syncConflictPresentation';
@@ -10,86 +11,25 @@ import { Text } from 'react-native';
 const WP = asWorkplaceId('11111111-1111-4111-8111-111111111111');
 const ACT_1 = parseSyncActionId('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
 
-const journalConflict = presentSyncConflict({
-  workplaceId: WP,
-  conflictId: 'cnf-journal-1',
-  actionId: ACT_1,
-  aggregateKey: formatSyncAggregateKey('journal', 'jrn-1'),
-  entityType: 'journal',
-  entityId: 'jrn-1',
-  status: 'open',
-  conflictReason: 'revision_mismatch',
-  acceptedRevision: 4,
-  acceptedSeq: 12,
-  acceptedAt: Date.UTC(2026, 11, 4),
-  acceptedByDeviceId: 'dev-a',
-  acceptedState: {
-    journal: {
-      id: 'jrn-1',
-      description: 'Coffee',
-      totalAmount: 250,
-      currencyCode: 'INR',
-      status: 'POSTED',
-      journalDate: Date.UTC(2026, 11, 2),
-      transactionCount: 2,
-    },
-    rawSecretJson: '{"doNotRender":true}',
-  },
-  proposedBaseRevision: 3,
-  proposedActionKind: 'journal.upsert',
-  proposedAction: {
-    kind: 'journal.upsert',
-    payload: {
-      journal: {
-        id: 'jrn-1',
-        description: 'Blue Tokai Coffee',
-        totalAmount: 300,
-        currencyCode: 'INR',
-        status: 'POSTED',
-        journalDate: Date.UTC(2026, 11, 2),
-        transactionCount: 2,
-      },
-      extraDebug: '{"rawPayloadLeak":true}',
-    },
-  },
-  createdAt: Date.UTC(2026, 11, 4),
-  updatedAt: Date.UTC(2026, 11, 4),
-})!;
-
-const cloudDeletedConflict = presentSyncConflict({
-  workplaceId: WP,
-  conflictId: 'cnf-deleted-1',
-  actionId: ACT_1,
-  aggregateKey: formatSyncAggregateKey('journal', 'jrn-del'),
-  entityType: 'journal',
-  entityId: 'jrn-del',
-  status: 'open',
-  conflictReason: 'accepted_deletion',
-  acceptedRevision: 5,
-  acceptedSeq: 15,
-  acceptedAt: Date.UTC(2026, 11, 4),
-  acceptedByDeviceId: 'dev-a',
-  acceptedState: {
-    deleted: true,
-    journal: { id: 'jrn-del', deletedAt: Date.UTC(2026, 11, 3) },
-  },
-  proposedBaseRevision: 4,
-  proposedActionKind: 'journal.upsert',
-  proposedAction: {
-    kind: 'journal.upsert',
-    payload: {
-      journal: {
-        id: 'jrn-del',
-        description: 'Team Lunch',
-        totalAmount: 1200,
-        currencyCode: 'INR',
-        status: 'POSTED',
-      },
-    },
-  },
-  createdAt: Date.UTC(2026, 11, 4),
-  updatedAt: Date.UTC(2026, 11, 4),
-})!;
+function presentedJournal(
+  entityId: string,
+  conflictId: string,
+  description: string,
+  deleted = false,
+) {
+  const conflict = conflictFixture({
+    workplaceId: WP,
+    conflictId,
+    actionId: ACT_1,
+    aggregateKey: formatSyncAggregateKey('journal', entityId),
+    entityId,
+    conflictReason: deleted ? 'accepted_deletion' : 'revision_mismatch',
+  });
+  conflict.proposedAction.bundle.entities.journals = [journalRow(description, entityId, WP)];
+  return presentSyncConflict(conflict)!;
+}
+const journalConflict = presentedJournal('jrn-1', 'cnf-journal-1', 'Blue Tokai Coffee');
+const cloudDeletedConflict = presentedJournal('jrn-del', 'cnf-deleted-1', 'Team Lunch', true);
 
 function makeVm(overrides: Partial<SyncConflictsViewModel> = {}): SyncConflictsViewModel {
   return {
@@ -121,7 +61,7 @@ describe('SyncConflictsView', () => {
     expect(screen.getByTestId('sync-conflict-title-cnf-journal-1').props.children).toBe(
       'Blue Tokai Coffee',
     );
-    expect(screen.getByText(/Upsert/)).toBeTruthy();
+    expect(screen.getByText(/Edit/)).toBeTruthy();
     expect(screen.queryByTestId('sync-conflict-comparison-cnf-journal-1')).toBeNull();
     expect(screen.queryByTestId('sync-conflicts-discard-all')).toBeNull();
 

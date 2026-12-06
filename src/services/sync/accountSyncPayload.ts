@@ -1,10 +1,12 @@
-import { parseFundingAccountIds } from '@/src/domain/budget/fundingAccountIds';
 import type {
-  SyncJournalMetadataPayload,
-  SyncJournalPayload,
-  SyncTransactionPayload,
-} from '@/src/services/sync/journalSyncPayload';
-import type { SyncHardDeleteTombstone } from '@/src/services/sync/outboxContracts';
+  SyncAccountPayload,
+  SyncAccountMetadataPayload,
+  SyncPlannedPaymentPayload,
+  SyncBudgetPayload,
+  SyncBudgetScopePayload,
+  SyncAccountMatcherPayload,
+} from '@/src/domain/sync/rows';
+import { parseFundingAccountIds } from '@/src/domain/budget/fundingAccountIds';
 import { requiredEpochMs, toEpochMs } from '@/src/services/sync/payloadUtils';
 import type {
   AccountSubtype,
@@ -14,178 +16,14 @@ import type {
 } from '@/src/types/enums';
 import type { AccountId, BudgetId, PlannedPaymentId, WorkplaceId } from '@/src/types/ids';
 import type { PlannedPaymentFxMode } from '@/src/types/plainDtos';
-
-export interface SyncAccountPayload {
-  id: AccountId;
-  workplaceId: WorkplaceId;
-  name: string;
-  accountType: AccountType;
-  accountSubtype: AccountSubtype | null;
-  currencyCode: string;
-  parentAccountId: AccountId | null;
-  description: string | null;
-  icon: string | null;
-  color: string | null;
-  orderNum: number | null;
-  reconciledAt: number | null;
-  archivedAt: number | null;
-  createdAt: number;
-  updatedAt: number;
-  deletedAt: number | null;
-}
-
-export interface SyncAccountMetadataPayload {
-  id: string;
-  workplaceId: WorkplaceId;
-  accountId: AccountId;
-  statementDay: number | null;
-  dueDay: number | null;
-  minimumPaymentAmount: number | null;
-  minimumBalanceAmount: number | null;
-  creditLimitAmount: number | null;
-  aprBps: number | null;
-  emiDay: number | null;
-  loanTenureMonths: number | null;
-  autopayEnabled: boolean | null;
-  gracePeriodDays: number | null;
-  payFromAccountId: AccountId | null;
-  minPaymentOnly: boolean | null;
-  minimumPaymentPercent: number | null;
-  notes: string | null;
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface SyncPlannedPaymentPayload {
-  id: PlannedPaymentId;
-  workplaceId: WorkplaceId;
-  name: string;
-  description: string | null;
-  amount: number;
-  currencyCode: string;
-  fxMode: PlannedPaymentFxMode | null;
-  destinationAmount: number | null;
-  fromAccountId: AccountId;
-  toAccountId: AccountId | null;
-  intervalN: number;
-  intervalType: PlannedPaymentInterval;
-  startDate: number;
-  endDate: number | null;
-  nextOccurrence: number;
-  status: PlannedPaymentStatus;
-  isAutoPost: boolean;
-  recurrenceDay: number | null;
-  recurrenceMonth: number | null;
-  createdAt: number;
-  updatedAt: number;
-  deletedAt: number | null;
-}
-
-export interface SyncBudgetPayload {
-  id: BudgetId;
-  workplaceId: WorkplaceId;
-  name: string;
-  amount: number;
-  currencyCode: string;
-  startMonth: string;
-  intervalType: string;
-  intervalN: number;
-  startDate: number | null;
-  recurrenceDay: number | null;
-  recurrenceMonth: number | null;
-  active: boolean;
-  assetAccountIds: AccountId[];
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface SyncBudgetScopePayload {
-  id: string;
-  workplaceId: WorkplaceId;
-  budgetId: BudgetId;
-  accountId: AccountId;
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface SyncAccountMatcherPayload {
-  id: string;
-  workplaceId: WorkplaceId;
-  accountId: AccountId;
-  definitionJson: string;
-  conditionsKey: string;
-  isEnabled: boolean;
-  provenance: string;
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface SyncAccountUpsertPayload {
-  account: SyncAccountPayload;
-  metadata: SyncAccountMetadataPayload | null;
-  openingBalancesAccount?: SyncAccountPayload | null;
-  openingJournal?: SyncJournalPayload | null;
-  openingTransactions?: SyncTransactionPayload[];
-}
-
-export interface SyncAccountTreeUpdatePayload {
-  accounts: SyncAccountPayload[];
-}
-
-export interface SyncAccountDeletePayload {
-  account: SyncAccountPayload;
-}
-
-export interface SyncAccountRecoverPayload {
-  account: SyncAccountPayload;
-}
-
-export interface SyncAccountMergePayload {
-  targetAccountId: AccountId;
-  sourceAccounts: SyncAccountPayload[];
-  movedChildren: SyncAccountPayload[];
-  retargetedAccountMetadata: SyncAccountMetadataPayload[];
-  removedSourceMetadataIds: string[];
-  retargetedTransactions: SyncTransactionPayload[];
-  retargetedJournalMetadata: SyncJournalMetadataPayload[];
-  plannedPayments: SyncPlannedPaymentPayload[];
-  budgets: SyncBudgetPayload[];
-  budgetScopes: SyncBudgetScopePayload[];
-  removedBudgetScopeIds: string[];
-  accountMatchers: SyncAccountMatcherPayload[];
-  deletedAccountMatcherTombstones: SyncHardDeleteTombstone[];
-}
-
-export interface SyncAccountMatcherUpsertPayload {
-  accountMatcher: SyncAccountMatcherPayload;
-}
-
-export interface SyncAccountMatcherDeletePayload {
-  tombstone: SyncHardDeleteTombstone;
-}
-
-export interface SyncBudgetUpsertPayload {
-  budget: SyncBudgetPayload;
-  budgetScopes: SyncBudgetScopePayload[];
-}
-
-export interface SyncBudgetDeletePayload {
-  tombstone: SyncHardDeleteTombstone;
-  budget: SyncBudgetPayload;
-  budgetScopes: SyncBudgetScopePayload[];
-}
-
-export interface SyncPlannedPaymentUpsertPayload {
-  plannedPayment: SyncPlannedPaymentPayload;
-  deletedJournals: SyncJournalPayload[];
-  deletedTransactions: SyncTransactionPayload[];
-}
-
-export interface SyncPlannedPaymentDeletePayload {
-  plannedPayment: SyncPlannedPaymentPayload;
-  deletedJournals: SyncJournalPayload[];
-  deletedTransactions: SyncTransactionPayload[];
-}
+export type {
+  SyncAccountPayload,
+  SyncAccountMetadataPayload,
+  SyncPlannedPaymentPayload,
+  SyncBudgetPayload,
+  SyncBudgetScopePayload,
+  SyncAccountMatcherPayload,
+} from '@/src/domain/sync/rows';
 
 interface AccountRecordSource {
   id: AccountId;

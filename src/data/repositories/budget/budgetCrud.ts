@@ -1,6 +1,5 @@
 import {
   runAccountingWriteSession,
-  stageBudgetSyncIntent,
   stageModelWrite,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
@@ -118,26 +117,26 @@ export async function createBudget(
       }),
     );
 
-    stageModelWrite(session, [
-      budget,
-      ...scopeCreates,
-      auditRepository.prepareLog(
-        {
-          entityType: 'budget',
-          entityId: budget.id,
-          eventType: 'budget.created',
-          action: AuditAction.CREATE,
-          changes: { after: auditBudgetState(budget, accountIds) },
-          undoable: true,
-        },
-        workplaceId,
-      ),
-    ]);
-    stageBudgetSyncIntent(session, {
-      kind: 'budget.upsert',
-      workplaceId,
-      budgetId: budget.id,
-    });
+    stageModelWrite(
+      session,
+      [
+        budget,
+        ...scopeCreates,
+        auditRepository.prepareLog(
+          {
+            entityType: 'budget',
+            entityId: budget.id,
+            eventType: 'budget.created',
+            action: AuditAction.CREATE,
+            changes: { after: auditBudgetState(budget, accountIds) },
+            undoable: true,
+          },
+          workplaceId,
+        ),
+      ],
+      [{ workplaceId }],
+    );
+
     return budget;
   });
 }
@@ -181,28 +180,28 @@ export async function createBudgetInSession(
       scope.updatedAt = new Date();
     }),
   );
-  stageModelWrite(session, () => [
-    budget,
-    ...scopes,
-    auditRepository.prepareLog(
-      {
-        entityType: 'budget',
-        entityId: budget.id,
-        eventType: 'budget.created',
-        source: 'system',
-        correlationId,
-        action: AuditAction.CREATE,
-        changes: { after: auditBudgetState(budget, accountIds) },
-        undoable: false,
-      },
-      workplaceId,
-    ),
-  ]);
-  stageBudgetSyncIntent(session, {
-    kind: 'budget.upsert',
-    workplaceId,
-    budgetId: id,
-  });
+  stageModelWrite(
+    session,
+    () => [
+      budget,
+      ...scopes,
+      auditRepository.prepareLog(
+        {
+          entityType: 'budget',
+          entityId: budget.id,
+          eventType: 'budget.created',
+          source: 'system',
+          correlationId,
+          action: AuditAction.CREATE,
+          changes: { after: auditBudgetState(budget, accountIds) },
+          undoable: false,
+        },
+        workplaceId,
+      ),
+    ],
+    [{ workplaceId }],
+  );
+
   return budget;
 }
 
@@ -281,12 +280,8 @@ export async function updateBudget(
           workplaceId,
         ),
       ];
-    });
-    stageBudgetSyncIntent(session, {
-      kind: 'budget.upsert',
-      workplaceId,
-      budgetId: existingBudget.id,
-    });
+    }, [{ workplaceId }]);
+
     return budget;
   });
 }
@@ -303,30 +298,29 @@ export async function deleteBudget(workplaceId: WorkplaceId, budget: Budget): Pr
       .fetch();
     const removeScopes = scopes.map(s => s.prepareDestroyPermanently());
     const removeBudget = existingBudget.prepareDestroyPermanently();
-    stageModelWrite(session, [
-      ...removeScopes,
-      removeBudget,
-      auditRepository.prepareLog(
-        {
-          entityType: 'budget',
-          entityId: existingBudget.id,
-          eventType: 'budget.deleted',
-          action: AuditAction.DELETE,
-          changes: {
-            before: auditBudgetState(
-              existingBudget,
-              scopes.map(scope => scope.accountId),
-            ),
+    stageModelWrite(
+      session,
+      [
+        ...removeScopes,
+        removeBudget,
+        auditRepository.prepareLog(
+          {
+            entityType: 'budget',
+            entityId: existingBudget.id,
+            eventType: 'budget.deleted',
+            action: AuditAction.DELETE,
+            changes: {
+              before: auditBudgetState(
+                existingBudget,
+                scopes.map(scope => scope.accountId),
+              ),
+            },
+            undoable: true,
           },
-          undoable: true,
-        },
-        workplaceId,
-      ),
-    ]);
-    stageBudgetSyncIntent(session, {
-      kind: 'budget.delete',
-      workplaceId,
-      budgetId: existingBudget.id,
-    });
+          workplaceId,
+        ),
+      ],
+      [{ workplaceId }],
+    );
   });
 }

@@ -515,20 +515,24 @@ export async function restoreJournalPeopleInSession(
   }
   await validateRestoredRepayments(session, workplaceId, items, allocations, deletedAt);
   const now = new Date();
-  stageModelWrite(session, () => [
-    ...items.map(item =>
-      item.prepareUpdate(row => {
-        row.deletedAt = undefined;
-        row.updatedAt = now;
-      }),
-    ),
-    ...allocations.map(allocation =>
-      allocation.prepareUpdate(row => {
-        row.isActive = true;
-        row.updatedAt = now;
-      }),
-    ),
-  ]);
+  stageModelWrite(
+    session,
+    () => [
+      ...items.map(item =>
+        item.prepareUpdate(row => {
+          row.deletedAt = undefined;
+          row.updatedAt = now;
+        }),
+      ),
+      ...allocations.map(allocation =>
+        allocation.prepareUpdate(row => {
+          row.isActive = true;
+          row.updatedAt = now;
+        }),
+      ),
+    ],
+    [{ workplaceId }],
+  );
 }
 
 async function validateRestoredRepayments(

@@ -1,8 +1,8 @@
+import { formatSyncAggregateKey } from '@/src/domain/sync/writeBundle';
 import { database } from '@/src/data/database/Database';
 import type AuditLog from '@/src/data/models/AuditLog';
 import WorkplaceSettings from '@/src/data/models/WorkplaceSettings';
 import { auditRepository } from '@/src/data/repositories/AuditRepository';
-import { prepareWorkplaceOutboxBatchSync } from '@/src/data/repositories/syncOutboxBatch';
 import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import { validateWorkplaceId } from '@/src/data/repositories/WorkplaceSyncStateRepository';
 import { storage } from '@/src/data/storage/storage';
@@ -14,7 +14,8 @@ import {
 } from '@/src/services/preferences/workplaceTypes';
 import { serializeSyncAuditEvent } from '@/src/services/sync/journalSyncPayload';
 import {
-  buildWorkplaceSettingsOutboxInput,
+  extractWorkplaceSettingsAccountDependencies,
+  serializeSyncWorkplaceSettings,
   hasSyncedWorkplacePreferenceValues,
   normalizeSyncedWorkplaceSettings,
   sanitizeSyncedWorkplaceSettings,
@@ -149,15 +150,33 @@ export class WorkplaceSettingsRepository {
       }
       const upsertOp = this.prepareUpsertSync(workplaceId, existingRow, next);
       const auditLog = this.prepareSettingsAuditLog(workplaceId, current, next, !existingRow);
-      const outboxOps = prepareWorkplaceOutboxBatchSync(
-        workplaceId,
-        [
-          buildWorkplaceSettingsOutboxInput(workplaceId, next, {
-            auditEvents: [serializeSyncAuditEvent(auditLog)],
-          }),
-        ],
-        outboxContext,
-      )();
+      const aggregate = formatSyncAggregateKey('workplace_settings', workplaceId);
+      const outboxOps = syncOutboxRepository
+        .prepareEnqueueBatchSync(
+          [
+            {
+              workplaceId,
+              primaryAggregateKey: aggregate,
+              aggregateKeys: [aggregate],
+              dependencies: extractWorkplaceSettingsAccountDependencies(next),
+              bundle: {
+                entities: { workplaceSettings: serializeSyncWorkplaceSettings(workplaceId, next) },
+                tombstones: [],
+              },
+              beforeImages: existingRow
+                ? {
+                    entities: {
+                      workplaceSettings: serializeSyncWorkplaceSettings(workplaceId, current),
+                    },
+                    created: {},
+                  }
+                : { entities: {}, created: { workplaceSettings: [workplaceId] } },
+              auditEvents: [serializeSyncAuditEvent(auditLog)],
+            },
+          ],
+          outboxContext,
+        )
+        .operations();
       await database.batch(upsertOp, auditLog, ...outboxOps);
       committed = next;
     });

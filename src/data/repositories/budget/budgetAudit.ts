@@ -4,7 +4,6 @@ import Budget from '@/src/data/models/Budget';
 import { auditRepository } from '@/src/data/repositories/AuditRepository';
 import {
   runAccountingWriteSession,
-  stageBudgetSyncIntent,
   stageModelWrite,
 } from '@/src/data/repositories/AccountingWriteSession';
 import { restoreAuditFieldsFromRevert } from '@/src/data/repositories/auditRevertSupport';
@@ -42,11 +41,7 @@ const BUDGET_REFERENCE_FIELDS = new Set(['assetAccountIds', 'scopedAccountIds'])
 const BUDGET_REVERT_CONFLICT =
   'This budget changed after the selected history entry. Refresh and review the latest change.';
 
-function auditBudgetFieldMatches(
-  field: string,
-  actual: unknown,
-  expected: unknown,
-): boolean {
+function auditBudgetFieldMatches(field: string, actual: unknown, expected: unknown): boolean {
   if (field === 'intervalType') {
     return normalizeBudgetIntervalType(actual) === normalizeBudgetIntervalType(expected);
   }
@@ -192,24 +187,28 @@ export async function revertBudgetAuditEntry(
         }
       }
       const now = new Date();
-      stageModelWrite(session, [
-        ...scopes.map(scope => scope.prepareDestroyPermanently()),
-        budget.prepareDestroyPermanently(),
-        auditRepository.prepareLog(
-          {
-            entityType: 'budget',
-            entityId: budgetId,
-            eventType: 'budget.reverted',
-            action: AuditAction.DELETE,
-            source: 'app',
-            revertsLogId: auditLogId,
-            undoable: false,
-            changes: { before: current, after: { deletedAt: now } },
-          },
-          workplaceId,
-        ),
-      ]);
-      stageBudgetSyncIntent(session, { kind: 'budget.delete', workplaceId, budgetId });
+      stageModelWrite(
+        session,
+        [
+          ...scopes.map(scope => scope.prepareDestroyPermanently()),
+          budget.prepareDestroyPermanently(),
+          auditRepository.prepareLog(
+            {
+              entityType: 'budget',
+              entityId: budgetId,
+              eventType: 'budget.reverted',
+              action: AuditAction.DELETE,
+              source: 'app',
+              revertsLogId: auditLogId,
+              undoable: false,
+              changes: { before: current, after: { deletedAt: now } },
+            },
+            workplaceId,
+          ),
+        ],
+        [{ workplaceId }],
+      );
+
       return;
     }
 
@@ -238,24 +237,28 @@ export async function revertBudgetAuditEntry(
           scope.updatedAt = now;
         }),
       );
-      stageModelWrite(session, [
-        restored,
-        ...restoredScopes,
-        auditRepository.prepareLog(
-          {
-            entityType: 'budget',
-            entityId: budgetId,
-            eventType: 'budget.restored',
-            action: AuditAction.CREATE,
-            source: 'app',
-            revertsLogId: auditLogId,
-            undoable: false,
-            changes: { after: snapshot },
-          },
-          workplaceId,
-        ),
-      ]);
-      stageBudgetSyncIntent(session, { kind: 'budget.upsert', workplaceId, budgetId });
+      stageModelWrite(
+        session,
+        [
+          restored,
+          ...restoredScopes,
+          auditRepository.prepareLog(
+            {
+              entityType: 'budget',
+              entityId: budgetId,
+              eventType: 'budget.restored',
+              action: AuditAction.CREATE,
+              source: 'app',
+              revertsLogId: auditLogId,
+              undoable: false,
+              changes: { after: snapshot },
+            },
+            workplaceId,
+          ),
+        ],
+        [{ workplaceId }],
+      );
+
       return;
     }
 
@@ -283,7 +286,9 @@ export async function revertBudgetAuditEntry(
     await assertBudgetReferences(workplaceId, restoredSnapshot);
     const currentScopeIds = new Set(scopes.map(scope => scope.accountId));
     const restoredScopeIds = new Set(restoredSnapshot.scopedAccountIds as AccountId[]);
-    const addedAccountIds = [...restoredScopeIds].filter(accountId => !currentScopeIds.has(accountId));
+    const addedAccountIds = [...restoredScopeIds].filter(
+      accountId => !currentScopeIds.has(accountId),
+    );
     const removedScopes = scopes.filter(scope => !restoredScopeIds.has(scope.accountId));
 
     stageModelWrite(session, () => {
@@ -317,7 +322,6 @@ export async function revertBudgetAuditEntry(
           workplaceId,
         ),
       ];
-    });
-    stageBudgetSyncIntent(session, { kind: 'budget.upsert', workplaceId, budgetId });
+    }, [{ workplaceId }]);
   });
 }

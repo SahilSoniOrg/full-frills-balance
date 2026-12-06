@@ -1,6 +1,5 @@
 import { Platform } from 'react-native';
 import type { SupabaseClient, AuthChangeEvent, Session } from '@supabase/supabase-js';
-import { AppConfig } from '@/src/constants/app-config';
 import {
   cacheDeviceEnrollment,
   clearCloudSyncIdentity,
@@ -12,7 +11,6 @@ import { getSupabaseClient } from './supabaseClient';
 import {
   parseDeviceEnrollmentResponse,
   parseOwnedWorkplacesResponse,
-  SYNC_CONTRACT_VERSION,
   SyncAuthRequiredError,
   throwSyncRpcError,
   type DeviceEnrollment,
@@ -82,7 +80,6 @@ export class CloudAuthService {
     const { data, error } = await this.client.rpc('enroll_device', {
       p_installation_key: installationKey,
       p_platform: platform,
-      p_app_version: AppConfig.appVersion,
     });
     if (error) throwSyncRpcError(error);
     const enrollment = parseDeviceEnrollmentResponse(data);
@@ -96,7 +93,6 @@ export class CloudAuthService {
       providedEnrollment ?? getCachedDeviceEnrollment() ?? undefined,
     );
     const { data, error } = await this.client.rpc('list_owned_workplaces', {
-      p_contract_version: SYNC_CONTRACT_VERSION,
       p_origin_device_id: enrollment.deviceId,
     });
     if (error) throwSyncRpcError(error);

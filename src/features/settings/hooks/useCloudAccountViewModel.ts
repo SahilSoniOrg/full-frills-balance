@@ -12,7 +12,6 @@ import {
   isSupabaseConfigured,
   SyncAccessDeniedError,
   SyncAuthRequiredError,
-  SyncContractVersionUnsupportedError,
   SyncDeviceNotEnrolledError,
   SyncDisclosureRequiredError,
   SyncNotConfiguredError,
@@ -35,8 +34,6 @@ function formatCloudAccountError(cause: unknown): string {
   if (cause instanceof SyncDeviceNotEnrolledError)
     return CLOUD_ACCOUNT_STRINGS.deviceNotEnrolledError;
   if (cause instanceof SyncAccessDeniedError) return CLOUD_ACCOUNT_STRINGS.accessDeniedError;
-  if (cause instanceof SyncContractVersionUnsupportedError)
-    return CLOUD_ACCOUNT_STRINGS.contractUnsupportedError;
   if (cause instanceof SyncUploadGatedError) return CLOUD_ACCOUNT_STRINGS.uploadGatedError;
   if (cause instanceof SyncDisclosureRequiredError)
     return CLOUD_ACCOUNT_STRINGS.disclosureRequiredError;

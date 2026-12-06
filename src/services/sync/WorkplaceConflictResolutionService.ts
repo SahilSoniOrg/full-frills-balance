@@ -145,9 +145,17 @@ export class WorkplaceConflictResolutionService {
       syncResult: extra?.syncResult ?? null,
     });
 
-    if (res.alreadyResolved) return result('queued');
+    if (res.alreadyResolved && res.conflict.replacementAcceptedSeq !== null)
+      return result('applied');
+    if (res.alreadyResolved && !res.newActionId) return result('queued');
 
-    this.applySideEffects(workplaceId, res.updatedSettings, res.rebuildAccountIds.length > 0, true);
+    if (!res.alreadyResolved)
+      this.applySideEffects(
+        workplaceId,
+        res.updatedSettings,
+        res.rebuildAccountIds.length > 0,
+        true,
+      );
 
     const shouldSync = Boolean(options.syncImmediately || options.syncOptions);
     if (!shouldSync || !res.newActionId) return result('queued');
@@ -160,12 +168,11 @@ export class WorkplaceConflictResolutionService {
     const newerConflict = await this.conflicts.findOpenByActionId(workplaceId, res.newActionId);
     if (newerConflict) return result('reconflicted', { newerConflict, syncResult });
 
-    const outcome: KeepMineResolutionOutcome =
-      syncResult.skippedReason === null &&
-      syncResult.pushedAppliedCount + syncResult.pushedDuplicateCount > 0
-        ? 'applied'
-        : 'queued';
-    return result(outcome, { syncResult });
+    const persisted = await this.conflicts.findByConflictId(workplaceId, conflictId);
+    const accepted =
+      persisted?.replacementActionId === res.newActionId &&
+      persisted.replacementAcceptedSeq !== null;
+    return result(accepted ? 'applied' : 'queued', { syncResult });
   }
 
   /**
