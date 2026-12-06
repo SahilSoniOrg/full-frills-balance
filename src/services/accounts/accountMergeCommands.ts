@@ -2,7 +2,10 @@ import { withAccountRecognitionRefresh } from '@/src/services/accounts/accountRe
 import Account from '@/src/data/models/Account';
 import { AccountType } from '@/src/types/enums';
 import { AccountId, WorkplaceId } from '@/src/types/ids';
-import { runAccountingWriteSession } from '@/src/data/repositories/AccountingWriteSession';
+import {
+  runAccountingWriteSession,
+  stageWorkplaceSettingsPatch,
+} from '@/src/data/repositories/AccountingWriteSession';
 import { accountQueryRepository, accountWriteRepository } from '@/src/data/repositories/account';
 import { balanceSnapshotRepository } from '@/src/data/repositories/BalanceSnapshotRepository';
 import { budgetRepository } from '@/src/data/repositories/BudgetRepository';
@@ -24,7 +27,8 @@ import {
 } from '@/src/services/accounts/accountRules';
 import { logger } from '@/src/services/observability/logger';
 import { generator } from '@/src/utils/idGenerator';
-import { preferences } from '@/src/services/preferences';
+import { unionSuppressions } from '@/src/services/preferences/workplaceTypes';
+import type { SyncedWorkplaceSettings } from '@/src/domain/sync/workplaceSettingsSyncPayload';
 import { remapCategoryDefaultsForAccountMerge } from '@/src/domain/transaction-intelligence/categoryDefaults';
 
 /**
@@ -192,53 +196,54 @@ async function mergeAccountsCore(
       );
     }
     await Promise.all(writes);
-  });
 
-  try {
-    preferences.accountMatchers.remapAccounts(workplaceId, filteredSourceIds, targetAccountId);
-  } catch (error) {
-    // MMKV is outside the database transaction. A failed preference write can only
-    // resurface a suggestion; it cannot enable or retarget a persisted matcher.
-    logger.warn('[AccountMergeCommand] Failed to remap matcher suppressions after merge', {
-      error,
-      workplaceId,
-      targetAccountId,
-      sourceAccountIds: filteredSourceIds,
-    });
-  }
-
-  try {
-    // Capture roles live in MMKV, same as matcher suppressions — not a database write.
-    const snapshot = preferences.workplace.getSnapshot(workplaceId);
-    const capture = snapshot.automaticTransactionCapture;
     const sourceIds = new Set(filteredSourceIds);
-    const uncategorizedAccountIds = Object.fromEntries(
-      Object.entries(capture?.uncategorizedAccountIds ?? {}).map(([role, accountId]) => [
-        role,
-        sourceIds.has(accountId) ? targetAccountId : accountId,
-      ]),
-    );
-    preferences.workplace.update(workplaceId, {
-      ...(capture ? { automaticTransactionCapture: { ...capture, uncategorizedAccountIds } } : {}),
-      ...(snapshot.captureCategoryDefaults
-        ? {
-            captureCategoryDefaults: remapCategoryDefaultsForAccountMerge(
-              snapshot.captureCategoryDefaults,
-              sourceIds,
-              targetAccountId,
-            ),
-          }
-        : {}),
+    stageWorkplaceSettingsPatch(session, workplaceId, current => {
+      const patch: Partial<SyncedWorkplaceSettings> = {};
+      let changed = false;
+
+      const currentSuppressions = current.accountMatcherSuppressions ?? [];
+      if (currentSuppressions.some(item => sourceIds.has(item.accountId))) {
+        const remapped = unionSuppressions(
+          currentSuppressions.map(item =>
+            sourceIds.has(item.accountId) ? { ...item, accountId: targetAccountId } : item,
+          ),
+        );
+        if (JSON.stringify(remapped) !== JSON.stringify(currentSuppressions)) {
+          patch.accountMatcherSuppressions = remapped;
+          changed = true;
+        }
+      }
+
+      const capture = current.automaticTransactionCapture;
+      if (capture) {
+        const remappedRoles = Object.fromEntries(
+          Object.entries(capture.uncategorizedAccountIds).map(([role, accountId]) => [
+            role,
+            sourceIds.has(accountId) ? targetAccountId : accountId,
+          ]),
+        );
+        if (JSON.stringify(remappedRoles) !== JSON.stringify(capture.uncategorizedAccountIds)) {
+          patch.automaticTransactionCapture = { ...capture, uncategorizedAccountIds: remappedRoles };
+          changed = true;
+        }
+      }
+
+      if (current.captureCategoryDefaults?.length) {
+        const remappedDefaults = remapCategoryDefaultsForAccountMerge(
+          current.captureCategoryDefaults,
+          sourceIds,
+          targetAccountId,
+        );
+        if (JSON.stringify(remappedDefaults) !== JSON.stringify(current.captureCategoryDefaults)) {
+          patch.captureCategoryDefaults = remappedDefaults;
+          changed = true;
+        }
+      }
+
+      return changed ? patch : null;
     });
-  } catch (error) {
-    // If a role still points at the merged/deleted account, capture validation
-    // holds new postings for review instead of guessing another account.
-    logger.warn('[AccountMergeCommand] Failed to remap capture roles after merge', {
-      error,
-      workplaceId,
-      targetAccountId,
-    });
-  }
+  });
 
   try {
     await assertNoLiveAccountReferences(workplaceId, filteredSourceIds);

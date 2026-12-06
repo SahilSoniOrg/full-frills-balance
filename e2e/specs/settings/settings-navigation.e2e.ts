@@ -64,15 +64,7 @@ describe('Settings navigation', () => {
     await openSettingsFromDrawer();
     await tapById('settings-profile');
     await tapById('profile-devices-sessions');
-    await assertVisibleById('device-other-devices-placeholder', 30000);
-  });
-
-  it('keeps future remote devices disabled inside Devices & Sessions', async () => {
-    await launchOnboardedApp({ seedProfile: 'onboarded' });
-    await openSettingsFromDrawer();
-    await tapById('settings-profile');
-    await tapById('profile-devices-sessions');
-    await element(by.id('device-other-devices-placeholder')).tap();
+    await assertTextVisible('Local device', 30000);
     await assertTextVisible('Devices & Sessions', 30000);
   });
 

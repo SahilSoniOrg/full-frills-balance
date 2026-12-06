@@ -1,6 +1,8 @@
+import { formatSyncAggregateKey as key } from '@/src/domain/sync/writeBundle';
 import {
-  stageModelWrite,
   stageJournalCaptureMetadataWrite,
+  stageSyncGroup,
+  stageModelWrite,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
 import Journal from '@/src/data/models/Journal';
@@ -215,37 +217,49 @@ export async function stageMerge(
   const now = new Date();
   const transactionsByJournal = groupTransactionsByJournal(sourceTransactions);
   const sourceIds = new Set<JournalId>(sourceJournalIds);
-  stageModelWrite(session, () => [
-    ...prepared.ops(),
-    ...orderedJournals.map(journal => prepareDeletedAt(journal, now, now)),
-    ...sourceTransactions.map(transaction => prepareDeletedAt(transaction, now, now)),
-    ...orderedJournals.map(journal =>
-      prepareDeleteAudit(journal, transactionsByJournal.get(journal.id) ?? [], now, workplaceId, {
-        ...auditMetadata,
-        eventType: 'journal.deleted',
-      }),
-    ),
-    ...sourceMetadata.map(metadata =>
-      metadata.prepareUpdate(record => {
-        record.journalId = mergedJournalId;
-        if (readCaptureMetadata(record.metadataJson)) {
-          record.metadataJson = withoutCaptureMetadata(record.metadataJson);
-          applyJournalMetadataProjections(record);
-        }
-        record.updatedAt = now;
-      }),
-    ),
-    ...sourceInboxRecords.map(inboxRecord =>
-      inboxRecord.prepareUpdate(record => {
-        if (record.linkedJournalId && sourceIds.has(record.linkedJournalId)) {
-          record.linkedJournalId = mergedJournalId;
-        }
-        if (record.duplicateJournalId && sourceIds.has(record.duplicateJournalId)) {
-          record.duplicateJournalId = mergedJournalId;
-        }
-      }),
-    ),
-  ]);
+  stageModelWrite(
+    session,
+    () => [
+      ...prepared.ops(),
+      ...orderedJournals.map(journal => prepareDeletedAt(journal, now, now)),
+      ...sourceTransactions.map(transaction => prepareDeletedAt(transaction, now, now)),
+      ...orderedJournals.map(journal =>
+        prepareDeleteAudit(journal, transactionsByJournal.get(journal.id) ?? [], now, workplaceId, {
+          ...auditMetadata,
+          eventType: 'journal.deleted',
+        }),
+      ),
+      ...sourceMetadata.map(metadata =>
+        metadata.prepareUpdate(record => {
+          record.journalId = mergedJournalId;
+          if (readCaptureMetadata(record.metadataJson)) {
+            record.metadataJson = withoutCaptureMetadata(record.metadataJson);
+            applyJournalMetadataProjections(record);
+          }
+          record.updatedAt = now;
+        }),
+      ),
+      ...sourceInboxRecords.map(inboxRecord =>
+        inboxRecord.prepareUpdate(record => {
+          if (record.linkedJournalId && sourceIds.has(record.linkedJournalId)) {
+            record.linkedJournalId = mergedJournalId;
+          }
+          if (record.duplicateJournalId && sourceIds.has(record.duplicateJournalId)) {
+            record.duplicateJournalId = mergedJournalId;
+          }
+        }),
+      ),
+    ],
+    [{ workplaceId }],
+  );
+  stageSyncGroup(session, {
+    workplaceId: workplaceId,
+    roots: [
+      key('journal', prepared.result.journal.id),
+      ...sourceJournalIds.map(id => key('journal', id)),
+      ...sourceInboxRecords.map(row => key('inbox_record', row.id)),
+    ],
+  });
 
   return {
     ...prepared.result,
@@ -258,6 +272,20 @@ export async function stageMerge(
       ...orderedJournals.map(journal => journal.journalDate),
       ...sourceTransactions.map(transaction => transaction.transactionDate),
     ),
+  };
+}
+
+function captureAccountReferences(
+  capture: {
+    allocations: readonly { accountId: AccountId }[];
+    uncategorizedAccountIds?: readonly AccountId[];
+  } | null,
+): { allocations: { accountId: AccountId }[]; uncategorizedAccountIds: AccountId[] } {
+  return {
+    allocations: (capture?.allocations ?? []).map(allocation => ({
+      accountId: allocation.accountId,
+    })),
+    uncategorizedAccountIds: [...(capture?.uncategorizedAccountIds ?? [])],
   };
 }
 
@@ -335,7 +363,12 @@ export async function stageReassignAccounts(
     if (!transition.ok || !transition.capture)
       throw new Error('Capture categories could not be updated during account reassignment.');
     return [
-      { metadata, metadataJson: withCaptureMetadata(metadata.metadataJson, transition.capture) },
+      {
+        metadata,
+        metadataJson: withCaptureMetadata(metadata.metadataJson, transition.capture),
+        beforeCapture: capture,
+        afterCapture: transition.capture,
+      },
     ];
   });
   for (const { metadata, metadataJson } of captureUpdates) {
@@ -354,22 +387,89 @@ export async function stageReassignAccounts(
       ],
     );
   }
-  stageModelWrite(session, () => [
-    ...transactions.map(transaction => {
-      const accountId = replacements.get(transaction.id)!;
-      return transaction.prepareUpdate(record => {
-        record.accountId = accountId;
-        record.runningBalance = null;
-        record.updatedAt = now;
-      });
-    }),
-    ...journals.map(journal =>
-      journal.prepareUpdate(record => {
-        record.displayType = validated.get(journal.id)!.displayType;
-        record.updatedAt = now;
+  const linesByJournal = groupTransactionsByJournal(journalTransactions);
+  const retargetAudits = journals.flatMap(journal => {
+    const lines = linesByJournal.get(journal.id) ?? [];
+    const beforeTransactions = lines.map(line => mapTransactionToAudit(line));
+    const afterTransactions = lines.map(line =>
+      mapTransactionToAudit({
+        accountId: replacements.get(line.id) ?? line.accountId,
+        amount: line.amount,
+        transactionType: line.transactionType,
+        notes: line.notes,
+        exchangeRate: line.exchangeRate,
+        currencyCode: line.currencyCode,
       }),
-    ),
-  ]);
+    );
+    const captureRows = captureUpdates.filter(update => update.metadata.journalId === journal.id);
+    const beforeCapture = captureAccountReferences(null);
+    const afterCapture = captureAccountReferences(null);
+    for (const row of captureRows) {
+      const rowBefore = captureAccountReferences(row.beforeCapture);
+      const rowAfter = captureAccountReferences(row.afterCapture);
+      beforeCapture.allocations.push(...rowBefore.allocations);
+      beforeCapture.uncategorizedAccountIds.push(...rowBefore.uncategorizedAccountIds);
+      afterCapture.allocations.push(...rowAfter.allocations);
+      afterCapture.uncategorizedAccountIds.push(...rowAfter.uncategorizedAccountIds);
+    }
+    const captureChanged =
+      captureRows.length > 0 && JSON.stringify(beforeCapture) !== JSON.stringify(afterCapture);
+    const transactionsChanged =
+      JSON.stringify(beforeTransactions) !== JSON.stringify(afterTransactions);
+    if (!transactionsChanged && !captureChanged) return [];
+    const snapshot = mapJournalSnapshotForAudit(journal);
+    return [
+      {
+        journalId: journal.id,
+        changes: {
+          before: {
+            ...snapshot,
+            transactions: beforeTransactions,
+            ...(captureChanged ? beforeCapture : {}),
+          },
+          after: {
+            ...snapshot,
+            transactions: afterTransactions,
+            ...(captureChanged ? afterCapture : {}),
+          },
+        },
+      },
+    ];
+  });
+  stageModelWrite(
+    session,
+    () => [
+      ...transactions.map(transaction => {
+        const accountId = replacements.get(transaction.id)!;
+        return transaction.prepareUpdate(record => {
+          record.accountId = accountId;
+          record.runningBalance = null;
+          record.updatedAt = now;
+        });
+      }),
+      ...journals.map(journal =>
+        journal.prepareUpdate(record => {
+          record.displayType = validated.get(journal.id)!.displayType;
+          record.updatedAt = now;
+        }),
+      ),
+      ...retargetAudits.map(audit =>
+        auditRepository.prepareLog(
+          {
+            entityType: 'journal',
+            entityId: audit.journalId,
+            eventType: 'journal.accounts_retargeted',
+            action: AuditAction.UPDATE,
+            source: 'app',
+            changes: audit.changes,
+            undoable: false,
+          },
+          workplaceId,
+        ),
+      ),
+    ],
+    [{ workplaceId }],
+  );
 
   const impact = rebuildImpactFor(journals, transactions);
   return {
@@ -455,49 +555,55 @@ export async function stageRetargetAccountsForMerge(
       transactions.map(mapTransactionToAudit),
     ]),
   );
-  stageModelWrite(session, () => [
-    ...movedTransactions.map(transaction =>
-      transaction.prepareUpdate(record => {
-        record.accountId = targetAccountId;
-        record.runningBalance = null;
-        record.updatedAt = now;
-      }),
-    ),
-    ...journals.map(journal => {
-      const transactions = transactionsByJournal.get(journal.id) ?? [];
-      const beforeTransactions = beforeTransactionsByJournal.get(journal.id) ?? [];
-      const afterTransactions = transactions.map(transaction =>
-        mapTransactionToAudit({
-          accountId: sourceIds.has(transaction.accountId) ? targetAccountId : transaction.accountId,
-          amount: transaction.amount,
-          transactionType: transaction.transactionType,
-          notes: transaction.notes,
-          exchangeRate: transaction.exchangeRate,
-          currencyCode: transaction.currencyCode,
+  stageModelWrite(
+    session,
+    () => [
+      ...movedTransactions.map(transaction =>
+        transaction.prepareUpdate(record => {
+          record.accountId = targetAccountId;
+          record.runningBalance = null;
+          record.updatedAt = now;
         }),
-      );
-      return auditRepository.prepareLog(
-        {
-          entityType: 'journal',
-          entityId: journal.id,
-          eventType: 'journal.accounts_retargeted',
-          action: AuditAction.UPDATE,
-          source: 'app',
-          correlationId,
-          changes: {
-            before: {
-              ...mapJournalSnapshotForAudit(journal),
-              transactions: beforeTransactions,
+      ),
+      ...journals.map(journal => {
+        const transactions = transactionsByJournal.get(journal.id) ?? [];
+        const beforeTransactions = beforeTransactionsByJournal.get(journal.id) ?? [];
+        const afterTransactions = transactions.map(transaction =>
+          mapTransactionToAudit({
+            accountId: sourceIds.has(transaction.accountId)
+              ? targetAccountId
+              : transaction.accountId,
+            amount: transaction.amount,
+            transactionType: transaction.transactionType,
+            notes: transaction.notes,
+            exchangeRate: transaction.exchangeRate,
+            currencyCode: transaction.currencyCode,
+          }),
+        );
+        return auditRepository.prepareLog(
+          {
+            entityType: 'journal',
+            entityId: journal.id,
+            eventType: 'journal.accounts_retargeted',
+            action: AuditAction.UPDATE,
+            source: 'app',
+            correlationId,
+            changes: {
+              before: {
+                ...mapJournalSnapshotForAudit(journal),
+                transactions: beforeTransactions,
+              },
+              after: {
+                ...mapJournalSnapshotForAudit(journal),
+                transactions: afterTransactions,
+              },
             },
-            after: {
-              ...mapJournalSnapshotForAudit(journal),
-              transactions: afterTransactions,
-            },
+            undoable: false,
           },
-          undoable: false,
-        },
-        workplaceId,
-      );
-    }),
-  ]);
+          workplaceId,
+        );
+      }),
+    ],
+    [{ workplaceId }],
+  );
 }

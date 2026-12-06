@@ -16,6 +16,11 @@ import {
 } from '@/src/domain/transaction-intelligence/historicalSmsEvidence';
 import { AccountType, JournalStatus } from '@/src/types/enums';
 import type { AccountId, JournalId, WorkplaceId } from '@/src/types/ids';
+import {
+  runAccountingWriteSession,
+  stageModelWrite,
+  type AccountingWriteSession,
+} from '@/src/data/repositories/AccountingWriteSession';
 import { Q } from '@nozbe/watermelondb';
 import { fetchSequentiallyInChunks } from '@/src/data/repositories/fetchSequentiallyInChunks';
 import { applyJournalMetadataProjections } from '@/src/data/repositories/journal/journalMetadataProjections';
@@ -189,7 +194,15 @@ function classifyHistoricalJournal(
   };
 }
 
-/** Adds source facts to existing SMS-linked journals without labeling old categories confirmed. */
+function stageMetadataRepairs(
+  session: AccountingWriteSession,
+  workplaceId: WorkplaceId,
+  prepares: readonly (() => JournalMetadata)[],
+): void {
+  if (!prepares.length) return;
+  stageModelWrite(session, () => prepares.map(prepare => prepare()), [{ workplaceId }]);
+}
+
 export class JournalHistoricalCaptureQueries {
   private get metadata() {
     return database.collections.get<JournalMetadata>('journal_metadata');
@@ -198,10 +211,13 @@ export class JournalHistoricalCaptureQueries {
   async backfillSmsEvidence(workplaceId: WorkplaceId): Promise<number> {
     // Ownership discovery and row preparation share the accounting writer with journal edits,
     // inbox relinks, and account merges. A stale link can therefore never complete the backfill.
-    return database.write(() => this.backfillSmsEvidenceInSession(workplaceId));
+    return runAccountingWriteSession(session => this.backfillSmsEvidenceInSession(session, workplaceId));
   }
 
-  private async backfillSmsEvidenceInSession(workplaceId: WorkplaceId): Promise<number> {
+  private async backfillSmsEvidenceInSession(
+    session: AccountingWriteSession,
+    workplaceId: WorkplaceId,
+  ): Promise<number> {
     const [metadataRows, inboxRows] = await Promise.all([
       this.metadata.query(Q.where('workplace_id', workplaceId)).fetch(),
       database.collections
@@ -344,10 +360,7 @@ export class JournalHistoricalCaptureQueries {
             }),
       ),
     ];
-    for (let index = 0; index < prepareOperations.length; index += 100) {
-      const operations = prepareOperations.slice(index, index + 100).map(prepare => prepare());
-      await database.batch(...operations);
-    }
+    stageMetadataRepairs(session, workplaceId, prepareOperations);
     return updates.length + creates.length;
   }
 
@@ -357,7 +370,7 @@ export class JournalHistoricalCaptureQueries {
   ): Promise<number> {
     if (!repairs.length) return 0;
 
-    return database.write(async () => {
+    return runAccountingWriteSession(async session => {
       const rows = await this.metadata
         .query(Q.where('workplace_id', workplaceId), Q.where('has_historical_sms_evidence', true))
         .fetch();
@@ -383,10 +396,7 @@ export class JournalHistoricalCaptureQueries {
         );
       }
 
-      for (let index = 0; index < prepareUpdates.length; index += 100) {
-        const operations = prepareUpdates.slice(index, index + 100).map(prepare => prepare());
-        await database.batch(...operations);
-      }
+      stageMetadataRepairs(session, workplaceId, prepareUpdates);
       return repairedSources.size;
     });
   }

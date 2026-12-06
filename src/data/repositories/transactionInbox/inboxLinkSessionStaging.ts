@@ -1,3 +1,4 @@
+import { formatSyncAggregateKey as key } from '@/src/domain/sync/writeBundle';
 import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
 import { AuditAction, InboxProcessingStatus } from '@/src/types/enums';
 import type { AuditEventType } from '@/src/types/auditEvents';
@@ -10,6 +11,7 @@ import {
 } from '@/src/data/repositories/inboxAuditState';
 import {
   runAccountingWriteSession,
+  stageSyncGroup,
   stageModelWrite,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
@@ -244,6 +246,7 @@ export async function stageInboxUpsertInSession(
       stageModelWrite(
         session,
         () => prepareInboxUpsert(write.data, write.existing, write.audit).ops,
+        safeData.channel === 'email' ? 'local_only' : [{ workplaceId: safeData.workplaceId }],
       );
     }
   }
@@ -270,7 +273,15 @@ export async function stageInboxLinkByIdInSession(
   });
   if (record.channel !== 'sms') {
     const model = await inboxCollection().find(record.id);
-    stageModelWrite(session, () => [prepareInboxLink(model, journalId, disposition)]);
+    stageModelWrite(session, () => [prepareInboxLink(model, journalId, disposition)], [
+      { workplaceId },
+    ]);
+    if (record.channel !== 'email') {
+      stageSyncGroup(session, {
+        workplaceId: workplaceId,
+        roots: [key('journal', journalId), ...[model.id].map(id => key('inbox_record', id))],
+      });
+    }
     return;
   }
   await stageInboxUpsertInSession(
@@ -299,7 +310,10 @@ export async function persistInboxLink(
   });
 }
 
-export async function persistInboxUnlink(workplaceId: WorkplaceId, recordId: string): Promise<void> {
+export async function persistInboxUnlink(
+  workplaceId: WorkplaceId,
+  recordId: string,
+): Promise<void> {
   await runAccountingWriteSession(async session => {
     const record = await findInboxRecord(workplaceId, recordId);
     if (!record) throw new Error('Inbox record not found');
@@ -321,7 +335,13 @@ export async function persistInboxUnlink(workplaceId: WorkplaceId, recordId: str
       model = rows[0] ?? null;
     }
     if (!model) throw new Error('Inbox record not found');
-    stageModelWrite(session, () => [prepareInboxUnlink(model)]);
+    stageModelWrite(session, () => [prepareInboxUnlink(model)], [{ workplaceId }]);
+    if (record.channel !== 'email') {
+      stageSyncGroup(session, {
+        workplaceId: workplaceId,
+        roots: [key('journal', journalId), ...[model.id].map(id => key('inbox_record', id))],
+      });
+    }
   });
 }
 
@@ -337,7 +357,11 @@ export async function persistInboxStatus(
       throw new Error('A linked observation cannot be returned to the pending inbox');
     if (record.channel !== 'sms') {
       const model = await inboxCollection().find(record.id);
-      stageModelWrite(session, () => [prepareInboxStatus(model, status)]);
+      stageModelWrite(
+        session,
+        () => [prepareInboxStatus(model, status)],
+        record.channel === 'email' ? 'local_only' : [{ workplaceId }],
+      );
       return;
     }
     await stageInboxUpsertInSession(

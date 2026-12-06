@@ -109,7 +109,7 @@ function assertDetailOnlyUpdate(updates: AccountDetailsUpdate): void {
   }
 }
 
-export type AccountFieldUpdateContext = {
+type AccountFieldUpdateContext = {
   account: Account;
   updatePayload: Partial<AccountPersistenceInput>;
   beforeState: {
@@ -212,7 +212,7 @@ export async function prepareAccountFieldUpdate(
 }
 
 /** Record analytics after a successful field update. */
-export function emitAccountUpdateSideEffects(
+function emitAccountUpdateSideEffects(
   ctx: AccountFieldUpdateContext,
   updates: AccountPersistedFieldUpdate,
 ): void {
@@ -475,6 +475,7 @@ async function updateAccountsCore(
       })),
     );
     return {
+      workplaceId,
       rebuildRequest: {
         workplaceId,
         accountIds: updates.flatMap(({ update }) => update.commitFacts.balanceRebuildAccountIds),

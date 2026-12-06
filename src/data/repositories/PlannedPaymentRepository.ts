@@ -3,6 +3,7 @@ import Account from '@/src/data/models/Account';
 import PlannedPayment from '@/src/data/models/PlannedPayment';
 import { auditRepository } from '@/src/data/repositories/AuditRepository';
 import {
+  runAccountingWriteSession,
   stageModelWrite,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
@@ -39,11 +40,11 @@ export type PlannedPaymentScheduleUpdate = Partial<
   Omit<PlannedPaymentPersistenceInput, 'status' | 'nextOccurrence'>
 > & { nextOccurrence?: number };
 
-export type PlannedPaymentOccurrenceUpdate = Partial<
+type PlannedPaymentOccurrenceUpdate = Partial<
   Pick<PlannedPaymentPersistenceInput, 'status' | 'nextOccurrence'>
 >;
 
-export type PlannedPaymentMergeRecords = {
+type PlannedPaymentMergeRecords = {
   sourceFrom: PlannedPayment[];
   sourceTo: PlannedPayment[];
   targetFrom: PlannedPayment[];
@@ -165,28 +166,34 @@ export class PlannedPaymentRepository {
     data: PlannedPaymentPersistenceInput,
     validateReferences?: () => Promise<unknown>,
   ): Promise<PlannedPayment> {
-    const result = await this.db.write(async () => {
+    const result = await runAccountingWriteSession(async session => {
       await validateReferences?.();
+      const now = new Date();
       const created = this.plannedPayments.prepareCreate(pp => {
         Object.assign(pp, data);
-        pp.createdAt = new Date();
-        pp.updatedAt = new Date();
+        pp.createdAt = now;
+        pp.updatedAt = now;
         pp.workplaceId = workplaceId;
       });
-      await this.db.batch(
-        created,
-        auditRepository.prepareLog(
-          {
-            entityType: 'planned_payment',
-            entityId: created.id,
-            eventType: 'planned_payment.created',
-            action: AuditAction.CREATE,
-            changes: { after: plannedPaymentAuditSnapshot(created) },
-            undoable: false,
-          },
-          workplaceId,
-        ),
+      stageModelWrite(
+        session,
+        [
+          created,
+          auditRepository.prepareLog(
+            {
+              entityType: 'planned_payment',
+              entityId: created.id,
+              eventType: 'planned_payment.created',
+              action: AuditAction.CREATE,
+              changes: { after: plannedPaymentAuditSnapshot(created) },
+              undoable: false,
+            },
+            workplaceId,
+          ),
+        ],
+        [{ workplaceId }],
       );
+
       return created;
     });
     return result;
@@ -207,22 +214,27 @@ export class PlannedPaymentRepository {
       pp.updatedAt = new Date();
       pp.workplaceId = workplaceId;
     });
-    stageModelWrite(session, () => [
-      created,
-      auditRepository.prepareLog(
-        {
-          entityType: 'planned_payment',
-          entityId: created.id,
-          eventType: 'planned_payment.created',
-          source: 'system',
-          correlationId,
-          action: AuditAction.CREATE,
-          changes: { after: plannedPaymentAuditSnapshot(created) },
-          undoable: false,
-        },
-        workplaceId,
-      ),
-    ]);
+    stageModelWrite(
+      session,
+      () => [
+        created,
+        auditRepository.prepareLog(
+          {
+            entityType: 'planned_payment',
+            entityId: created.id,
+            eventType: 'planned_payment.created',
+            source: 'system',
+            correlationId,
+            action: AuditAction.CREATE,
+            changes: { after: plannedPaymentAuditSnapshot(created) },
+            undoable: false,
+          },
+          workplaceId,
+        ),
+      ],
+      [{ workplaceId }],
+    );
+
     return created;
   }
 
@@ -232,30 +244,33 @@ export class PlannedPaymentRepository {
     updates: PlannedPaymentScheduleUpdate,
     validateReferences?: () => Promise<unknown>,
   ): Promise<PlannedPayment> {
-    return await this.db.write(async () => {
+    return runAccountingWriteSession(async session => {
       await validateReferences?.();
       const record = await this.find(workplaceId, pp.id);
       if (!record) throw new Error('Planned payment not found');
       const before = plannedPaymentAuditSnapshot(record);
       const after = plannedPaymentAuditSnapshot(record, updates);
-      const update = record.prepareUpdate(current => {
-        Object.assign(current, updates);
-        current.updatedAt = new Date();
-      });
-      await this.db.batch(
-        update,
-        auditRepository.prepareLog(
-          {
-            entityType: 'planned_payment',
-            entityId: pp.id,
-            eventType: 'planned_payment.updated',
-            action: AuditAction.UPDATE,
-            changes: { before, after },
-            undoable: true,
-          },
-          workplaceId,
-        ),
-      );
+      stageModelWrite(session, () => {
+        const now = new Date();
+        return [
+          record.prepareUpdate(current => {
+            Object.assign(current, updates);
+            current.updatedAt = now;
+          }),
+          auditRepository.prepareLog(
+            {
+              entityType: 'planned_payment',
+              entityId: pp.id,
+              eventType: 'planned_payment.updated',
+              action: AuditAction.UPDATE,
+              changes: { before, after },
+              undoable: true,
+            },
+            workplaceId,
+          ),
+        ];
+      }, [{ workplaceId }]);
+
       return record;
     });
   }
@@ -289,7 +304,7 @@ export class PlannedPaymentRepository {
     const conflictMessage =
       'This planned payment changed after the selected history entry. Refresh and review the latest change.';
 
-    await this.db.write(async () => {
+    await runAccountingWriteSession(async session => {
       let record: PlannedPayment;
       try {
         record = await this.plannedPayments.find(id);
@@ -340,26 +355,28 @@ export class PlannedPaymentRepository {
       }
 
       const restoredState = plannedPaymentAuditSnapshot(record, updates);
-      const now = new Date();
-      await this.db.batch(
-        record.prepareUpdate(currentRecord => {
-          Object.assign(currentRecord, updates);
-          currentRecord.updatedAt = now;
-        }),
-        auditRepository.prepareLog(
-          {
-            entityType: 'planned_payment',
-            entityId: id,
-            eventType: 'planned_payment.reverted',
-            action: AuditAction.UPDATE,
-            source: 'app',
-            revertsLogId: auditLogId,
-            undoable: false,
-            changes: { before: current, after: restoredState },
-          },
-          workplaceId,
-        ),
-      );
+      stageModelWrite(session, () => {
+        const now = new Date();
+        return [
+          record.prepareUpdate(currentRecord => {
+            Object.assign(currentRecord, updates);
+            currentRecord.updatedAt = now;
+          }),
+          auditRepository.prepareLog(
+            {
+              entityType: 'planned_payment',
+              entityId: id,
+              eventType: 'planned_payment.reverted',
+              action: AuditAction.UPDATE,
+              source: 'app',
+              revertsLogId: auditLogId,
+              undoable: false,
+              changes: { before: current, after: restoredState },
+            },
+            workplaceId,
+          ),
+        ];
+      }, [{ workplaceId }]);
     });
   }
 
@@ -406,7 +423,8 @@ export class PlannedPaymentRepository {
           workplaceId,
         ),
       ];
-    });
+    }, [{ workplaceId }]);
+
     return record;
   }
 
@@ -417,24 +435,29 @@ export class PlannedPaymentRepository {
   ): Promise<PlannedPayment> {
     const record = await this.find(workplaceId, id);
     if (!record) throw new Error('Planned payment not found');
-    stageModelWrite(session, () => [
-      this.prepareDelete(workplaceId, record),
-      auditRepository.prepareLog(
-        {
-          entityType: 'planned_payment',
-          entityId: record.id,
-          eventType: 'planned_payment.deleted',
-          source: 'app',
-          action: AuditAction.DELETE,
-          changes: {
-            before: plannedPaymentAuditSnapshot(record),
-            after: { deletedAt: new Date() },
+    stageModelWrite(
+      session,
+      () => [
+        this.prepareDelete(workplaceId, record),
+        auditRepository.prepareLog(
+          {
+            entityType: 'planned_payment',
+            entityId: record.id,
+            eventType: 'planned_payment.deleted',
+            source: 'app',
+            action: AuditAction.DELETE,
+            changes: {
+              before: plannedPaymentAuditSnapshot(record),
+              after: { deletedAt: new Date() },
+            },
+            undoable: false,
           },
-          undoable: false,
-        },
-        workplaceId,
-      ),
-    ]);
+          workplaceId,
+        ),
+      ],
+      [{ workplaceId }],
+    );
+
     return record;
   }
 
@@ -504,8 +527,16 @@ export class PlannedPaymentRepository {
     correlationId?: string,
   ): Promise<void> {
     const records = await this.loadMergeRecords(workplaceId, sourceAccountIds, targetAccountId);
-    stageModelWrite(session, () =>
-      this.prepareLoadedMergeOperations(records, sourceAccountIds, targetAccountId, correlationId),
+    stageModelWrite(
+      session,
+      () =>
+        this.prepareLoadedMergeOperations(
+          records,
+          sourceAccountIds,
+          targetAccountId,
+          correlationId,
+        ),
+      [{ workplaceId }],
     );
   }
 

@@ -11,7 +11,7 @@ import { Model, Q } from '@nozbe/watermelondb';
 import type { AccountMatcherDefinitionV1 } from '@/src/types/accountMatcher';
 import type { AuditEventType } from '@/src/types/auditEvents';
 
-export interface AccountMatcherWriteInput {
+interface AccountMatcherWriteInput {
   accountId: AccountId;
   definition: AccountMatcherDefinitionV1;
   conditionsKey: string;
@@ -277,7 +277,8 @@ export class AccountMatcherRepository {
         );
       }
       return operations;
-    });
+    }, [{ workplaceId }]);
+
     return matcher;
   }
 
@@ -287,8 +288,10 @@ export class AccountMatcherRepository {
     record: AccountMatcher,
     isEnabled: boolean,
   ): void {
-    stageModelWrite(session, () =>
-      this.prepareChanges(workplaceId, [record], [{ ...snapshot(record), isEnabled }]),
+    stageModelWrite(
+      session,
+      () => this.prepareChanges(workplaceId, [record], [{ ...snapshot(record), isEnabled }]),
+      [{ workplaceId }],
     );
   }
 
@@ -297,7 +300,9 @@ export class AccountMatcherRepository {
     workplaceId: WorkplaceId,
     record: AccountMatcher,
   ): void {
-    stageModelWrite(session, () => this.prepareChanges(workplaceId, [record], []));
+    stageModelWrite(session, () => this.prepareChanges(workplaceId, [record], []), [
+      { workplaceId },
+    ]);
   }
 
   async mergeAccountsInSession(
@@ -322,7 +327,7 @@ export class AccountMatcherRepository {
         'system',
         correlationId,
       );
-    });
+    }, [{ workplaceId }]);
   }
 }
 

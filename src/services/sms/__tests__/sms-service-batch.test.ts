@@ -3,7 +3,7 @@ import { database } from '@/src/data/database/Database';
 import ExpoSmsInbox from '@/modules/expo-sms-inbox';
 import { AppConfig } from '@/src/constants';
 import { smsSyncPipeline } from '@/src/services/sms/pipeline/smsSyncPipeline';
-import { InboxProcessingStatus, JournalStatus } from '@/src/types/enums';
+import { InboxProcessingStatus, JournalDisplayType, JournalStatus } from '@/src/types/enums';
 import { asAccountId } from '@/src/types/ids';
 import { loadCaptureContext } from '@/src/services/transaction-intelligence/captureContext';
 import { compileAccountMatcher } from '../recognition/accountMatcherEvaluator';
@@ -68,6 +68,7 @@ jest.mock('@/src/data/database/Database', () => ({
   database: {
     write: jest.fn(fn => fn()),
     batch: jest.fn(),
+    get: jest.fn(),
     collections: {
       get: jest.fn(),
     },
@@ -142,6 +143,19 @@ function createMockAuditCollection() {
   };
 }
 
+function createMockCollection(rows: readonly object[] = []) {
+  return {
+    query: jest.fn().mockReturnValue({
+      fetch: jest.fn().mockResolvedValue(rows),
+    }),
+    prepareCreate: jest.fn(fn => {
+      const record: { _raw: Record<string, unknown> } = { _raw: {} };
+      fn(record);
+      return record;
+    }),
+  };
+}
+
 async function enableSupportedCapture() {
   const matcher: AccountMatcherRecord = {
     id: 'bank-matcher',
@@ -174,7 +188,7 @@ describe('SmsService Batching', () => {
       captureEnabled: false,
     });
     jest.mocked(deviceSmsInboxRepository.stageUpsert).mockImplementation(async (session, data) => {
-      stageModelWrite(session, [{ id: data.deviceInboxId } as Model]);
+      stageModelWrite(session, [{ id: data.deviceInboxId } as Model], 'local_only');
       return {
         id: data.deviceInboxId!,
         deviceSourceId: data.deviceSourceId,
@@ -256,28 +270,43 @@ describe('SmsService Batching', () => {
       }),
     };
 
-    const mockAuditCollection = createMockAuditCollection();
-
-    (database.collections.get as jest.Mock).mockImplementation(name => {
-      if (name === 'transaction_inbox_records') return mockInboxCollection;
-      if (name === 'audit_logs') return mockAuditCollection;
-      return null;
-    });
-
     const journalResult: JournalPersistenceResult = {
-      journal: { id: 'journal-1' } as Journal,
+      journal: {
+        id: 'journal-1',
+        workplaceId,
+        journalDate: Date.now(),
+        currencyCode: 'INR',
+        status: JournalStatus.POSTED,
+        totalAmount: 100,
+        transactionCount: 2,
+        displayType: JournalDisplayType.MIXED,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      } as Journal,
       affectedAccountIds: new Set(),
       rebuildFromDate: Date.now(),
       status: JournalStatus.POSTED,
     };
+    const mockAuditCollection = createMockAuditCollection();
+    const mockJournalCollection = createMockCollection([journalResult.journal]);
+    const genericCollection = createMockCollection();
+    const getCollection = (name: string) => {
+      if (name === 'transaction_inbox_records') return mockInboxCollection;
+      if (name === 'audit_logs') return mockAuditCollection;
+      if (name === 'journals') return mockJournalCollection;
+      return genericCollection;
+    };
+    (database.collections.get as jest.Mock).mockImplementation(getCollection);
+    (database.get as jest.Mock).mockImplementation(getCollection);
     jest
       .spyOn(journalPersistenceService, 'putInSession')
       .mockImplementation(
         async (session: AccountingWriteSession): Promise<JournalPersistenceResult> => {
-          stageModelWrite(session, [
-            { id: 'journal-op' } as Model,
-            { id: 'transaction-op' } as Model,
-          ]);
+          stageModelWrite(
+            session,
+            [{ id: 'journal-op' } as Model, { id: 'transaction-op' } as Model],
+            [{ workplaceId }],
+          );
           return journalResult;
         },
       );
@@ -336,12 +365,30 @@ describe('SmsService Batching', () => {
       prepareCreate: jest.fn(),
     };
     const mockAuditCollection = createMockAuditCollection();
-
-    (database.collections.get as jest.Mock).mockImplementation(name => {
+    const mockJournalCollection = createMockCollection([
+      {
+        id: 'journal-already-created',
+        workplaceId,
+        journalDate: Date.now(),
+        currencyCode: 'INR',
+        status: JournalStatus.POSTED,
+        totalAmount: 100,
+        transactionCount: 2,
+        displayType: JournalDisplayType.MIXED,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    ]);
+    const genericCollection = createMockCollection();
+    const getCollection = (name: string) => {
       if (name === 'transaction_inbox_records') return mockInboxCollection;
       if (name === 'audit_logs') return mockAuditCollection;
-      return null;
-    });
+      if (name === 'journals') return mockJournalCollection;
+      return genericCollection;
+    };
+
+    (database.collections.get as jest.Mock).mockImplementation(getCollection);
+    (database.get as jest.Mock).mockImplementation(getCollection);
 
     await smsSyncPipeline.scanInbox(
       workplaceId,

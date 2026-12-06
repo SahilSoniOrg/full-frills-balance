@@ -1,3 +1,4 @@
+import { DEFAULT_SAFE_TO_SPEND_DAYS } from '@/src/types/syncedWorkplacePreferences';
 import {
   DEFAULT_CURRENCY_CODE,
   DEFAULT_CURRENCY_PRECISION,
@@ -15,6 +16,14 @@ const enableAnalyticsInDev = process.env.EXPO_PUBLIC_ENABLE_ANALYTICS_IN_DEV ===
 const analyticsEnabled = !isDevelopmentBuild || enableAnalyticsInDev;
 
 export const AppConfig = {
+  supabase: {
+    get url() {
+      return process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
+    },
+    get anonKey() {
+      return process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
+    },
+  },
   // Default currency for new accounts
   defaultCurrency: DEFAULT_CURRENCY_CODE,
 
@@ -77,6 +86,11 @@ export const AppConfig = {
 
   features: {
     accountMatchers: true,
+    /**
+     * Real-user cloud Workplace upload stays opt-in. PRIVACY.MD already documents
+     * Phase 1 plaintext sync; leave this off until a deliberate rollout flip.
+     */
+    cloudWorkplaceUploadEnabled: process.env.EXPO_PUBLIC_ENABLE_CLOUD_WORKPLACE_UPLOAD === '1',
     enableSentry: analyticsEnabled && process.env.EXPO_PUBLIC_E2E !== '1',
     enablePostHog: analyticsEnabled && process.env.EXPO_PUBLIC_E2E !== '1',
     debug: {
@@ -127,7 +141,7 @@ export const AppConfig = {
 
   // Legal document versions used for local acknowledgement records
   legal: {
-    privacyPolicyVersion: '2026-11-12',
+    privacyPolicyVersion: '2026-12-04',
   },
 
   // Business Logic Constants
@@ -178,7 +192,7 @@ export const AppConfig = {
   // Default Values
   defaults: {
     reportDays: 30,
-    safeToSpendDays: 30,
+    safeToSpendDays: DEFAULT_SAFE_TO_SPEND_DAYS,
     /** Newest posted transaction this old, or older, means Safe to Spend is low confidence. */
     safeToSpendLowConfidenceAfterDays: 3,
     chartTickCount: 5,

@@ -1,3 +1,4 @@
+import { plannedOccurrenceJournalId } from '@/src/domain/planned-payment/occurrenceIdentity';
 import {
   runAccountingWriteSession,
   type AccountingWriteSession,
@@ -41,10 +42,12 @@ export async function stageRetiredPlannedOccurrenceTwin(
     throw new Error('Planned payment is missing a destination account for attach.');
   }
   const deletedAt = Date.now();
+  const dayStart = normalizeToStartOfDay(occurrenceDay);
   const minted = await journalPersistenceService.putInSession(
     session,
     {
-      journalDate: normalizeToStartOfDay(occurrenceDay),
+      journalDate: dayStart,
+      createJournalId: plannedOccurrenceJournalId(payment.workplaceId, payment.id, dayStart),
       description: payment.name,
       currencyCode: payment.currencyCode,
       transactions: buildPlannedPaymentTransferLines(payment),

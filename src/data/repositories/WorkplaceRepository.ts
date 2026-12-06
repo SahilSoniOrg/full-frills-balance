@@ -10,8 +10,11 @@ import { auditRepository } from '@/src/data/repositories/AuditRepository';
 import type { AuditEventSource, AuditEventType } from '@/src/types/auditEvents';
 import { accountWriteRepository } from './account/AccountWriteRepository';
 import type { AccountPersistenceInput } from './account/types';
-import type { AccountingWriteSession } from './AccountingWriteSession';
-import { stageModelWrite } from './AccountingWriteSession';
+import {
+  runAccountingWriteSession,
+  stageModelWrite,
+  type AccountingWriteSession,
+} from './AccountingWriteSession';
 import {
   getBalanceCorrectionAccountInput,
   getOpeningBalancesAccountInput,
@@ -91,11 +94,11 @@ export class WorkplaceRepository {
         ).ops,
       );
     }
-    await database.write(async () => {
-      await database.batch(
-        workplace,
-        ...accountOps,
-        this.prepareCreatedAuditLog(workplace, setupCorrelationId),
+    await runAccountingWriteSession(async session => {
+      stageModelWrite(
+        session,
+        [workplace, ...accountOps, this.prepareCreatedAuditLog(workplace, setupCorrelationId)],
+        [{ workplaceId: data.id }],
       );
     });
     return workplace;
@@ -113,7 +116,9 @@ export class WorkplaceRepository {
     },
   ): Promise<Workplace> {
     const workplace = this.prepareCreate(data);
-    stageModelWrite(session, [workplace, this.prepareCreatedAuditLog(workplace, data.id)]);
+    stageModelWrite(session, [workplace, this.prepareCreatedAuditLog(workplace, data.id)], [
+      { workplaceId: data.id },
+    ]);
 
     const opening = getOpeningBalancesAccountInput(data.defaultCurrencyCode, data.id);
     const correction = getBalanceCorrectionAccountInput(data.defaultCurrencyCode, data.id);
@@ -181,7 +186,7 @@ export class WorkplaceRepository {
       expectedCurrent?: Partial<WorkplaceFields>;
     } = {},
   ): Promise<void> {
-    await database.write(async () => {
+    await runAccountingWriteSession(async session => {
       const current = await this.workplaces.find(workplace.id);
       const before: WorkplaceFields = {
         name: current.name,
@@ -206,34 +211,33 @@ export class WorkplaceRepository {
         after.defaultCurrencyCode = data.defaultCurrencyCode;
       }
 
-      const update = current.prepareUpdate(w => {
-        if (data.name !== undefined) w.name = data.name;
-        if (data.icon !== undefined) w.icon = data.icon;
-        if (data.defaultCurrencyCode !== undefined)
-          w.defaultCurrencyCode = data.defaultCurrencyCode;
-        w.updatedAt = new Date();
-      });
-      await database.batch(
-        update,
-        ...(Object.keys(after).length > 0
-          ? [
-              auditRepository.prepareLog(
-                {
-                  entityType: 'workplace',
-                  entityId: workplace.id,
-                  action: AuditAction.UPDATE,
-                  eventType: audit.eventType ?? 'workplace.updated',
-                  source: audit.source ?? 'app',
-                  undoable:
-                    audit.undoable ?? (audit.source === undefined || audit.source === 'app'),
-                  revertsLogId: audit.revertsLogId,
-                  changes: { before, after },
-                },
-                workplace.id,
-              ),
-            ]
-          : []),
-      );
+      if (!Object.keys(after).length) return;
+      stageModelWrite(session, () => {
+        const now = new Date();
+        const update = current.prepareUpdate(w => {
+          if (data.name !== undefined) w.name = data.name;
+          if (data.icon !== undefined) w.icon = data.icon;
+          if (data.defaultCurrencyCode !== undefined)
+            w.defaultCurrencyCode = data.defaultCurrencyCode;
+          w.updatedAt = now;
+        });
+        return [
+          update,
+          auditRepository.prepareLog(
+            {
+              entityType: 'workplace',
+              entityId: workplace.id,
+              action: AuditAction.UPDATE,
+              eventType: audit.eventType ?? 'workplace.updated',
+              source: audit.source ?? 'app',
+              undoable: audit.undoable ?? (audit.source === undefined || audit.source === 'app'),
+              revertsLogId: audit.revertsLogId,
+              changes: { before, after },
+            },
+            workplace.id,
+          ),
+        ];
+      }, [{ workplaceId: workplace.id }]);
     });
   }
 

@@ -1,4 +1,8 @@
+import { workplaceService } from '@/src/services/WorkplaceService';
+import { AppConfig } from '@/src/constants/app-config';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
+import { toast } from '@/src/services/feedback/alerts';
+import { preferences } from '@/src/services/preferences';
 import {
   loadAccountMatcherPageData,
   observeAccountMatcherEvidenceChanges,
@@ -6,7 +10,7 @@ import {
 } from '@/src/services/accounts/accountMatcherEvidenceQueries';
 import { evaluateAccountMatcherMatches } from '@/src/services/accounts/accountMatcherMatchQueries';
 import { projectAccountMatcherDiscovery } from '@/src/services/accounts/accountMatcherDiscoveryQueries';
-import { preferences } from '@/src/services/preferences';
+import { unionSuppressions } from '@/src/services/preferences/workplaceTypes';
 import type { AccountMatcherSnapshot } from '@/src/types/accountMatcher';
 import type { AccountId } from '@/src/types/ids';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -49,6 +53,13 @@ export function useAccountMatcherManagementViewModel(
   }, [journalIdsKey, workplaceId]);
 
   useEffect(() => {
+    const subscription = preferences.workplace
+      .observe(workplaceId, 'accountMatcherSuppressions')
+      .subscribe(() => setSuppressionVersion(value => value + 1));
+    return () => subscription.unsubscribe();
+  }, [workplaceId]);
+
+  useEffect(() => {
     let active = true;
     loadAccountMatcherPageData(workplaceId, accountId)
       .then(next => {
@@ -77,15 +88,38 @@ export function useAccountMatcherManagementViewModel(
   }, []);
   const dismiss = useCallback(
     (conditionsKey: string) => {
-      preferences.accountMatchers.dismiss(workplaceId, accountId, conditionsKey);
-      setSuppressionVersion(value => value + 1);
+      void workplaceService
+        .patchSettings(workplaceId, current => ({
+          accountMatcherSuppressions: unionSuppressions([
+            ...(current.accountMatcherSuppressions ?? []),
+            { accountId, conditionsKey, reason: 'dismissed' },
+          ]),
+        }))
+        .then(() => setSuppressionVersion(value => value + 1))
+        .catch(() => {
+          toast.error(
+            `Failed to update ${AppConfig.strings.audit.entityLabels.workplace_settings.toLowerCase()}.`,
+          );
+        });
     },
     [accountId, workplaceId],
   );
   const restore = useCallback(
     (conditionsKey: string) => {
-      preferences.accountMatchers.restore(workplaceId, accountId, conditionsKey);
-      setSuppressionVersion(value => value + 1);
+      void workplaceService
+        .patchSettings(workplaceId, current => {
+          const suppressions = current.accountMatcherSuppressions ?? [];
+          const next = suppressions.filter(
+            item => item.accountId !== accountId || item.conditionsKey !== conditionsKey,
+          );
+          return next.length !== suppressions.length ? { accountMatcherSuppressions: next } : null;
+        })
+        .then(() => setSuppressionVersion(value => value + 1))
+        .catch(() => {
+          toast.error(
+            `Failed to update ${AppConfig.strings.audit.entityLabels.workplace_settings.toLowerCase()}.`,
+          );
+        });
     },
     [accountId, workplaceId],
   );

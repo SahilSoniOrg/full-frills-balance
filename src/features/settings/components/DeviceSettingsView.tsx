@@ -16,17 +16,6 @@ export function DeviceSettingsView() {
         />
       </ListGroup>
 
-      <ListGroup variant="plain" header="Future Sessions">
-        <ListRow
-          focusId="other-devices"
-          icon={Icon.Briefcase}
-          title="Other devices"
-          subtitle="Remote sessions and sync will appear here when multi-device support is available."
-          disabled
-          testID="device-other-devices-placeholder"
-        />
-      </ListGroup>
-
       <Box paddingHorizontal="md">
         <AppText variant="caption" color="secondary">
           Device identity and the active workplace are managed automatically for this installation.

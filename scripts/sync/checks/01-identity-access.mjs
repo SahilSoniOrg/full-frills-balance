@@ -1,0 +1,273 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+
+export async function runIdentityAccessChecks(ctx) {
+  const { admin, signUp, rpc, table, enroll } = ctx;
+  const a = await signUp();
+  const b = await signUp();
+
+  // 1. Idempotent server-side User mapping (distinct from auth.users.id and across users)
+  const identity1 = await rpc(a.session, 'resolve_current_user', {});
+  const identity2 = await rpc(a.session, 'resolve_current_user', {});
+  const identityB = await rpc(b.session, 'resolve_current_user', {});
+  assert.equal(identity1.status, 200);
+  assert.equal(identity1.value.userId, identity2.value.userId);
+  assert.notEqual(identity1.value.userId, a.authUser.id);
+  assert.equal(identityB.status, 200);
+  assert.notEqual(identityB.value.userId, b.authUser.id);
+  assert.notEqual(identity1.value.userId, identityB.value.userId);
+
+  // 2. Idempotent Device enrollment (and isolation when another User reuses an installation key)
+  const sharedInstallKey = randomUUID();
+  const d1 = await enroll(a, sharedInstallKey);
+  const retry = await enroll(a, sharedInstallKey);
+  const d2 = await enroll(a, randomUUID());
+  const db = await enroll(b, sharedInstallKey);
+
+  assert.equal(d1.isNew, true);
+  assert.equal(retry.isNew, false);
+  assert.equal(d1.deviceId, retry.deviceId);
+  assert.notEqual(d1.deviceId, d1.userId);
+  assert.notEqual(d1.deviceId, a.authUser.id);
+  assert.notEqual(d1.deviceId, d2.deviceId);
+  assert.notEqual(db.deviceId, d1.deviceId);
+  assert.equal(db.userId, identityB.value.userId);
+  assert.equal(
+    (await table(a.session, `devices?user_id=eq.${d1.userId}`)).value.filter(
+      device => device.revoked_at === null,
+    ).length,
+    2,
+  );
+
+  // 3. Seed one Workplace owned by User A
+  const workplaceId = randomUUID();
+  const now = Date.now();
+  assert.ifError(
+    (
+      await admin.from('workplaces').insert({
+        id: workplaceId,
+        name: 'Integration test',
+        default_currency_code: 'INR',
+        published_by_device_id: d1.deviceId,
+        published_at_ms: now,
+        created_at_ms: now,
+        updated_at_ms: now,
+      })
+    ).error,
+  );
+  assert.ifError(
+    (
+      await admin
+        .from('workplace_memberships')
+        .insert({ workplace_id: workplaceId, user_id: d1.userId, role: 'owner' })
+    ).error,
+  );
+
+  const listArgs = id => ({ p_origin_device_id: id });
+  const authArgs = id => ({ ...listArgs(id), p_workplace_id: workplaceId });
+
+  // 4. Owner accesses their own Workplace with an active enrolled Device
+  const ownerList = await rpc(
+    a.session,
+    'list_owned_workplaces',
+    listArgs(d1.deviceId),
+    d1.deviceId,
+  );
+  assert.equal(ownerList.status, 200);
+  assert.equal(ownerList.value.workplaces[0].workplaceId, workplaceId);
+
+  const ownerStatus = await rpc(
+    a.session,
+    'get_workplace_lifecycle_status',
+    authArgs(d1.deviceId),
+    d1.deviceId,
+  );
+  assert.equal(ownerStatus.status, 200);
+  assert.equal(ownerStatus.value.workplaceId, workplaceId);
+  assert.equal(ownerStatus.value.lifecycleStatus, 'active');
+  assert.equal(ownerStatus.value.canRestore, false);
+
+  assert.equal(
+    (await table(a.session, `workplaces?id=eq.${workplaceId}`, 'GET', undefined, d1.deviceId)).value
+      .length,
+    1,
+  );
+  assert.equal(
+    (
+      await table(
+        a.session,
+        `workplace_memberships?workplace_id=eq.${workplaceId}`,
+        'GET',
+        undefined,
+        d1.deviceId,
+      )
+    ).value.length,
+    1,
+  );
+
+  // 5. Missing or mismatched x-ffb-device-id header is denied even for the owner
+  for (const header of [undefined, randomUUID()]) {
+    assert.equal(
+      (await rpc(a.session, 'list_owned_workplaces', listArgs(d1.deviceId), header)).status,
+      403,
+    );
+    assert.equal(
+      (await rpc(a.session, 'get_workplace_lifecycle_status', authArgs(d1.deviceId), header)).status,
+      403,
+    );
+    assert.equal(
+      (await table(a.session, `workplaces?id=eq.${workplaceId}`, 'GET', undefined, header)).value
+        .length,
+      0,
+    );
+  }
+
+  // 6. Direct table mutations are denied for authenticated users
+  for (const name of ['workplaces', 'workplace_memberships']) {
+    for (const method of ['POST', 'PATCH', 'DELETE']) {
+      const result = await table(
+        a.session,
+        `${name}?${name === 'workplaces' ? 'id' : 'workplace_id'}=eq.${workplaceId}`,
+        method,
+        method === 'DELETE'
+          ? undefined
+          : name === 'workplaces'
+            ? method === 'PATCH'
+              ? { name: 'Unauthorized' }
+              : {
+                  id: randomUUID(),
+                  name: 'Unauthorized',
+                  default_currency_code: 'INR',
+                  published_by_device_id: d1.deviceId,
+                  published_at_ms: now,
+                  created_at_ms: now,
+                  updated_at_ms: now,
+                }
+            : { workplace_id: workplaceId, user_id: db.userId, role: 'owner' },
+        d1.deviceId,
+      );
+      assert.ok(result.status >= 400, `${name} ${method} returned ${result.status}`);
+    }
+  }
+
+  // 7. Cross-User denial: User B cannot access User A's Workplace, identity, or Device
+  assert.deepEqual(
+    (await rpc(b.session, 'list_owned_workplaces', listArgs(db.deviceId), db.deviceId)).value
+      .workplaces,
+    [],
+  );
+  const bSpoofedList = await rpc(
+    b.session,
+    'list_owned_workplaces',
+    listArgs(d1.deviceId),
+    d1.deviceId,
+  );
+  assert.equal(bSpoofedList.status, 403);
+  assert.equal(bSpoofedList.value.message, 'DEVICE_NOT_ENROLLED');
+
+  const bMismatchedList = await rpc(
+    b.session,
+    'list_owned_workplaces',
+    listArgs(d1.deviceId),
+    db.deviceId,
+  );
+  assert.equal(bMismatchedList.status, 403);
+  assert.equal(bMismatchedList.value.message, 'DEVICE_NOT_ENROLLED');
+
+  const bOwnDeviceStatus = await rpc(
+    b.session,
+    'get_workplace_lifecycle_status',
+    authArgs(db.deviceId),
+    db.deviceId,
+  );
+  assert.equal(bOwnDeviceStatus.status, 200);
+  assert.equal(bOwnDeviceStatus.value.lifecycleStatus, 'not_found');
+
+  const bSpoofedDeviceStatus = await rpc(
+    b.session,
+    'get_workplace_lifecycle_status',
+    authArgs(d1.deviceId),
+    d1.deviceId,
+  );
+  assert.equal(bSpoofedDeviceStatus.status, 403);
+  assert.equal(bSpoofedDeviceStatus.value.message, 'DEVICE_NOT_ENROLLED');
+
+  for (const deviceHeader of [db.deviceId, d1.deviceId]) {
+    assert.equal(
+      (await table(b.session, `workplaces?id=eq.${workplaceId}`, 'GET', undefined, deviceHeader))
+        .value.length,
+      0,
+    );
+    assert.equal(
+      (
+        await table(
+          b.session,
+          `workplace_memberships?workplace_id=eq.${workplaceId}`,
+          'GET',
+          undefined,
+          deviceHeader,
+        )
+      ).value.length,
+      0,
+    );
+  }
+  assert.equal((await table(b.session, `users?id=eq.${d1.userId}`)).value.length, 0);
+  assert.equal((await table(b.session, `user_identities?user_id=eq.${d1.userId}`)).value.length, 0);
+  assert.equal((await table(b.session, `devices?user_id=eq.${d1.userId}`)).value.length, 0);
+
+  // 8. Unauthenticated (anon) requests are rejected
+  for (const [fn, payload] of [
+    ['resolve_current_user', {}],
+    ['enroll_device', { p_installation_key: randomUUID(), p_platform: 'web' }],
+    ['list_owned_workplaces', listArgs(d1.deviceId)],
+    ['get_workplace_lifecycle_status', authArgs(d1.deviceId)],
+  ]) {
+    const anonResult = await rpc(null, fn, payload, d1.deviceId);
+    assert.ok(
+      anonResult.status === 401 || anonResult.status === 403,
+      `anon ${fn} returned ${anonResult.status}`,
+    );
+  }
+  const anonTable = await table(
+    null,
+    `workplaces?id=eq.${workplaceId}`,
+    'GET',
+    undefined,
+    d1.deviceId,
+  );
+  assert.ok(anonTable.status === 401 || anonTable.status === 403);
+
+  // 9. Revoked Device is denied on all endpoints and re-enrollment
+  assert.ifError(
+    (
+      await admin
+        .from('devices')
+        .update({ revoked_at: new Date().toISOString() })
+        .eq('id', d2.deviceId)
+    ).error,
+  );
+  assert.equal(
+    (await rpc(a.session, 'list_owned_workplaces', listArgs(d2.deviceId), d2.deviceId)).status,
+    403,
+  );
+  assert.equal(
+    (await rpc(a.session, 'get_workplace_lifecycle_status', authArgs(d2.deviceId), d2.deviceId))
+      .status,
+    403,
+  );
+  assert.equal(
+    (await table(a.session, `workplaces?id=eq.${workplaceId}`, 'GET', undefined, d2.deviceId)).value
+      .length,
+    0,
+  );
+  const revokedEnrollment = await rpc(a.session, 'enroll_device', {
+    p_installation_key: d2.installationKey,
+    p_platform: 'web',
+  });
+  assert.equal(revokedEnrollment.status, 403);
+  assert.equal(revokedEnrollment.value.message, 'DEVICE_REVOKED');
+
+  console.log('Live identity and authorization checks passed.');
+
+  return { a, b, d1, d2, db, workplaceId, now, listArgs };
+}

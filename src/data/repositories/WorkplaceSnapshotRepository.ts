@@ -1,0 +1,423 @@
+import { readOutboxAction } from './SyncOutboxRepository';
+import { database } from '@/src/data/database/Database';
+import Account from '@/src/data/models/Account';
+import AccountMatcher from '@/src/data/models/AccountMatcher';
+import AccountMetadata from '@/src/data/models/AccountMetadata';
+import AuditLog from '@/src/data/models/AuditLog';
+import Budget from '@/src/data/models/Budget';
+import BudgetScope from '@/src/data/models/BudgetScope';
+import Journal from '@/src/data/models/Journal';
+import JournalMetadata from '@/src/data/models/JournalMetadata';
+import OpenItem from '@/src/data/models/OpenItem';
+import Person from '@/src/data/models/Person';
+import PersonAccount from '@/src/data/models/PersonAccount';
+import PlannedPayment from '@/src/data/models/PlannedPayment';
+import SettlementAllocation from '@/src/data/models/SettlementAllocation';
+import SyncOutboxAction from '@/src/data/models/SyncOutboxAction';
+import Transaction from '@/src/data/models/Transaction';
+import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
+import Workplace from '@/src/data/models/Workplace';
+import WorkplaceSyncState from '@/src/data/models/WorkplaceSyncState';
+import {
+  serializeSyncAccount,
+  serializeSyncAccountMatcher,
+  serializeSyncAccountMetadata,
+  serializeSyncBudget,
+  serializeSyncBudgetScope,
+  serializeSyncPlannedPayment,
+} from '@/src/domain/sync/accountSyncPayload';
+import { SyncWorkplaceAlreadyLocalError } from '@/src/services/sync/contracts';
+import type { SyncWorkplaceSnapshotPayload } from '@/src/domain/sync/snapshot';
+import {
+  isEmailAuditChanges,
+  serializeSyncAuditEvent,
+  serializeSyncInboxRecord,
+  serializeSyncJournal,
+  serializeSyncJournalMetadata,
+  serializeSyncOpenItem,
+  serializeSyncSettlementAllocation,
+  serializeSyncTransaction,
+} from '@/src/domain/sync/journalSyncPayload';
+import {
+  serializeSyncPerson,
+  serializeSyncPersonAccount,
+} from '@/src/domain/sync/personSyncPayload';
+import {
+  isSyncPausedReason,
+  type SyncMode,
+  type SyncPausedReason,
+} from '@/src/domain/sync/outboxState';
+import { batchPreparedModelsInChunks } from '@/src/data/repositories/persistBatch';
+import { serializeSyncWorkplaceSettings } from '@/src/domain/sync/workplaceSettingsSyncPayload';
+import { serializeSyncWorkplace } from '@/src/domain/sync/workplaceSyncPayload';
+import type { WorkplaceId } from '@/src/types/ids';
+import { Q, type Model } from '@nozbe/watermelondb';
+import { applySyncEntityBundle } from './applySyncEntityBundle';
+import { balanceRebuildIntentRepository } from './BalanceRebuildIntentRepository';
+import { prepareSyncedAuditLog } from './syncEntityRowPrep';
+import { workplaceSettingsRepository } from './WorkplaceSettingsRepository';
+import { workplaceSyncStateRepository } from './WorkplaceSyncStateRepository';
+
+const SYNCED_AUDIT_ENTITY_TYPES = new Set<string>([
+  'workplace',
+  'workplace_settings',
+  'account',
+  'account_matcher',
+  'budget',
+  'planned_payment',
+  'journal',
+  'transaction',
+  'person',
+  'person_account',
+  'open_item',
+  'settlement_allocation',
+  'transaction_inbox_record',
+]);
+
+export interface LocalWorkplaceSummary {
+  workplaceId: WorkplaceId;
+  name: string;
+  icon: string;
+  defaultCurrencyCode: string;
+  cloudWorkplaceId: string | null;
+  syncMode: SyncMode;
+  lastAcceptedCheckpoint: number;
+  lastSyncedAt: number | null;
+  lastSyncError: string | null;
+  syncPausedReason: SyncPausedReason;
+  cloudDeletionRequestedAt: number | null;
+  cloudDeletionExpiresAt: number | null;
+}
+
+export class WorkplaceSnapshotRepository {
+  async listLocalWorkplacesWithSyncState(): Promise<LocalWorkplaceSummary[]> {
+    const [workplaces, syncStates] = await Promise.all([
+      database.get<Workplace>('workplaces').query().fetch(),
+      database.get<WorkplaceSyncState>('workplace_sync_states').query().fetch(),
+    ]);
+    const stateByWorkplace = new Map(syncStates.map(row => [row.workplaceId, row]));
+    return workplaces.map(wp => {
+      const state = stateByWorkplace.get(wp.id);
+      const rawPausedReason = state?.syncPausedReason;
+      const syncPausedReason = isSyncPausedReason(rawPausedReason) ? rawPausedReason : null;
+      return {
+        workplaceId: wp.id,
+        name: wp.name,
+        icon: wp.icon || 'briefcase',
+        defaultCurrencyCode: wp.defaultCurrencyCode,
+        cloudWorkplaceId: state?.cloudWorkplaceId ?? null,
+        syncMode: state?.syncMode === 'automatic' ? 'automatic' : 'off',
+        lastAcceptedCheckpoint: state?.lastAcceptedCheckpoint ?? 0,
+        lastSyncedAt: state?.lastSyncedAt ?? null,
+        lastSyncError: state?.lastSyncError ?? null,
+        syncPausedReason,
+        cloudDeletionRequestedAt: state?.cloudDeletionRequestedAt ?? null,
+        cloudDeletionExpiresAt: state?.cloudDeletionExpiresAt ?? null,
+      };
+    });
+  }
+
+  async existsLocally(workplaceId: WorkplaceId): Promise<boolean> {
+    const rows = await database
+      .get<Workplace>('workplaces')
+      .query(Q.where('id', workplaceId))
+      .fetch();
+    return rows.length > 0;
+  }
+
+  /**
+   * Reads a local Workplace and all allowlisted books/settings/audit logs into a
+   * Phase 1 contract snapshot, plus the highest local outbox sequenceNum observed
+   * prior to the read so edits queued after snapshot capture remain pending.
+   */
+  async readLocalWorkplaceSnapshot(workplaceId: WorkplaceId): Promise<{
+    snapshot: SyncWorkplaceSnapshotPayload;
+    maxOutboxSequenceNum: number;
+  }> {
+    const [workplaceRow] = await database
+      .get<Workplace>('workplaces')
+      .query(Q.where('id', workplaceId))
+      .fetch();
+    if (!workplaceRow) {
+      throw new Error(`Local Workplace not found: ${workplaceId}`);
+    }
+
+    const outboxRows = await database
+      .get<SyncOutboxAction>('sync_outbox_actions')
+      .query(Q.where('workplace_id', workplaceId))
+      .fetch();
+    const maxOutboxSequenceNum = outboxRows.reduce((max, row) => Math.max(max, row.sequenceNum), 0);
+
+    const [
+      settings,
+      accounts,
+      accountMetadata,
+      accountMatchers,
+      budgets,
+      budgetScopes,
+      plannedPayments,
+      journals,
+      transactions,
+      journalMetadata,
+      people,
+      personAccounts,
+      openItems,
+      settlementAllocations,
+      inboxRecords,
+      auditLogs,
+    ] = await Promise.all([
+      workplaceSettingsRepository.get(workplaceId),
+      database.get<Account>('accounts').query(Q.where('workplace_id', workplaceId)).fetch(),
+      database
+        .get<AccountMetadata>('account_metadata')
+        .query(Q.where('workplace_id', workplaceId))
+        .fetch(),
+      database
+        .get<AccountMatcher>('account_matchers')
+        .query(Q.where('workplace_id', workplaceId))
+        .fetch(),
+      database.get<Budget>('budgets').query(Q.where('workplace_id', workplaceId)).fetch(),
+      database
+        .get<BudgetScope>('budget_scopes')
+        .query(Q.where('workplace_id', workplaceId))
+        .fetch(),
+      database
+        .get<PlannedPayment>('planned_payments')
+        .query(Q.where('workplace_id', workplaceId))
+        .fetch(),
+      database.get<Journal>('journals').query(Q.where('workplace_id', workplaceId)).fetch(),
+      database.get<Transaction>('transactions').query(Q.where('workplace_id', workplaceId)).fetch(),
+      database
+        .get<JournalMetadata>('journal_metadata')
+        .query(Q.where('workplace_id', workplaceId))
+        .fetch(),
+      database.get<Person>('people').query(Q.where('workplace_id', workplaceId)).fetch(),
+      database
+        .get<PersonAccount>('person_accounts')
+        .query(Q.where('workplace_id', workplaceId))
+        .fetch(),
+      database.get<OpenItem>('open_items').query(Q.where('workplace_id', workplaceId)).fetch(),
+      database
+        .get<SettlementAllocation>('settlement_allocations')
+        .query(Q.where('workplace_id', workplaceId))
+        .fetch(),
+      database
+        .get<TransactionInboxRecord>('transaction_inbox_records')
+        .query(Q.where('workplace_id', workplaceId))
+        .fetch(),
+      database.get<AuditLog>('audit_logs').query(Q.where('workplace_id', workplaceId)).fetch(),
+    ]);
+
+    const serializedInbox = inboxRecords
+      .map(row => serializeSyncInboxRecord(row))
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+
+    const serializedAuditLogs = auditLogs
+      .filter(
+        row =>
+          SYNCED_AUDIT_ENTITY_TYPES.has(String(row.entityType).toLowerCase()) &&
+          !isEmailAuditChanges(row.changes),
+      )
+      .map(row => serializeSyncAuditEvent(row));
+
+    const snapshot: SyncWorkplaceSnapshotPayload = {
+      workplace: serializeSyncWorkplace(workplaceRow),
+      workplaceSettings: serializeSyncWorkplaceSettings(workplaceId, settings),
+      accounts: accounts.map(row => serializeSyncAccount(row)),
+      accountMetadata: accountMetadata.map(row => serializeSyncAccountMetadata(row)),
+      accountMatchers: accountMatchers.map(row => serializeSyncAccountMatcher(row)),
+      budgets: budgets.map(row => serializeSyncBudget(row)),
+      budgetScopes: budgetScopes.map(row => serializeSyncBudgetScope(row)),
+      plannedPayments: plannedPayments.map(row => serializeSyncPlannedPayment(row)),
+      journals: journals.map(row => serializeSyncJournal(row)),
+      transactions: transactions.map(row => serializeSyncTransaction(row)),
+      journalMetadata: journalMetadata.map(row => serializeSyncJournalMetadata(row)),
+      people: people.map(row => serializeSyncPerson(row)),
+      personAccounts: personAccounts.map(row => serializeSyncPersonAccount(row)),
+      openItems: openItems.map(row => serializeSyncOpenItem(row)),
+      settlementAllocations: settlementAllocations.map(row =>
+        serializeSyncSettlementAllocation(row),
+      ),
+      transactionInboxRecords: serializedInbox,
+      auditLogs: serializedAuditLogs,
+    };
+
+    return { snapshot, maxOutboxSequenceNum };
+  }
+
+  /**
+   * Atomically records cloud enrollment state, initial entity revisions, and prunes
+   * pre-publish outbox actions while preserving edits created after snapshot capture.
+   */
+  async commitPublishedWorkplaceState(
+    workplaceId: WorkplaceId,
+    params: {
+      cloudWorkplaceId: string;
+      cloudDeviceEnrollmentId: string;
+      checkpoint: number;
+      serverAcceptedAt: number;
+      revisions: Readonly<Record<string, number>>;
+      maxIncludedOutboxSeq: number;
+    },
+  ): Promise<void> {
+    await database.write(async () => {
+      const prepareState = await workplaceSyncStateRepository.prepareAcceptedState(
+        workplaceId,
+        params.revisions,
+        params.checkpoint,
+        {
+          cloudWorkplaceId: params.cloudWorkplaceId,
+          cloudDeviceEnrollmentId: params.cloudDeviceEnrollmentId,
+          syncMode: 'automatic',
+          lastAcceptedCheckpoint: params.checkpoint,
+          lastSyncedAt: params.serverAcceptedAt,
+          lastSyncError: null,
+          syncPausedReason: null,
+        },
+      );
+      const outboxToPrune =
+        params.maxIncludedOutboxSeq > 0
+          ? await database
+              .get<SyncOutboxAction>('sync_outbox_actions')
+              .query(
+                Q.where('workplace_id', workplaceId),
+                Q.where('sequence_num', Q.lte(params.maxIncludedOutboxSeq)),
+              )
+              .fetch()
+          : [];
+
+      const remaining = await database
+        .get<SyncOutboxAction>('sync_outbox_actions')
+        .query(
+          Q.where('workplace_id', workplaceId),
+          Q.where('sequence_num', Q.gt(params.maxIncludedOutboxSeq)),
+          Q.where('status', 'pending'),
+        )
+        .fetch();
+      const rebase = remaining.map(row => {
+        const action = readOutboxAction(row);
+        const revisions = { ...action.baseRevisions };
+        for (const key of action.aggregateKeys) revisions[key] = params.revisions[key] ?? null;
+        return row.prepareUpdate(record => {
+          record.baseRevisionsJson = JSON.stringify(revisions);
+        });
+      });
+      await database.batch([
+        ...prepareState(),
+        ...outboxToPrune.map(row => row.prepareDestroyPermanently()),
+        ...rebase,
+      ]);
+    });
+  }
+
+  /**
+   * Atomically commits a validated downloaded cloud Workplace snapshot, sync state,
+   * revisions, and balance rebuild intents into WatermelonDB.
+   * Never merges into or overwrites an existing local Workplace.
+   */
+  async commitDownloadedWorkplaceSnapshot(
+    snapshot: SyncWorkplaceSnapshotPayload,
+    params: {
+      checkpoint: number;
+      serverSnapshotAt: number;
+      revisions: Readonly<Record<string, number>>;
+      cloudDeviceEnrollmentId: string;
+    },
+  ): Promise<{ workplaceId: WorkplaceId; accounts: { id: Account['id']; name: string }[] }> {
+    const workplaceId = snapshot.workplace.id;
+    if (await this.existsLocally(workplaceId)) {
+      throw new SyncWorkplaceAlreadyLocalError(
+        `Workplace "${workplaceId}" already exists on this device`,
+      );
+    }
+
+    const earliestTxDateByAccount = new Map<string, number>();
+    for (const tx of snapshot.transactions) {
+      const prev = earliestTxDateByAccount.get(tx.accountId);
+      if (prev === undefined || tx.transactionDate < prev) {
+        earliestTxDateByAccount.set(tx.accountId, tx.transactionDate);
+      }
+    }
+
+    await database.write(async () => {
+      const existing = await database
+        .get<Workplace>('workplaces')
+        .query(Q.where('id', workplaceId))
+        .fetch();
+      if (existing.length > 0) {
+        throw new SyncWorkplaceAlreadyLocalError(
+          `Workplace "${workplaceId}" already exists on this device`,
+        );
+      }
+
+      const rebuildRequests = snapshot.accounts
+        .filter(acc => acc.deletedAt === null)
+        .map(acc => ({
+          workplaceId,
+          accountId: acc.id,
+          fromDate: earliestTxDateByAccount.get(acc.id) ?? 0,
+        }));
+      const prepareRebuilds = await balanceRebuildIntentRepository.prepareUpserts(rebuildRequests);
+
+      const prepareState = await workplaceSyncStateRepository.prepareAcceptedState(
+        workplaceId,
+        params.revisions,
+        params.checkpoint,
+        {
+          cloudWorkplaceId: workplaceId,
+          cloudDeviceEnrollmentId: params.cloudDeviceEnrollmentId,
+          syncMode: 'automatic',
+          lastAcceptedCheckpoint: params.checkpoint,
+          lastSyncedAt: params.serverSnapshotAt,
+        },
+      );
+      const ops: Model[] = [];
+
+      // Workplace shell, settings, and entity tables. No outbox enqueue.
+      ops.push(
+        ...applySyncEntityBundle({
+          workplaceId,
+          createWorkplaceIfMissing: true,
+          bundle: {
+            tombstones: [],
+            entities: {
+              workplace: snapshot.workplace,
+              workplaceSettings: snapshot.workplaceSettings,
+              accounts: snapshot.accounts,
+              accountMetadata: snapshot.accountMetadata,
+              accountMatchers: snapshot.accountMatchers,
+              budgets: snapshot.budgets,
+              budgetScopes: snapshot.budgetScopes,
+              plannedPayments: snapshot.plannedPayments,
+              journals: snapshot.journals,
+              transactions: snapshot.transactions,
+              journalMetadata: snapshot.journalMetadata,
+              people: snapshot.people,
+              personAccounts: snapshot.personAccounts,
+              openItems: snapshot.openItems,
+              settlementAllocations: snapshot.settlementAllocations,
+              inboxRecords: snapshot.transactionInboxRecords,
+            },
+          },
+        }).ops,
+      );
+
+      for (const log of snapshot.auditLogs) {
+        ops.push(prepareSyncedAuditLog(workplaceId, log));
+      }
+
+      ops.push(...prepareState(), ...prepareRebuilds());
+
+      await batchPreparedModelsInChunks(ops);
+    });
+
+    return {
+      workplaceId,
+      accounts: snapshot.accounts
+        .filter(acc => acc.deletedAt === null)
+        .map(acc => ({ id: acc.id, name: acc.name })),
+    };
+  }
+}
+
+export const workplaceSnapshotRepository = new WorkplaceSnapshotRepository();

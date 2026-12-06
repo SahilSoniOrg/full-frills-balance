@@ -4,7 +4,7 @@ import { auditRepository } from '@/src/data/repositories/AuditRepository';
 import { WorkplaceId } from '@/src/types/ids';
 import { Model } from '@nozbe/watermelondb';
 import { accountQueryRepository } from './AccountQueryRepository';
-import { commitAccountMutationPlan } from './accountMutationCommit';
+import { commitAccountMutationPlan } from './AccountCreateUpdateOperations';
 import type { AccountAuditContribution, AccountMutationResult } from './accountWriteTypes';
 
 /**
@@ -60,6 +60,7 @@ export async function deleteAccount(
 
     const deletedAt = new Date();
     return {
+      workplaceId,
       prepareOps: () => [
         currentAccount.prepareUpdate(record => {
           record.deletedAt = deletedAt;
@@ -110,6 +111,7 @@ export async function recoverAccount(
 
     const restoredAt = new Date();
     return {
+      workplaceId,
       prepareOps: () => [
         currentAccount.prepareUpdate(record => {
           record.deletedAt = undefined;

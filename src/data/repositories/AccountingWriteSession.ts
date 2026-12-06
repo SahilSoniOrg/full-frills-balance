@@ -1,8 +1,10 @@
+import BaseScopedModel from '@/src/data/models/BaseScopedModel';
+import Workplace from '@/src/data/models/Workplace';
 import { database } from '@/src/data/database/Database';
 import Account from '@/src/data/models/Account';
-import type PersonAccount from '@/src/data/models/PersonAccount';
-import type OpenItem from '@/src/data/models/OpenItem';
-import type SettlementAllocation from '@/src/data/models/SettlementAllocation';
+import OpenItem from '@/src/data/models/OpenItem';
+import PersonAccount from '@/src/data/models/PersonAccount';
+import SettlementAllocation from '@/src/data/models/SettlementAllocation';
 import { AccountId, JournalId, WorkplaceId } from '@/src/types/ids';
 import type { Model } from '@nozbe/watermelondb';
 import {
@@ -15,6 +17,16 @@ import {
   mergeCaptureSources,
   withCaptureSources,
 } from '@/src/domain/transaction-intelligence/captureMetadata';
+import { captureSyncBeforeImages } from '@/src/data/models/SyncTrackedModel';
+import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
+import {
+  collectSyncWriteSet,
+  preloadSettingsWrites,
+  prepareSettingsWrites,
+  type SyncGroup,
+} from '@/src/data/repositories/syncWriteSetBuilder';
+import type { WorkplaceSettingsUpdater } from '@/src/data/repositories/WorkplaceSettingsRepository';
+import { preferences } from '@/src/services/preferences';
 
 declare const accountingWriteSessionBrand: unique symbol;
 
@@ -36,12 +48,16 @@ interface SessionState {
   deletedOpenItemIds: Set<string>;
   captureMetadata: Map<JournalId, CaptureMetadataMutation>;
   rebuildIntents: Map<string, BalanceRebuildRequest>;
+  syncGroups: SyncGroup[];
+  workplaceIds: Set<WorkplaceId>;
+  workplaceSettingsPatches: Map<WorkplaceId, WorkplaceSettingsUpdater[]>;
   closed: boolean;
 }
 
 interface CaptureMetadataMutation {
   workplaceId: WorkplaceId;
   sources: CaptureSourceObservation[];
+  hasNonEmailWrite: boolean;
   writers: Map<
     string,
     {
@@ -83,26 +99,52 @@ export async function runAccountingWriteSession<T>(
       deletedOpenItemIds: new Set(),
       captureMetadata: new Map(),
       rebuildIntents: new Map(),
+      syncGroups: [],
+      workplaceIds: new Set(),
+      workplaceSettingsPatches: new Map(),
       closed: false,
     };
     sessionStates.set(session, state);
 
     try {
       const result = await work(session);
-      const prepareIntents = state.rebuildIntents.size
-        ? await balanceRebuildIntentRepository.prepareUpserts([...state.rebuildIntents.values()])
-        : undefined;
-      const operations = state.operations.flatMap(operation =>
-        typeof operation === 'function' ? operation() : [operation],
-      );
-      for (const mutation of state.captureMetadata.values()) {
-        for (const writer of mutation.writers.values())
-          operations.push(
-            ...writer.write(withCaptureSources(writer.metadataJson, mutation.sources)),
-          );
-      }
-      if (prepareIntents) operations.push(...prepareIntents());
+      const [prepareIntents, settingsRows] = await Promise.all([
+        state.rebuildIntents.size
+          ? balanceRebuildIntentRepository.prepareUpserts([...state.rebuildIntents.values()])
+          : Promise.resolve(undefined),
+        preloadSettingsWrites([...state.workplaceSettingsPatches.keys()]),
+      ]);
+      const outboxContext = await syncOutboxRepository.preloadEnqueueContext([
+        ...state.workplaceIds,
+        ...state.workplaceSettingsPatches.keys(),
+        ...[...state.captureMetadata.values()].map(mutation => mutation.workplaceId),
+      ]);
+      const { operations, projectedSettings } = captureSyncBeforeImages(images => {
+        const operations = state.operations.flatMap(operation =>
+          typeof operation === 'function' ? operation() : [operation],
+        );
+        const emailOnly = new Set<JournalId>();
+        for (const [journalId, mutation] of state.captureMetadata) {
+          if (!mutation.hasNonEmailWrite && mutation.writers.size) emailOnly.add(journalId);
+          for (const writer of mutation.writers.values()) {
+            operations.push(
+              ...writer.write(withCaptureSources(writer.metadataJson, mutation.sources)),
+            );
+          }
+        }
+        const settings = prepareSettingsWrites(state.workplaceSettingsPatches, settingsRows);
+        operations.push(...settings.operations);
+        const writes = collectSyncWriteSet(operations, images, state.syncGroups, emailOnly);
+        operations.push(
+          ...syncOutboxRepository.prepareEnqueueBatchSync(writes, outboxContext).operations(),
+        );
+        if (prepareIntents) operations.push(...prepareIntents());
+        return { operations, projectedSettings: settings.projectedSettings };
+      });
       if (operations.length) await database.batch(...operations);
+      for (const { workplaceId, settings } of projectedSettings) {
+        preferences.workplace.projectSyncedSettings(workplaceId, settings);
+      }
       return result;
     } finally {
       state.closed = true;
@@ -143,6 +185,7 @@ export function stageOpenItemUpdate(
   const current = state.openItemPatches.get(item.id);
   state.openItemPatches.set(item.id, { item, patch: { ...current?.patch, ...patch } });
   if (!current) {
+    state.workplaceIds.add(item.workplaceId);
     state.operations.push(() => {
       const update = state.openItemPatches.get(item.id);
       return update
@@ -253,7 +296,7 @@ function captureMutationFor(
   const state = getOpenState(session);
   let mutation = state.captureMetadata.get(journalId);
   if (!mutation) {
-    mutation = { workplaceId, sources: [], writers: new Map() };
+    mutation = { workplaceId, sources: [], hasNonEmailWrite: false, writers: new Map() };
     state.captureMetadata.set(journalId, mutation);
   }
   if (mutation.workplaceId !== workplaceId)
@@ -269,6 +312,9 @@ export function addJournalCaptureSources(
   sources: readonly CaptureSourceObservation[],
 ): void {
   const mutation = captureMutationFor(session, workplaceId, journalId);
+  if (sources.some(source => source.channel !== 'email')) {
+    mutation.hasNonEmailWrite = true;
+  }
   mutation.sources = mergeCaptureSources(mutation.sources, sources);
 }
 
@@ -291,11 +337,34 @@ export function stageJournalCaptureMetadataWrite(
   writerKey: string,
   metadataJson: string | undefined,
   writer: (metadataJson: string | undefined) => readonly Model[],
+  options?: { syncEligible?: boolean },
 ): void {
-  captureMutationFor(session, workplaceId, journalId).writers.set(writerKey, {
+  const mutation = captureMutationFor(session, workplaceId, journalId);
+  if (options?.syncEligible !== false) {
+    mutation.hasNonEmailWrite = true;
+  }
+  mutation.writers.set(writerKey, {
     metadataJson,
     write: writer,
   });
+}
+
+export function stageSyncGroup(session: AccountingWriteSession, group: SyncGroup): void {
+  const state = getOpenState(session);
+  state.workplaceIds.add(group.workplaceId);
+  state.syncGroups.push(group);
+}
+
+/** Stages an allowlisted workplace_settings update + outbox action in the same batch. */
+export function stageWorkplaceSettingsPatch(
+  session: AccountingWriteSession,
+  workplaceId: WorkplaceId,
+  updater: WorkplaceSettingsUpdater,
+): void {
+  const patches = getOpenState(session).workplaceSettingsPatches;
+  const existing = patches.get(workplaceId);
+  if (existing) existing.push(updater);
+  else patches.set(workplaceId, [updater]);
 }
 
 /** @internal Called by account persistence after preparing account rows. */
@@ -309,6 +378,7 @@ export function stageAccountCreation(
     throw new Error(`Account ${account.id} was staged more than once`);
   }
   state.createdAccounts.push(account);
+  state.workplaceIds.add(account.workplaceId);
   state.operations.push(...operations);
 }
 
@@ -316,10 +386,28 @@ export function stageAccountCreation(
 export function stageModelWrite(
   session: AccountingWriteSession,
   operations: readonly Model[] | (() => readonly Model[]),
+  targets:
+    readonly { workplaceId: WorkplaceId; journalIds?: readonly JournalId[] }[] | 'local_only',
 ): void {
+  if (targets !== 'local_only' && targets.length === 0) {
+    throw new Error('stageModelWrite requires at least one workplace target');
+  }
   const state = getOpenState(session);
-  if (typeof operations === 'function') state.operations.push(operations);
-  else state.operations.push(...operations);
+  if (targets !== 'local_only') {
+    for (const target of targets) state.workplaceIds.add(target.workplaceId);
+  }
+  if (typeof operations === 'function') {
+    state.operations.push(operations);
+  } else {
+    if (targets !== 'local_only') {
+      for (const row of operations) {
+        if (row instanceof Workplace) state.workplaceIds.add(row.id);
+        else if (row instanceof BaseScopedModel && row.workplaceId)
+          state.workplaceIds.add(row.workplaceId);
+      }
+    }
+    state.operations.push(...operations);
+  }
 }
 
 /** @internal Includes not-yet-committed accounts when validating a journal. */
@@ -344,6 +432,7 @@ export function stagePersonAccountCreation(
     throw new Error(`Account ${link.accountId} was already staged for a person in this session`);
   }
   state.createdPersonAccounts.push(link);
+  state.workplaceIds.add(link.workplaceId);
   state.operations.push(...operations);
 }
 

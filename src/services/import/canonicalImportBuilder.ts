@@ -17,6 +17,10 @@ import { Icon, isValidIconName, parseIconName, type IconName } from '@/src/types
 import { getAccountFallbackIcon } from '@/src/utils/accountIcon';
 import { formatFundingAccountIds } from '@/src/domain/budget/fundingAccountIds';
 import {
+  normalizeBudgetIntervalN,
+  normalizeBudgetIntervalType,
+} from '@/src/domain/budget/budgetInterval';
+import {
   CANONICAL_IMPORT_VERSION_V1,
   CanonicalAccount,
   CanonicalBudget,
@@ -47,7 +51,7 @@ export type {
   ImportTransactionInput,
 } from './importTypes';
 
-export interface CanonicalImportBuildResult {
+interface CanonicalImportBuildResult {
   canonical: CanonicalImportV1;
   issues: readonly ImportIssue[];
 }
@@ -810,8 +814,8 @@ export class CanonicalImportBuilder {
         currencyCode: b.currencyCode || this.defaultCurrency,
         startMonth: b.startMonth,
         active: b.active ?? true,
-        intervalType: b.intervalType,
-        intervalN: b.intervalN,
+        intervalType: normalizeBudgetIntervalType(b.intervalType),
+        intervalN: normalizeBudgetIntervalN(b.intervalN),
         startDate: b.startDate,
         recurrenceDay: b.recurrenceDay,
         recurrenceMonth: b.recurrenceMonth,

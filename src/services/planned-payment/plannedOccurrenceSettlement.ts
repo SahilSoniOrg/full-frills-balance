@@ -1,4 +1,8 @@
-import type { AccountingWriteSession } from '@/src/data/repositories/AccountingWriteSession';
+import { formatSyncAggregateKey as key } from '@/src/domain/sync/writeBundle';
+import {
+  stageSyncGroup,
+  type AccountingWriteSession,
+} from '@/src/data/repositories/AccountingWriteSession';
 import { journalPlannedQueries } from '@/src/data/repositories/journal/JournalPlannedQueries';
 import { requirePlannedPayment } from '@/src/services/planned-payment/plannedPaymentWorkplace';
 import { PlannedPaymentStatus } from '@/src/types/enums';
@@ -77,8 +81,33 @@ export async function settlePlannedOccurrence(
   // An automatic request that did not post or attach cannot consume the cursor.
   if (action.kind === 'autoPostDue' && !applied.journal)
     return { journal: null, nextOccurrence: payment.nextOccurrence, completed: false };
+  const advanced = await advanceSchedule(session, payment, day.dayStart, correlationId);
+  const journalId = applied.journal?.journal.id ?? applied.skippedJournalIds?.[0];
+  const journalIds = [
+    journalId,
+    applied.retiredPlannedJournalId,
+    ...(applied.skippedJournalIds ?? []),
+  ];
+  stageSyncGroup(session, {
+    workplaceId,
+    roots: [
+      key('planned_payment', payment.id),
+      ...journalIds.flatMap(id => (id ? [key('journal', id)] : [])),
+    ],
+    occurrenceClaims: [
+      journalId
+        ? {
+            kind: 'journal',
+            plannedPaymentId: payment.id,
+            occurrenceDayMs: day.dayStart,
+            journalId,
+            advanceCursor: true,
+          }
+        : { kind: 'no_destination', plannedPaymentId: payment.id, occurrenceDayMs: day.dayStart },
+    ],
+  });
   return {
     journal: applied.journal,
-    ...(await advanceSchedule(session, payment, day.dayStart, correlationId)),
+    ...advanced,
   };
 }

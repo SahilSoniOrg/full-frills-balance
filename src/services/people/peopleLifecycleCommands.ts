@@ -1,7 +1,9 @@
+import { formatSyncAggregateKey } from '@/src/domain/sync/writeBundle';
 import {
   getStagedAccounts,
   getStagedPersonAccounts,
   runAccountingWriteSession,
+  stageSyncGroup,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
 import { accountQueryRepository, accountWriteRepository } from '@/src/data/repositories/account';
@@ -37,8 +39,21 @@ export function createPerson(
       options,
     );
     if (initialAccountId) {
-      await linkValidatedAccountInSession(session, workplaceId, person.id, initialAccountId, {
-        skipPersonLookup: true,
+      const link = await linkValidatedAccountInSession(
+        session,
+        workplaceId,
+        person.id,
+        initialAccountId,
+        {
+          skipPersonLookup: true,
+        },
+      );
+      stageSyncGroup(session, {
+        workplaceId,
+        roots: [
+          formatSyncAggregateKey('person', person.id),
+          formatSyncAggregateKey('person_account', link.id),
+        ],
       });
     }
     return person;
@@ -208,10 +223,24 @@ export async function ensurePersonAccountInSession(
       orderNum: 0,
       icon: Icon.User,
     },
-    { appendWithinSiblingList: true },
+    { appendWithinSiblingList: true, audit: {} },
   );
-  await personWriteRepository.linkAccountInSession(session, workplaceId, personId, account.id, {
-    skipPersonLookup: Boolean(options?.personName),
+  const link = await personWriteRepository.linkAccountInSession(
+    session,
+    workplaceId,
+    personId,
+    account.id,
+    {
+      skipPersonLookup: Boolean(options?.personName),
+    },
+  );
+  stageSyncGroup(session, {
+    workplaceId,
+    roots: [
+      formatSyncAggregateKey('person', personId),
+      formatSyncAggregateKey('account', account.id),
+      formatSyncAggregateKey('person_account', link.id),
+    ],
   });
   return account;
 }

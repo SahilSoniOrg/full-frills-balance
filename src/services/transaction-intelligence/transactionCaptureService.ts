@@ -1,10 +1,10 @@
 import { accountQueryRepository, accountWriteRepository } from '@/src/data/repositories/account';
 import {
   runAccountingWriteSession,
+  stageWorkplaceSettingsPatch,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
 import { preferences } from '@/src/services/preferences';
-import { workplaceWriteCoordinator } from '@/src/services/preferences/WorkplaceWriteCoordinator';
 import { AccountType } from '@/src/types/enums';
 import { asAccountId, type AccountId, type WorkplaceId } from '@/src/types/ids';
 import {
@@ -13,6 +13,27 @@ import {
 } from '@/src/domain/transaction-intelligence/captureAccountEligibility';
 
 type Accounts = Awaited<ReturnType<typeof accountQueryRepository.findAll>>;
+type CaptureConfiguration = ReturnType<
+  typeof preferences.workplace.getSnapshot
+>['automaticTransactionCapture'];
+
+function sameCaptureConfiguration(
+  left: CaptureConfiguration,
+  right: CaptureConfiguration,
+): boolean {
+  if (left === undefined || right === undefined) return left === right;
+  if (left.enabled !== right.enabled || left.enabledAt !== right.enabledAt) return false;
+  const leftMappings = left.uncategorizedAccountIds ?? {};
+  const rightMappings = right.uncategorizedAccountIds ?? {};
+  const leftKeys = Object.keys(leftMappings).sort();
+  const rightKeys = Object.keys(rightMappings).sort();
+  return (
+    leftKeys.length === rightKeys.length &&
+    leftKeys.every(
+      (key, index) => key === rightKeys[index] && leftMappings[key] === rightMappings[key],
+    )
+  );
+}
 
 function mappingsAreEligible(accounts: Accounts, mappings: Record<string, AccountId>): boolean {
   return captureRoleMappingsAreEligible(createCaptureAccountIndex(accounts), mappings);
@@ -92,56 +113,52 @@ class TransactionCaptureService {
     // Serialize revocation with scans so a decision made under the old consent
     // cannot commit after this call reports capture as disabled.
     if (!enabled) {
-      await runAccountingWriteSession(async () => {
+      await runAccountingWriteSession(async session => {
         if (this.generations.get(workplaceId) !== generation) return;
-        const current = preferences.workplace.getSnapshot(workplaceId).automaticTransactionCapture;
-        preferences.workplace.update(workplaceId, {
+        stageWorkplaceSettingsPatch(session, workplaceId, current => ({
           automaticTransactionCapture: {
             enabled: false,
-            uncategorizedAccountIds: current?.uncategorizedAccountIds ?? {},
+            uncategorizedAccountIds:
+              current.automaticTransactionCapture?.uncategorizedAccountIds ?? {},
           },
-        });
+        }));
       });
       return;
     }
-    const provisioned = await runAccountingWriteSession(async session => {
-      if (this.generations.get(workplaceId) !== generation) return null;
-      const current = preferences.workplace.getSnapshot(workplaceId).automaticTransactionCapture;
-      return {
-        expected: current,
-        mappings: await provisionRoles(
-          session,
-          workplaceId,
-          current?.uncategorizedAccountIds ?? {},
-        ),
-      };
-    });
-    if (!provisioned) return;
-    await workplaceWriteCoordinator.run(workplaceId, async () => {
+    await runAccountingWriteSession(async session => {
       if (this.generations.get(workplaceId) !== generation) return;
       const current = preferences.workplace.getSnapshot(workplaceId).automaticTransactionCapture;
-      if (current !== provisioned.expected)
+      const mappings = await provisionRoles(
+        session,
+        workplaceId,
+        current?.uncategorizedAccountIds ?? {},
+      );
+      if (
+        this.generations.get(workplaceId) !== generation ||
+        !sameCaptureConfiguration(
+          current,
+          preferences.workplace.getSnapshot(workplaceId).automaticTransactionCapture,
+        )
+      )
         throw new Error('Automatic capture settings changed. Review them and try again.');
-      const merged = { ...provisioned.mappings, ...current?.uncategorizedAccountIds };
-      if (!mappingsAreEligible(await accountQueryRepository.findAll(workplaceId), merged))
-        throw new Error('Accounts changed during setup. Review them and try again.');
-      if (this.generations.get(workplaceId) !== generation) return;
-      if (preferences.workplace.getSnapshot(workplaceId).automaticTransactionCapture !== current)
-        throw new Error('Automatic capture settings changed. Review them and try again.');
-      preferences.workplace.update(workplaceId, {
+      const merged = { ...mappings, ...current?.uncategorizedAccountIds };
+      stageWorkplaceSettingsPatch(session, workplaceId, latest => ({
         automaticTransactionCapture: {
           enabled: true,
           enabledAt: Date.now(),
-          uncategorizedAccountIds: merged,
+          uncategorizedAccountIds: {
+            ...merged,
+            ...latest.automaticTransactionCapture?.uncategorizedAccountIds,
+          },
         },
-      });
+      }));
     });
   }
 
   /** Add roles for new account currencies without granting consent or moving its cutoff. */
   async configureNewAccounts(workplaceId: WorkplaceId): Promise<void> {
     const generation = this.generations.get(workplaceId) ?? 0;
-    const provisioned = await runAccountingWriteSession(async session => {
+    await runAccountingWriteSession(async session => {
       const current = preferences.workplace.getSnapshot(workplaceId).automaticTransactionCapture;
       if (
         !current?.enabled ||
@@ -149,29 +166,25 @@ class TransactionCaptureService {
         (this.generations.get(workplaceId) ?? 0) !== generation
       )
         throw new Error('Automatic capture settings changed. Review them and try again.');
-      return {
-        expected: current,
-        mappings: await provisionRoles(session, workplaceId, current.uncategorizedAccountIds),
-      };
-    });
-    await workplaceWriteCoordinator.run(workplaceId, async () => {
-      const current = preferences.workplace.getSnapshot(workplaceId).automaticTransactionCapture;
+      const mappings = await provisionRoles(session, workplaceId, current.uncategorizedAccountIds);
       if (
-        !current?.enabled ||
-        !current.enabledAt ||
-        current !== provisioned.expected ||
-        (this.generations.get(workplaceId) ?? 0) !== generation
+        (this.generations.get(workplaceId) ?? 0) !== generation ||
+        !sameCaptureConfiguration(
+          current,
+          preferences.workplace.getSnapshot(workplaceId).automaticTransactionCapture,
+        )
       )
         throw new Error('Automatic capture settings changed. Review them and try again.');
-      const merged = { ...provisioned.mappings, ...current.uncategorizedAccountIds };
-      if (!mappingsAreEligible(await accountQueryRepository.findAll(workplaceId), merged))
-        throw new Error('Accounts changed during setup. Review them and try again.');
-      if ((this.generations.get(workplaceId) ?? 0) !== generation)
-        throw new Error('Automatic capture settings changed. Review them and try again.');
-      if (preferences.workplace.getSnapshot(workplaceId).automaticTransactionCapture !== current)
-        throw new Error('Automatic capture settings changed. Review them and try again.');
-      preferences.workplace.update(workplaceId, {
-        automaticTransactionCapture: { ...current, uncategorizedAccountIds: merged },
+      const merged = { ...mappings, ...current.uncategorizedAccountIds };
+      stageWorkplaceSettingsPatch(session, workplaceId, latest => {
+        const active = latest.automaticTransactionCapture;
+        if (!active?.enabled || !active.enabledAt) return null;
+        return {
+          automaticTransactionCapture: {
+            ...active,
+            uncategorizedAccountIds: { ...merged, ...active.uncategorizedAccountIds },
+          },
+        };
       });
     });
   }

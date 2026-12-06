@@ -1,7 +1,7 @@
 import { Icon, parseIconName, type IconName } from '@/src/types/domainIcons';
 import { PlainWorkplace } from '@/src/types/plainDtos';
 import { WorkplaceId } from '@/src/types/ids';
-import { Model } from '@nozbe/watermelondb';
+import SyncTrackedModel from './SyncTrackedModel';
 import { date, field } from '@nozbe/watermelondb/decorators';
 
 export const DEFAULT_WORKPLACE_ICON: IconName = Icon.Briefcase;
@@ -10,7 +10,7 @@ export function toWorkplaceIcon(icon: string | undefined): IconName {
   return parseIconName(icon, DEFAULT_WORKPLACE_ICON);
 }
 
-export default class Workplace extends Model {
+export default class Workplace extends SyncTrackedModel {
   static table = 'workplaces';
 
   // Override id to support branded nominal types

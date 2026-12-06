@@ -1,0 +1,350 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+export async function runCloudDeletionChecks(ctx, state) {
+  const { admin, rpc, table } = ctx;
+  const { a, b, d1, d2, d3, db, now, listArgs, pubWpId } = state;
+  // 15. Cloud Workplace deletion lifecycle, 30-day retention lock, Owner restore before deadline,
+  //     post-deadline restore rejection and idempotent permanent purge.
+
+  // 15a. Non-owner (User B) and revoked Device (d2) cannot request deletion
+  const bReqDel = await rpc(
+    b.session,
+    'request_workplace_deletion',
+    {
+      p_workplace_id: pubWpId,
+      p_origin_device_id: db.deviceId,
+    },
+    db.deviceId,
+  );
+  assert.equal(bReqDel.status, 403);
+  assert.equal(bReqDel.value.message, 'WORKPLACE_ACCESS_DENIED');
+  const revokedReqDel = await rpc(
+    a.session,
+    'request_workplace_deletion',
+    {
+      p_workplace_id: pubWpId,
+      p_origin_device_id: d2.deviceId,
+    },
+    d2.deviceId,
+  );
+  assert.equal(revokedReqDel.status, 403);
+
+  // 15b. Owner requests cloud deletion; repeated request is strictly idempotent and keeps original deadline
+  const delReq1 = await rpc(
+    a.session,
+    'request_workplace_deletion',
+    {
+      p_workplace_id: pubWpId,
+      p_origin_device_id: d1.deviceId,
+    },
+    d1.deviceId,
+  );
+  assert.equal(delReq1.status, 200);
+  assert.equal(delReq1.value.lifecycleStatus, 'deletion_pending');
+  assert.equal(delReq1.value.alreadyPending, false);
+  assert.ok(delReq1.value.deletionExpiresAt > delReq1.value.deletionRequestedAt);
+  const retentionMs = delReq1.value.deletionExpiresAt - delReq1.value.deletionRequestedAt;
+  assert.ok(
+    Math.abs(retentionMs - 30 * 24 * 60 * 60 * 1000) < 5000,
+    `Unexpected retention window: ${retentionMs}`,
+  );
+  const delReq2 = await rpc(
+    a.session,
+    'request_workplace_deletion',
+    {
+      p_workplace_id: pubWpId,
+      p_origin_device_id: d3.deviceId,
+    },
+    d3.deviceId,
+  );
+  assert.equal(delReq2.status, 200);
+  assert.equal(delReq2.value.alreadyPending, true);
+  assert.equal(delReq2.value.deletionRequestedAt, delReq1.value.deletionRequestedAt);
+  assert.equal(delReq2.value.deletionExpiresAt, delReq1.value.deletionExpiresAt);
+
+  // 15c. Hidden from normal new-device selection, visible in Owner pending-deletion listing,
+  //      and locked across RLS + snapshot + push + pull + publish
+  const listWhilePending = await rpc(
+    a.session,
+    'list_owned_workplaces',
+    listArgs(d1.deviceId),
+    d1.deviceId,
+  );
+  assert.equal(listWhilePending.status, 200);
+  assert.equal(
+    listWhilePending.value.workplaces.some(w => w.workplaceId === pubWpId),
+    false,
+  );
+  const pendingList = await rpc(
+    a.session,
+    'list_pending_deletion_workplaces',
+    {
+      p_origin_device_id: d3.deviceId,
+    },
+    d3.deviceId,
+  );
+  assert.equal(pendingList.status, 200);
+  const pendingItem = pendingList.value.workplaces.find(w => w.workplaceId === pubWpId);
+  assert.ok(pendingItem);
+  assert.equal(pendingItem.lifecycleStatus, 'deletion_pending');
+  assert.equal(pendingItem.canRestore, true);
+  assert.equal(pendingItem.deletionExpiresAt, delReq1.value.deletionExpiresAt);
+  const bLifecycleStatus = await rpc(
+    b.session,
+    'get_workplace_lifecycle_status',
+    {
+      p_workplace_id: pubWpId,
+      p_origin_device_id: db.deviceId,
+    },
+    db.deviceId,
+  );
+  assert.equal(bLifecycleStatus.status, 200);
+  assert.equal(bLifecycleStatus.value.lifecycleStatus, 'not_found');
+
+  // Direct RLS reads blocked while pending deletion; book tables deny SELECT entirely.
+  assert.equal(
+    (await table(a.session, `workplaces?id=eq.${pubWpId}`, 'GET', undefined, d1.deviceId)).value
+      .length,
+    0,
+  );
+  const journalsLocked = await table(
+    a.session,
+    `workplace_journals?workplace_id=eq.${pubWpId}`,
+    'GET',
+    undefined,
+    d1.deviceId,
+  );
+  assert.ok(
+    journalsLocked.status === 401 || journalsLocked.status === 403,
+    `Expected book-table SELECT to be denied, got ${journalsLocked.status}`,
+  );
+
+  // All sync/download/publish RPCs rejected with WORKPLACE_DELETION_PENDING
+  const snapLocked = await rpc(
+    a.session,
+    'get_workplace_snapshot',
+    {
+      p_workplace_id: pubWpId,
+      p_origin_device_id: d3.deviceId,
+    },
+    d3.deviceId,
+  );
+  assert.equal(snapLocked.status, 400);
+  assert.ok(snapLocked.value.message.startsWith('WORKPLACE_DELETION_PENDING:'));
+  const pushLocked = await rpc(
+    a.session,
+    'push_workplace_actions',
+    {
+      p_workplace_id: pubWpId,
+      p_origin_device_id: d3.deviceId,
+      p_actions: [
+        {
+          actionId: randomUUID(),
+          clientEditedAt: now + 700,
+          baseRevisions: {},
+          dependencies: [],
+          auditEvents: [],
+          entities: {},
+        },
+      ],
+    },
+    d3.deviceId,
+  );
+  assert.equal(pushLocked.status, 400);
+  assert.ok(pushLocked.value.message.startsWith('WORKPLACE_DELETION_PENDING:'));
+  const pullLocked = await rpc(
+    a.session,
+    'pull_workplace_changes',
+    {
+      p_workplace_id: pubWpId,
+      p_origin_device_id: d3.deviceId,
+      p_after_seq: 0,
+      p_limit: 10,
+    },
+    d3.deviceId,
+  );
+  assert.equal(pullLocked.status, 400);
+  assert.ok(pullLocked.value.message.startsWith('WORKPLACE_DELETION_PENDING:'));
+  const pubLocked = await rpc(
+    a.session,
+    'begin_workplace_publish',
+    {
+      p_origin_device_id: d3.deviceId,
+      p_idempotency_key: `pub-${randomUUID()}`,
+      p_attempt_id: randomUUID(),
+      p_workplace: {
+        id: pubWpId,
+        name: 'Locked',
+        icon: 'briefcase',
+        defaultCurrencyCode: 'INR',
+        createdAt: now,
+        updatedAt: now,
+      },
+      p_workplace_settings: {
+        workplaceId: pubWpId,
+        autoSettlePeopleBalances: false,
+        automaticTransactionCapture: null,
+        openCaptureMerchants: [],
+        captureDescriptionDefaults: {},
+        captureCategoryDefaults: [],
+        dismissedPatternIds: [],
+        accountMatcherSuppressions: [],
+        safeToSpendDays: 30,
+      },
+      p_expected_chunk_count: 1,
+    },
+    d3.deviceId,
+  );
+  assert.equal(pubLocked.status, 400);
+  assert.ok(pubLocked.value.message.startsWith('WORKPLACE_DELETION_PENDING:'));
+
+  // 15d. Restore before expiry: non-owner denied; Owner restores -> re-enables normal listing & sync
+  const bRestore = await rpc(
+    b.session,
+    'restore_workplace',
+    {
+      p_workplace_id: pubWpId,
+      p_origin_device_id: db.deviceId,
+    },
+    db.deviceId,
+  );
+  assert.equal(bRestore.status, 403);
+  const ownerRestore = await rpc(
+    a.session,
+    'restore_workplace',
+    {
+      p_workplace_id: pubWpId,
+      p_origin_device_id: d3.deviceId,
+    },
+    d3.deviceId,
+  );
+  assert.equal(ownerRestore.status, 200);
+  assert.equal(ownerRestore.value.lifecycleStatus, 'active');
+  assert.equal(ownerRestore.value.restored, true);
+  const listAfterRestore = await rpc(
+    a.session,
+    'list_owned_workplaces',
+    listArgs(d3.deviceId),
+    d3.deviceId,
+  );
+  assert.equal(
+    listAfterRestore.value.workplaces.some(w => w.workplaceId === pubWpId),
+    true,
+  );
+  const pullAfterRestore = await rpc(
+    a.session,
+    'pull_workplace_changes',
+    {
+      p_workplace_id: pubWpId,
+      p_origin_device_id: d3.deviceId,
+      p_after_seq: 0,
+      p_limit: 5,
+    },
+    d3.deviceId,
+  );
+  assert.equal(pullAfterRestore.status, 200);
+
+  // 15e. Restore at/after server-side deadline is rejected even before the purge job runs
+  const delReqAgain = await rpc(
+    a.session,
+    'request_workplace_deletion',
+    {
+      p_workplace_id: pubWpId,
+      p_origin_device_id: d1.deviceId,
+    },
+    d1.deviceId,
+  );
+  assert.equal(delReqAgain.status, 200);
+  assert.ifError(
+    (
+      await admin
+        .from('workplaces')
+        .update({
+          deletion_requested_at: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000).toISOString(),
+          deletion_expires_at: new Date(Date.now() - 1000).toISOString(),
+        })
+        .eq('id', pubWpId)
+    ).error,
+  );
+  const restoreExpired = await rpc(
+    a.session,
+    'restore_workplace',
+    {
+      p_workplace_id: pubWpId,
+      p_origin_device_id: d3.deviceId,
+    },
+    d3.deviceId,
+  );
+  assert.equal(restoreExpired.status, 400);
+  assert.ok(restoreExpired.value.message.startsWith('WORKPLACE_DELETION_EXPIRED:'));
+  const pullExpired = await rpc(
+    a.session,
+    'pull_workplace_changes',
+    {
+      p_workplace_id: pubWpId,
+      p_origin_device_id: d3.deviceId,
+      p_after_seq: 0,
+      p_limit: 5,
+    },
+    d3.deviceId,
+  );
+  assert.equal(pullExpired.status, 400);
+  assert.ok(pullExpired.value.message.startsWith('WORKPLACE_DELETION_EXPIRED:'));
+
+  // 15f. Authenticated users cannot call purge_expired_workplaces; service_role purge removes ALL cloud data and is idempotent
+  const authPurgeAttempt = await rpc(
+    a.session,
+    'purge_expired_workplaces',
+    {
+      p_batch_limit: 10,
+    },
+    d1.deviceId,
+  );
+  assert.ok(authPurgeAttempt.status === 401 || authPurgeAttempt.status === 403);
+  const purgeRes1 = await admin.rpc('purge_expired_workplaces', {
+    p_batch_limit: 10,
+  });
+  assert.ifError(purgeRes1.error);
+  assert.equal(purgeRes1.data.purgedCount, 1);
+  assert.deepEqual(purgeRes1.data.purgedWorkplaceIds, [pubWpId]);
+  for (const tbl of [
+    'workplaces',
+    'workplace_memberships',
+    'workplace_settings',
+    'workplace_accounts',
+    'workplace_journals',
+    'workplace_transactions',
+    'workplace_people',
+    'workplace_audit_logs',
+    'workplace_sync_events',
+  ]) {
+    const col = tbl === 'workplaces' ? 'id' : 'workplace_id';
+    const { data: remaining, error: remErr } = await admin.from(tbl).select('*').eq(col, pubWpId);
+    assert.ifError(remErr);
+    assert.equal(remaining.length, 0, `Expected 0 rows in ${tbl} after purge`);
+  }
+
+  // Retrying purge is safe and idempotent
+  const purgeRes2 = await admin.rpc('purge_expired_workplaces', {
+    p_batch_limit: 10,
+  });
+  assert.ifError(purgeRes2.error);
+  assert.equal(purgeRes2.data.purgedCount, 0);
+
+  // Offline device checking lifecycle status after permanent purge gets not_found
+  const statusAfterPurge = await rpc(
+    a.session,
+    'get_workplace_lifecycle_status',
+    {
+      p_workplace_id: pubWpId,
+      p_origin_device_id: d3.deviceId,
+    },
+    d3.deviceId,
+  );
+  assert.equal(statusAfterPurge.status, 200);
+  assert.equal(statusAfterPurge.value.lifecycleStatus, 'not_found');
+  console.log(
+    'Cloud Workplace deletion, restore, deadline enforcement, and permanent purge checks passed.',
+  );
+  return state;
+}

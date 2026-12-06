@@ -42,6 +42,10 @@ import {
   sanitizeSmsAuditChanges,
   hashSmsMetadataFingerprints,
 } from '@/src/domain/transaction-intelligence/smsPrivateMetadata';
+import {
+  normalizeBudgetIntervalN,
+  normalizeBudgetIntervalType,
+} from '@/src/domain/budget/budgetInterval';
 
 type ImportPersistenceRaw = Record<string, unknown> & {
   id?: string;
@@ -283,7 +287,10 @@ export function prepareAuxiliaryImportRecords(
       record._raw.id = log.id;
       record.workplaceId = workplaceId;
       record.entityType = entityType;
-      record.entityId = entityType === 'workplace' ? workplaceId : log.entityId;
+      record.entityId =
+        entityType === 'workplace' || entityType === 'workplace_settings'
+          ? workplaceId
+          : log.entityId;
       record.action = toAuditAction(log.action);
       record.changes = sanitizeSmsAuditChanges(log.changes) ?? log.changes;
       record.timestamp = log.timestamp;
@@ -304,8 +311,8 @@ export function prepareAuxiliaryImportRecords(
       record.amount = budget.amount;
       record.currencyCode = budget.currencyCode;
       record.startMonth = budget.startMonth;
-      if (budget.intervalType) record.intervalType = budget.intervalType;
-      if (budget.intervalN !== undefined) record.intervalN = budget.intervalN;
+      record.intervalType = normalizeBudgetIntervalType(budget.intervalType);
+      record.intervalN = normalizeBudgetIntervalN(budget.intervalN);
       if (budget.startDate !== undefined && budget.startDate !== null)
         record.startDate = budget.startDate;
       if (budget.recurrenceDay !== undefined) record.recurrenceDay = budget.recurrenceDay;

@@ -17,7 +17,8 @@ export class AccountTreeTransactionCoordinator {
   ): Promise<T> {
     return accountWriteRepository.commitMutationPlan(async () => {
       const accounts = await accountQueryRepository.findAll(workplaceId);
-      return plan(accounts);
+      const planned = await plan(accounts);
+      return { ...planned, workplaceId };
     });
   }
 }

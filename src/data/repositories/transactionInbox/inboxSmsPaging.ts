@@ -1,5 +1,8 @@
-import { database } from '@/src/data/database/Database';
 import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
+import {
+  runAccountingWriteSession,
+  stageModelWrite,
+} from '@/src/data/repositories/AccountingWriteSession';
 import {
   deviceSmsInboxRepository,
   deviceSmsSnapshot,
@@ -197,7 +200,7 @@ export async function repairParsedSmsMerchants(
   if (!repairs.length) return 0;
   const repairsById = new Map(repairs.map(repair => [repair.recordId, repair]));
 
-  return database.write(async () => {
+  return runAccountingWriteSession(async session => {
     const records = await inboxCollection()
       .query(
         Q.where('workplace_id', workplaceId),
@@ -205,25 +208,29 @@ export async function repairParsedSmsMerchants(
         Q.where('id', Q.oneOf([...repairsById.keys()])),
       )
       .fetch();
-    const updates = records.flatMap(record => {
+    const eligible = records.filter(record => {
       const repair = repairsById.get(record.id);
-      if (
-        !repair ||
-        !record.linkedJournalId ||
-        ![InboxProcessingStatus.IMPORTED, InboxProcessingStatus.AUTO_POSTED].includes(
+      return (
+        !!repair &&
+        !!record.linkedJournalId &&
+        [InboxProcessingStatus.IMPORTED, InboxProcessingStatus.AUTO_POSTED].includes(
           record.processingStatus,
-        ) ||
-        record.parsedMerchant !== repair.previousMerchant
-      ) {
-        return [];
-      }
-      return [
-        record.prepareUpdate(entry => {
-          entry.parsedMerchant = repair.correctedMerchant;
-        }),
-      ];
+        ) &&
+        record.parsedMerchant === repair.previousMerchant
+      );
     });
-    if (updates.length) await database.batch(...updates);
-    return updates.length;
+    if (eligible.length) {
+      stageModelWrite(
+        session,
+        () =>
+          eligible.map(record =>
+            record.prepareUpdate(entry => {
+              entry.parsedMerchant = repairsById.get(record.id)!.correctedMerchant;
+            }),
+          ),
+        [{ workplaceId }],
+      );
+    }
+    return eligible.length;
   });
 }

@@ -1,8 +1,10 @@
 import { AppConfig } from '@/src/constants/app-config';
+import { toast } from '@/src/services/feedback/alerts';
 import { preferences } from '@/src/services/preferences';
+import { workplaceService } from '@/src/services/WorkplaceService';
 import { useCallback, useSyncExternalStore } from 'react';
 
-export type StsPreferencesState = {
+type StsPreferencesState = {
   safeToSpendDays: number;
   setSafeToSpendDays: (days: number) => void;
 };
@@ -23,7 +25,13 @@ export function useStsPreferences(): StsPreferencesState {
   );
 
   const setSafeToSpendDays = useCallback((days: number) => {
-    preferences.sts.setSafeToSpendDays(days);
+    const workplaceId = preferences.device.activeWorkplaceId;
+    if (!workplaceId) return;
+    void workplaceService.patchSettings(workplaceId, { safeToSpendDays: days }).catch(() => {
+      toast.error(
+        `Failed to update ${AppConfig.strings.audit.entityLabels.workplace_settings.toLowerCase()}.`,
+      );
+    });
   }, []);
 
   return {

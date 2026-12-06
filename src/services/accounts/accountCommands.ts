@@ -102,7 +102,7 @@ async function createAccountCore(
         input.accountType,
         input.initialBalance!,
       );
-      await journalPersistenceService.putInSession(
+      const openingJournal = await journalPersistenceService.putInSession(
         session,
         {
           journalDate: Date.now(),
@@ -124,6 +124,13 @@ async function createAccountCore(
           source: 'app',
           undoable: false,
         },
+      );
+      accountWriteRepository.attachOpeningBalanceInSession(
+        session,
+        workplaceId,
+        created.id,
+        openingJournal.journal.id,
+        existingOpening ? undefined : balancingAccount.id,
       );
     }
 

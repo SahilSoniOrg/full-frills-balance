@@ -372,7 +372,10 @@ async function saveAccountTreeDraftCore(
         ).ops;
       });
 
-    return { prepareOps, result: undefined };
+    return {
+      prepareOps,
+      result: undefined,
+    };
   });
 }
 
@@ -442,7 +445,10 @@ async function restoreAccountTreeMoveCore(
       }
       return ops;
     };
-    return { prepareOps, result: undefined };
+    return {
+      prepareOps,
+      result: undefined,
+    };
   });
 }
 

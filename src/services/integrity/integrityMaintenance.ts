@@ -18,6 +18,7 @@ import { reactiveCacheCoordinator } from '@/src/services/reactive/ReactiveCacheC
 import { widgetProjectionService } from '@/src/services/widgets/WidgetProjectionService';
 import { snapshotService } from '@/src/data/cache/SnapshotService';
 import { notifySetupDraftChanged } from '@/src/services/setup/launchProjection';
+import { clearCloudSyncIdentity } from '@/src/services/sync/deviceEnrollmentStore';
 import { shortcutSmsIntakeService } from '@/src/services/sms/ShortcutSmsIntakeService';
 
 function runPostResetCleanup(
@@ -130,6 +131,11 @@ export async function resetDatabase(): Promise<{
       label: 'Preference cleanup',
       failureLog: 'Preference cleanup failed after factory reset',
       run: () => preferences.clearPreferences(),
+    },
+    {
+      label: 'Cloud identity cleanup',
+      failureLog: 'Cloud identity cleanup failed after factory reset',
+      run: () => clearCloudSyncIdentity(),
     },
     {
       label: 'Audit identity cleanup',

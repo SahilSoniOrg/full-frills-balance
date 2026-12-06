@@ -113,29 +113,34 @@ export class PersonWriteRepository {
       r.createdAt = new Date();
       r.updatedAt = new Date();
     });
-    stageModelWrite(s, () => [
-      x,
-      auditRepository.prepareLog(
-        {
-          entityType: 'person',
-          entityId: x.id,
-          action: AuditAction.CREATE,
-          changes: {
-            name,
-            notes,
-            icon,
-            color,
-            defaultCurrencyCode,
-            paymentHandle,
-            phone,
-            email,
-            isPinned,
+    stageModelWrite(
+      s,
+      () => [
+        x,
+        auditRepository.prepareLog(
+          {
+            entityType: 'person',
+            entityId: x.id,
+            action: AuditAction.CREATE,
+            changes: {
+              name,
+              notes,
+              icon,
+              color,
+              defaultCurrencyCode,
+              paymentHandle,
+              phone,
+              email,
+              isPinned,
+            },
+            displayName: name,
           },
-          displayName: name,
-        },
-        w,
-      ),
-    ]);
+          w,
+        ),
+      ],
+      [{ workplaceId: w }],
+    );
+
     return x;
   }
   async updatePersonInSession(
@@ -165,22 +170,27 @@ export class PersonWriteRepository {
     if ('email' in patch) normalizedPatch.email = trimOptionalText(patch.email);
     if ('isPinned' in patch) normalizedPatch.isPinned = Boolean(patch.isPinned);
 
-    stageModelWrite(s, () => [
-      x.prepareUpdate(r => {
-        Object.assign(r, normalizedPatch);
-        r.updatedAt = new Date();
-      }),
-      auditRepository.prepareLog(
-        {
-          entityType: 'person',
-          entityId: id,
-          action: AuditAction.UPDATE,
-          changes: normalizedPatch,
-          displayName: normalizedPatch.name ?? x.name,
-        },
-        w,
-      ),
-    ]);
+    stageModelWrite(
+      s,
+      () => [
+        x.prepareUpdate(r => {
+          Object.assign(r, normalizedPatch);
+          r.updatedAt = new Date();
+        }),
+        auditRepository.prepareLog(
+          {
+            entityType: 'person',
+            entityId: id,
+            action: AuditAction.UPDATE,
+            changes: normalizedPatch,
+            displayName: normalizedPatch.name ?? x.name,
+          },
+          w,
+        ),
+      ],
+      [{ workplaceId: w }],
+    );
+
     return x;
   }
   async setPersonArchivedInSession(
@@ -190,16 +200,21 @@ export class PersonWriteRepository {
     archived: boolean,
   ) {
     const x = await this.person(w, id);
-    stageModelWrite(s, () => [
-      x.prepareUpdate(r => {
-        r.archivedAt = archived ? new Date() : undefined;
-        r.updatedAt = new Date();
-      }),
-      auditRepository.prepareLog(
-        { entityType: 'person', entityId: id, action: AuditAction.UPDATE, changes: { archived } },
-        w,
-      ),
-    ]);
+    stageModelWrite(
+      s,
+      () => [
+        x.prepareUpdate(r => {
+          r.archivedAt = archived ? new Date() : undefined;
+          r.updatedAt = new Date();
+        }),
+        auditRepository.prepareLog(
+          { entityType: 'person', entityId: id, action: AuditAction.UPDATE, changes: { archived } },
+          w,
+        ),
+      ],
+      [{ workplaceId: w }],
+    );
+
     return x;
   }
   async linkAccountInSession(
@@ -229,7 +244,19 @@ export class PersonWriteRepository {
       r.createdAt = new Date();
       r.updatedAt = new Date();
     });
-    stagePersonAccountCreation(s, x, [x]);
+    stagePersonAccountCreation(s, x, [
+      x,
+      auditRepository.prepareLog(
+        {
+          entityType: 'person',
+          entityId: p,
+          action: AuditAction.UPDATE,
+          changes: { linkedAccountId: a },
+        },
+        w,
+      ),
+    ]);
+
     return x;
   }
   async unlinkAccountInSession(
@@ -250,21 +277,26 @@ export class PersonWriteRepository {
     const link = matches[0];
     if (!link) throw new Error('Account is not linked to this person');
     const deletedAt = new Date();
-    stageModelWrite(s, () => [
-      link.prepareUpdate(r => {
-        r.deletedAt = deletedAt;
-        r.updatedAt = deletedAt;
-      }),
-      auditRepository.prepareLog(
-        {
-          entityType: 'person',
-          entityId: p,
-          action: AuditAction.UPDATE,
-          changes: { unlinkedAccountId: a },
-        },
-        w,
-      ),
-    ]);
+    stageModelWrite(
+      s,
+      () => [
+        link.prepareUpdate(r => {
+          r.deletedAt = deletedAt;
+          r.updatedAt = deletedAt;
+        }),
+        auditRepository.prepareLog(
+          {
+            entityType: 'person',
+            entityId: p,
+            action: AuditAction.UPDATE,
+            changes: { unlinkedAccountId: a },
+          },
+          w,
+        ),
+      ],
+      [{ workplaceId: w }],
+    );
+
     return link;
   }
   async upsertOpenItemInSession(
@@ -309,7 +341,7 @@ export class PersonWriteRepository {
         r.createdAt = new Date();
         r.updatedAt = new Date();
       });
-      stageModelWrite(s, [x]);
+      stageModelWrite(s, [x], [{ workplaceId: w }]);
       stageOpenItem(s, x);
     }
     return x;
@@ -358,7 +390,7 @@ export class PersonWriteRepository {
         r.updatedAt = new Date();
       }),
     );
-    stageModelWrite(s, xs);
+    stageModelWrite(s, xs, [{ workplaceId: w }]);
     xs.forEach(x => stageSettlementAllocation(s, x));
     return xs;
   }
@@ -377,13 +409,21 @@ export class PersonWriteRepository {
         Q.where('deleted_at', Q.eq(null)),
       )
       .fetch();
-    stageModelWrite(s, () =>
-      xs.map(x =>
-        x.prepareUpdate(r => {
-          r.isActive = false;
-          r.updatedAt = deactivatedAt;
-        }),
-      ),
+    stageModelWrite(
+      s,
+      () =>
+        xs.map(x =>
+          x.prepareUpdate(r => {
+            r.isActive = false;
+            r.updatedAt = deactivatedAt;
+          }),
+        ),
+      [
+        {
+          workplaceId: w,
+          journalIds: [...new Set(xs.map(x => x.settlementJournalId))],
+        },
+      ],
     );
   }
 }

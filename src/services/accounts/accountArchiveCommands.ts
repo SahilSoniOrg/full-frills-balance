@@ -18,7 +18,7 @@ import { AuditAction } from '@/src/types/enums';
 import { WorkplaceId } from '@/src/types/ids';
 import { generator } from '@/src/utils/idGenerator';
 
-export type PreparedArchiveMutation = {
+type PreparedArchiveMutation = {
   plan: ArchiveMutationPlan;
   auditEntries: ArchiveAuditEntry[];
 };
@@ -61,7 +61,7 @@ export function serializeArchiveAuditChanges(
   };
 }
 
-export function prepareArchiveAuditLogs(
+function prepareArchiveAuditLogs(
   workplaceId: WorkplaceId,
   entries: ArchiveAuditEntry[],
   correlationId?: string,
@@ -92,6 +92,7 @@ export async function applyAccountArchiveChanges(
   const { archiveTargets, unarchiveTargets, now } = prepared.plan;
   const correlationId = generator();
   await accountWriteRepository.commitMutationPlan(async () => ({
+    workplaceId,
     prepareOps: () => [
       ...prepareArchiveTargetOps(archiveTargets, unarchiveTargets, now),
       ...prepareArchiveAuditLogs(workplaceId, prepared.auditEntries, correlationId),

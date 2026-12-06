@@ -1,5 +1,7 @@
+import { formatSyncAggregateKey as key } from '@/src/domain/sync/writeBundle';
 import { database } from '@/src/data/database/Database';
 import {
+  stageSyncGroup,
   stageModelWrite,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
@@ -236,5 +238,10 @@ export async function stageAccountMergeInSession(
         workplaceId,
       ),
     ];
+  }, [{ workplaceId }]);
+  stageSyncGroup(session, {
+    workplaceId: workplaceId,
+    roots: [key('account', targetAccountId), ...sourceAccountIds.map(id => key('account', id))],
+    includesAllWrites: true,
   });
 }

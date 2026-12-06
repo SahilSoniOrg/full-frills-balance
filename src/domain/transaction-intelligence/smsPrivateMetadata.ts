@@ -16,6 +16,18 @@ const SMS_METADATA_ALIASES = new Set([
   'message',
   'messagebody',
 ]);
+const EMAIL_RAW_KEYS = new Set([
+  'emailsubject',
+  'emailbody',
+  'rawemail',
+  'rawemailbody',
+  'emailsender',
+  'gmailmessageid',
+  'gmailthreadid',
+  'gmailhistoryid',
+  'internetmessageid',
+  'emailrecognition',
+]);
 const SMS_RAW_AUDIT_KEYS = new Set([
   'originalsmsbody',
   'originalsmssender',
@@ -24,6 +36,15 @@ const SMS_RAW_AUDIT_KEYS = new Set([
   'rawbody',
   'senderaddress',
 ]);
+
+export function isPrivateMetadataKey(key: string): boolean {
+  const normalized = normalizedKey(key);
+  return (
+    EXPLICIT_SMS_RAW_KEYS.has(normalized) ||
+    SMS_METADATA_ALIASES.has(normalized) ||
+    EMAIL_RAW_KEYS.has(normalized)
+  );
+}
 
 function normalizedKey(key: string): string {
   return key.replace(/[_-]/g, '').toLowerCase();

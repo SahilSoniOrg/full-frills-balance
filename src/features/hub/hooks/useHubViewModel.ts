@@ -16,7 +16,7 @@ import { appUpdateService } from '@/src/services/update/appUpdateService';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 
-export type HubTab = 'active' | 'dismissed';
+type HubTab = 'active' | 'dismissed';
 
 export interface HubViewModel {
   activeTab: HubTab;
@@ -78,7 +78,12 @@ export function useHubViewModel(): HubViewModel {
   const dismissInsight = useCallback(
     async (id: string) => {
       if (supplementalInsights.some(insight => insight.id === id)) {
-        updateInsightService.dismiss(workplaceId, id);
+        try {
+          await updateInsightService.dismiss(workplaceId, id);
+        } catch (error) {
+          logger.warn('[Hub] Failed to dismiss insight', { error, id });
+          showErrorAlert(error, 'Failed to dismiss insight');
+        }
         return;
       }
       analytics.trackFeatureUsage('hub', 'dismiss_insight', { pattern_id: id });
@@ -95,7 +100,12 @@ export function useHubViewModel(): HubViewModel {
   const restoreInsight = useCallback(
     async (id: string) => {
       if (dismissedSupplementalInsights.some(insight => insight.id === id)) {
-        updateInsightService.restore(workplaceId, id);
+        try {
+          await updateInsightService.restore(workplaceId, id);
+        } catch (error) {
+          logger.warn('[Hub] Failed to restore insight', { error, id });
+          showErrorAlert(error, 'Failed to restore insight');
+        }
         return;
       }
       analytics.trackFeatureUsage('hub', 'restore_insight', { pattern_id: id });

@@ -3,6 +3,8 @@ import {
   getStagedPersonAccounts,
   runAccountingWriteSession,
   stageAccountCreation,
+  stageBalanceRebuildIntents,
+  stageModelWrite,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
 import Account from '@/src/data/models/Account';
@@ -20,12 +22,32 @@ import { transactionQueryRepository } from '../transaction/TransactionQueryRepos
 import { personQueryRepository } from '../people/PersonQueryRepository';
 import type { AccountPersistenceInput } from './types';
 import { accountsCollection, accountMetadataCollection } from './accountWriteCollections';
-import { commitAccountMutationPlan } from './accountMutationCommit';
 import type {
   AccountAuditContribution,
   AccountMutationPlan,
   AccountMutationResult,
+  PreparedAccountMutation,
 } from './accountWriteTypes';
+
+/** Commit a validated account workflow through the shared single-writer session. */
+export async function commitAccountMutationPlan<T>(
+  prepare: () => Promise<PreparedAccountMutation<T>>,
+): Promise<T> {
+  return runAccountingWriteSession(async session => {
+    const plan = await prepare();
+    stageModelWrite(session, plan.prepareOps, [{ workplaceId: plan.workplaceId }]);
+
+    if (plan.rebuildRequest) {
+      stageBalanceRebuildIntents(
+        session,
+        plan.rebuildRequest.workplaceId,
+        plan.rebuildRequest.accountIds,
+        plan.rebuildRequest.fromDate,
+      );
+    }
+    return plan.result;
+  });
+}
 
 /** Persist a catalog IconName — never leave the column empty when type/name imply a fallback. */
 function persistedAccountIcon(fields: {
@@ -223,6 +245,7 @@ export async function createAccountInSession(
   const prepared = prepareAccountCreateOps(payload, options.audit ? { audit: options.audit } : {});
   const operations = [...prepared.ops];
   stageAccountCreation(session, prepared.account, operations);
+
   return prepared.account;
 }
 
@@ -413,6 +436,7 @@ export async function updateAccount(
     await options.validateCurrent?.(currentAccount, currentMetadata);
 
     return {
+      workplaceId: plan.workplaceId,
       rebuildRequest: {
         workplaceId: plan.workplaceId,
         accountIds: plan.commitFacts.balanceRebuildAccountIds,
