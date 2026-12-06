@@ -179,7 +179,7 @@ export class CloudSignOutService {
    *   identity via the full Factory Reset path, even if remote Supabase sign-out fails.
    */
   async confirmSignOutAndReset(): Promise<CloudSignOutResetResult> {
-    this.worker.stop();
+    await this.worker.stop();
 
     let remoteSignOutSucceeded = true;
     let remoteSignOutError: string | null = null;

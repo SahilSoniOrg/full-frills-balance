@@ -4,7 +4,7 @@ import { logger } from '@/src/services/observability/logger';
 import { BehaviorSubject, Observable } from 'rxjs';
 import { distinctUntilChanged, map } from 'rxjs/operators';
 import { storage } from '@/src/data/storage/storage';
-import { sanitizeSyncedWorkplaceSettings } from '@/src/services/sync/workplaceSettingsSyncPayload';
+import { sanitizeSyncedWorkplaceSettings } from '@/src/domain/sync/workplaceSettingsSyncPayload';
 import { GMAIL_BINDING_KEY_PREFIX, gmailBindingKey } from '@/src/services/email/gmailBindingKey';
 import {
   DEFAULT_WORKPLACE_PREFERENCES,

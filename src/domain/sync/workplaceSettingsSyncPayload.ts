@@ -5,7 +5,7 @@ import {
   unionSuppressions,
   type WorkplacePreferences,
 } from '@/src/services/preferences/workplaceTypes';
-import { formatSyncAggregateKey, type SyncAggregateKey } from '@/src/services/sync/outboxContracts';
+import { formatSyncAggregateKey, type SyncAggregateKey } from '@/src/domain/sync/keys';
 import type { WorkplaceId } from '@/src/types/ids';
 export type { SyncWorkplaceSettingsPayload } from '@/src/domain/sync/rows';
 

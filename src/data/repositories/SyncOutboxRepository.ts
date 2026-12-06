@@ -14,14 +14,16 @@ import {
   parseSyncActionId,
   parseSyncAggregateKey,
   parseSyncBaseRevisions,
-  parseSyncOutboxActionStatus,
   type SyncActionId,
   type SyncAggregateKey,
   type SyncAuditEventPayload,
   type SyncBaseRevisions,
+} from '@/src/domain/sync/keys';
+import {
+  parseSyncOutboxActionStatus,
   type SyncOutboxActionRecord,
   type SyncOutboxActionStatus,
-} from '@/src/services/sync/outboxContracts';
+} from '@/src/domain/sync/outboxState';
 import type { WorkplaceId } from '@/src/types/ids';
 import { generator } from '@/src/utils/idGenerator';
 import { Model, Q } from '@nozbe/watermelondb';
@@ -211,6 +213,24 @@ export class SyncOutboxRepository {
 
   listPendingActions(id: WorkplaceId) {
     return this.listActions(id, { statuses: pendingStatuses });
+  }
+
+  /** Earliest future retry deadline among backoff-blocked actions, or null when none apply. */
+  async findEarliestNextRetryAt(workplaceId: WorkplaceId, nowMs: number): Promise<number | null> {
+    validateWorkplaceId(workplaceId);
+    const row = (
+      await actions()
+        .query(
+          Q.where('workplace_id', workplaceId),
+          Q.where('status', Q.oneOf(['pending', 'held', 'failed_validation'])),
+          Q.where('next_retry_at', Q.notEq(null)),
+          Q.where('next_retry_at', Q.gt(nowMs)),
+          Q.sortBy('next_retry_at', Q.asc),
+          Q.take(1),
+        )
+        .fetch()
+    )[0];
+    return row?.nextRetryAt ?? null;
   }
 
   countPendingActions(id: WorkplaceId) {

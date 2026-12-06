@@ -230,7 +230,7 @@ export class BalanceSnapshotRepository {
     accountIds: AccountId[],
   ): Promise<void> {
     const snapshots = await this.loadMergeRecords(workplaceId, accountIds);
-    stageModelWrite(session, () => this.prepareLoadedMergeOperations(snapshots));
+    stageModelWrite(session, () => this.prepareLoadedMergeOperations(snapshots), [{ workplaceId }]);
   }
 
   private loadMergeRecords(workplaceId: WorkplaceId, accountIds: AccountId[]) {

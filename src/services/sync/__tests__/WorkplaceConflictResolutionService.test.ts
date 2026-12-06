@@ -141,20 +141,24 @@ it('rolls back the other roots and deletes rows minted by a discarded compound a
       workplaceId,
       roots: [key, formatSyncAggregateKey('journal', journalId)],
     });
-    stageModelWrite(session, () => [
-      workplace.prepareUpdate(row => {
-        row.name = 'Mine';
-      }),
-      database.get<Journal>('journals').prepareCreate(row => {
-        row._raw.id = journalId;
-        row.workplaceId = workplaceId;
-        row.description = 'Compound child';
-        row.journalDate = 100;
-        row.currencyCode = 'INR';
-        row.status = JournalStatus.PLANNED;
-        row.displayType = JournalDisplayType.EXPENSE;
-      }),
-    ]);
+    stageModelWrite(
+      session,
+      () => [
+        workplace.prepareUpdate(row => {
+          row.name = 'Mine';
+        }),
+        database.get<Journal>('journals').prepareCreate(row => {
+          row._raw.id = journalId;
+          row.workplaceId = workplaceId;
+          row.description = 'Compound child';
+          row.journalDate = 100;
+          row.currencyCode = 'INR';
+          row.status = JournalStatus.PLANNED;
+          row.displayType = JournalDisplayType.EXPENSE;
+        }),
+      ],
+      [{ workplaceId }],
+    );
   });
   const [action] = await syncOutboxRepository.listActions(workplaceId);
   expect(action.beforeImages).toMatchObject({

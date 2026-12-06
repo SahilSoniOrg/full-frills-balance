@@ -31,7 +31,7 @@ import {
   type SyncWriteBundle,
 } from '@/src/domain/sync/writeBundle';
 import { retargetOccurrenceAction } from '@/src/services/planned-payment/plannedOccurrenceConvergence';
-import type { SyncOutboxActionRecord } from '@/src/services/sync/outboxContracts';
+import type { SyncOutboxActionRecord } from '@/src/domain/sync/outboxState';
 import type { SyncWorkplaceSettingsPayload } from '@/src/domain/sync/rows';
 import type { AccountId, WorkplaceId } from '@/src/types/ids';
 import { generator } from '@/src/utils/idGenerator';

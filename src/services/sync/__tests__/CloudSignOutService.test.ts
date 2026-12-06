@@ -21,7 +21,7 @@ import {
   getCachedDeviceEnrollment,
   getInstallationKey,
 } from '../deviceEnrollmentStore';
-import { formatSyncAggregateKey, parseSyncActionId } from '../outboxContracts';
+import { formatSyncAggregateKey, parseSyncActionId } from '@/src/domain/sync/keys';
 import {
   clearPlaintextUploadDisclosureAccepted,
   hasAcceptedPlaintextUploadDisclosure,

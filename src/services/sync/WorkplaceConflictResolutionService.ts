@@ -1,4 +1,3 @@
-import { snapshotService } from '@/src/data/cache/SnapshotService';
 import {
   syncConflictRepository,
   type DiscardConflictsPersistenceResult,
@@ -7,24 +6,20 @@ import {
   type SyncConflictRecord,
   type SyncConflictRepository,
 } from '@/src/data/repositories/SyncConflictRepository';
-import { logger } from '@/src/services/observability/logger';
-import { preferences } from '@/src/services/preferences';
-import { reactiveDataService } from '@/src/services/ReactiveDataService';
-import { rebuildQueueService } from '@/src/services/RebuildQueueService';
 import type { WorkplaceId } from '@/src/types/ids';
 import {
   workplaceSyncStateRepository,
   type WorkplaceSyncStateRepository,
 } from '@/src/data/repositories/WorkplaceSyncStateRepository';
 import { map, type Observable } from 'rxjs';
-import type { SyncActionId } from './outboxContracts';
+import type { SyncActionId } from '@/src/domain/sync/keys';
 import {
   workplaceIncrementalSyncService,
   type IncrementalSyncOptions,
   type IncrementalSyncRunResult,
   type WorkplaceIncrementalSyncService,
 } from './WorkplaceIncrementalSyncService';
-import { toProjectableSyncedSettings } from './workplaceSettingsSyncPayload';
+import { applySyncWorkplaceLocalEffects } from './syncWorkplaceLocalEffects';
 
 export type { InvalidatedDependentAction, SyncConflictRecord };
 type KeepCloudResolutionResult = KeepCloudPersistenceResult;
@@ -99,12 +94,12 @@ export class WorkplaceConflictResolutionService {
   ): Promise<KeepCloudResolutionResult> {
     const res = await this.conflicts.applyKeepCloud(workplaceId, conflictId);
     if (!res.alreadyResolved) {
-      this.applySideEffects(
-        workplaceId,
-        res.updatedSettings,
-        res.rebuildAccountIds.length > 0,
-        res.appliedAcceptedState,
-      );
+      applySyncWorkplaceLocalEffects(workplaceId, {
+        updatedSettings: res.updatedSettings,
+        flushRebuilds: res.rebuildAccountIds.length > 0,
+        clearCaches: res.appliedAcceptedState,
+        logLabel: 'Post-resolution',
+      });
     }
     return res;
   }
@@ -150,12 +145,12 @@ export class WorkplaceConflictResolutionService {
     if (res.alreadyResolved && !res.newActionId) return result('queued');
 
     if (!res.alreadyResolved)
-      this.applySideEffects(
-        workplaceId,
-        res.updatedSettings,
-        res.rebuildAccountIds.length > 0,
-        true,
-      );
+      applySyncWorkplaceLocalEffects(workplaceId, {
+        updatedSettings: res.updatedSettings,
+        flushRebuilds: res.rebuildAccountIds.length > 0,
+        clearCaches: true,
+        logLabel: 'Post-resolution',
+      });
 
     const shouldSync = Boolean(options.syncImmediately || options.syncOptions);
     if (!shouldSync || !res.newActionId) return result('queued');
@@ -183,40 +178,14 @@ export class WorkplaceConflictResolutionService {
   async discardMyConflicts(workplaceId: WorkplaceId): Promise<DiscardConflictsResolutionResult> {
     const res = await this.conflicts.applyDiscardAllConflicts(workplaceId);
     if (res.discardedConflictIds.length > 0) {
-      this.applySideEffects(
-        workplaceId,
-        res.updatedSettings,
-        res.rebuildAccountIds.length > 0,
-        res.rebuildAccountIds.length > 0 || res.updatedSettings !== null,
-      );
-    }
-    return res;
-  }
-
-  private applySideEffects(
-    workplaceId: WorkplaceId,
-    updatedSettings: KeepCloudPersistenceResult['updatedSettings'],
-    needsRebuildFlush: boolean,
-    clearCaches: boolean,
-  ): void {
-    if (updatedSettings) {
-      preferences.workplace.projectSyncedSettings(
-        workplaceId,
-        toProjectableSyncedSettings(updatedSettings),
-      );
-    }
-    if (clearCaches) {
-      reactiveDataService.clearCache(workplaceId);
-      snapshotService.clearSnapshotsForWorkplace(workplaceId);
-    }
-    if (needsRebuildFlush) {
-      void rebuildQueueService.flush().catch(error => {
-        logger.warn('[ConflictResolution] Post-resolution balance rebuild flush failed', {
-          workplaceId,
-          error,
-        });
+      applySyncWorkplaceLocalEffects(workplaceId, {
+        updatedSettings: res.updatedSettings,
+        flushRebuilds: res.rebuildAccountIds.length > 0,
+        clearCaches: res.rebuildAccountIds.length > 0 || res.updatedSettings !== null,
+        logLabel: 'Post-resolution',
       });
     }
+    return res;
   }
 }
 

@@ -475,6 +475,7 @@ async function updateAccountsCore(
       })),
     );
     return {
+      workplaceId,
       rebuildRequest: {
         workplaceId,
         accountIds: updates.flatMap(({ update }) => update.commitFacts.balanceRebuildAccountIds),

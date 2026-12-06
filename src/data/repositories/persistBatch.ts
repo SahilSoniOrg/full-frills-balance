@@ -1,6 +1,19 @@
 import { database } from '@/src/data/database/Database';
 import { Model } from '@nozbe/watermelondb';
 
+/** Watermelon `database.batch` stays below the RN bridge argument limit on native. */
+export const WATERMELON_BATCH_CHUNK_SIZE = 500;
+
+export async function batchPreparedModelsInChunks(
+  operations: readonly Model[],
+  chunkSize = WATERMELON_BATCH_CHUNK_SIZE,
+): Promise<void> {
+  if (operations.length === 0) return;
+  for (let index = 0; index < operations.length; index += chunkSize) {
+    await database.batch(operations.slice(index, index + chunkSize) as Model[]);
+  }
+}
+
 /**
  * One writer for database batch operations. The factory runs synchronously inside
  * `database.write` to avoid premature `prepareUpdate` diagnostic errors during concurrent queue waits.

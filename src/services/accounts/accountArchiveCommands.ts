@@ -92,6 +92,7 @@ export async function applyAccountArchiveChanges(
   const { archiveTargets, unarchiveTargets, now } = prepared.plan;
   const correlationId = generator();
   await accountWriteRepository.commitMutationPlan(async () => ({
+    workplaceId,
     prepareOps: () => [
       ...prepareArchiveTargetOps(archiveTargets, unarchiveTargets, now),
       ...prepareArchiveAuditLogs(workplaceId, prepared.auditEntries, correlationId),

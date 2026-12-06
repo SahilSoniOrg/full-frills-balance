@@ -3,7 +3,7 @@ import {
   syncOutboxRepository,
   type EnqueueSyncOutboxActionInput,
 } from '@/src/data/repositories/SyncOutboxRepository';
-import type { SyncOutboxActionRecord } from '@/src/services/sync/outboxContracts';
+import type { SyncOutboxActionRecord } from '@/src/domain/sync/outboxState';
 import type { SyncConflictRecord } from '@/src/data/repositories/SyncConflictRepository';
 import {
   formatSyncAggregateKey,

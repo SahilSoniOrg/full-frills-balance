@@ -12,7 +12,7 @@ import {
   WORKPLACE_PREFERENCES_KEY_PREFIX,
   type WorkplacePreferences,
 } from '@/src/services/preferences/workplaceTypes';
-import { serializeSyncAuditEvent } from '@/src/services/sync/journalSyncPayload';
+import { serializeSyncAuditEvent } from '@/src/domain/sync/journalSyncPayload';
 import {
   extractWorkplaceSettingsAccountDependencies,
   serializeSyncWorkplaceSettings,
@@ -21,7 +21,7 @@ import {
   sanitizeSyncedWorkplaceSettings,
   SYNCED_WORKPLACE_PREFERENCE_KEYS,
   type SyncedWorkplaceSettings,
-} from '@/src/services/sync/workplaceSettingsSyncPayload';
+} from '@/src/domain/sync/workplaceSettingsSyncPayload';
 import { AuditAction } from '@/src/types/enums';
 import { asWorkplaceId, type WorkplaceId } from '@/src/types/ids';
 import { Q, type Model } from '@nozbe/watermelondb';

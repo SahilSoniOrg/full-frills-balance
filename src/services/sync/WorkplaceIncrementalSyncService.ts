@@ -1,5 +1,4 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { snapshotService } from '@/src/data/cache/SnapshotService';
 import { syncConflictRepository } from '@/src/data/repositories/SyncConflictRepository';
 import { selectEligibleOutboxBatch } from '@/src/data/repositories/syncOutboxDependencyGraph';
 import type { SyncPushAction } from '@/src/domain/sync/writeBundle';
@@ -10,17 +9,12 @@ import {
 } from '@/src/data/repositories/SyncOutboxRepository';
 import { syncPullApplyRepository } from '@/src/data/repositories/SyncPullApplyRepository';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
-import { logger } from '@/src/services/observability/logger';
-import { preferences } from '@/src/services/preferences';
-import { reactiveDataService } from '@/src/services/ReactiveDataService';
-import { rebuildQueueService } from '@/src/services/RebuildQueueService';
 import type { WorkplaceId } from '@/src/types/ids';
 import { CloudAuthService, cloudAuthService } from './CloudAuthService';
 import {
   classifySyncRpcError,
   parsePullChangesResponse,
   parsePushActionsResponse,
-  parseWorkplaceLifecycleStatusResponse,
   SyncAccessDeniedError,
   SyncAuthRequiredError,
   SyncContractValidationError,
@@ -32,7 +26,8 @@ import {
 import { getSupabaseClient } from './supabaseClient';
 import { isCloudWorkplaceUploadEnabled, isSupabaseConfigured } from './supabaseConfig';
 import { applyWorkplaceLifecycleStatus } from './workplaceLifecycleStatus';
-import { toProjectableSyncedSettings } from './workplaceSettingsSyncPayload';
+import { fetchWorkplaceLifecycleStatus } from './workplaceLifecycleRpc';
+import { applySyncWorkplaceLocalEffects } from './syncWorkplaceLocalEffects';
 
 const DEFAULT_PUSH_BATCH_SIZE = 25;
 const DEFAULT_PULL_PAGE_SIZE = 100;
@@ -108,6 +103,13 @@ export class WorkplaceIncrementalSyncService {
 
   private get client(): SupabaseClient {
     return this.providedClient ?? getSupabaseClient();
+  }
+
+  /** Waits until no Workplace sync pass is in flight (used during worker shutdown). */
+  async waitForIdle(): Promise<void> {
+    while (this.inFlightByWorkplace.size > 0) {
+      await Promise.allSettled([...this.inFlightByWorkplace.values()]);
+    }
   }
 
   /**
@@ -269,16 +271,18 @@ export class WorkplaceIncrementalSyncService {
     cachedExpiresAt: number | null,
     result: IncrementalSyncRunResult,
   ): Promise<boolean> {
-    const rpcRes = await this.client.rpc('get_workplace_lifecycle_status', {
-      p_workplace_id: workplaceId,
-      p_origin_device_id: enrollment.deviceId,
-    });
-    if (rpcRes.error) {
-      const err = classifySyncRpcError(rpcRes.error);
-      if (err instanceof SyncAuthRequiredError || err instanceof SyncDeviceNotEnrolledError) {
+    let status;
+    try {
+      status = await fetchWorkplaceLifecycleStatus(
+        this.client,
+        workplaceId,
+        enrollment.deviceId,
+      );
+    } catch (error) {
+      if (error instanceof SyncAuthRequiredError || error instanceof SyncDeviceNotEnrolledError) {
         await workplaceSyncStateRepository.upsertState(workplaceId, {
           syncPausedReason: 'auth_required',
-          lastSyncError: err.message,
+          lastSyncError: error.message,
         });
         result.skippedReason = 'auth_required';
         return true;
@@ -288,7 +292,6 @@ export class WorkplaceIncrementalSyncService {
       result.deletionExpiresAt = cachedExpiresAt;
       return true;
     }
-    const status = parseWorkplaceLifecycleStatusResponse(rpcRes.data);
     return this.applyLifecycleToResult(workplaceId, status, result, cachedExpiresAt);
   }
 
@@ -314,23 +317,21 @@ export class WorkplaceIncrementalSyncService {
     }
     if (err instanceof SyncAccessDeniedError) {
       // Verify whether the cloud Workplace was permanently purged after the 30-day window.
-      const statusRpc = await this.client.rpc('get_workplace_lifecycle_status', {
-        p_workplace_id: workplaceId,
-        p_origin_device_id: enrollment.deviceId,
-      });
-      if (!statusRpc.error && statusRpc.data) {
-        try {
-          const status = parseWorkplaceLifecycleStatusResponse(statusRpc.data);
-          if (
-            status.lifecycleStatus === 'deletion_pending' ||
-            status.lifecycleStatus === 'deletion_expired' ||
-            status.lifecycleStatus === 'not_found'
-          ) {
-            return this.applyLifecycleToResult(workplaceId, status, result);
-          }
-        } catch {
-          // Fall through to standard error handling if status payload is malformed.
+      try {
+        const status = await fetchWorkplaceLifecycleStatus(
+          this.client,
+          workplaceId,
+          enrollment.deviceId,
+        );
+        if (
+          status.lifecycleStatus === 'deletion_pending' ||
+          status.lifecycleStatus === 'deletion_expired' ||
+          status.lifecycleStatus === 'not_found'
+        ) {
+          return this.applyLifecycleToResult(workplaceId, status, result);
         }
+      } catch {
+        // Fall through to standard error handling if status refresh fails.
       }
     }
     return false;
@@ -359,24 +360,6 @@ export class WorkplaceIncrementalSyncService {
       return { paused: true, error: err };
     }
     return { paused: false, error: err };
-  }
-
-  private finalizeLocalEffects(
-    workplaceId: WorkplaceId,
-    options: { clearCache: boolean; flushRebuilds: boolean; label: string },
-  ): void {
-    if (options.clearCache) {
-      reactiveDataService.clearCache(workplaceId);
-      snapshotService.clearSnapshotsForWorkplace(workplaceId);
-    }
-    if (options.flushRebuilds) {
-      void rebuildQueueService.flush().catch(error => {
-        logger.warn(`[IncrementalSync] ${options.label} balance rebuild flush failed`, {
-          workplaceId,
-          error,
-        });
-      });
-    }
   }
 
   private async drainOutbox(
@@ -537,6 +520,9 @@ export class WorkplaceIncrementalSyncService {
     let afterSeq = state?.lastAcceptedCheckpoint ?? 0;
     let anyEntriesApplied = false;
     let needsRebuildFlush = false;
+    let lastUpdatedSettings:
+      | Awaited<ReturnType<typeof syncPullApplyRepository.applyPulledPage>>['updatedSettings']
+      | undefined;
 
     while (true) {
       const rpcRes = await this.client.rpc('pull_workplace_changes', {
@@ -577,15 +563,11 @@ export class WorkplaceIncrementalSyncService {
       result.pullConflictCount += applied.createdConflictCount;
       result.checkpoint = applied.nextCheckpoint;
 
-      if (applied.updatedSettings) {
-        preferences.workplace.projectSyncedSettings(
-          workplaceId,
-          toProjectableSyncedSettings(applied.updatedSettings),
-        );
-      }
-
       if (applied.appliedEntryCount > 0) {
         anyEntriesApplied = true;
+      }
+      if (applied.updatedSettings) {
+        lastUpdatedSettings = applied.updatedSettings;
       }
       if (applied.rebuildAccountIds.length > 0) {
         needsRebuildFlush = true;
@@ -597,10 +579,11 @@ export class WorkplaceIncrementalSyncService {
       afterSeq = parsed.nextSeq;
     }
 
-    this.finalizeLocalEffects(workplaceId, {
-      clearCache: anyEntriesApplied,
+    applySyncWorkplaceLocalEffects(workplaceId, {
+      updatedSettings: lastUpdatedSettings,
+      clearCaches: anyEntriesApplied,
       flushRebuilds: needsRebuildFlush,
-      label: 'Post-pull',
+      logLabel: 'Post-pull',
     });
 
     return false;

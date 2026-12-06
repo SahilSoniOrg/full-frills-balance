@@ -1,5 +1,5 @@
 import { WorkplacePreferencesStore } from '@/src/services/preferences/WorkplacePreferencesStore';
-import { sanitizeSyncedWorkplaceSettings } from '@/src/services/sync/workplaceSettingsSyncPayload';
+import { sanitizeSyncedWorkplaceSettings } from '@/src/domain/sync/workplaceSettingsSyncPayload';
 import { asWorkplaceId } from '@/src/types/ids';
 
 jest.mock('@/src/data/storage/storage', () => ({

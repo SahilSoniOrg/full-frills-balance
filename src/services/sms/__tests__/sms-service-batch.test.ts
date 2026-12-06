@@ -188,7 +188,7 @@ describe('SmsService Batching', () => {
       captureEnabled: false,
     });
     jest.mocked(deviceSmsInboxRepository.stageUpsert).mockImplementation(async (session, data) => {
-      stageModelWrite(session, [{ id: data.deviceInboxId } as Model]);
+      stageModelWrite(session, [{ id: data.deviceInboxId } as Model], [{ workplaceId: data.workplaceId }]);
       return {
         id: data.deviceInboxId!,
         deviceSourceId: data.deviceSourceId,
@@ -302,10 +302,11 @@ describe('SmsService Batching', () => {
       .spyOn(journalPersistenceService, 'putInSession')
       .mockImplementation(
         async (session: AccountingWriteSession): Promise<JournalPersistenceResult> => {
-          stageModelWrite(session, [
-            { id: 'journal-op' } as Model,
-            { id: 'transaction-op' } as Model,
-          ]);
+          stageModelWrite(
+            session,
+            [{ id: 'journal-op' } as Model, { id: 'transaction-op' } as Model],
+            [{ workplaceId }],
+          );
           return journalResult;
         },
       );

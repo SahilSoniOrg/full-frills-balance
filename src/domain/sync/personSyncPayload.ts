@@ -1,5 +1,5 @@
 import type { SyncPersonPayload, SyncPersonAccountPayload } from '@/src/domain/sync/rows';
-import { requiredEpochMs, toEpochMs } from '@/src/services/sync/payloadUtils';
+import { requiredEpochMs, toEpochMs } from '@/src/domain/sync/payloadUtils';
 import type { IconName } from '@/src/types/domainIcons';
 import type { AccountId, PersonAccountId, PersonId, WorkplaceId } from '@/src/types/ids';
 export type { SyncPersonPayload, SyncPersonAccountPayload } from '@/src/domain/sync/rows';

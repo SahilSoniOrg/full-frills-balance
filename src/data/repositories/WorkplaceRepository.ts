@@ -95,11 +95,11 @@ export class WorkplaceRepository {
       );
     }
     await runAccountingWriteSession(async session => {
-      stageModelWrite(session, [
-        workplace,
-        ...accountOps,
-        this.prepareCreatedAuditLog(workplace, setupCorrelationId),
-      ]);
+      stageModelWrite(
+        session,
+        [workplace, ...accountOps, this.prepareCreatedAuditLog(workplace, setupCorrelationId)],
+        [{ workplaceId: data.id }],
+      );
     });
     return workplace;
   }
@@ -116,7 +116,9 @@ export class WorkplaceRepository {
     },
   ): Promise<Workplace> {
     const workplace = this.prepareCreate(data);
-    stageModelWrite(session, [workplace, this.prepareCreatedAuditLog(workplace, data.id)]);
+    stageModelWrite(session, [workplace, this.prepareCreatedAuditLog(workplace, data.id)], [
+      { workplaceId: data.id },
+    ]);
 
     const opening = getOpeningBalancesAccountInput(data.defaultCurrencyCode, data.id);
     const correction = getBalanceCorrectionAccountInput(data.defaultCurrencyCode, data.id);

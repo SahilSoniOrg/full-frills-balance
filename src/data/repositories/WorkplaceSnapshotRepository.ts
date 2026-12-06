@@ -25,7 +25,7 @@ import {
   serializeSyncBudget,
   serializeSyncBudgetScope,
   serializeSyncPlannedPayment,
-} from '@/src/services/sync/accountSyncPayload';
+} from '@/src/domain/sync/accountSyncPayload';
 import { SyncWorkplaceAlreadyLocalError } from '@/src/services/sync/contracts';
 import type { SyncWorkplaceSnapshotPayload } from '@/src/domain/sync/snapshot';
 import {
@@ -37,18 +37,19 @@ import {
   serializeSyncOpenItem,
   serializeSyncSettlementAllocation,
   serializeSyncTransaction,
-} from '@/src/services/sync/journalSyncPayload';
+} from '@/src/domain/sync/journalSyncPayload';
 import {
   serializeSyncPerson,
   serializeSyncPersonAccount,
-} from '@/src/services/sync/personSyncPayload';
+} from '@/src/domain/sync/personSyncPayload';
 import {
   isSyncPausedReason,
   type SyncMode,
   type SyncPausedReason,
-} from '@/src/services/sync/outboxContracts';
-import { serializeSyncWorkplaceSettings } from '@/src/services/sync/workplaceSettingsSyncPayload';
-import { serializeSyncWorkplace } from '@/src/services/sync/workplaceSyncPayload';
+} from '@/src/domain/sync/outboxState';
+import { batchPreparedModelsInChunks } from '@/src/data/repositories/persistBatch';
+import { serializeSyncWorkplaceSettings } from '@/src/domain/sync/workplaceSettingsSyncPayload';
+import { serializeSyncWorkplace } from '@/src/domain/sync/workplaceSyncPayload';
 import type { WorkplaceId } from '@/src/types/ids';
 import { Q, type Model } from '@nozbe/watermelondb';
 import { applySyncEntityBundle } from './applySyncEntityBundle';
@@ -407,7 +408,7 @@ export class WorkplaceSnapshotRepository {
 
       ops.push(...prepareState(), ...prepareRebuilds());
 
-      await database.batch(ops);
+      await batchPreparedModelsInChunks(ops);
     });
 
     return {

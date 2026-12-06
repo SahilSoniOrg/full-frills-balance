@@ -1,5 +1,5 @@
 import { formatSyncAggregateKey, type SyncAggregateKey } from '@/src/domain/sync/writeBundle';
-import type { SyncOutboxActionRecord } from '@/src/services/sync/outboxContracts';
+import type { SyncOutboxActionRecord } from '@/src/domain/sync/outboxState';
 
 function writtenKeys(action: SyncOutboxActionRecord): SyncAggregateKey[] {
   return [

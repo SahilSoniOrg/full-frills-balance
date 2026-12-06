@@ -25,7 +25,7 @@ import type {
   SyncBudgetPayload,
   SyncBudgetScopePayload,
   SyncPlannedPaymentPayload,
-} from '@/src/services/sync/accountSyncPayload';
+} from '@/src/domain/sync/accountSyncPayload';
 import type {
   SyncInboxRecordPayload,
   SyncJournalMetadataPayload,
@@ -33,12 +33,12 @@ import type {
   SyncOpenItemPayload,
   SyncSettlementAllocationPayload,
   SyncTransactionPayload,
-} from '@/src/services/sync/journalSyncPayload';
-import type { SyncAuditEventPayload } from '@/src/services/sync/outboxContracts';
+} from '@/src/domain/sync/journalSyncPayload';
+import type { SyncAuditEventPayload } from '@/src/domain/sync/keys';
 import type {
   SyncPersonAccountPayload,
   SyncPersonPayload,
-} from '@/src/services/sync/personSyncPayload';
+} from '@/src/domain/sync/personSyncPayload';
 import {
   AccountSubtype,
   AccountType,

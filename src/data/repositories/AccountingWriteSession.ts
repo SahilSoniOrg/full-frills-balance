@@ -21,7 +21,6 @@ import { captureSyncBeforeImages } from '@/src/data/models/SyncTrackedModel';
 import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import {
   collectSyncWriteSet,
-  listLocalSyncWorkplaceIds,
   preloadSettingsWrites,
   prepareSettingsWrites,
   type SyncGroup,
@@ -51,7 +50,6 @@ interface SessionState {
   rebuildIntents: Map<string, BalanceRebuildRequest>;
   syncGroups: SyncGroup[];
   workplaceIds: Set<WorkplaceId>;
-  hasUnscopedWrite: boolean;
   workplaceSettingsPatches: Map<WorkplaceId, WorkplaceSettingsUpdater[]>;
   closed: boolean;
 }
@@ -103,7 +101,6 @@ export async function runAccountingWriteSession<T>(
       rebuildIntents: new Map(),
       syncGroups: [],
       workplaceIds: new Set(),
-      hasUnscopedWrite: false,
       workplaceSettingsPatches: new Map(),
       closed: false,
     };
@@ -111,18 +108,16 @@ export async function runAccountingWriteSession<T>(
 
     try {
       const result = await work(session);
-      const [prepareIntents, settingsRows, workplaceIds] = await Promise.all([
+      const [prepareIntents, settingsRows] = await Promise.all([
         state.rebuildIntents.size
           ? balanceRebuildIntentRepository.prepareUpserts([...state.rebuildIntents.values()])
           : Promise.resolve(undefined),
         preloadSettingsWrites([...state.workplaceSettingsPatches.keys()]),
-        state.hasUnscopedWrite ? listLocalSyncWorkplaceIds() : Promise.resolve([]),
       ]);
       const outboxContext = await syncOutboxRepository.preloadEnqueueContext([
         ...state.workplaceIds,
         ...state.workplaceSettingsPatches.keys(),
         ...[...state.captureMetadata.values()].map(mutation => mutation.workplaceId),
-        ...workplaceIds,
       ]);
       const { operations, projectedSettings } = captureSyncBeforeImages(images => {
         const operations = state.operations.flatMap(operation =>
@@ -391,12 +386,14 @@ export function stageAccountCreation(
 export function stageModelWrite(
   session: AccountingWriteSession,
   operations: readonly Model[] | (() => readonly Model[]),
-  targets: readonly { workplaceId: WorkplaceId; journalIds?: readonly JournalId[] }[] = [],
+  targets: readonly { workplaceId: WorkplaceId; journalIds?: readonly JournalId[] }[],
 ): void {
+  if (targets.length === 0) {
+    throw new Error('stageModelWrite requires at least one workplace target');
+  }
   const state = getOpenState(session);
   for (const target of targets) state.workplaceIds.add(target.workplaceId);
   if (typeof operations === 'function') {
-    if (!targets.length) state.hasUnscopedWrite = true;
     state.operations.push(operations);
   } else {
     for (const row of operations) {

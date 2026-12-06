@@ -18,7 +18,7 @@ import {
   type DeviceEnrollment,
   type DeviceEnrollmentId,
 } from '../contracts';
-import { formatSyncAggregateKey, parseSyncActionId } from '../outboxContracts';
+import { formatSyncAggregateKey, parseSyncActionId } from '@/src/domain/sync/keys';
 import { WorkplaceCloudDeletionService } from '../WorkplaceCloudDeletionService';
 import { WorkplaceIncrementalSyncService } from '../WorkplaceIncrementalSyncService';
 import { WorkplaceSyncWorker } from '../WorkplaceSyncWorker';

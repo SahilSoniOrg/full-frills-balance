@@ -18,7 +18,7 @@ import Workplace from '@/src/data/models/Workplace';
 import { workplaceRepository } from '@/src/data/repositories/WorkplaceRepository';
 import { workplaceSettingsRepository } from '@/src/data/repositories/WorkplaceSettingsRepository';
 import type { WorkplacePreferences } from '@/src/services/preferences/workplaceTypes';
-import { hasSyncedWorkplacePreferenceValues } from '@/src/services/sync/workplaceSettingsSyncPayload';
+import { hasSyncedWorkplacePreferenceValues } from '@/src/domain/sync/workplaceSettingsSyncPayload';
 import { Model } from '@nozbe/watermelondb';
 import { currencyRepository } from '@/src/data/repositories/CurrencyRepository';
 import {

@@ -16,9 +16,11 @@ import {
 } from '@/src/domain/transaction-intelligence/historicalSmsEvidence';
 import { AccountType, JournalStatus } from '@/src/types/enums';
 import type { AccountId, JournalId, WorkplaceId } from '@/src/types/ids';
-import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
-import { collectSyncWriteSet } from '@/src/data/repositories/syncWriteSetBuilder';
-import { captureSyncBeforeImages } from '@/src/data/models/SyncTrackedModel';
+import {
+  runAccountingWriteSession,
+  stageModelWrite,
+  type AccountingWriteSession,
+} from '@/src/data/repositories/AccountingWriteSession';
 import { Q } from '@nozbe/watermelondb';
 import { fetchSequentiallyInChunks } from '@/src/data/repositories/fetchSequentiallyInChunks';
 import { applyJournalMetadataProjections } from '@/src/data/repositories/journal/journalMetadataProjections';
@@ -192,22 +194,13 @@ function classifyHistoricalJournal(
   };
 }
 
-async function commitMetadataRepairs(
+function stageMetadataRepairs(
+  session: AccountingWriteSession,
   workplaceId: WorkplaceId,
   prepares: readonly (() => JournalMetadata)[],
-): Promise<void> {
-  for (let index = 0; index < prepares.length; index += 50) {
-    const context = await syncOutboxRepository.preloadEnqueueContext([workplaceId]);
-    const operations = captureSyncBeforeImages(images => {
-      const rows = prepares.slice(index, index + 50).map(prepare => prepare());
-      const actions = collectSyncWriteSet(rows, images);
-      return [
-        ...rows,
-        ...syncOutboxRepository.prepareEnqueueBatchSync(actions, context).operations(),
-      ];
-    });
-    await database.batch(operations);
-  }
+): void {
+  if (!prepares.length) return;
+  stageModelWrite(session, () => prepares.map(prepare => prepare()), [{ workplaceId }]);
 }
 
 export class JournalHistoricalCaptureQueries {
@@ -218,10 +211,13 @@ export class JournalHistoricalCaptureQueries {
   async backfillSmsEvidence(workplaceId: WorkplaceId): Promise<number> {
     // Ownership discovery and row preparation share the accounting writer with journal edits,
     // inbox relinks, and account merges. A stale link can therefore never complete the backfill.
-    return database.write(() => this.backfillSmsEvidenceInSession(workplaceId));
+    return runAccountingWriteSession(session => this.backfillSmsEvidenceInSession(session, workplaceId));
   }
 
-  private async backfillSmsEvidenceInSession(workplaceId: WorkplaceId): Promise<number> {
+  private async backfillSmsEvidenceInSession(
+    session: AccountingWriteSession,
+    workplaceId: WorkplaceId,
+  ): Promise<number> {
     const [metadataRows, inboxRows] = await Promise.all([
       this.metadata.query(Q.where('workplace_id', workplaceId)).fetch(),
       database.collections
@@ -364,7 +360,7 @@ export class JournalHistoricalCaptureQueries {
             }),
       ),
     ];
-    await commitMetadataRepairs(workplaceId, prepareOperations);
+    stageMetadataRepairs(session, workplaceId, prepareOperations);
     return updates.length + creates.length;
   }
 
@@ -374,7 +370,7 @@ export class JournalHistoricalCaptureQueries {
   ): Promise<number> {
     if (!repairs.length) return 0;
 
-    return database.write(async () => {
+    return runAccountingWriteSession(async session => {
       const rows = await this.metadata
         .query(Q.where('workplace_id', workplaceId), Q.where('has_historical_sms_evidence', true))
         .fetch();
@@ -400,7 +396,7 @@ export class JournalHistoricalCaptureQueries {
         );
       }
 
-      await commitMetadataRepairs(workplaceId, prepareUpdates);
+      stageMetadataRepairs(session, workplaceId, prepareUpdates);
       return repairedSources.size;
     });
   }

@@ -2,16 +2,15 @@ import { database } from '@/src/data/database/Database';
 import WorkplaceSyncState from '@/src/data/models/WorkplaceSyncState';
 import SyncEntityRevision from '@/src/data/models/SyncEntityRevision';
 import SyncOutboxAction from '@/src/data/models/SyncOutboxAction';
+import { parseSyncAggregateKey, type SyncAggregateKey } from '@/src/domain/sync/keys';
 import {
-  parseSyncAggregateKey,
   parseSyncCheckpoint,
   parseSyncMode,
   parseSyncPausedReason,
-  type SyncAggregateKey,
   type SyncMode,
   type SyncPausedReason,
   type WorkplaceSyncStateRecord,
-} from '@/src/services/sync/outboxContracts';
+} from '@/src/domain/sync/outboxState';
 import type { WorkplaceId } from '@/src/types/ids';
 import { Model, Q } from '@nozbe/watermelondb';
 import { map, type Observable } from 'rxjs';

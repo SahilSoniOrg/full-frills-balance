@@ -7,7 +7,7 @@ import type {
   SyncAccountMatcherPayload,
 } from '@/src/domain/sync/rows';
 import { parseFundingAccountIds } from '@/src/domain/budget/fundingAccountIds';
-import { requiredEpochMs, toEpochMs } from '@/src/services/sync/payloadUtils';
+import { requiredEpochMs, toEpochMs } from '@/src/domain/sync/payloadUtils';
 import type {
   AccountSubtype,
   AccountType,

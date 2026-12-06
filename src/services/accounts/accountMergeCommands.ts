@@ -28,7 +28,7 @@ import {
 import { logger } from '@/src/services/observability/logger';
 import { generator } from '@/src/utils/idGenerator';
 import { unionSuppressions } from '@/src/services/preferences/workplaceTypes';
-import type { SyncedWorkplaceSettings } from '@/src/services/sync/workplaceSettingsSyncPayload';
+import type { SyncedWorkplaceSettings } from '@/src/domain/sync/workplaceSettingsSyncPayload';
 import { remapCategoryDefaultsForAccountMerge } from '@/src/domain/transaction-intelligence/categoryDefaults';
 
 /**

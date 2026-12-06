@@ -28,6 +28,7 @@ export interface AccountMutationResult {
 }
 
 export interface PreparedAccountMutation<T> {
+  workplaceId: WorkplaceId;
   prepareOps: () => readonly Model[];
   result: T;
   rebuildRequest?: { workplaceId: WorkplaceId; accountIds: readonly AccountId[]; fromDate: number };

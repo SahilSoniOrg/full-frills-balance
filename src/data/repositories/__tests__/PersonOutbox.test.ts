@@ -11,7 +11,7 @@ import {
   unlinkExistingAccount,
   updatePerson,
 } from '@/src/services/people';
-import { formatSyncAggregateKey } from '@/src/services/sync/outboxContracts';
+import { formatSyncAggregateKey } from '@/src/domain/sync/keys';
 import { resetDatabase } from '@/src/testing/resetDatabase';
 import { AccountSubtype, AccountType } from '@/src/types/enums';
 import type { WorkplaceId } from '@/src/types/ids';

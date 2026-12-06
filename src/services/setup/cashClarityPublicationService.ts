@@ -320,22 +320,26 @@ export async function publishCashClarityBooks(
         : null;
       manifest.balanceRebuildAccountIds = [...affectedAccountIds];
       manifest.balanceRebuildFromDate = rebuildFromDate;
-      stageModelWrite(session, [
-        auditRepository.prepareLog(
-          {
-            id: cashClarityPublicationReceiptId(operationId),
-            entityType: 'workplace',
-            entityId: operationId,
-            action: AuditAction.CREATE,
-            eventType: 'workplace.setup_published',
-            source: 'system',
-            correlationId: operationId,
-            undoable: false,
-            changes: { after: manifest },
-          },
-          operationId,
-        ),
-      ]);
+      stageModelWrite(
+        session,
+        [
+          auditRepository.prepareLog(
+            {
+              id: cashClarityPublicationReceiptId(operationId),
+              entityType: 'workplace',
+              entityId: operationId,
+              action: AuditAction.CREATE,
+              eventType: 'workplace.setup_published',
+              source: 'system',
+              correlationId: operationId,
+              undoable: false,
+              changes: { after: manifest },
+            },
+            operationId,
+          ),
+        ],
+        [{ workplaceId: operationId }],
+      );
       return { status: 'published' as const, workplaceId: operationId };
     });
   } catch (cause) {

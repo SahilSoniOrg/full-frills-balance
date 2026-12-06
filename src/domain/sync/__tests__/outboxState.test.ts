@@ -1,14 +1,16 @@
 import {
   formatSyncAggregateKey,
   splitSyncAggregateKey,
-  parseSyncOutboxActionStatus,
-  parseSyncMode,
   parseSyncActionId,
   parseSyncAggregateKey,
   parseSyncBaseRevisions,
-  parseSyncCheckpoint,
   parseSyncHardDeleteTombstone,
-} from '../outboxContracts';
+} from '@/src/domain/sync/keys';
+import {
+  parseSyncOutboxActionStatus,
+  parseSyncMode,
+  parseSyncCheckpoint,
+} from '@/src/domain/sync/outboxState';
 
 describe('sync outbox boundary contracts', () => {
   it('validates action IDs and aggregate keys, including system IDs', () => {

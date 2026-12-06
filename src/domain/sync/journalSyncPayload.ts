@@ -8,8 +8,8 @@ import type {
 } from '@/src/domain/sync/rows';
 import { hashLegacySmsFingerprint } from '@/src/domain/transaction-intelligence/smsFingerprintHash';
 import { isPrivateMetadataKey } from '@/src/domain/transaction-intelligence/smsPrivateMetadata';
-import type { SyncAuditEventPayload } from '@/src/services/sync/outboxContracts';
-import { isRecord, requiredEpochMs, toEpochMs } from '@/src/services/sync/payloadUtils';
+import type { SyncAuditEventPayload } from '@/src/domain/sync/keys';
+import { isRecord, requiredEpochMs, toEpochMs } from '@/src/domain/sync/payloadUtils';
 import type {
   InboxParseStatus,
   InboxProcessingStatus,

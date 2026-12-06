@@ -1,6 +1,6 @@
-import { SyncContractValidationError } from '@/src/services/sync/contracts';
-import { requiredEpochMs } from '@/src/services/sync/payloadUtils';
-import { serializeSyncWorkplace } from '@/src/services/sync/workplaceSyncPayload';
+import { SyncContractValidationError } from '@/src/domain/sync/validation';
+import { requiredEpochMs } from '@/src/domain/sync/payloadUtils';
+import { serializeSyncWorkplace } from '@/src/domain/sync/workplaceSyncPayload';
 import type { WorkplaceId } from '@/src/types/ids';
 
 test('requiredEpochMs keeps a real timestamp and rejects a missing one', () => {

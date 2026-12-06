@@ -13,7 +13,6 @@ import {
   parsePendingDeletionWorkplacesResponse,
   parseRequestWorkplaceDeletionResponse,
   parseRestoreWorkplaceResponse,
-  parseWorkplaceLifecycleStatusResponse,
   SyncAccessDeniedError,
   SyncAuthRequiredError,
   SyncContractValidationError,
@@ -25,9 +24,10 @@ import {
   type RestoreWorkplaceResponse,
   type WorkplaceLifecycleStatusResponse,
 } from './contracts';
-import type { SyncPausedReason } from './outboxContracts';
+import type { SyncPausedReason } from '@/src/domain/sync/outboxState';
 import { getSupabaseClient } from './supabaseClient';
 import { applyWorkplaceLifecycleStatus } from './workplaceLifecycleStatus';
+import { fetchWorkplaceLifecycleStatus } from './workplaceLifecycleRpc';
 import { WorkplaceSyncWorker, workplaceSyncWorker } from './WorkplaceSyncWorker';
 
 export interface WorkplaceRemovalImpact {
@@ -218,18 +218,7 @@ export class WorkplaceCloudDeletionService {
     options: Pick<CloudDeletionServiceOptions, 'enrollment'> = {},
   ): Promise<WorkplaceLifecycleStatusResponse> {
     const enrollment = await this.auth.resolveEnrollment(options.enrollment);
-    const { data, error } = await this.client.rpc('get_workplace_lifecycle_status', {
-      p_workplace_id: workplaceId,
-      p_origin_device_id: enrollment.deviceId,
-    });
-    if (error) throw classifySyncRpcError(error);
-    const parsed = parseWorkplaceLifecycleStatusResponse(data);
-    if (parsed.workplaceId !== workplaceId) {
-      throw new SyncContractValidationError(
-        'Server returned mismatched workplaceId on lifecycle status',
-      );
-    }
-    return parsed;
+    return fetchWorkplaceLifecycleStatus(this.client, workplaceId, enrollment.deviceId);
   }
 
   /**

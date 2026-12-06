@@ -39,7 +39,7 @@ export async function stageEmailInSession(
     throw new Error('This email has already been ingested');
   }
   const prepared = prepareInboxUpsert(data, null, auditContext);
-  stageModelWrite(session, prepared.ops);
+  stageModelWrite(session, prepared.ops, [{ workplaceId: data.workplaceId }]);
 }
 
 /** Workplace-scoped pending email observations for two-sided uniqueness checks. */

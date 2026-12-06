@@ -44,7 +44,7 @@ import {
   type DeviceEnrollment,
   type DeviceEnrollmentId,
 } from '../contracts';
-import { formatSyncAggregateKey } from '../outboxContracts';
+import { formatSyncAggregateKey } from '@/src/domain/sync/keys';
 import {
   clearPendingPublishIntent,
   clearPlaintextUploadDisclosureAccepted,

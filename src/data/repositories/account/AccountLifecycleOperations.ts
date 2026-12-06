@@ -60,6 +60,7 @@ export async function deleteAccount(
 
     const deletedAt = new Date();
     return {
+      workplaceId,
       prepareOps: () => [
         currentAccount.prepareUpdate(record => {
           record.deletedAt = deletedAt;
@@ -110,6 +111,7 @@ export async function recoverAccount(
 
     const restoredAt = new Date();
     return {
+      workplaceId,
       prepareOps: () => [
         currentAccount.prepareUpdate(record => {
           record.deletedAt = undefined;

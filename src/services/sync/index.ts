@@ -24,7 +24,7 @@ export {
   SyncWorkplaceDeletionExpiredError,
   SyncWorkplaceDeletionPendingError,
 } from './contracts';
-export type { SyncMode, SyncPausedReason, WorkplaceSyncStateRecord } from './outboxContracts';
+export type { SyncMode, SyncPausedReason, WorkplaceSyncStateRecord } from '@/src/domain/sync/outboxState';
 export { isCloudWorkplaceUploadEnabled, isSupabaseConfigured } from './supabaseConfig';
 export {
   workplaceCloudDeletionService,

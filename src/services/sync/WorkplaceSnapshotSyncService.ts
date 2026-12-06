@@ -41,9 +41,9 @@ import {
   chunkSyncWorkplaceSnapshot,
   DEFAULT_SYNC_SNAPSHOT_CHUNK_SIZE,
   validateSyncSnapshotIntegrity,
-} from './workplaceSnapshotIntegrity';
+} from '@/src/domain/sync/workplaceSnapshotIntegrity';
 import { isCloudWorkplaceUploadEnabled } from './supabaseConfig';
-import { toProjectableSyncedSettings } from './workplaceSettingsSyncPayload';
+import { toProjectableSyncedSettings } from '@/src/domain/sync/workplaceSettingsSyncPayload';
 
 const DEFAULT_SYNC_AUDIT_PAGE_SIZE = 500;
 const publishingWorkplaces = new Map<WorkplaceId, Promise<SyncPublishWorkplaceResponse>>();

@@ -38,8 +38,8 @@ import type { SyncBeforeImages, SyncWriteBundle } from '@/src/domain/sync/writeB
 import {
   normalizeSyncedWorkplaceSettings,
   type SyncWorkplaceSettingsPayload,
-} from '@/src/services/sync/workplaceSettingsSyncPayload';
-import type { SyncWorkplacePayload } from '@/src/services/sync/workplaceSyncPayload';
+} from '@/src/domain/sync/workplaceSettingsSyncPayload';
+import type { SyncWorkplacePayload } from '@/src/domain/sync/workplaceSyncPayload';
 import type { WorkplaceId } from '@/src/types/ids';
 import type { Model } from '@nozbe/watermelondb';
 

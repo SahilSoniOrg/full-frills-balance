@@ -6,7 +6,7 @@ import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxReposito
 import { transactionInboxRepository } from '@/src/data/repositories/TransactionInboxRepository';
 import { workplaceRepository } from '@/src/data/repositories/WorkplaceRepository';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
-import { formatSyncAggregateKey } from '@/src/services/sync/outboxContracts';
+import { formatSyncAggregateKey } from '@/src/domain/sync/keys';
 import { resetDatabase } from '@/src/testing/resetDatabase';
 import { InboxParseStatus, InboxProcessingStatus, TransactionDirection } from '@/src/types/enums';
 import { asJournalId, asWorkplaceId } from '@/src/types/ids';

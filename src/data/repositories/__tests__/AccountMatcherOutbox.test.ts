@@ -7,7 +7,7 @@ import {
 } from '@/src/services/accounts/accountMatcherCommands';
 import { mergeAccounts } from '@/src/services/accounts/accountMergeCommands';
 import { preferences } from '@/src/services/preferences';
-import { formatSyncAggregateKey } from '@/src/services/sync/outboxContracts';
+import { formatSyncAggregateKey } from '@/src/domain/sync/keys';
 import { resetDatabase } from '@/src/testing/resetDatabase';
 import type { AccountMatcherDefinitionV1 } from '@/src/types/accountMatcher';
 import { AccountType } from '@/src/types/enums';

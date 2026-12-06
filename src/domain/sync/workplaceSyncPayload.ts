@@ -1,5 +1,5 @@
 import type { SyncWorkplacePayload } from '@/src/domain/sync/rows';
-import { requiredEpochMs } from '@/src/services/sync/payloadUtils';
+import { requiredEpochMs } from '@/src/domain/sync/payloadUtils';
 import type { WorkplaceId } from '@/src/types/ids';
 export type { SyncWorkplacePayload } from '@/src/domain/sync/rows';
 

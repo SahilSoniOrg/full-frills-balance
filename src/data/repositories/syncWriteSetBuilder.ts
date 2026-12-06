@@ -43,7 +43,7 @@ import {
   serializeSyncBudget,
   serializeSyncBudgetScope,
   serializeSyncPlannedPayment,
-} from '@/src/services/sync/accountSyncPayload';
+} from '@/src/domain/sync/accountSyncPayload';
 import {
   isEmailAuditChanges,
   serializeSyncAuditEvent,
@@ -53,12 +53,12 @@ import {
   serializeSyncOpenItem,
   serializeSyncSettlementAllocation,
   serializeSyncTransaction,
-} from '@/src/services/sync/journalSyncPayload';
+} from '@/src/domain/sync/journalSyncPayload';
 import {
   serializeSyncPerson,
   serializeSyncPersonAccount,
-} from '@/src/services/sync/personSyncPayload';
-import { serializeSyncWorkplace } from '@/src/services/sync/workplaceSyncPayload';
+} from '@/src/domain/sync/personSyncPayload';
+import { serializeSyncWorkplace } from '@/src/domain/sync/workplaceSyncPayload';
 import {
   extractWorkplaceSettingsAccountDependencies,
   normalizeSyncedWorkplaceSettings,
@@ -66,7 +66,7 @@ import {
   serializeSyncWorkplaceSettings,
   toProjectableSyncedSettings,
   type SyncedWorkplaceSettings,
-} from '@/src/services/sync/workplaceSettingsSyncPayload';
+} from '@/src/domain/sync/workplaceSettingsSyncPayload';
 import { asWorkplaceId, asJournalId, type JournalId, type WorkplaceId } from '@/src/types/ids';
 import type { Model } from '@nozbe/watermelondb';
 

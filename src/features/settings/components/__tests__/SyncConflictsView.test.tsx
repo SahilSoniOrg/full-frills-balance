@@ -2,7 +2,7 @@ import { conflictFixture, journalRow } from '@/src/testing/syncFixtures';
 import { SyncConflictsView } from '@/src/features/settings/components/SyncConflictsView';
 import type { SyncConflictsViewModel } from '@/src/features/settings/hooks/useSyncConflictsViewModel';
 import { presentSyncConflict } from '@/src/features/settings/utils/syncConflictPresentation';
-import { formatSyncAggregateKey, parseSyncActionId } from '@/src/services/sync/outboxContracts';
+import { formatSyncAggregateKey, parseSyncActionId } from '@/src/domain/sync/keys';
 import { render } from '@/src/testing/render';
 import { asWorkplaceId } from '@/src/types/ids';
 import { fireEvent } from '@testing-library/react-native';

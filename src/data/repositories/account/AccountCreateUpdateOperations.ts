@@ -35,7 +35,7 @@ export async function commitAccountMutationPlan<T>(
 ): Promise<T> {
   return runAccountingWriteSession(async session => {
     const plan = await prepare();
-    stageModelWrite(session, plan.prepareOps);
+    stageModelWrite(session, plan.prepareOps, [{ workplaceId: plan.workplaceId }]);
 
     if (plan.rebuildRequest) {
       stageBalanceRebuildIntents(
@@ -436,6 +436,7 @@ export async function updateAccount(
     await options.validateCurrent?.(currentAccount, currentMetadata);
 
     return {
+      workplaceId: plan.workplaceId,
       rebuildRequest: {
         workplaceId: plan.workplaceId,
         accountIds: plan.commitFacts.balanceRebuildAccountIds,

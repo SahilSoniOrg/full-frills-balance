@@ -4,7 +4,7 @@ import { AppState, type AppStateStatus, Platform } from 'react-native';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
 import { logger } from '@/src/services/observability/logger';
 import type { WorkplaceId } from '@/src/types/ids';
-import type { SyncMode } from './outboxContracts';
+import type { SyncMode } from '@/src/domain/sync/outboxState';
 import { getSupabaseClient } from './supabaseClient';
 import { isSupabaseConfigured } from './supabaseConfig';
 import {
@@ -34,6 +34,7 @@ export class WorkplaceSyncWorker {
   private onlineCleanup: (() => void) | null = null;
   private readonly channelsByWorkplace = new Map<WorkplaceId, RealtimeChannel>();
   private readonly hintTimersByWorkplace = new Map<WorkplaceId, ReturnType<typeof setTimeout>>();
+  private readonly retryTimersByWorkplace = new Map<WorkplaceId, ReturnType<typeof setTimeout>>();
 
   constructor(
     private readonly providedClient?: SupabaseClient,
@@ -81,11 +82,17 @@ export class WorkplaceSyncWorker {
       this.onlineCleanup = () => window.removeEventListener('online', onOnline);
     }
 
-    return () => this.stop();
+    return () => {
+      void this.stop();
+    };
   }
 
-  stop(): void {
-    if (!this.running) return;
+  /** Tears down listeners and waits for in-flight sync passes to finish. */
+  async stop(): Promise<void> {
+    if (!this.running) {
+      await this.syncService.waitForIdle();
+      return;
+    }
     this.running = false;
     this.outboxCleanup?.();
     this.outboxCleanup = null;
@@ -97,6 +104,10 @@ export class WorkplaceSyncWorker {
       clearTimeout(timer);
     }
     this.hintTimersByWorkplace.clear();
+    for (const timer of this.retryTimersByWorkplace.values()) {
+      clearTimeout(timer);
+    }
+    this.retryTimersByWorkplace.clear();
     const client = this.client;
     for (const channel of this.channelsByWorkplace.values()) {
       try {
@@ -107,6 +118,7 @@ export class WorkplaceSyncWorker {
       }
     }
     this.channelsByWorkplace.clear();
+    await this.syncService.waitForIdle();
   }
 
   /** Triggered when a Realtime wake-up hint arrives; debounced and always pulls via cursor. */
@@ -115,7 +127,8 @@ export class WorkplaceSyncWorker {
     if (existing) clearTimeout(existing);
     const timer = setTimeout(() => {
       this.hintTimersByWorkplace.delete(workplaceId);
-      void this.syncService.syncWorkplace(workplaceId, options).catch(error => {
+      if (!this.running) return;
+      void this.runTrackedSync(workplaceId, options).catch(error => {
         logger.warn('[WorkplaceSyncWorker] Realtime-triggered catch-up failed', {
           workplaceId,
           error,
@@ -136,6 +149,11 @@ export class WorkplaceSyncWorker {
     if (timer) {
       clearTimeout(timer);
       this.hintTimersByWorkplace.delete(workplaceId);
+    }
+    const retryTimer = this.retryTimersByWorkplace.get(workplaceId);
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      this.retryTimersByWorkplace.delete(workplaceId);
     }
     const channel = this.channelsByWorkplace.get(workplaceId);
     if (channel) {
@@ -230,10 +248,11 @@ export class WorkplaceSyncWorker {
     reason: 'startup' | 'foreground' | 'reconnect' | 'manual',
     options: IncrementalSyncOptions = {},
   ): Promise<IncrementalSyncRunResult[]> {
-    if (!this.providedClient && !isSupabaseConfigured()) return [];
+    if (!this.running || (!this.providedClient && !isSupabaseConfigured())) return [];
     const states = await workplaceSyncStateRepository.listSyncedStates();
     const results: IncrementalSyncRunResult[] = [];
     for (const state of states) {
+      if (!this.running) break;
       if (state.syncMode !== 'automatic' || state.syncPausedReason === 'cloud_expired') {
         this.pauseWorkplace(state.workplaceId);
         continue;
@@ -266,12 +285,57 @@ export class WorkplaceSyncWorker {
     } else {
       this.pauseWorkplace(workplaceId);
     }
-    const runRes = await this.syncService.syncWorkplace(workplaceId, {
+    if (!this.running) {
+      return emptyIncrementalSyncRunResult(workplaceId, 'sync_off', {
+        checkpoint: (await workplaceSyncStateRepository.findState(workplaceId))
+          ?.lastAcceptedCheckpoint,
+      });
+    }
+    const runRes = await this.runTrackedSync(workplaceId, options, forceRetry);
+    this.reconcileRealtimeAfterRun(workplaceId, state, runRes);
+  void this.scheduleOutboxRetry(workplaceId, runRes);
+    return runRes;
+  }
+
+  private runTrackedSync(
+    workplaceId: WorkplaceId,
+    options: IncrementalSyncOptions,
+    forceRetry = false,
+  ): Promise<IncrementalSyncRunResult> {
+    return this.syncService.syncWorkplace(workplaceId, {
       ...options,
       ...(forceRetry ? { forceRetry: true } : {}),
     });
-    this.reconcileRealtimeAfterRun(workplaceId, state, runRes);
-    return runRes;
+  }
+
+  private async scheduleOutboxRetry(
+    workplaceId: WorkplaceId,
+    runRes: IncrementalSyncRunResult,
+  ): Promise<void> {
+    if (!this.running || runRes.skippedReason !== null) {
+      this.clearOutboxRetryTimer(workplaceId);
+      return;
+    }
+    const nowMs = Date.now();
+    const nextRetryAt = await syncOutboxRepository.findEarliestNextRetryAt(workplaceId, nowMs);
+    this.clearOutboxRetryTimer(workplaceId);
+    if (nextRetryAt == null) return;
+    const delayMs = Math.max(0, nextRetryAt - nowMs);
+    const timer = setTimeout(() => {
+      this.retryTimersByWorkplace.delete(workplaceId);
+      if (!this.running) return;
+      void this.syncNow(workplaceId).catch(error => {
+        logger.warn('[WorkplaceSyncWorker] Scheduled outbox retry failed', { workplaceId, error });
+      });
+    }, delayMs);
+    this.retryTimersByWorkplace.set(workplaceId, timer);
+  }
+
+  private clearOutboxRetryTimer(workplaceId: WorkplaceId): void {
+    const timer = this.retryTimersByWorkplace.get(workplaceId);
+    if (!timer) return;
+    clearTimeout(timer);
+    this.retryTimersByWorkplace.delete(workplaceId);
   }
 
   /** Subscribes to Realtime INSERT hints on workplace_sync_hints for one Workplace. */

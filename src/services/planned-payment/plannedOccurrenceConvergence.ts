@@ -3,7 +3,7 @@ import {
   type SyncOccurrenceResolution,
   type SyncWriteBundle,
 } from '@/src/domain/sync/writeBundle';
-import type { SyncOutboxActionRecord } from '@/src/services/sync/outboxContracts';
+import type { SyncOutboxActionRecord } from '@/src/domain/sync/outboxState';
 import { asJournalId } from '@/src/types/ids';
 
 export function retargetOccurrenceBundle(

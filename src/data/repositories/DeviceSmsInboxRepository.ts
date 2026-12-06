@@ -177,7 +177,7 @@ export class DeviceSmsInboxRepository {
           }),
         ];
       });
-    });
+    }, [{ workplaceId }]);
   }
 
   async findBySourceIds(ids: string[]): Promise<DeviceSmsInboxRecord[]> {
@@ -240,7 +240,7 @@ export class DeviceSmsInboxRepository {
       };
       writes.set(id, staged);
       const write = staged;
-      stageModelWrite(session, () => [this.prepareWrite(write)]);
+      stageModelWrite(session, () => [this.prepareWrite(write)], [{ workplaceId: data.workplaceId }]);
     }
     staged.aliases.add(data.providerSourceId ?? data.deviceSourceId);
     staged.aliases.add(staged.data.deviceSourceId);

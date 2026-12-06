@@ -9,7 +9,7 @@ import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxReposito
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
 import { asAccountId, asWorkplaceId } from '@/src/types/ids';
 import { type CloudUserId, type DeviceEnrollment, type DeviceEnrollmentId } from '../contracts';
-import { formatSyncAggregateKey, parseSyncActionId } from '../outboxContracts';
+import { formatSyncAggregateKey, parseSyncActionId } from '@/src/domain/sync/keys';
 import {
   WorkplaceIncrementalSyncService,
   type IncrementalSyncRunResult,
