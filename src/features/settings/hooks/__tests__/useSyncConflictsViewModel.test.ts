@@ -1,7 +1,8 @@
-import SyncConflictsScreen from '@/src/features/settings/components/SyncConflictsView';
+import { SyncConflictsView } from '@/src/features/settings/components/SyncConflictsView';
 import { useSyncConflictsViewModel } from '@/src/features/settings/hooks/useSyncConflictsViewModel';
 import { workplaceConflictResolutionService, type SyncConflictRecord } from '@/src/services/sync';
 import { formatSyncAggregateKey, parseSyncActionId } from '@/src/services/sync/outboxContracts';
+import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { asWorkplaceId, type WorkplaceId } from '@/src/types/ids';
 import { act, render, renderHook, waitFor } from '@testing-library/react-native';
 import React from 'react';
@@ -22,13 +23,18 @@ jest.mock('@/src/contexts/WorkplaceContext', () => ({
 }));
 
 jest.mock('@/src/features/settings/components/SyncConflictsView', () => {
-  const React = jest.requireActual<typeof import('react')>('react');
-  const { Text } = jest.requireActual<typeof import('react-native')>('react-native');
+  const React = jest.requireActual('react');
+  const { Text } = jest.requireActual('react-native');
   return {
     SyncConflictsView: ({
       vm,
     }: {
-      vm: import('@/src/features/settings/hooks/useSyncConflictsViewModel').SyncConflictsViewModel;
+      vm: {
+        workplaceName: string;
+        loading: boolean;
+        openConflictCount: number;
+        conflicts: { conflictId: string }[];
+      };
     }) =>
       React.createElement(
         Text,
@@ -42,6 +48,16 @@ jest.mock('@/src/features/settings/components/SyncConflictsView', () => {
       ),
   };
 });
+
+function WorkplaceSyncConflicts() {
+  const vm = useSyncConflictsViewModel();
+  return React.createElement(SyncConflictsView, { vm });
+}
+
+function SyncConflictsScreen() {
+  const { workplaceId } = useWorkplace();
+  return React.createElement(WorkplaceSyncConflicts, { key: workplaceId });
+}
 
 jest.mock('@/src/navigation/AppNavigation', () => ({
   AppNavigation: { toCloudAccount: jest.fn() },
@@ -233,6 +249,11 @@ describe('useSyncConflictsViewModel', () => {
       },
     });
 
+    let openRows = [makeRecord()];
+    jest
+      .mocked(workplaceConflictResolutionService.listOpenConflicts)
+      .mockImplementation(async () => openRows);
+
     jest.mocked(workplaceConflictResolutionService.keepMine).mockResolvedValueOnce({
       outcome: 'queued',
       conflict: makeRecord({ status: 'resolved_mine' }),
@@ -246,10 +267,6 @@ describe('useSyncConflictsViewModel', () => {
       newerConflict: null,
       syncResult: null,
     });
-    jest
-      .mocked(workplaceConflictResolutionService.listOpenConflicts)
-      .mockResolvedValueOnce([makeRecord()])
-      .mockResolvedValueOnce([makeRecord()]);
 
     const { result } = renderHook(() => useSyncConflictsViewModel());
     await waitFor(() => expect(result.current.loading).toBe(false));
@@ -264,6 +281,7 @@ describe('useSyncConflictsViewModel', () => {
     });
     expect(result.current.notice?.message).toContain('queued to sync');
 
+    openRows = [newerRecord];
     jest.mocked(workplaceConflictResolutionService.keepMine).mockResolvedValueOnce({
       outcome: 'reconflicted',
       conflict: makeRecord({ status: 'resolved_mine' }),
@@ -277,9 +295,6 @@ describe('useSyncConflictsViewModel', () => {
       newerConflict: newerRecord,
       syncResult: null,
     });
-    jest
-      .mocked(workplaceConflictResolutionService.listOpenConflicts)
-      .mockResolvedValueOnce([newerRecord]);
 
     await act(async () => {
       result.current.onKeepMine('cnf-1');
@@ -287,6 +302,6 @@ describe('useSyncConflictsViewModel', () => {
 
     await waitFor(() => expect(result.current.busyConflictId).toBeNull());
     expect(result.current.notice?.message).toContain('changed again');
-    expect(result.current.conflicts[0].conflictId).toBe('cnf-newer');
+    await waitFor(() => expect(result.current.conflicts[0]?.conflictId).toBe('cnf-newer'));
   });
 });

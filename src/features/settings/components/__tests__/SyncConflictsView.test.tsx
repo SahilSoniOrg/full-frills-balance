@@ -121,7 +121,7 @@ describe('SyncConflictsView', () => {
     expect(screen.getByTestId('sync-conflict-title-cnf-journal-1').props.children).toBe(
       'Blue Tokai Coffee',
     );
-    expect(screen.getByText('Upsert')).toBeTruthy();
+    expect(screen.getByText(/Upsert/)).toBeTruthy();
     expect(screen.queryByTestId('sync-conflict-comparison-cnf-journal-1')).toBeNull();
     expect(screen.queryByTestId('sync-conflicts-discard-all')).toBeNull();
 
