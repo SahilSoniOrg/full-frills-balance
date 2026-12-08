@@ -1,5 +1,9 @@
 import { RecurrenceEngine } from '@/src/services/forward-finance/recurrence/RecurrenceEngine';
 import { DateRange } from '@/src/services/forward-finance/recurrence/types';
+import {
+  normalizeBudgetIntervalN,
+  normalizeBudgetIntervalType,
+} from '@/src/domain/budget/budgetInterval';
 
 export type { DateRange };
 
@@ -14,8 +18,8 @@ export interface BudgetPeriodInput {
 
 function toRecurrenceRule(budget: BudgetPeriodInput) {
   return {
-    intervalType: budget.intervalType || 'MONTHLY',
-    intervalN: budget.intervalN || 1,
+    intervalType: normalizeBudgetIntervalType(budget.intervalType),
+    intervalN: normalizeBudgetIntervalN(budget.intervalN),
     startDate: budget.startDate,
     recurrenceDay: budget.recurrenceDay,
     recurrenceMonth: budget.recurrenceMonth,
