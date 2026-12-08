@@ -298,6 +298,8 @@ export function prepareAuxiliaryImportRecords(
       record.source = auditPayload.source ?? 'app';
       record.eventType = auditPayload.eventType ?? `${entityType}.${log.action.toLowerCase()}`;
       record.correlationId = auditPayload.correlationId ?? null;
+      record.actingUserId = log.actingUserId ?? null;
+      record.originDeviceId = log.originDeviceId ?? null;
       record._raw._status = 'synced';
       setRecordTimestamps(record, { createdAt: log.createdAt });
     }),

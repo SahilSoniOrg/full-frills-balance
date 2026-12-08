@@ -19,7 +19,7 @@ import { resetDatabase } from '@/src/testing/resetDatabase';
 import { runMigrationSqlFixture } from './migrationSqlHarness';
 
 const LOKI_SCHEMA_VERSION_KEY = '_loki_schema_version';
-const EXPECTED_SCHEMA_VERSION = 41;
+const EXPECTED_SCHEMA_VERSION = 42;
 
 function assertSchemaStructureMatches(actual: AppSchema, expected: AppSchema): void {
   expect(actual.version).toBe(expected.version);
@@ -99,33 +99,77 @@ print(json.dumps(dict(
     });
   });
 
-  it('upgrades v40 with workplace settings_json and normalized budget intervals', () => {
+  it('upgrades v40 through v42 with settings, budget backfill, and sync tables while preserving existing rows', () => {
     expect(
       migrations.sortedMigrations.map(step => step.toVersion).filter(version => version > 40),
-    ).toEqual([41]);
+    ).toEqual([41, 42]);
     const v41 = migrations.sortedMigrations.find(step => step.toVersion === 41);
+    const v42 = migrations.sortedMigrations.find(step => step.toVersion === 42);
+    expect(v42?.steps.filter(step => step.type === 'create_table')).toHaveLength(4);
     const result = runMigrationSqlFixture(
       `
 db.execute("CREATE TABLE workplaces (id TEXT PRIMARY KEY, name TEXT)")
+db.execute("CREATE TABLE audit_logs (id TEXT PRIMARY KEY)")
+db.execute("CREATE TABLE people (id TEXT PRIMARY KEY, name TEXT)")
+db.execute("INSERT INTO people VALUES ('p1', 'Pri')")
 db.execute("CREATE TABLE budgets (id TEXT PRIMARY KEY, interval_type TEXT, interval_n REAL)")
 db.execute("INSERT INTO budgets VALUES ('blank', NULL, NULL), ('empty', '  ', 0), ('weekly', 'WEEKLY', 2)")
 apply_steps(payload['v41'])
+apply_steps(payload['v42'])
+names = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'index', 'trigger')")]
 workplace_columns = [r[1] for r in db.execute("PRAGMA table_info(workplaces)")]
+audit_columns = [r[1] for r in db.execute("PRAGMA table_info(audit_logs)")]
+people = db.execute("SELECT * FROM people").fetchall()
+outbox_columns = [row[1] for row in db.execute("pragma table_info(sync_outbox_actions)")]
+conflict_columns = [row[1] for row in db.execute("pragma table_info(sync_conflicts)")]
 budgets = [dict(zip(('id', 'interval_type', 'interval_n'), row)) for row in db.execute("SELECT id, interval_type, interval_n FROM budgets ORDER BY id")]
-print(json.dumps(dict(workplace_columns=workplace_columns, budgets=budgets)))
+sync_columns = [r[1] for r in db.execute("PRAGMA table_info(workplace_sync_states)")]
+print(json.dumps(dict(names=names, workplace_columns=workplace_columns, audit_columns=audit_columns, people=people, sync_columns=sync_columns, outbox_columns=outbox_columns, conflict_columns=conflict_columns, budgets=budgets)))
 `,
-      { v41: v41?.steps },
+      { v41: v41?.steps, v42: v42?.steps },
     );
     expect(result.status).toBe(0);
     expect(result.stderr).toBe('');
-    expect(JSON.parse(result.stdout)).toEqual({
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      names: expect.arrayContaining([
+        'workplace_sync_states',
+        'sync_outbox_actions',
+        'sync_entity_revisions',
+        'sync_conflicts',
+        'idx_workplace_sync_states_workplace',
+        'idx_sync_outbox_actions_wp_seq',
+        'idx_sync_outbox_actions_wp_status_seq',
+        'idx_sync_entity_revisions_wp_aggregate',
+        'idx_sync_conflicts_wp_status',
+      ]),
       workplace_columns: expect.arrayContaining(['settings_json']),
-      budgets: [
-        { id: 'blank', interval_type: 'MONTHLY', interval_n: 1 },
-        { id: 'empty', interval_type: 'MONTHLY', interval_n: 1 },
-        { id: 'weekly', interval_type: 'WEEKLY', interval_n: 2 },
-      ],
+      audit_columns: expect.arrayContaining(['acting_user_id', 'origin_device_id']),
+      people: [['p1', 'Pri']],
+      sync_columns: expect.arrayContaining([
+        'cloud_deletion_expires_at',
+        'cloud_incarnation_id',
+        'pending_publish_json',
+      ]),
     });
+    const columns = JSON.parse(result.stdout);
+    expect(columns.outbox_columns).toEqual(
+      expect.arrayContaining(['action_payload_json', 'audit_events_json']),
+    );
+    expect(columns.conflict_columns).toEqual(expect.arrayContaining(['replacement_action_id']));
+    expect(columns.sync_columns).not.toEqual(
+      expect.arrayContaining(['cloud_device_enrollment_id', 'cloud_deletion_requested_at']),
+    );
+    expect(columns.outbox_columns).not.toEqual(
+      expect.arrayContaining(['last_attempt_at', 'server_accepted_at']),
+    );
+    expect(columns.conflict_columns).not.toEqual(
+      expect.arrayContaining(['observed_at_seq', 'accepted_at', 'accepted_by_device_id']),
+    );
+    expect(columns.budgets).toEqual([
+      { id: 'blank', interval_type: 'MONTHLY', interval_n: 1 },
+      { id: 'empty', interval_type: 'MONTHLY', interval_n: 1 },
+      { id: 'weekly', interval_type: 'WEEKLY', interval_n: 2 },
+    ]);
   });
 
   const workplaceId = 'wp-migration-test' as WorkplaceId;

@@ -165,6 +165,9 @@ export interface CanonicalAuditLog {
   changes: string;
   timestamp: number;
   createdAt?: number;
+  /** Historical attribution IDs are client-asserted metadata; null/absent means unknown. */
+  actingUserId?: string | null;
+  originDeviceId?: string | null;
 }
 
 export interface CanonicalBudget {
