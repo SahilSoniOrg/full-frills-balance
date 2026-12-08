@@ -1,5 +1,7 @@
 import { MetadataKeys } from '@/src/constants/ledger-constants';
 import {
+  getSessionAllocations,
+  queueModelUpdate,
   stageJournalCaptureMetadataWrite,
   stageModelWrite,
   type AccountingWriteSession,
@@ -40,10 +42,9 @@ import { parseJSONRecord } from '@/src/utils/serialization';
 import { stableAuditJson } from '@/src/domain/audit/stableAuditJson';
 import { Q } from '@nozbe/watermelondb';
 import { syncPutJournalPeopleInSession } from '@/src/data/repositories/journal/journalPeopleIntegrity';
-import { getSessionAllocations } from '@/src/data/repositories/AccountingWriteSession';
 import { personQueryRepository, personWriteRepository } from '@/src/data/repositories/people';
 
-export const PLAN_ATTACH_AUDIT_EVENT = 'journal.planned_payment_attached' as const;
+const PLAN_ATTACH_AUDIT_EVENT = 'journal.planned_payment_attached' as const;
 export const PLAN_ATTACH_AUDIT_SOURCE = 'evidence_driven';
 /** Audit source for observation hard-match settle/link (same evidence_driven lineage). */
 export const EVIDENCE_SETTLE_AUDIT_SOURCE = 'evidence_driven';
@@ -293,7 +294,7 @@ export async function stagePlanAttach(
     afterMetadataJson,
     metadataJson => [
       existingMetadata
-        ? existingMetadata.prepareUpdate(record => {
+        ? queueModelUpdate(existingMetadata, record => {
             record.metadataJson = metadataJson;
             applyJournalMetadataProjections(record);
             record.updatedAt = now;
@@ -340,7 +341,7 @@ export async function stagePlanAttach(
 
   stageModelWrite(session, () => {
     const ops = [
-      captureJournal.prepareUpdate(record => {
+      queueModelUpdate(captureJournal, record => {
         record.plannedPaymentId = input.plannedPaymentId;
         record.description = nextDescription;
         record.totalAmount = validated.totalAmount;
@@ -622,7 +623,7 @@ export async function stageUndoPlanAttach(
         if (!metadata && restoreJson === undefined) return [];
         return [
           metadata
-            ? metadata.prepareUpdate(record => {
+            ? queueModelUpdate(metadata, record => {
                 record.metadataJson = metadataJson ?? restoreJson ?? '{}';
                 applyJournalMetadataProjections(record);
                 record.updatedAt = now;
@@ -641,7 +642,7 @@ export async function stageUndoPlanAttach(
   }
 
   stageModelWrite(session, () => [
-    captureJournal.prepareUpdate(record => {
+    queueModelUpdate(captureJournal, record => {
       // Optional FK: null clears the Planned Payment link on undo.
       (record as { plannedPaymentId?: PlannedPaymentId | null }).plannedPaymentId = null;
       record.description = restoredDescription;

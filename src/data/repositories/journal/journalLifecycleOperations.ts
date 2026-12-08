@@ -1,6 +1,7 @@
 import {
   stageModelWrite,
   type AccountingWriteSession,
+  queueModelUpdate,
 } from '@/src/data/repositories/AccountingWriteSession';
 import { auditRepository } from '@/src/data/repositories/AuditRepository';
 import { assertExpectedJournalSnapshot } from '@/src/data/repositories/journal/journalAuditGuard';
@@ -124,6 +125,7 @@ export async function stageDelete(
     action: 'delete',
     deletedAt,
   });
+
   return rebuildImpactFor([journal], transactions);
 }
 
@@ -145,6 +147,7 @@ export async function stageBulkDelete(
     action: 'delete',
     deletedAt,
   });
+
   return {
     ...rebuildImpactFor(journals, transactions),
     undoToken: {
@@ -397,13 +400,13 @@ export async function stageRevertToPlanned(
   const now = new Date();
 
   stageModelWrite(session, () => [
-    journal.prepareUpdate(record => {
+    queueModelUpdate(journal, record => {
       record.status = JournalStatus.PLANNED;
       record.journalDate = revertTime;
       record.updatedAt = now;
     }),
     ...transactions.map(transaction =>
-      transaction.prepareUpdate(record => {
+      queueModelUpdate(transaction, record => {
         record.transactionDate = revertTime;
         record.updatedAt = now;
       }),
@@ -482,7 +485,7 @@ export async function stageNonPostedStatuses(
   }
   stageModelWrite(session, () =>
     validatedUpdates.flatMap(({ journal, previousStatus, status, updatedAt }) => [
-      journal.prepareUpdate(record => {
+      queueModelUpdate(journal, record => {
         record.status = status;
         record.updatedAt = updatedAt;
       }),

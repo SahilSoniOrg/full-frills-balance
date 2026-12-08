@@ -12,6 +12,7 @@ import {
   hasJournalCaptureMetadataWrite,
   stageJournalCaptureMetadataWrite,
   type AccountingWriteSession,
+  queueModelUpdate,
 } from '@/src/data/repositories/AccountingWriteSession';
 import { applyJournalMetadataProjections } from '@/src/data/repositories/journal/journalMetadataProjections';
 import type { JournalId, WorkplaceId } from '@/src/types/ids';
@@ -82,12 +83,13 @@ export async function stageLinkedCaptureSource(
     metadata.id,
     metadata.metadataJson,
     metadataJson => [
-      metadata.prepareUpdate(record => {
+      queueModelUpdate(metadata, record => {
         record.metadataJson = metadataJson;
         applyJournalMetadataProjections(record);
         record.updatedAt = new Date();
       }),
     ],
+    { syncEligible: source.channel !== 'email' },
   );
 }
 
@@ -126,11 +128,12 @@ export async function stageUnlinkedCaptureSource(
     // Writer base is already filtered; empty session accumulator leaves it unchanged.
     nextJson,
     metadataJson => [
-      metadata.prepareUpdate(record => {
+      queueModelUpdate(metadata, record => {
         record.metadataJson = metadataJson;
         applyJournalMetadataProjections(record);
         record.updatedAt = new Date();
       }),
     ],
+    { syncEligible: source.channel !== 'email' },
   );
 }

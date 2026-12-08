@@ -16,6 +16,7 @@ import {
   stageSettlementAllocation,
   stageAllocationDeactivation,
   type AccountingWriteSession,
+  queueModelUpdate,
 } from '@/src/data/repositories/AccountingWriteSession';
 import type { AccountId, JournalId, OpenItemId, PersonId, WorkplaceId } from '@/src/types/ids';
 import { AuditAction } from '@/src/types/enums';
@@ -136,6 +137,7 @@ export class PersonWriteRepository {
         w,
       ),
     ]);
+
     return x;
   }
   async updatePersonInSession(
@@ -166,7 +168,7 @@ export class PersonWriteRepository {
     if ('isPinned' in patch) normalizedPatch.isPinned = Boolean(patch.isPinned);
 
     stageModelWrite(s, () => [
-      x.prepareUpdate(r => {
+      queueModelUpdate(x, r => {
         Object.assign(r, normalizedPatch);
         r.updatedAt = new Date();
       }),
@@ -181,6 +183,7 @@ export class PersonWriteRepository {
         w,
       ),
     ]);
+
     return x;
   }
   async setPersonArchivedInSession(
@@ -191,7 +194,7 @@ export class PersonWriteRepository {
   ) {
     const x = await this.person(w, id);
     stageModelWrite(s, () => [
-      x.prepareUpdate(r => {
+      queueModelUpdate(x, r => {
         r.archivedAt = archived ? new Date() : undefined;
         r.updatedAt = new Date();
       }),
@@ -200,6 +203,7 @@ export class PersonWriteRepository {
         w,
       ),
     ]);
+
     return x;
   }
   async linkAccountInSession(
@@ -229,7 +233,19 @@ export class PersonWriteRepository {
       r.createdAt = new Date();
       r.updatedAt = new Date();
     });
-    stagePersonAccountCreation(s, x, [x]);
+    stagePersonAccountCreation(s, x, [
+      x,
+      auditRepository.prepareLog(
+        {
+          entityType: 'person',
+          entityId: p,
+          action: AuditAction.UPDATE,
+          changes: { linkedAccountId: a },
+        },
+        w,
+      ),
+    ]);
+
     return x;
   }
   async unlinkAccountInSession(
@@ -251,7 +267,7 @@ export class PersonWriteRepository {
     if (!link) throw new Error('Account is not linked to this person');
     const deletedAt = new Date();
     stageModelWrite(s, () => [
-      link.prepareUpdate(r => {
+      queueModelUpdate(link, r => {
         r.deletedAt = deletedAt;
         r.updatedAt = deletedAt;
       }),
@@ -265,6 +281,7 @@ export class PersonWriteRepository {
         w,
       ),
     ]);
+
     return link;
   }
   async upsertOpenItemInSession(
@@ -379,7 +396,7 @@ export class PersonWriteRepository {
       .fetch();
     stageModelWrite(s, () =>
       xs.map(x =>
-        x.prepareUpdate(r => {
+        queueModelUpdate(x, r => {
           r.isActive = false;
           r.updatedAt = deactivatedAt;
         }),

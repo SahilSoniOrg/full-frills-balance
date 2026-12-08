@@ -6,7 +6,7 @@ import type {
   AccountMatcherProposal,
   SuppressedAccountMatcherProposal,
 } from '@/src/types/accountMatcher';
-import type { AccountMatcherSuppression } from '@/src/services/preferences/workplaceTypes';
+import type { AccountMatcherSuppression } from '@/src/types/syncedWorkplacePreferences';
 import type { AccountId } from '@/src/types/ids';
 import { InboxProcessingStatus } from '@/src/types/enums';
 import { findSmsHighlightRanges } from '@/src/services/journal/smsHighlightRanges';

@@ -12,6 +12,7 @@ import {
   runAccountingWriteSession,
   stageModelWrite,
   type AccountingWriteSession,
+  queueModelUpdate,
 } from '@/src/data/repositories/AccountingWriteSession';
 import { Model, Q } from '@nozbe/watermelondb';
 import {
@@ -75,7 +76,7 @@ export function prepareInboxLink(
   journalId: JournalId,
   disposition: InboxProcessingStatus.IMPORTED | InboxProcessingStatus.AUTO_POSTED,
 ): Model {
-  return record.prepareUpdate(entry => {
+  return queueModelUpdate(record, entry => {
     const duplicateJournalId = entry.duplicateJournalId;
     entry.linkedJournalId = journalId;
     entry.processingStatus = disposition;
@@ -88,7 +89,7 @@ export function prepareInboxLink(
 }
 
 export function prepareInboxUnlink(record: TransactionInboxRecord): Model {
-  return record.prepareUpdate(entry => {
+  return queueModelUpdate(record, entry => {
     entry.linkedJournalId = undefined;
     entry.processingStatus = InboxProcessingStatus.PENDING;
     entry.processedAt = undefined;
@@ -99,7 +100,7 @@ export function prepareInboxStatus(
   record: TransactionInboxRecord,
   status: InboxProcessingStatus,
 ): Model {
-  return record.prepareUpdate(entry => {
+  return queueModelUpdate(record, entry => {
     entry.processingStatus = status;
     entry.processedAt = isProcessedStatus(status) ? Date.now() : undefined;
   });
@@ -128,7 +129,7 @@ export function prepareInboxUpsert(
     const after = mergeInboxAuditState(existingRecord, safeData);
     return {
       ops: [
-        existingRecord.prepareUpdate(record => {
+        queueModelUpdate(existingRecord, record => {
           applyInboxWriteData(record, safeData);
         }),
         ...(!sameInboxAuditState(before, after)
@@ -299,7 +300,10 @@ export async function persistInboxLink(
   });
 }
 
-export async function persistInboxUnlink(workplaceId: WorkplaceId, recordId: string): Promise<void> {
+export async function persistInboxUnlink(
+  workplaceId: WorkplaceId,
+  recordId: string,
+): Promise<void> {
   await runAccountingWriteSession(async session => {
     const record = await findInboxRecord(workplaceId, recordId);
     if (!record) throw new Error('Inbox record not found');

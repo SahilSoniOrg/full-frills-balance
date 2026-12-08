@@ -2,6 +2,7 @@ import {
   stageJournalCaptureMetadataWrite,
   stageModelWrite,
   type AccountingWriteSession,
+  queueModelUpdate,
 } from '@/src/data/repositories/AccountingWriteSession';
 import Transaction from '@/src/data/models/Transaction';
 import { MetadataKeys, MetadataSources } from '@/src/constants/ledger-constants';
@@ -41,7 +42,7 @@ import {
   syncPutJournalPeopleInSession,
 } from '@/src/data/repositories/journal/journalPeopleIntegrity';
 
-export interface PreparedJournalWrite {
+interface PreparedJournalWrite {
   ops: () => readonly Model[];
   result: JournalPersistenceResult;
 }
@@ -54,14 +55,34 @@ export async function preparePutOperations(
   expectedCurrent?: Record<string, unknown>,
 ): Promise<PreparedJournalWrite> {
   const put = await resolvePut(input, workplaceId);
-  const { existing, oldTransactions, journalDate, status } = put;
+  const { oldTransactions, journalDate, status } = put;
+  const createJournalId = 'createJournalId' in input ? input.createJournalId : undefined;
+  if (put.existing && createJournalId)
+    throw new Error('A journal cannot be updated with a new journal ID.');
+  const previousOccurrence =
+    createJournalId && input.plannedPaymentId
+      ? (
+          await journalTables.journals
+            .query(Q.where('id', createJournalId), Q.where('workplace_id', workplaceId))
+            .fetch()
+        )[0]
+      : undefined;
+  if (
+    previousOccurrence &&
+    (!previousOccurrence.deletedAt ||
+      previousOccurrence.plannedPaymentId !== input.plannedPaymentId ||
+      previousOccurrence.status !== JournalStatus.PLANNED)
+  ) {
+    throw new Error('The planned occurrence identity is already in use.');
+  }
+  const existing = put.existing ?? previousOccurrence ?? null;
   const initialDeletedAt =
     'initialDeletedAt' in input && input.initialDeletedAt !== undefined
       ? new Date(input.initialDeletedAt)
       : undefined;
   if (
     initialDeletedAt &&
-    (existing ||
+    (put.existing ||
       status !== JournalStatus.PLANNED ||
       !input.plannedPaymentId ||
       !Number.isFinite(initialDeletedAt.getTime()))
@@ -97,10 +118,6 @@ export async function preparePutOperations(
       : undefined;
 
   const now = new Date();
-  const createJournalId = 'createJournalId' in input ? input.createJournalId : undefined;
-  if (existing && createJournalId) {
-    throw new Error('A journal cannot be updated with a new journal ID.');
-  }
   const journal =
     existing ??
     journalTables.journals.prepareCreate(record => {
@@ -181,7 +198,7 @@ export async function preparePutOperations(
 
   const ops = (): readonly Model[] => {
     const journalOp = existing
-      ? existing.prepareUpdate(record => {
+      ? queueModelUpdate(existing, record => {
           record.journalDate = journalDate;
           record.description = put.description;
           record.notes = put.notes;
@@ -189,13 +206,17 @@ export async function preparePutOperations(
           record.transactionCount = lines.length;
           record.displayType = displayType;
           record.status = status;
+          if (previousOccurrence) {
+            record.deletedAt = initialDeletedAt;
+            record.currencyCode = put.currencyCode;
+          }
           record.updatedAt = now;
         })
       : journal;
     const transactionOps = put.replacesLines
       ? [
           ...oldTransactions.map(transaction =>
-            transaction.prepareUpdate(record => {
+            queueModelUpdate(transaction, record => {
               record.deletedAt = now;
               record.updatedAt = now;
             }),
@@ -220,7 +241,7 @@ export async function preparePutOperations(
         ]
       : touchesLines
         ? oldTransactions.map(transaction =>
-            transaction.prepareUpdate(record => {
+            queueModelUpdate(transaction, record => {
               if (journalDate !== previousJournalDate) record.transactionDate = journalDate;
               record.runningBalance = null;
               record.updatedAt = now;
@@ -263,6 +284,7 @@ export async function stagePut(
     expectedCurrent,
   );
   stageModelWrite(session, prepared.ops);
+
   return prepared.result;
 }
 
@@ -326,7 +348,7 @@ export async function stagePost(
     originalMetadataJson,
     metadataJson => [
       existingMetadata
-        ? existingMetadata.prepareUpdate(record => {
+        ? queueModelUpdate(existingMetadata, record => {
             record.metadataJson = metadataJson;
             applyJournalMetadataProjections(record);
             record.importSource = MetadataSources.MANUAL_POST;
@@ -344,19 +366,20 @@ export async function stagePost(
     ],
   );
   stageModelWrite(session, () => [
-    journal.prepareUpdate(record => {
+    queueModelUpdate(journal, record => {
       record.status = JournalStatus.POSTED;
       record.journalDate = postedAt;
       record.updatedAt = now;
     }),
     ...transactions.map(transaction =>
-      transaction.prepareUpdate(record => {
+      queueModelUpdate(transaction, record => {
         record.transactionDate = postedAt;
         record.updatedAt = now;
       }),
     ),
     preparePostAuditLog({ journalId, originalPlannedDate, postedAt, workplaceId, auditMetadata }),
   ]);
+
   return {
     journal,
     affectedAccountIds: new Set(transactions.map(transaction => transaction.accountId)),
@@ -420,7 +443,7 @@ export async function stageReverse(
 
   stageModelWrite(session, () => [
     ...prepared.ops(),
-    originalJournal.prepareUpdate(record => {
+    queueModelUpdate(originalJournal, record => {
       record.reversingJournalId = reversingJournalId;
       record.status = JournalStatus.REVERSED;
       record.updatedAt = new Date();
@@ -467,7 +490,7 @@ export async function stageRename(
   const now = new Date();
   stageModelWrite(session, () =>
     renamed.flatMap(({ journal, previousDescription, description }) => [
-      journal.prepareUpdate(record => {
+      queueModelUpdate(journal, record => {
         record.description = description;
         record.updatedAt = now;
       }),

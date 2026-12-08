@@ -2,6 +2,7 @@ import { database } from '@/src/data/database/Database';
 import {
   getStagedAccounts,
   type AccountingWriteSession,
+  queueModelUpdate,
 } from '@/src/data/repositories/AccountingWriteSession';
 import Account from '@/src/data/models/Account';
 import { auditRepository } from '@/src/data/repositories/AuditRepository';
@@ -146,7 +147,7 @@ export function prepareDeletedAt<T extends Model & { deletedAt?: Date; updatedAt
   deletedAt: Date | undefined,
   updatedAt: Date,
 ): T {
-  return row.prepareUpdate(record => {
+  return queueModelUpdate(row, record => {
     record.deletedAt = deletedAt;
     record.updatedAt = updatedAt;
   });

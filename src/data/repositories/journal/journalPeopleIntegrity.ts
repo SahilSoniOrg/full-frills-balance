@@ -11,6 +11,7 @@ import {
   stagePeopleJournalDate,
   getStagedPeopleJournalDate,
   type AccountingWriteSession,
+  queueModelUpdate,
 } from '@/src/data/repositories/AccountingWriteSession';
 import type Account from '@/src/data/models/Account';
 import { isRepaymentJournal } from '@/src/domain/people/personRepaymentPolicy';
@@ -517,13 +518,13 @@ export async function restoreJournalPeopleInSession(
   const now = new Date();
   stageModelWrite(session, () => [
     ...items.map(item =>
-      item.prepareUpdate(row => {
+      queueModelUpdate(item, row => {
         row.deletedAt = undefined;
         row.updatedAt = now;
       }),
     ),
     ...allocations.map(allocation =>
-      allocation.prepareUpdate(row => {
+      queueModelUpdate(allocation, row => {
         row.isActive = true;
         row.updatedAt = now;
       }),

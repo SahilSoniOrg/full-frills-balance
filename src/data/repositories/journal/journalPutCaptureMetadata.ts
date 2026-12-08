@@ -1,6 +1,7 @@
 import {
   stageJournalCaptureMetadataWrite,
   type AccountingWriteSession,
+  queueModelUpdate,
 } from '@/src/data/repositories/AccountingWriteSession';
 import Journal from '@/src/data/models/Journal';
 import JournalMetadata from '@/src/data/models/JournalMetadata';
@@ -166,7 +167,7 @@ export async function stagePutCaptureMetadata({
       };
       return [
         existingMetadata
-          ? existingMetadata.prepareUpdate(record => assignMetadata(record, linkedMetadata, now))
+          ? queueModelUpdate(existingMetadata, record => assignMetadata(record, linkedMetadata, now))
           : journalTables.metadata.prepareCreate(record => {
               record.journalId = journalId;
               record.workplaceId = workplaceId;

@@ -1,5 +1,6 @@
 import type Transaction from '@/src/data/models/Transaction';
 import type { WorkplaceId } from '@/src/types/ids';
+import { queueModelUpdate } from '@/src/data/repositories/AccountingWriteSession';
 
 export class TransactionWriteRepository {
   /**
@@ -15,7 +16,7 @@ export class TransactionWriteRepository {
       throw new Error('Transaction does not belong to the specified workplace');
     }
 
-    return transaction.prepareUpdate(record => {
+    return queueModelUpdate(transaction, record => {
       record.runningBalance = runningBalance;
     });
   }
