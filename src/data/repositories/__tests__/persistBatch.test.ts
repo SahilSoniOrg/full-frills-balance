@@ -1,22 +1,34 @@
 import { database } from '@/src/data/database/Database';
 import { persistBatch } from '@/src/data/repositories/persistBatch';
 
-jest.mock('@/src/data/database/Database', () => ({
-  database: {
-    write: jest.fn(),
-    batch: jest.fn(),
-  },
-}));
+jest.mock('@/src/data/database/Database', () => {
+  const adapterBatch = jest.fn(async (_operations?: unknown) => undefined);
+  return {
+    database: {
+      write: jest.fn(),
+      batch: jest.fn(async () => {
+        await adapterBatch([]);
+      }),
+      adapter: {
+        batch: adapterBatch,
+      },
+    },
+  };
+});
 
 const mockDatabase = database as unknown as {
   write: jest.Mock;
   batch: jest.Mock;
+  adapter: { batch: jest.Mock };
 };
 
 describe('persistBatch', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockDatabase.batch.mockResolvedValue(undefined);
+    mockDatabase.adapter.batch.mockResolvedValue(undefined);
+    mockDatabase.batch.mockImplementation(async () => {
+      await mockDatabase.adapter.batch([]);
+    });
     mockDatabase.write.mockImplementation(async (work: () => Promise<boolean>) => work());
   });
 
