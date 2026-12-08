@@ -31,6 +31,8 @@ export default class AuditLog extends BaseScopedModel {
   @field('source') source!: string | null;
   @field('event_type') eventType!: string | null;
   @field('correlation_id') correlationId!: string | null;
+  @field('acting_user_id') actingUserId!: string | null;
+  @field('origin_device_id') originDeviceId!: string | null;
 
   @date('created_at') createdAt!: Date;
 
