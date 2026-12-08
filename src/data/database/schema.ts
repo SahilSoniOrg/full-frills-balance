@@ -3,7 +3,7 @@ import { deviceSmsInboxTable } from './deviceSmsInboxSchema';
 import { CREATE_LEDGER_READ_INDEXES_SQL, DROP_LEDGER_READ_INDEXES_SQL } from './ledgerReadIndexes';
 
 export const schema = appSchema({
-  version: 40,
+  version: 41,
   unsafeSql: (sql, kind) =>
     `${sql}\n${kind === 'drop_indices' ? DROP_LEDGER_READ_INDEXES_SQL : CREATE_LEDGER_READ_INDEXES_SQL}`,
   tables: [
@@ -413,6 +413,7 @@ END;`,
         { name: 'updated_at', type: 'number' },
         { name: 'icon', type: 'string', isOptional: true },
         { name: 'default_currency_code', type: 'string', isOptional: false },
+        { name: 'settings_json', type: 'string', isOptional: true },
       ],
     }),
     ...(['people', 'person_accounts', 'open_items', 'settlement_allocations'] as const).map(name =>

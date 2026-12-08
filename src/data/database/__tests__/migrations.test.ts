@@ -19,7 +19,7 @@ import { resetDatabase } from '@/src/testing/resetDatabase';
 import { runMigrationSqlFixture } from './migrationSqlHarness';
 
 const LOKI_SCHEMA_VERSION_KEY = '_loki_schema_version';
-const EXPECTED_SCHEMA_VERSION = 40;
+const EXPECTED_SCHEMA_VERSION = 41;
 
 function assertSchemaStructureMatches(actual: AppSchema, expected: AppSchema): void {
   expect(actual.version).toBe(expected.version);
@@ -96,6 +96,35 @@ print(json.dumps(dict(
         'workplace_id',
         'people_settlement_journal_date',
       ]),
+    });
+  });
+
+  it('upgrades v40 with workplace settings_json and normalized budget intervals', () => {
+    expect(
+      migrations.sortedMigrations.map(step => step.toVersion).filter(version => version > 40),
+    ).toEqual([41]);
+    const v41 = migrations.sortedMigrations.find(step => step.toVersion === 41);
+    const result = runMigrationSqlFixture(
+      `
+db.execute("CREATE TABLE workplaces (id TEXT PRIMARY KEY, name TEXT)")
+db.execute("CREATE TABLE budgets (id TEXT PRIMARY KEY, interval_type TEXT, interval_n REAL)")
+db.execute("INSERT INTO budgets VALUES ('blank', NULL, NULL), ('empty', '  ', 0), ('weekly', 'WEEKLY', 2)")
+apply_steps(payload['v41'])
+workplace_columns = [r[1] for r in db.execute("PRAGMA table_info(workplaces)")]
+budgets = [dict(zip(('id', 'interval_type', 'interval_n'), row)) for row in db.execute("SELECT id, interval_type, interval_n FROM budgets ORDER BY id")]
+print(json.dumps(dict(workplace_columns=workplace_columns, budgets=budgets)))
+`,
+      { v41: v41?.steps },
+    );
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(JSON.parse(result.stdout)).toEqual({
+      workplace_columns: expect.arrayContaining(['settings_json']),
+      budgets: [
+        { id: 'blank', interval_type: 'MONTHLY', interval_n: 1 },
+        { id: 'empty', interval_type: 'MONTHLY', interval_n: 1 },
+        { id: 'weekly', interval_type: 'WEEKLY', interval_n: 2 },
+      ],
     });
   });
 

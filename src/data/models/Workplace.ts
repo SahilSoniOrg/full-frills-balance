@@ -1,6 +1,6 @@
 import { Icon, parseIconName, type IconName } from '@/src/types/domainIcons';
 import { PlainWorkplace } from '@/src/types/plainDtos';
-import { WorkplaceId } from '@/src/types/ids';
+import { asWorkplaceId, type WorkplaceId } from '@/src/types/ids';
 import { Model } from '@nozbe/watermelondb';
 import { date, field } from '@nozbe/watermelondb/decorators';
 
@@ -15,12 +15,13 @@ export default class Workplace extends Model {
 
   // Override id to support branded nominal types
   get id(): WorkplaceId {
-    return super.id as WorkplaceId;
+    return asWorkplaceId(super.id);
   }
 
   @field('name') name!: string;
   @field('icon') icon!: string;
   @field('default_currency_code') defaultCurrencyCode!: string;
+  @field('settings_json') settingsJson?: string;
 
   @date('created_at') createdAt!: Date;
   @date('updated_at') updatedAt!: Date;
