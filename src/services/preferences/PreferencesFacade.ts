@@ -7,11 +7,7 @@ import { JournalNavigationPreferences } from './domains/JournalNavigationPrefere
 import { PrivacyPreferences } from './domains/PrivacyPreferences';
 import { StsPreferences } from './domains/StsPreferences';
 import { HourCyclePreferences } from './domains/HourCyclePreferences';
-import {
-  hasRawDeviceBag,
-  isPreferenceSplitMigrationComplete,
-  migrateLegacyPreferencesIfNeeded,
-} from './migrateLegacyPreferences';
+import { hasRawDeviceBag, migrateLegacyPreferencesIfNeeded } from './migrateLegacyPreferences';
 import { splitPreferenceBags } from './splitPreferenceBags';
 import type { WorkplaceId } from '@/src/types/ids';
 import type { UIPreferences } from './types';
@@ -81,8 +77,7 @@ export class PreferencesFacadeStore extends PreferencesStore implements Preferen
     this._initializePromise = (async () => {
       await super.loadPreferences();
       this.rawDeviceBagPresentAtStartup = hasRawDeviceBag();
-      migrateLegacyPreferencesIfNeeded();
-      if (!isPreferenceSplitMigrationComplete()) {
+      if (!migrateLegacyPreferencesIfNeeded()) {
         throw new Error('Preference tenancy migration did not complete');
       }
       this.reloadFromStorage();

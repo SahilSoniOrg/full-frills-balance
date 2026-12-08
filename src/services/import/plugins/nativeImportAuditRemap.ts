@@ -7,7 +7,7 @@ import {
 
 export type AuditImportEntityIdMaps = Record<AuditEntityType, ReadonlyMap<string, string>>;
 
-export interface NativeAuditImportIdMaps {
+interface NativeAuditImportIdMaps {
   entities: AuditImportEntityIdMaps;
   auditLogs: ReadonlyMap<string, string>;
 }
@@ -52,6 +52,8 @@ const ID_MAP_BY_FIELD: Readonly<Record<string, keyof AuditImportEntityIdMaps | '
   inboxRecordId: 'transaction_inbox_record',
   transactionInboxRecordId: 'transaction_inbox_record',
   personId: 'person',
+  linkedAccountId: 'account',
+  unlinkedAccountId: 'account',
   openItemId: 'open_item',
   settlementAllocationId: 'settlement_allocation',
   createdSettlementAllocationIds: 'settlement_allocation',

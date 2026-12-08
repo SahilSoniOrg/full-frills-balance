@@ -16,6 +16,18 @@ const SMS_METADATA_ALIASES = new Set([
   'message',
   'messagebody',
 ]);
+const EMAIL_RAW_KEYS = new Set([
+  'emailsubject',
+  'emailbody',
+  'rawemail',
+  'rawemailbody',
+  'emailsender',
+  'gmailmessageid',
+  'gmailthreadid',
+  'gmailhistoryid',
+  'internetmessageid',
+  'emailrecognition',
+]);
 const SMS_RAW_AUDIT_KEYS = new Set([
   'originalsmsbody',
   'originalsmssender',
@@ -25,8 +37,40 @@ const SMS_RAW_AUDIT_KEYS = new Set([
   'senderaddress',
 ]);
 
+export function isPrivateMetadataKey(key: string): boolean {
+  const normalized = normalizedKey(key);
+  return (
+    EXPLICIT_SMS_RAW_KEYS.has(normalized) ||
+    SMS_METADATA_ALIASES.has(normalized) ||
+    EMAIL_RAW_KEYS.has(normalized)
+  );
+}
+
 function normalizedKey(key: string): string {
   return key.replace(/[_-]/g, '').toLowerCase();
+}
+
+export const SCRUB_SKIP = Symbol('scrub-skip');
+export const SCRUB_RECURSE = Symbol('scrub-recurse');
+
+/** Walks plain objects and arrays, dropping or replacing entries the visitor names. */
+export function mapRecordTree(
+  value: unknown,
+  visit: (
+    key: string,
+    entry: unknown,
+    normalized: string,
+  ) => unknown | typeof SCRUB_SKIP | typeof SCRUB_RECURSE,
+): unknown {
+  if (Array.isArray(value)) return value.map(item => mapRecordTree(item, visit));
+  if (value === null || typeof value !== 'object') return value;
+  const cleaned: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    const decision = visit(key, entry, normalizedKey(key));
+    if (decision === SCRUB_SKIP) continue;
+    cleaned[key] = decision === SCRUB_RECURSE ? mapRecordTree(entry, visit) : decision;
+  }
+  return cleaned;
 }
 
 function hasSmsMarker(value: unknown): boolean {
@@ -58,23 +102,16 @@ function scrubObject(
   keysToRemove: ReadonlySet<string>,
   forceSmsOwned = false,
 ): unknown {
-  if (Array.isArray(value))
-    return value.map(item => scrubObject(item, keysToRemove, forceSmsOwned));
-  if (value === null || typeof value !== 'object') return value;
-
-  const cleaned: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-    const normalized = normalizedKey(key);
-    if (EXPLICIT_SMS_RAW_KEYS.has(normalized) || keysToRemove.has(normalized)) continue;
+  return mapRecordTree(value, (_key, entry, normalized) => {
+    if (EXPLICIT_SMS_RAW_KEYS.has(normalized) || keysToRemove.has(normalized)) return SCRUB_SKIP;
     if (normalized === 'smsfingerprint' && typeof entry === 'string') {
-      cleaned[key] = hashLegacySmsFingerprint(entry);
-    } else if (normalized === 'metadatajson' && typeof entry === 'string') {
-      cleaned[key] = sanitizeSmsMetadataJson(entry, forceSmsOwned);
-    } else {
-      cleaned[key] = scrubObject(entry, keysToRemove, forceSmsOwned);
+      return hashLegacySmsFingerprint(entry);
     }
-  }
-  return cleaned;
+    if (normalized === 'metadatajson' && typeof entry === 'string') {
+      return sanitizeSmsMetadataJson(entry, forceSmsOwned);
+    }
+    return SCRUB_RECURSE;
+  });
 }
 
 export function sanitizeSmsMetadataJson(

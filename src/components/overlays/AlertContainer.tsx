@@ -115,6 +115,7 @@ export function AlertContainer() {
           label: payload.confirmText || AppConfig.strings.common.confirm,
           onPress: () => dismissConfirm(payload.onConfirm),
           variant: payload.destructive ? 'destructive' : 'primary',
+          disabled: payload.confirmDisabled,
         }}
         message={payload.messageContent ?? <AppText>{payload.message}</AppText>}
         requiredConfirmationValue={payload.requiredConfirmationValue}
