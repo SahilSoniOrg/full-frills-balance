@@ -8,6 +8,7 @@ import type { IconName } from '@/src/types/domainIcons';
 import type { PlainCurrency, PlainWorkplace } from '@/src/types/plainDtos';
 import { confirm, toast } from '@/src/services/feedback/alerts';
 import { preferences } from '@/src/services/preferences';
+import { notifySettingsPatchFailure } from '@/src/utils/notifySettingsPatchFailure';
 import { useCallback, useState, useSyncExternalStore } from 'react';
 
 export interface WorkplaceSettingsViewModel {
@@ -61,7 +62,15 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
   );
   const setAutoSettlePeopleBalances = useCallback(
     (enabled: boolean) => {
-      preferences.workplace.update(activeWorkplaceId, { autoSettlePeopleBalances: enabled });
+      void workplaceService
+        .patchSettings(activeWorkplaceId, {
+          autoSettlePeopleBalances: enabled,
+        })
+        .catch(() => {
+          notifySettingsPatchFailure(
+            AppConfig.strings.audit.entityLabels.workplace_settings.toLowerCase(),
+          );
+        });
     },
     [activeWorkplaceId],
   );

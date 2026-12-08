@@ -1,3 +1,4 @@
+import { DEFAULT_SAFE_TO_SPEND_DAYS } from '@/src/types/syncedWorkplacePreferences';
 import {
   DEFAULT_CURRENCY_CODE,
   DEFAULT_CURRENCY_PRECISION,
@@ -178,7 +179,7 @@ export const AppConfig = {
   // Default Values
   defaults: {
     reportDays: 30,
-    safeToSpendDays: 30,
+    safeToSpendDays: DEFAULT_SAFE_TO_SPEND_DAYS,
     /** Newest posted transaction this old, or older, means Safe to Spend is low confidence. */
     safeToSpendLowConfidenceAfterDays: 3,
     chartTickCount: 5,

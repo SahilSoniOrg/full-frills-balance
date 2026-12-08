@@ -20,7 +20,11 @@ jest.mock('@/src/hooks/useStsPreferences', () => ({
 }));
 jest.mock('@/src/services/analytics', () => ({ analytics: { trackFeatureUsage: jest.fn() } }));
 jest.mock('@/src/services/WorkplaceService', () => ({
-  workplaceService: { getAllWorkplaces: jest.fn(), updateWorkplace: jest.fn() },
+  workplaceService: {
+    getAllWorkplaces: jest.fn(),
+    updateWorkplace: jest.fn(),
+    patchSettings: jest.fn().mockResolvedValue({}),
+  },
 }));
 jest.mock('@/src/services/feedback/alerts', () => ({
   confirm: { show: jest.fn() },
@@ -60,5 +64,15 @@ describe('workplace settings', () => {
     jest.mocked(workplaceService.updateWorkplace).mockRejectedValueOnce(new Error('write failed'));
     const { result } = renderHook(useWorkplaceSettingsViewModel);
     await expect(result.current.updateWorkplaceDetails('Renamed', Icon.Bank)).resolves.toBe(false);
+  });
+
+  it('persists auto-settle toggle changes through workplaceService.patchSettings', async () => {
+    const { result } = renderHook(useWorkplaceSettingsViewModel);
+    await act(async () => {
+      result.current.setAutoSettlePeopleBalances(true);
+    });
+    expect(workplaceService.patchSettings).toHaveBeenCalledWith('home', {
+      autoSettlePeopleBalances: true,
+    });
   });
 });

@@ -1,6 +1,7 @@
 import { FontId, FontIds } from '@/src/constants/design-tokens';
 import { AppReadyContext, type AppReadyValue } from '@/src/contexts/app-shell/appReady';
 import { logger } from '@/src/services/observability/logger';
+import { workplaceSettingsRepository } from '@/src/data/repositories/WorkplaceSettingsRepository';
 import { preferences } from '@/src/services/preferences';
 import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
@@ -36,12 +37,14 @@ export function AppReadyProvider({ children }: { children: React.ReactNode }) {
       try {
         setReady(prev => ({ ...prev, isLoading: true }));
         await preferences.loadPreferences();
+        await workplaceSettingsRepository.hydratePreferencesStore();
         if (process.env.EXPO_PUBLIC_E2E === '1') {
           const { readE2eLaunchConfig } = await import('@/src/testing/e2eLaunchArgs');
           if (readE2eLaunchConfig()) {
             const { ensureE2eBootstrap } = await import('@/src/testing/e2eBootstrap');
             await ensureE2eBootstrap();
             await preferences.loadPreferences();
+            await workplaceSettingsRepository.hydratePreferencesStore();
           }
         }
         setReady(prev => ({ ...prev, isLoading: false, isInitialized: true }));
