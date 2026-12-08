@@ -142,6 +142,8 @@ describe('copyCatalog 4-tone system', () => {
       'ui.transactionFlow.splitEntry.validation',
       'privacyNotice',
       'gmailCapture',
+      'cloudAccount',
+      'syncConflicts',
     ];
 
     for (const branchPath of neutralPaths) {

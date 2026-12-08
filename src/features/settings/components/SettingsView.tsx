@@ -22,6 +22,7 @@ import { POSTHOG_FEATURE_FLAGS } from '@/src/services/analytics/featureFlags';
 import { gmailBinding } from '@/src/services/email/gmailConnection';
 import { shortcutSmsIntakeService } from '@/src/services/sms/ShortcutSmsIntakeService';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
+import { isSupabaseConfigured } from '@/src/services/sync';
 import { useIsFocused } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
 
@@ -48,6 +49,7 @@ export function SettingsView({ actions }: { actions: SettingsActions }) {
         gmailFeatureEnabled,
         gmailConnected,
       ),
+      cloudSync: isSupabaseConfigured(),
     }),
     [gmailConnected, gmailFeatureEnabled],
   );
@@ -108,6 +110,8 @@ const SETTINGS_SCREEN_ACTIONS: SettingsActions = {
   onMaintenance: AppNavigation.toMaintenanceSettings,
   onAbout: AppNavigation.toAboutSupportSettings,
   onDeviceSettings: AppNavigation.toDeviceSettings,
+  onCloudAccount: AppNavigation.toCloudAccount,
+  onSyncConflicts: AppNavigation.toSyncConflicts,
 };
 
 export default function SettingsScreen() {

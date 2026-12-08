@@ -80,6 +80,8 @@ const actions = {
   onMaintenance: fn(),
   onAbout: fn(),
   onDeviceSettings: fn(),
+  onCloudAccount: fn(),
+  onSyncConflicts: fn(),
 };
 
 const screens: Record<string, () => ReactElement> = {
@@ -155,6 +157,19 @@ const screens: Record<string, () => ReactElement> = {
         {
           activeWorkplace: { id: 'home', name: 'Home', icon: 'briefcase' },
           deletingWorkplaceId: null,
+          isWorkplaceSynced: false,
+          syncMode: 'off',
+          syncPausedReason: null,
+          lastSyncedAt: null,
+          lastSyncError: null,
+          cloudDeletionExpiresAt: null,
+          openConflictCount: 0,
+          isSyncing: false,
+          isRestoringCloud: false,
+          onChangeSyncMode: fn(),
+          onRetrySync: fn(),
+          onRestoreCloudWorkplace: fn(),
+          onReviewSyncConflicts: fn(),
           deleteWorkplace: fn(),
           workplaceCurrency: 'INR',
           currencies: [],
