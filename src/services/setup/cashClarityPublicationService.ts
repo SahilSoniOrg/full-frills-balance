@@ -231,39 +231,41 @@ export async function publishCashClarityBooks(
         name: workplaceName,
         icon: plan.workplace.icon,
         defaultCurrencyCode: plan.workplace.defaultCurrencyCode,
-        accounts: plan.workplace.accounts.map(account => ({ ...account, workplaceId: operationId })),
+        accounts: plan.workplace.accounts.map(account => ({
+          ...account,
+          workplaceId: operationId,
+        })),
       });
 
       const openingId = asAccountId(`${operationId}:system:opening-balances`);
       const journalResults: JournalPersistenceResult[] = [];
       for (const balance of plan.openingBalances) {
         const legTypes = journalLegTypesForSignedAmount(balance.accountType, balance.signedAmount);
-        journalResults.push(
-          await journalPersistenceService.putInSession(
-            session,
-            {
-              createJournalId: balance.journalId,
-              journalDate: Date.now(),
-              description: balance.description,
-              currencyCode: plan.workplace.defaultCurrencyCode,
-              status: JournalStatus.POSTED,
-              transactions: [
-                {
-                  accountId: balance.accountId,
-                  amount: Math.abs(balance.signedAmount),
-                  transactionType: legTypes.accountTxType,
-                },
-                {
-                  accountId: openingId,
-                  amount: Math.abs(balance.signedAmount),
-                  transactionType: legTypes.balancingTxType,
-                },
-              ],
-            },
-            operationId,
-            { source: 'system', eventType: 'journal.opening_balance_created', undoable: false },
-          ),
+        const openingJournal = await journalPersistenceService.putInSession(
+          session,
+          {
+            createJournalId: balance.journalId,
+            journalDate: Date.now(),
+            description: balance.description,
+            currencyCode: plan.workplace.defaultCurrencyCode,
+            status: JournalStatus.POSTED,
+            transactions: [
+              {
+                accountId: balance.accountId,
+                amount: Math.abs(balance.signedAmount),
+                transactionType: legTypes.accountTxType,
+              },
+              {
+                accountId: openingId,
+                amount: Math.abs(balance.signedAmount),
+                transactionType: legTypes.balancingTxType,
+              },
+            ],
+          },
+          operationId,
+          { source: 'system', eventType: 'journal.opening_balance_created', undoable: false },
         );
+        journalResults.push(openingJournal);
       }
 
       for (const payment of plan.plannedPayments) {

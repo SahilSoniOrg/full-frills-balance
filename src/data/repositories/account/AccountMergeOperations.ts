@@ -2,6 +2,8 @@ import { database } from '@/src/data/database/Database';
 import {
   stageModelWrite,
   type AccountingWriteSession,
+  queueModelDestroyPermanently,
+  queueModelUpdate,
 } from '@/src/data/repositories/AccountingWriteSession';
 import Account from '@/src/data/models/Account';
 import AccountMetadata from '@/src/data/models/AccountMetadata';
@@ -101,7 +103,7 @@ function prepareLoadedAccountMergeWriteOperations(
       orderNum: record.orderNum ?? null,
     };
     accounts.push(
-      record.prepareUpdate(updated => {
+      queueModelUpdate(record, updated => {
         updated.parentAccountId = targetAccountId;
         updated.orderNum = nextOrderNum;
         updated.updatedAt = now;
@@ -133,7 +135,7 @@ function prepareLoadedAccountMergeWriteOperations(
   records.sourceAccounts.forEach(record => {
     const sourceMetadata = sourceMetadataByAccountId.get(record.id);
     accounts.push(
-      record.prepareUpdate(updated => {
+      queueModelUpdate(record, updated => {
         updated.deletedAt = now;
         updated.updatedAt = now;
       }),
@@ -172,7 +174,7 @@ function prepareLoadedAccountMergeWriteOperations(
       const before = accountMetadataAuditState(record);
       const after = { ...before, payFromAccountId: targetAccountId };
       metadata.push(
-        record.prepareUpdate(updated => {
+        queueModelUpdate(record, updated => {
           updated.payFromAccountId = targetAccountId;
           updated.updatedAt = now;
         }),
@@ -193,7 +195,7 @@ function prepareLoadedAccountMergeWriteOperations(
         ),
       );
     });
-  metadata.push(...records.sourceMetadata.map(record => record.prepareDestroyPermanently()));
+  metadata.push(...records.sourceMetadata.map(record => queueModelDestroyPermanently(record)));
 
   return { accounts, metadata, audits };
 }

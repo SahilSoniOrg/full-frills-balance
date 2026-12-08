@@ -3,7 +3,11 @@ import {
   getStagedPersonAccounts,
   runAccountingWriteSession,
   stageAccountCreation,
+  stageBalanceRebuildIntents,
+  stageModelWrite,
   type AccountingWriteSession,
+  queueModelDestroyPermanently,
+  queueModelUpdate,
 } from '@/src/data/repositories/AccountingWriteSession';
 import Account from '@/src/data/models/Account';
 import AccountMetadata from '@/src/data/models/AccountMetadata';
@@ -20,12 +24,32 @@ import { transactionQueryRepository } from '../transaction/TransactionQueryRepos
 import { personQueryRepository } from '../people/PersonQueryRepository';
 import type { AccountPersistenceInput } from './types';
 import { accountsCollection, accountMetadataCollection } from './accountWriteCollections';
-import { commitAccountMutationPlan } from './accountMutationCommit';
 import type {
   AccountAuditContribution,
   AccountMutationPlan,
   AccountMutationResult,
+  PreparedAccountMutation,
 } from './accountWriteTypes';
+
+/** Commit a validated account workflow through the shared single-writer session. */
+export async function commitAccountMutationPlan<T>(
+  prepare: () => Promise<PreparedAccountMutation<T>>,
+): Promise<T> {
+  return runAccountingWriteSession(async session => {
+    const plan = await prepare();
+    stageModelWrite(session, plan.prepareOps);
+
+    if (plan.rebuildRequest) {
+      stageBalanceRebuildIntents(
+        session,
+        plan.rebuildRequest.workplaceId,
+        plan.rebuildRequest.accountIds,
+        plan.rebuildRequest.fromDate,
+      );
+    }
+    return plan.result;
+  });
+}
 
 /** Persist a catalog IconName — never leave the column empty when type/name imply a fallback. */
 function persistedAccountIcon(fields: {
@@ -223,6 +247,7 @@ export async function createAccountInSession(
   const prepared = prepareAccountCreateOps(payload, options.audit ? { audit: options.audit } : {});
   const operations = [...prepared.ops];
   stageAccountCreation(session, prepared.account, operations);
+
   return prepared.account;
 }
 
@@ -329,7 +354,7 @@ export function prepareAccountUpdateBatchOps(
 
   if (hasRowUpdates) {
     batchOps.push(
-      account.prepareUpdate(acc => {
+      queueModelUpdate(account, acc => {
         const {
           metadata: _metadata,
           archivedAt: _archivedAt,
@@ -362,11 +387,11 @@ export function prepareAccountUpdateBatchOps(
 
   if ('metadata' in updates) {
     if (updates.metadata === null) {
-      if (existingMetadata) batchOps.push(existingMetadata.prepareDestroyPermanently());
+      if (existingMetadata) batchOps.push(queueModelDestroyPermanently(existingMetadata));
     } else if (updates.metadata) {
       if (existingMetadata) {
         batchOps.push(
-          existingMetadata.prepareUpdate(meta => {
+          queueModelUpdate(existingMetadata, meta => {
             Object.assign(meta, updates.metadata);
             meta.updatedAt = new Date();
           }),

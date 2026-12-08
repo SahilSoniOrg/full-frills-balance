@@ -4,8 +4,9 @@ import { auditRepository } from '@/src/data/repositories/AuditRepository';
 import { WorkplaceId } from '@/src/types/ids';
 import { Model } from '@nozbe/watermelondb';
 import { accountQueryRepository } from './AccountQueryRepository';
-import { commitAccountMutationPlan } from './accountMutationCommit';
+import { commitAccountMutationPlan } from './AccountCreateUpdateOperations';
 import type { AccountAuditContribution, AccountMutationResult } from './accountWriteTypes';
+import { queueModelUpdate } from '@/src/data/repositories/AccountingWriteSession';
 
 /**
  * Prepares WatermelonDB operations to archive or unarchive accounts.
@@ -17,13 +18,13 @@ export function prepareArchiveTargetOps(
 ): Model[] {
   return [
     ...archiveTargets.map(account =>
-      account.prepareUpdate(record => {
+      queueModelUpdate(account, record => {
         record.archivedAt = now;
         record.updatedAt = now;
       }),
     ),
     ...unarchiveTargets.map(account =>
-      account.prepareUpdate(record => {
+      queueModelUpdate(account, record => {
         record.archivedAt = undefined;
         record.updatedAt = now;
       }),
@@ -61,7 +62,7 @@ export async function deleteAccount(
     const deletedAt = new Date();
     return {
       prepareOps: () => [
-        currentAccount.prepareUpdate(record => {
+        queueModelUpdate(currentAccount, record => {
           record.deletedAt = deletedAt;
           record.updatedAt = deletedAt;
         }),
@@ -111,7 +112,7 @@ export async function recoverAccount(
     const restoredAt = new Date();
     return {
       prepareOps: () => [
-        currentAccount.prepareUpdate(record => {
+        queueModelUpdate(currentAccount, record => {
           record.deletedAt = undefined;
           record.updatedAt = restoredAt;
         }),

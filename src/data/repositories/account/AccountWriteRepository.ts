@@ -12,6 +12,7 @@ import {
   planAccountUpdate,
   prepareAccountCreateOps,
   prepareAccountUpdateBatchOps,
+  commitAccountMutationPlan,
   updateAccount,
   validateAccountSubtype,
 } from './AccountCreateUpdateOperations';
@@ -24,7 +25,6 @@ import {
   prepareAccountRefresh,
   refreshAccounts as refreshAccountsImpl,
 } from './AccountRefreshOperations';
-import { commitAccountMutationPlan } from './accountMutationCommit';
 import type { AccountPersistenceInput } from './types';
 import type {
   AccountAuditContribution,

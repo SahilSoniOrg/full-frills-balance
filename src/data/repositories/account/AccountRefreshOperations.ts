@@ -2,6 +2,7 @@ import { database } from '@/src/data/database/Database';
 import Account from '@/src/data/models/Account';
 import { AccountId, WorkplaceId } from '@/src/types/ids';
 import { accountQueryRepository } from './AccountQueryRepository';
+import { queueModelUpdate } from '@/src/data/repositories/AccountingWriteSession';
 
 /**
  * Touches the requested live accounts in one write so observers refresh.
@@ -17,7 +18,7 @@ export async function refreshAccounts(
     const now = new Date();
     await database.batch(
       accounts.map(account =>
-        account.prepareUpdate(record => {
+        queueModelUpdate(account, record => {
           record.updatedAt = now;
         }),
       ),
@@ -34,7 +35,7 @@ export function prepareAccountRefresh(workplaceId: WorkplaceId, account: Account
     throw new Error('Account does not belong to the specified workplace');
   }
 
-  return account.prepareUpdate(record => {
+  return queueModelUpdate(account, record => {
     record.updatedAt = new Date();
   });
 }
