@@ -16,6 +16,14 @@ const enableAnalyticsInDev = process.env.EXPO_PUBLIC_ENABLE_ANALYTICS_IN_DEV ===
 const analyticsEnabled = !isDevelopmentBuild || enableAnalyticsInDev;
 
 export const AppConfig = {
+  supabase: {
+    get url() {
+      return process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
+    },
+    get anonKey() {
+      return process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
+    },
+  },
   // Default currency for new accounts
   defaultCurrency: DEFAULT_CURRENCY_CODE,
 
@@ -128,7 +136,7 @@ export const AppConfig = {
 
   // Legal document versions used for local acknowledgement records
   legal: {
-    privacyPolicyVersion: '2026-11-12',
+    privacyPolicyVersion: '2026-12-04',
   },
 
   // Business Logic Constants
