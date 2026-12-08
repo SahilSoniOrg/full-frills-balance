@@ -5,7 +5,7 @@ import {
   updateCaptureAllocations,
   type CaptureCategoryLine,
 } from '@/src/domain/transaction-intelligence/captureMetadata';
-import type { AutomaticTransactionCapturePreferences } from '@/src/services/preferences/workplaceTypes';
+import type { AutomaticTransactionCapturePreferences } from '@/src/types/syncedWorkplacePreferences';
 import type { AccountId } from '@/src/types/ids';
 import {
   parseCategoryDefaults,

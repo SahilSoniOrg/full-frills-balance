@@ -29,7 +29,7 @@ import {
 import {
   unionSuppressions,
   type AccountMatcherSuppression,
-} from '@/src/services/preferences/workplaceTypes';
+} from '@/src/types/syncedWorkplacePreferences';
 
 export type NativeImportAccountSources = {
   accounts: CanonicalAccount[];

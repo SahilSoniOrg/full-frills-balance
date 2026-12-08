@@ -220,6 +220,7 @@ export async function publishRestore(
         },
         backfilled.data,
         (message, progress) => report(onProgress, message, 0.28 + (progress ?? 0) * 0.44),
+        prepared.facts.workplacePreferences,
       );
     } catch (error) {
       // A concurrent invocation may have won the same operation ID between our read and

@@ -51,7 +51,7 @@ export type {
   ImportTransactionInput,
 } from './importTypes';
 
-export interface CanonicalImportBuildResult {
+interface CanonicalImportBuildResult {
   canonical: CanonicalImportV1;
   issues: readonly ImportIssue[];
 }

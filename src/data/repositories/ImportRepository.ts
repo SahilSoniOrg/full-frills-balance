@@ -16,6 +16,11 @@ import type { BatchImportData } from '@/src/types/importContracts';
 import { WorkplaceId } from '@/src/types/ids';
 import Workplace from '@/src/data/models/Workplace';
 import { workplaceRepository } from '@/src/data/repositories/WorkplaceRepository';
+import type { WorkplacePreferences } from '@/src/services/preferences/workplaceTypes';
+import {
+  hasSyncedWorkplacePreferenceValues,
+  normalizeSyncedWorkplaceSettings,
+} from '@/src/data/repositories/syncedWorkplaceSettings';
 import { Model } from '@nozbe/watermelondb';
 import { currencyRepository } from '@/src/data/repositories/CurrencyRepository';
 import {
@@ -144,7 +149,7 @@ export class ImportRepository {
       onProgress?.('Saving records complete.', 1);
       return;
     }
-    const chunkSize = 5000;
+    const chunkSize = 500;
     for (let index = 0; index < operations.length; index += chunkSize) {
       const chunk = operations.slice(index, index + chunkSize);
       const currentCount = index + chunk.length;
@@ -181,14 +186,19 @@ export class ImportRepository {
     },
     data: BatchImportData,
     onProgress?: (message: string, progress?: number) => void,
+    workplacePreferences?: Partial<WorkplacePreferences>,
   ): Promise<Workplace> {
     await this.prepareImportData(data, onProgress);
     await this.validatePostedJournalBalances(workplace.id, data);
 
     const importCorrelationId = generateId();
     let created!: Workplace;
+    const settingsJson =
+      workplacePreferences && hasSyncedWorkplacePreferenceValues(workplacePreferences)
+        ? JSON.stringify(normalizeSyncedWorkplaceSettings(workplacePreferences))
+        : undefined;
     await database.write(async () => {
-      created = workplaceRepository.prepareCreate(workplace);
+      created = workplaceRepository.prepareCreate({ ...workplace, settingsJson });
       await this.batchPreparedOperations(
         [
           created,
