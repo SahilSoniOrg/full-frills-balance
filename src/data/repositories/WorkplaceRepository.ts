@@ -10,8 +10,12 @@ import { auditRepository } from '@/src/data/repositories/AuditRepository';
 import type { AuditEventSource, AuditEventType } from '@/src/types/auditEvents';
 import { accountWriteRepository } from './account/AccountWriteRepository';
 import type { AccountPersistenceInput } from './account/types';
-import type { AccountingWriteSession } from './AccountingWriteSession';
-import { stageModelWrite } from './AccountingWriteSession';
+import {
+  queueModelUpdate,
+  runAccountingWriteSession,
+  stageModelWrite,
+  type AccountingWriteSession,
+} from './AccountingWriteSession';
 import {
   getBalanceCorrectionAccountInput,
   getOpeningBalancesAccountInput,
@@ -91,12 +95,12 @@ export class WorkplaceRepository {
         ).ops,
       );
     }
-    await database.write(async () => {
-      await database.batch(
+    await runAccountingWriteSession(async session => {
+      stageModelWrite(session, [
         workplace,
         ...accountOps,
         this.prepareCreatedAuditLog(workplace, setupCorrelationId),
-      );
+      ]);
     });
     return workplace;
   }
@@ -150,12 +154,14 @@ export class WorkplaceRepository {
     name: string;
     icon: string;
     defaultCurrencyCode: string;
+    settingsJson?: string;
   }): Workplace {
     return this.workplaces.prepareCreate(w => {
       if (data.id) w._raw.id = data.id;
       w.name = data.name.trim();
       w.icon = data.icon;
       w.defaultCurrencyCode = data.defaultCurrencyCode;
+      if (data.settingsJson !== undefined) w.settingsJson = data.settingsJson;
       w.createdAt = new Date();
       w.updatedAt = new Date();
     });
@@ -181,7 +187,7 @@ export class WorkplaceRepository {
       expectedCurrent?: Partial<WorkplaceFields>;
     } = {},
   ): Promise<void> {
-    await database.write(async () => {
+    await runAccountingWriteSession(async session => {
       const current = await this.workplaces.find(workplace.id);
       const before: WorkplaceFields = {
         name: current.name,
@@ -206,34 +212,33 @@ export class WorkplaceRepository {
         after.defaultCurrencyCode = data.defaultCurrencyCode;
       }
 
-      const update = current.prepareUpdate(w => {
-        if (data.name !== undefined) w.name = data.name;
-        if (data.icon !== undefined) w.icon = data.icon;
-        if (data.defaultCurrencyCode !== undefined)
-          w.defaultCurrencyCode = data.defaultCurrencyCode;
-        w.updatedAt = new Date();
+      if (!Object.keys(after).length) return;
+      stageModelWrite(session, () => {
+        const now = new Date();
+        const update = queueModelUpdate(current, w => {
+          if (data.name !== undefined) w.name = data.name;
+          if (data.icon !== undefined) w.icon = data.icon;
+          if (data.defaultCurrencyCode !== undefined)
+            w.defaultCurrencyCode = data.defaultCurrencyCode;
+          w.updatedAt = now;
+        });
+        return [
+          update,
+          auditRepository.prepareLog(
+            {
+              entityType: 'workplace',
+              entityId: workplace.id,
+              action: AuditAction.UPDATE,
+              eventType: audit.eventType ?? 'workplace.updated',
+              source: audit.source ?? 'app',
+              undoable: audit.undoable ?? (audit.source === undefined || audit.source === 'app'),
+              revertsLogId: audit.revertsLogId,
+              changes: { before, after },
+            },
+            workplace.id,
+          ),
+        ];
       });
-      await database.batch(
-        update,
-        ...(Object.keys(after).length > 0
-          ? [
-              auditRepository.prepareLog(
-                {
-                  entityType: 'workplace',
-                  entityId: workplace.id,
-                  action: AuditAction.UPDATE,
-                  eventType: audit.eventType ?? 'workplace.updated',
-                  source: audit.source ?? 'app',
-                  undoable:
-                    audit.undoable ?? (audit.source === undefined || audit.source === 'app'),
-                  revertsLogId: audit.revertsLogId,
-                  changes: { before, after },
-                },
-                workplace.id,
-              ),
-            ]
-          : []),
-      );
     });
   }
 

@@ -31,6 +31,12 @@ import {
   type DeferredModelUpdate,
   type PreparedRecoveryContext,
 } from '@/src/data/repositories/modelUpdateQueue';
+import {
+  findWorkplaceSettingsRows,
+  prepareSettingsWrites,
+} from '@/src/data/repositories/workplaceSettingsRow';
+import type { WorkplaceSettingsUpdater } from '@/src/data/repositories/syncedWorkplaceSettings';
+import { preferences } from '@/src/services/preferences';
 
 export { queueModelDestroyPermanently, queueModelMarkAsDeleted, queueModelUpdate };
 
@@ -54,6 +60,7 @@ interface SessionState {
   deletedOpenItemIds: Set<string>;
   captureMetadata: Map<JournalId, CaptureMetadataMutation>;
   rebuildIntents: Map<string, BalanceRebuildRequest>;
+  workplaceSettingsPatches: Map<WorkplaceId, WorkplaceSettingsUpdater[]>;
   /** Session-owned prepare snapshots; capture binds only around sync prepare windows. */
   recovery: PreparedRecoveryContext;
   /** Set once Watermelon adapter.batch resolves for this session's persist. */
@@ -109,6 +116,7 @@ function getOpenState(session: AccountingWriteSession): SessionState {
 async function persistSessionOperations(
   state: SessionState,
   prepareIntents: (() => Model[]) | undefined,
+  settingsRows: Awaited<ReturnType<typeof findWorkplaceSettingsRows>>,
 ): Promise<void> {
   // Capture binds only around sync prepare windows on the session-owned recovery
   // bag. Restore only when adapter.batch has not committed — never rewind after
@@ -116,14 +124,23 @@ async function persistSessionOperations(
   let expanded: ReturnType<typeof expandPreparedOperations> | null = null;
   let adapterCommitted = false;
   let operations: Model[] | null = null;
+  let projectedSettings: ReturnType<typeof prepareSettingsWrites>['projectedSettings'] = [];
 
   try {
     expanded = capturingPreparedModels(state.recovery, () => expandPreparedOperations(state));
 
-    capturingPreparedModels(state.recovery, () => {
+    const settings = capturingPreparedModels(state.recovery, () => {
       operations = prepareDeferredModelUpdates(expanded!.operations, expanded!.deferred);
+      const prepared = prepareSettingsWrites(
+        state.workplaceSettingsPatches,
+        settingsRows,
+        operations,
+      );
+      operations.push(...prepared.operations);
       if (prepareIntents) operations.push(...prepareIntents());
+      return prepared;
     });
+    projectedSettings = settings.projectedSettings;
 
     const batch = await batchPreparedModels(operations ?? [], () => {
       // Mark before Database.batch cache/notify so any post-commit throw still
@@ -133,6 +150,9 @@ async function persistSessionOperations(
     });
     adapterCommitted = batch.adapterCommitted;
     state.adapterCommitted = adapterCommitted;
+    for (const { workplaceId, settings: projected } of projectedSettings) {
+      preferences.workplace.projectSyncedSettings(workplaceId, projected);
+    }
   } catch (error) {
     const committed =
       adapterCommitted || state.adapterCommitted || didAdapterCommit(error);
@@ -175,6 +195,7 @@ export async function runAccountingWriteSession<T>(
       deletedOpenItemIds: new Set(),
       captureMetadata: new Map(),
       rebuildIntents: new Map(),
+      workplaceSettingsPatches: new Map(),
       recovery: createPreparedRecoveryContext(),
       adapterCommitted: false,
       closed: false,
@@ -184,11 +205,14 @@ export async function runAccountingWriteSession<T>(
     let reachedPersist = false;
     try {
       const result = await work(session);
-      const prepareIntents = state.rebuildIntents.size
-        ? await balanceRebuildIntentRepository.prepareUpserts([...state.rebuildIntents.values()])
-        : undefined;
+      const [prepareIntents, settingsRows] = await Promise.all([
+        state.rebuildIntents.size
+          ? balanceRebuildIntentRepository.prepareUpserts([...state.rebuildIntents.values()])
+          : Promise.resolve(undefined),
+        findWorkplaceSettingsRows([...state.workplaceSettingsPatches.keys()]),
+      ]);
       reachedPersist = true;
-      await persistSessionOperations(state, prepareIntents);
+      await persistSessionOperations(state, prepareIntents, settingsRows);
       return result;
     } catch (error) {
       // Persist recovers its own prepare windows (and refuses to rewind after adapter
@@ -400,6 +424,18 @@ export function stageJournalCaptureMetadataWrite(
     metadataJson,
     write: writer,
   });
+}
+
+/** Stages an allowlisted workplace_settings update in the same batch. */
+export function stageWorkplaceSettingsPatch(
+  session: AccountingWriteSession,
+  workplaceId: WorkplaceId,
+  updater: WorkplaceSettingsUpdater,
+): void {
+  const patches = getOpenState(session).workplaceSettingsPatches;
+  const existing = patches.get(workplaceId);
+  if (existing) existing.push(updater);
+  else patches.set(workplaceId, [updater]);
 }
 
 /** @internal Called by account persistence after preparing account rows. */

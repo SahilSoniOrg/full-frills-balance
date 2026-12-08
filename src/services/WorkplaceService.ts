@@ -1,3 +1,7 @@
+import {
+  workplaceSettingsRepository,
+  type WorkplaceSettingsUpdater,
+} from '@/src/data/repositories/WorkplaceSettingsRepository';
 import { IconName } from '@/src/types/domainIcons';
 import { AccountType } from '@/src/types/enums';
 import { PlainWorkplace } from '@/src/types/plainDtos';
@@ -20,6 +24,10 @@ import { widgetProjectionService } from '@/src/services/widgets/WidgetProjection
 import { distinctUntilChanged, map, Observable } from 'rxjs';
 
 export class WorkplaceService {
+  patchSettings(workplaceId: WorkplaceId, updater: WorkplaceSettingsUpdater) {
+    return workplaceSettingsRepository.patch(workplaceId, updater);
+  }
+
   private transitionQueue: Promise<void> = Promise.resolve();
 
   private serializeTransition<T>(operation: () => Promise<T>): Promise<T> {

@@ -1,5 +1,5 @@
 import type { AccountId, JournalId } from '@/src/types/ids';
-import type { AccountMatcherSuppression } from '@/src/services/preferences/workplaceTypes';
+import type { AccountMatcherSuppression } from '@/src/types/syncedWorkplacePreferences';
 import type { InboxRecordSnapshot } from '@/src/types/smsInbox';
 import type { AccountMatcherFlow, TextSpan } from '@/src/types/smsRecognition';
 

@@ -1,10 +1,10 @@
 import type { AuditEntityType } from '@/src/types/enums';
 
-export type AuditRevertHandlerType =
+type AuditRevertHandlerType =
   'account' | 'journal' | 'budget' | 'planned_payment' | 'workplace' | 'none';
 export type AuditStatusLookupType = Exclude<AuditRevertHandlerType, 'none'>;
 
-export interface AuditEntityCapabilities {
+interface AuditEntityCapabilities {
   readonly canView: boolean;
   /** A handler name also identifies the entity-status query required before offering undo. */
   readonly revertHandler: AuditRevertHandlerType;
@@ -23,6 +23,7 @@ export const AUDIT_ENTITY_CAPABILITIES = {
   account_matcher: { canView: false, revertHandler: 'none' },
   transaction_inbox_record: { canView: false, revertHandler: 'none' },
   workplace: { canView: false, revertHandler: 'workplace' },
+  workplace_settings: { canView: false, revertHandler: 'none' },
   person: { canView: false, revertHandler: 'none' },
   open_item: { canView: false, revertHandler: 'none' },
   settlement_allocation: { canView: false, revertHandler: 'none' },
