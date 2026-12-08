@@ -1,8 +1,11 @@
+import { plannedOccurrenceJournalId } from '@/src/domain/planned-payment/occurrenceIdentity';
 import { MetadataKeys, MetadataSources } from '@/src/constants/ledger-constants';
 import type PlannedPayment from '@/src/data/models/PlannedPayment';
 import type { AccountingWriteSession } from '@/src/data/repositories/AccountingWriteSession';
-import type { JournalPersistenceResult } from '@/src/data/repositories/journal/journalPersistenceTypes';
-import { journalPersistenceRepository } from '@/src/data/repositories/journal/JournalPersistenceRepository';
+import {
+  journalPersistenceRepository,
+  type PlanAttachResult,
+} from '@/src/data/repositories/journal/JournalPersistenceRepository';
 import Journal from '@/src/data/models/Journal';
 import { journalPersistenceService } from '@/src/services/journal/JournalPersistenceService';
 import {
@@ -43,7 +46,7 @@ async function attachCaptureUsingPlanService(
   occurrenceDayStart: number,
   correlationId: string,
   stagedPlannedJournal?: Journal,
-): Promise<JournalPersistenceResult> {
+): Promise<PlanAttachResult> {
   return attachCaptureJournalToPlannedOccurrenceInSession(
     session,
     payment.workplaceId,
@@ -127,7 +130,12 @@ export async function applyOccurrenceAction(
       correlationId,
     );
     if (attached.kind === 'hold') return { journal: null };
-    if (attached.kind === 'attached') return { journal: attached.journal };
+    if (attached.kind === 'attached') {
+      return {
+        journal: attached.journal,
+        retiredPlannedJournalId: attached.journal.retiredPlannedJournalId,
+      };
+    }
     if (payment.isAutoPost && dayStart <= action.asOf) {
       const due = plannedJournals[0];
       const context = await readPlannedPaymentFxContext(payment, dayStart, due);
@@ -162,7 +170,12 @@ export async function applyOccurrenceAction(
       correlationId,
     );
     if (attached.kind === 'hold') return { journal: null };
-    if (attached.kind === 'attached') return { journal: attached.journal };
+    if (attached.kind === 'attached') {
+      return {
+        journal: attached.journal,
+        retiredPlannedJournalId: attached.journal.retiredPlannedJournalId,
+      };
+    }
     if (!payment.toAccountId) {
       if (plannedPaymentFxMode(payment))
         throw new Error('Explicit planned FX requires exactly two distinct accounts');
@@ -199,6 +212,7 @@ export async function applyOccurrenceAction(
               : buildPlannedPaymentTransferLines(payment),
           status: posting ? JournalStatus.POSTED : JournalStatus.PLANNED,
           plannedPaymentId: payment.id,
+          createJournalId: plannedOccurrenceJournalId(payment.workplaceId, payment.id, dayStart),
           ...(context
             ? {
                 metadata: plannedPaymentFxMetadata(
@@ -230,7 +244,12 @@ export async function applyOccurrenceAction(
       correlationId,
     );
     if (attached.kind === 'hold') return { journal: null };
-    if (attached.kind === 'attached') return { journal: attached.journal };
+    if (attached.kind === 'attached') {
+      return {
+        journal: attached.journal,
+        retiredPlannedJournalId: attached.journal.retiredPlannedJournalId,
+      };
+    }
     const context = await readPlannedPaymentFxContext(payment, dayStart, due);
     if (context?.mode === 'manual') return { journal: null };
     return {
@@ -268,7 +287,10 @@ export async function applyOccurrenceAction(
         })),
         { source: 'app', correlationId },
       );
-      return { journal: null };
+      return {
+        journal: null,
+        skippedJournalIds: planned.map(journal => journal.id),
+      };
     }
     if (!payment.toAccountId) {
       if (plannedPaymentFxMode(payment))
@@ -305,6 +327,7 @@ export async function applyOccurrenceAction(
           ...(context ? { metadata: plannedPaymentFxMetadata(context) } : {}),
           status: JournalStatus.SKIPPED,
           plannedPaymentId: payment.id,
+          createJournalId: plannedOccurrenceJournalId(payment.workplaceId, payment.id, dayStart),
         },
         payment.workplaceId,
         {
@@ -393,6 +416,7 @@ export async function applyOccurrenceAction(
               : buildPlannedPaymentTransferLines(payment),
           status: JournalStatus.POSTED,
           plannedPaymentId: payment.id,
+          createJournalId: plannedOccurrenceJournalId(payment.workplaceId, payment.id, dayStart),
           metadata: context
             ? {
                 ...plannedPaymentFxMetadata(context, {

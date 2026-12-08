@@ -3,8 +3,10 @@ import Account from '@/src/data/models/Account';
 import PlannedPayment from '@/src/data/models/PlannedPayment';
 import { auditRepository } from '@/src/data/repositories/AuditRepository';
 import {
+  runAccountingWriteSession,
   stageModelWrite,
   type AccountingWriteSession,
+  queueModelUpdate,
 } from '@/src/data/repositories/AccountingWriteSession';
 import { observeQueryWithModelChanges } from '@/src/data/repositories/observeQueryWithModelChanges';
 import { AuditAction, PlannedPaymentInterval, PlannedPaymentStatus } from '@/src/types/enums';
@@ -39,11 +41,11 @@ export type PlannedPaymentScheduleUpdate = Partial<
   Omit<PlannedPaymentPersistenceInput, 'status' | 'nextOccurrence'>
 > & { nextOccurrence?: number };
 
-export type PlannedPaymentOccurrenceUpdate = Partial<
+type PlannedPaymentOccurrenceUpdate = Partial<
   Pick<PlannedPaymentPersistenceInput, 'status' | 'nextOccurrence'>
 >;
 
-export type PlannedPaymentMergeRecords = {
+type PlannedPaymentMergeRecords = {
   sourceFrom: PlannedPayment[];
   sourceTo: PlannedPayment[];
   targetFrom: PlannedPayment[];
@@ -165,15 +167,16 @@ export class PlannedPaymentRepository {
     data: PlannedPaymentPersistenceInput,
     validateReferences?: () => Promise<unknown>,
   ): Promise<PlannedPayment> {
-    const result = await this.db.write(async () => {
+    const result = await runAccountingWriteSession(async session => {
       await validateReferences?.();
+      const now = new Date();
       const created = this.plannedPayments.prepareCreate(pp => {
         Object.assign(pp, data);
-        pp.createdAt = new Date();
-        pp.updatedAt = new Date();
+        pp.createdAt = now;
+        pp.updatedAt = now;
         pp.workplaceId = workplaceId;
       });
-      await this.db.batch(
+      stageModelWrite(session, [
         created,
         auditRepository.prepareLog(
           {
@@ -186,7 +189,8 @@ export class PlannedPaymentRepository {
           },
           workplaceId,
         ),
-      );
+      ]);
+
       return created;
     });
     return result;
@@ -223,6 +227,7 @@ export class PlannedPaymentRepository {
         workplaceId,
       ),
     ]);
+
     return created;
   }
 
@@ -232,30 +237,33 @@ export class PlannedPaymentRepository {
     updates: PlannedPaymentScheduleUpdate,
     validateReferences?: () => Promise<unknown>,
   ): Promise<PlannedPayment> {
-    return await this.db.write(async () => {
+    return runAccountingWriteSession(async session => {
       await validateReferences?.();
       const record = await this.find(workplaceId, pp.id);
       if (!record) throw new Error('Planned payment not found');
       const before = plannedPaymentAuditSnapshot(record);
       const after = plannedPaymentAuditSnapshot(record, updates);
-      const update = record.prepareUpdate(current => {
-        Object.assign(current, updates);
-        current.updatedAt = new Date();
+      stageModelWrite(session, () => {
+        const now = new Date();
+        return [
+          queueModelUpdate(record, current => {
+            Object.assign(current, updates);
+            current.updatedAt = now;
+          }),
+          auditRepository.prepareLog(
+            {
+              entityType: 'planned_payment',
+              entityId: pp.id,
+              eventType: 'planned_payment.updated',
+              action: AuditAction.UPDATE,
+              changes: { before, after },
+              undoable: true,
+            },
+            workplaceId,
+          ),
+        ];
       });
-      await this.db.batch(
-        update,
-        auditRepository.prepareLog(
-          {
-            entityType: 'planned_payment',
-            entityId: pp.id,
-            eventType: 'planned_payment.updated',
-            action: AuditAction.UPDATE,
-            changes: { before, after },
-            undoable: true,
-          },
-          workplaceId,
-        ),
-      );
+
       return record;
     });
   }
@@ -289,7 +297,7 @@ export class PlannedPaymentRepository {
     const conflictMessage =
       'This planned payment changed after the selected history entry. Refresh and review the latest change.';
 
-    await this.db.write(async () => {
+    await runAccountingWriteSession(async session => {
       let record: PlannedPayment;
       try {
         record = await this.plannedPayments.find(id);
@@ -340,26 +348,28 @@ export class PlannedPaymentRepository {
       }
 
       const restoredState = plannedPaymentAuditSnapshot(record, updates);
-      const now = new Date();
-      await this.db.batch(
-        record.prepareUpdate(currentRecord => {
-          Object.assign(currentRecord, updates);
-          currentRecord.updatedAt = now;
-        }),
-        auditRepository.prepareLog(
-          {
-            entityType: 'planned_payment',
-            entityId: id,
-            eventType: 'planned_payment.reverted',
-            action: AuditAction.UPDATE,
-            source: 'app',
-            revertsLogId: auditLogId,
-            undoable: false,
-            changes: { before: current, after: restoredState },
-          },
-          workplaceId,
-        ),
-      );
+      stageModelWrite(session, () => {
+        const now = new Date();
+        return [
+          queueModelUpdate(record, currentRecord => {
+            Object.assign(currentRecord, updates);
+            currentRecord.updatedAt = now;
+          }),
+          auditRepository.prepareLog(
+            {
+              entityType: 'planned_payment',
+              entityId: id,
+              eventType: 'planned_payment.reverted',
+              action: AuditAction.UPDATE,
+              source: 'app',
+              revertsLogId: auditLogId,
+              undoable: false,
+              changes: { before: current, after: restoredState },
+            },
+            workplaceId,
+          ),
+        ];
+      });
     });
   }
 
@@ -407,6 +417,7 @@ export class PlannedPaymentRepository {
         ),
       ];
     });
+
     return record;
   }
 
@@ -435,6 +446,7 @@ export class PlannedPaymentRepository {
         workplaceId,
       ),
     ]);
+
     return record;
   }
 
@@ -446,7 +458,7 @@ export class PlannedPaymentRepository {
     if (pp.workplaceId !== workplaceId) {
       throw new Error('Planned payment not found or does not belong to the workplace');
     }
-    return pp.prepareUpdate(record => {
+    return queueModelUpdate(pp, record => {
       Object.assign(record, updates);
       record.updatedAt = new Date();
     });
@@ -458,7 +470,7 @@ export class PlannedPaymentRepository {
     }
 
     const now = new Date();
-    return pp.prepareUpdate(record => {
+    return queueModelUpdate(pp, record => {
       record.deletedAt = now;
       record.updatedAt = now;
     });

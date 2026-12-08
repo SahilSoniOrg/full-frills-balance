@@ -2,6 +2,7 @@ import { database } from '@/src/data/database/Database';
 import Journal from '@/src/data/models/Journal';
 import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
 import { accountQueryRepository, accountWriteRepository } from '@/src/data/repositories/account';
+import { workplaceRepository } from '@/src/data/repositories/WorkplaceRepository';
 import { saveAccountMatcher } from '@/src/services/accounts/accountMatcherCommands';
 import { createPlannedPayment } from '@/src/services/planned-payment/plannedPaymentCommands';
 import { normalizeToStartOfDay } from '@/src/services/planned-payment/plannedPaymentRecurrence';
@@ -28,6 +29,12 @@ describe('evidence settle e2e seed shape', () => {
     // Exercise capture before 1 a.m., when a day-start + 1 hour fixture is in the future.
     jest.spyOn(Date, 'now').mockReturnValue(new Date(2026, 10, 15, 0, 15).getTime());
     await resetDatabase();
+    await workplaceRepository.create({
+      id: WP,
+      name: 'Test Workplace',
+      icon: 'briefcase',
+      defaultCurrencyCode: 'USD',
+    });
     await seedBasicAssetExpenseAccounts(WP, {
       assetName: 'Bank',
       expenseName: 'Bills',

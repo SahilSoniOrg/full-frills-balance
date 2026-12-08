@@ -77,8 +77,9 @@ export async function settlePlannedOccurrence(
   // An automatic request that did not post or attach cannot consume the cursor.
   if (action.kind === 'autoPostDue' && !applied.journal)
     return { journal: null, nextOccurrence: payment.nextOccurrence, completed: false };
+  const advanced = await advanceSchedule(session, payment, day.dayStart, correlationId);
   return {
     journal: applied.journal,
-    ...(await advanceSchedule(session, payment, day.dayStart, correlationId)),
+    ...advanced,
   };
 }

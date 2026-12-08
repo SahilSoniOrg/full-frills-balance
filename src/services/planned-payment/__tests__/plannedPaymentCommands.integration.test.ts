@@ -334,7 +334,10 @@ describe('planned payment commands (integration)', () => {
       historyIds,
     );
     expect(after.find(journal => journal.id === upcoming[0].id)?.status).toBe(JournalStatus.POSTED);
-    expect(after.some(journal => upcoming.slice(1).some(old => old.id === journal.id))).toBe(false);
+    for (const journal of after.filter(item => item.status === JournalStatus.PLANNED)) {
+      const original = upcoming.find(item => item.journalDate === journal.journalDate);
+      if (original) expect(journal.id).toBe(original.id);
+    }
     const regenerated = after.filter(
       journal => journal.journalDate >= today && journal.status === JournalStatus.PLANNED,
     );
@@ -373,7 +376,10 @@ describe('planned payment commands (integration)', () => {
     expect(updated.intervalN).toBe(2);
     const after = await findJournalsForPayment(created.id);
     expect(after.filter(j => j.journalDate < today).map(j => j.id)).toEqual(history.map(j => j.id));
-    expect(after.some(j => oldUpcoming.some(old => old.id === j.id))).toBe(false);
+    for (const journal of after.filter(item => item.journalDate >= today)) {
+      const original = oldUpcoming.find(item => item.journalDate === journal.journalDate);
+      if (original) expect(journal.id).toBe(original.id);
+    }
     const upcomingDates = after
       .filter(j => j.journalDate >= today)
       .map(j => new Date(j.journalDate));
