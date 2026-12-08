@@ -1,4 +1,5 @@
 import type { WorkplaceId } from '@/src/types/ids';
+import { insightService } from '@/src/services/insight/InsightService';
 import { preferences } from '@/src/services/preferences';
 import { storage } from '@/src/data/storage/storage';
 import { getCurrentBuild } from '../versionPolicyService';
@@ -6,12 +7,17 @@ import { updateInsightService } from '../updateInsightService';
 
 jest.mock('../versionPolicyService', () => ({ getCurrentBuild: jest.fn(() => 11) }));
 
+jest.mock('@/src/services/insight/InsightService', () => ({
+  insightService: {
+    dismissPattern: jest.fn(async () => {}),
+    undismissPattern: jest.fn(async () => {}),
+  },
+}));
+
 jest.mock('@/src/services/preferences', () => ({
   preferences: {
     insights: {
       dismissedPatternIds: jest.fn(() => []),
-      dismissPattern: jest.fn(),
-      undismissPattern: jest.fn(),
     },
   },
 }));
@@ -28,8 +34,6 @@ jest.mock('@/src/data/storage/storage', () => {
 });
 
 const mockedDismissedPatternIds = jest.mocked(preferences.insights.dismissedPatternIds);
-const mockedDismissPattern = jest.mocked(preferences.insights.dismissPattern);
-const mockedUndismissPattern = jest.mocked(preferences.insights.undismissPattern);
 
 const policy = {
   minimumBuild: 10,
@@ -136,13 +140,14 @@ describe('updateInsightService', () => {
     );
   });
 
-  it('delegates dismissal and restore to workplace preferences', () => {
+  it('delegates dismissal and restore to insight settings', async () => {
     const workplaceId = 'workplace-4' as WorkplaceId;
+    const id = 'app-update-11-12-available';
 
-    updateInsightService.dismiss(workplaceId, 'app-update-11-12-available');
-    updateInsightService.restore(workplaceId, 'app-update-11-12-available');
+    await updateInsightService.dismiss(workplaceId, id);
+    await updateInsightService.restore(workplaceId, id);
 
-    expect(mockedDismissPattern).toHaveBeenCalledWith(workplaceId, 'app-update-11-12-available');
-    expect(mockedUndismissPattern).toHaveBeenCalledWith(workplaceId, 'app-update-11-12-available');
+    expect(insightService.dismissPattern).toHaveBeenCalledWith(workplaceId, id);
+    expect(insightService.undismissPattern).toHaveBeenCalledWith(workplaceId, id);
   });
 });

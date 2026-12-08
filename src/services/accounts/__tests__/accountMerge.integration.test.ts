@@ -1,3 +1,5 @@
+import { unionSuppressions } from '@/src/types/syncedWorkplacePreferences';
+import type { AccountId } from '@/src/types/ids';
 import { Icon } from '@/src/types/domainIcons';
 import {
   AccountType,
@@ -21,6 +23,7 @@ import Transaction from '@/src/data/models/Transaction';
 
 import { accountQueryRepository, accountWriteRepository } from '@/src/data/repositories/account';
 import { auditRepository } from '@/src/data/repositories/AuditRepository';
+import { workplaceRepository } from '@/src/data/repositories/WorkplaceRepository';
 import { budgetRepository } from '@/src/data/repositories/BudgetRepository';
 import { plannedPaymentRepository } from '@/src/data/repositories/PlannedPaymentRepository';
 import { accountMatcherRepository } from '@/src/data/repositories/AccountMatcherRepository';
@@ -41,9 +44,30 @@ import { conditionsKeyFor } from '@/src/services/sms/recognition/accountMatcherD
 
 const WP = 'wp-acct-cmd' as WorkplaceId;
 
+
+function seedMatcherSuppression(
+  workplaceId: WorkplaceId,
+  accountId: AccountId,
+  conditionsKey: string,
+  reason: 'forgotten' | 'dismissed',
+): void {
+  preferences.workplace.update(workplaceId, {
+    accountMatcherSuppressions: unionSuppressions([
+      ...preferences.accountMatchers.list(workplaceId),
+      { accountId, conditionsKey, reason },
+    ]),
+  });
+}
+
 describe('account commands (integration)', () => {
   beforeEach(async () => {
     await resetDatabase();
+    await workplaceRepository.create({
+      id: WP,
+      name: 'Test Workplace',
+      icon: 'briefcase',
+      defaultCurrencyCode: 'USD',
+    });
     preferences.workplace.clear(WP);
   }, 15000);
 
@@ -728,8 +752,8 @@ describe('account commands (integration)', () => {
       accountId: target.id,
       definition: acceptedDefinition,
     });
-    preferences.accountMatchers.dismiss(WP, source.id, conditionsKeyFor(dismissedDefinition));
-    preferences.accountMatchers.dismiss(WP, target.id, conditionsKeyFor(existingTargetDismissal));
+    seedMatcherSuppression(WP, source.id, conditionsKeyFor(dismissedDefinition), 'dismissed');
+    seedMatcherSuppression(WP, target.id, conditionsKeyFor(existingTargetDismissal), 'dismissed');
 
     await mergeAccounts(WP, target.id, [source.id]);
 

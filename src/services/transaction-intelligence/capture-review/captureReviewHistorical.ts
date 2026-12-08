@@ -1,6 +1,6 @@
 import type { AccountId, WorkplaceId } from '@/src/types/ids';
 import { preferences } from '@/src/services/preferences';
-import { workplaceWriteCoordinator } from '@/src/services/preferences/WorkplaceWriteCoordinator';
+import { workplaceSettingsRepository } from '@/src/data/repositories/WorkplaceSettingsRepository';
 import { accountQueryRepository } from '@/src/data/repositories/account';
 import {
   journalHistoricalCaptureQueries,
@@ -93,21 +93,22 @@ export async function saveHistoricalCaptureCategoryDefault(
   approvedCategoryAccountId: AccountId,
 ): Promise<void> {
   await ensureHistoricalSmsBackfill(workplaceId);
-  await workplaceWriteCoordinator.run(workplaceId, async () => {
-    const config = preferences.workplace.getSnapshot(workplaceId).automaticTransactionCapture;
-    const pattern = (
-      await journalHistoricalCaptureQueries.listCategoryPatterns(
-        workplaceId,
-        config?.uncategorizedAccountIds,
-      )
-    ).find(value => value.key === patternKey && value.categories.length === 1);
-    if (!pattern || pattern.categories[0].accountId !== approvedCategoryAccountId)
-      throw new Error('The historical category suggestion changed. Review it again.');
-    const categoryAccountId = pattern.categories[0].accountId;
-    const accounts = await accountQueryRepository.findAll(workplaceId);
-    const accountIndex = createCaptureAccountIndex(accounts, config?.uncategorizedAccountIds);
+  const config = preferences.workplace.getSnapshot(workplaceId).automaticTransactionCapture;
+  const pattern = (
+    await journalHistoricalCaptureQueries.listCategoryPatterns(
+      workplaceId,
+      config?.uncategorizedAccountIds,
+    )
+  ).find(value => value.key === patternKey && value.categories.length === 1);
+  if (!pattern || pattern.categories[0].accountId !== approvedCategoryAccountId)
+    throw new Error('The historical category suggestion changed. Review it again.');
+  const categoryAccountId = pattern.categories[0].accountId;
+  const accounts = await accountQueryRepository.findAll(workplaceId);
+  await workplaceSettingsRepository.patch(workplaceId, snapshot => {
+    const latestConfig = snapshot.automaticTransactionCapture;
+    const accountIndex = createCaptureAccountIndex(accounts, latestConfig?.uncategorizedAccountIds);
     const uncategorizedId =
-      config?.uncategorizedAccountIds[`${pattern.kind}:${pattern.currencyCode}`];
+      latestConfig?.uncategorizedAccountIds[`${pattern.kind}:${pattern.currencyCode}`];
     if (
       !accountIndex.isFinancialLeaf(pattern.financialAccountId, pattern.currencyCode) ||
       !accountIndex.isCategoryLeaf(
@@ -126,7 +127,7 @@ export async function saveHistoricalCaptureCategoryDefault(
       currencyCode: pattern.currencyCode,
       categoryAccountId,
     };
-    const current = preferences.workplace.getSnapshot(workplaceId).captureCategoryDefaults ?? [];
+    const current = snapshot.captureCategoryDefaults ?? [];
     const key = categoryDefaultKey(choice);
     const existing = current.find(value => categoryDefaultKey(value) === key);
     if (
@@ -136,11 +137,11 @@ export async function saveHistoricalCaptureCategoryDefault(
     ) {
       throw new CategoryDefaultConflictError();
     }
-    preferences.workplace.update(workplaceId, {
+    return {
       captureCategoryDefaults: [
         ...current.filter(value => categoryDefaultKey(value) !== key),
         choice,
       ],
-    });
+    };
   });
 }

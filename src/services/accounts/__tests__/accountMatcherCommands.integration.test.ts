@@ -1,3 +1,5 @@
+import { unionSuppressions } from '@/src/types/syncedWorkplacePreferences';
+import type { AccountId, WorkplaceId } from '@/src/types/ids';
 import { database } from '@/src/data/database/Database';
 import * as discoveryQueries from '@/src/services/accounts/accountMatcherDiscoveryQueries';
 import { AccountType, InboxParseStatus, TransactionDirection } from '@/src/types/enums';
@@ -5,6 +7,7 @@ import DeviceSmsInboxRecord from '@/src/data/models/DeviceSmsInboxRecord';
 import { auditRepository } from '@/src/data/repositories/AuditRepository';
 import { accountMatcherRepository } from '@/src/data/repositories/AccountMatcherRepository';
 import { runAccountingWriteSession } from '@/src/data/repositories/AccountingWriteSession';
+import { workplaceRepository } from '@/src/data/repositories/WorkplaceRepository';
 import { createAccount } from '@/src/services/accounts/accountCommands';
 import { deleteAccount } from '@/src/services/accounts/accountDeleteCommands';
 import {
@@ -19,7 +22,6 @@ import { observeAccountMatcherSnapshots } from '@/src/services/accounts/accountM
 import { preferences } from '@/src/services/preferences';
 import { conditionsKeyFor } from '@/src/services/sms/recognition/accountMatcherDefinition';
 import type { AccountMatcherDefinitionV1 } from '@/src/types/accountMatcher';
-import type { AccountId, WorkplaceId } from '@/src/types/ids';
 import { filter, firstValueFrom } from 'rxjs';
 import {
   ACCOUNT_CMD_WORKPLACE_ID,
@@ -43,9 +45,29 @@ async function asset(name: string, workplaceId: WorkplaceId = WP) {
   });
 }
 
+function seedMatcherSuppression(
+  workplaceId: WorkplaceId,
+  accountId: AccountId,
+  conditionsKey: string,
+  reason: 'forgotten' | 'dismissed',
+): void {
+  preferences.workplace.update(workplaceId, {
+    accountMatcherSuppressions: unionSuppressions([
+      ...preferences.accountMatchers.list(workplaceId),
+      { accountId, conditionsKey, reason },
+    ]),
+  });
+}
+
 describe('account matcher commands (integration)', () => {
   beforeEach(async () => {
     await resetAccountsIntegrationDatabase();
+    await workplaceRepository.create({
+      id: WP,
+      name: 'Test Workplace',
+      icon: 'briefcase',
+      defaultCurrencyCode: 'USD',
+    });
     preferences.workplace.clear(WP);
     preferences.workplace.clear(OTHER_WP);
   }, 15000);
@@ -396,7 +418,7 @@ describe('account matcher commands (integration)', () => {
     const source = await asset('Checking');
     const target = await asset('Savings');
     const moving = await saveAccountMatcher(WP, { accountId: source.id, definition: DEFINITION });
-    preferences.accountMatchers.forget(WP, target.id, conditionsKeyFor(DEFINITION));
+    seedMatcherSuppression(WP, target.id, conditionsKeyFor(DEFINITION), 'forgotten');
     await expect(
       saveAccountMatcher(WP, {
         accountId: target.id,
@@ -422,10 +444,10 @@ describe('account matcher commands (integration)', () => {
     const definition = { ...DEFINITION, flow: 'incoming' as const };
     const withFlow = conditionsKeyFor(definition);
     const withoutFlow = conditionsKeyFor({ ...definition, flow: undefined });
-    preferences.accountMatchers.forget(WP, account.id, withFlow);
-    preferences.accountMatchers.forget(WP, account.id, withoutFlow);
-    preferences.accountMatchers.forget(WP, account.id, 'other-forgotten');
-    preferences.accountMatchers.dismiss(WP, account.id, 'dismissed-key');
+    seedMatcherSuppression(WP, account.id, withFlow, 'forgotten');
+    seedMatcherSuppression(WP, account.id, withoutFlow, 'forgotten');
+    seedMatcherSuppression(WP, account.id, 'other-forgotten', 'forgotten');
+    seedMatcherSuppression(WP, account.id, 'dismissed-key', 'dismissed');
 
     const created = await saveAccountMatcher(WP, {
       accountId: account.id,
@@ -437,7 +459,7 @@ describe('account matcher commands (integration)', () => {
       { accountId: account.id, conditionsKey: 'dismissed-key', reason: 'dismissed' },
     ]);
 
-    preferences.accountMatchers.forget(WP, account.id, withFlow);
+    seedMatcherSuppression(WP, account.id, withFlow, 'forgotten');
     await saveAccountMatcher(WP, {
       id: created.id,
       accountId: account.id,

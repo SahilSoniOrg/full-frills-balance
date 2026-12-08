@@ -1,6 +1,7 @@
 import { database } from '@/src/data/database/Database';
 import Journal from '@/src/data/models/Journal';
 import { accountQueryRepository, accountWriteRepository } from '@/src/data/repositories/account';
+import { workplaceRepository } from '@/src/data/repositories/WorkplaceRepository';
 import { resetDatabase } from '@/src/testing/resetDatabase';
 import { preferences } from '@/src/services/preferences';
 import { AccountType } from '@/src/types/enums';
@@ -11,6 +12,12 @@ const workplaceId = asWorkplaceId('capture-account-setup');
 
 beforeEach(async () => {
   await resetDatabase();
+  await workplaceRepository.create({
+    id: workplaceId,
+    name: 'Test Workplace',
+    icon: 'briefcase',
+    defaultCurrencyCode: 'USD',
+  });
   preferences.workplace.clear(workplaceId);
   await accountWriteRepository.create({
     workplaceId,
