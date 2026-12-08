@@ -2,6 +2,12 @@ import { database } from '@/src/data/database/Database';
 import Account from '@/src/data/models/Account';
 import Budget from '@/src/data/models/Budget';
 import { auditRepository } from '@/src/data/repositories/AuditRepository';
+import {
+  runAccountingWriteSession,
+  stageModelWrite,
+  queueModelDestroyPermanently,
+  queueModelUpdate,
+} from '@/src/data/repositories/AccountingWriteSession';
 import { restoreAuditFieldsFromRevert } from '@/src/data/repositories/auditRevertSupport';
 import { stableAuditJson } from '@/src/domain/audit/stableAuditJson';
 import {
@@ -34,14 +40,10 @@ const BUDGET_AUDIT_FIELDS = [
 ] as const;
 
 const BUDGET_REFERENCE_FIELDS = new Set(['assetAccountIds', 'scopedAccountIds']);
-export const BUDGET_REVERT_CONFLICT =
+const BUDGET_REVERT_CONFLICT =
   'This budget changed after the selected history entry. Refresh and review the latest change.';
 
-export function auditBudgetFieldMatches(
-  field: string,
-  actual: unknown,
-  expected: unknown,
-): boolean {
+function auditBudgetFieldMatches(field: string, actual: unknown, expected: unknown): boolean {
   if (field === 'intervalType') {
     return normalizeBudgetIntervalType(actual) === normalizeBudgetIntervalType(expected);
   }
@@ -56,7 +58,7 @@ export function auditBudgetFieldMatches(
   return stableAuditJson(actual) === stableAuditJson(expected);
 }
 
-export function readBudgetSnapshot(value: Record<string, unknown>): BudgetAuditSnapshot {
+function readBudgetSnapshot(value: Record<string, unknown>): BudgetAuditSnapshot {
   const requiredStrings = ['name', 'currencyCode', 'startMonth'] as const;
   if (
     requiredStrings.some(field => typeof value[field] !== 'string') ||
@@ -115,7 +117,7 @@ export function auditBudgetState(
   };
 }
 
-export function assignBudgetSnapshot(record: Budget, snapshot: BudgetAuditSnapshot): void {
+function assignBudgetSnapshot(record: Budget, snapshot: BudgetAuditSnapshot): void {
   record.name = snapshot.name;
   record.amount = snapshot.amount;
   record.currencyCode = snapshot.currencyCode;
@@ -129,7 +131,7 @@ export function assignBudgetSnapshot(record: Budget, snapshot: BudgetAuditSnapsh
   record.assetAccountIds = persistFundingAccountIds(snapshot.assetAccountIds);
 }
 
-export async function assertBudgetReferences(
+async function assertBudgetReferences(
   workplaceId: WorkplaceId,
   snapshot: BudgetAuditSnapshot,
 ): Promise<void> {
@@ -160,7 +162,7 @@ export async function revertBudgetAuditEntry(
   const budgets = budgetsCollection();
   const budgetScopes = budgetScopesCollection();
 
-  await database.write(async () => {
+  await runAccountingWriteSession(async session => {
     const [budget] = await budgets
       .query(Q.where('workplace_id', workplaceId), Q.where('id', budgetId))
       .fetch();
@@ -186,23 +188,28 @@ export async function revertBudgetAuditEntry(
           throw new Error(BUDGET_REVERT_CONFLICT);
         }
       }
-      await database.batch(
-        ...scopes.map(scope => scope.prepareDestroyPermanently()),
-        budget.prepareDestroyPermanently(),
-        auditRepository.prepareLog(
-          {
-            entityType: 'budget',
-            entityId: budgetId,
-            eventType: 'budget.reverted',
-            action: AuditAction.DELETE,
-            source: 'app',
-            revertsLogId: auditLogId,
-            undoable: false,
-            changes: { before: current, after: { deletedAt: new Date() } },
-          },
-          workplaceId,
-        ),
-      );
+      // Defer destroys until expand so session capture can snapshot cached rows.
+      stageModelWrite(session, () => {
+        const now = new Date();
+        return [
+          ...scopes.map(scope => queueModelDestroyPermanently(scope)),
+          queueModelDestroyPermanently(budget),
+          auditRepository.prepareLog(
+            {
+              entityType: 'budget',
+              entityId: budgetId,
+              eventType: 'budget.reverted',
+              action: AuditAction.DELETE,
+              source: 'app',
+              revertsLogId: auditLogId,
+              undoable: false,
+              changes: { before: current, after: { deletedAt: now } },
+            },
+            workplaceId,
+          ),
+        ];
+      });
+
       return;
     }
 
@@ -214,39 +221,45 @@ export async function revertBudgetAuditEntry(
       if (idCollision > 0 || orphanScopes > 0) throw new Error(BUDGET_REVERT_CONFLICT);
       await assertBudgetReferences(workplaceId, snapshot);
 
-      const restored = budgets.prepareCreate(record => {
-        record._raw.id = budgetId;
-        record.workplaceId = workplaceId;
-        assignBudgetSnapshot(record, snapshot);
-        record.createdAt = new Date();
-        record.updatedAt = new Date();
+      // Defer creates until expand so a later pre-commit failure can abandon them
+      // via the expanded operations list (creates need no cache snapshots).
+      stageModelWrite(session, () => {
+        const now = new Date();
+        const restored = budgets.prepareCreate(record => {
+          record._raw.id = budgetId;
+          record.workplaceId = workplaceId;
+          assignBudgetSnapshot(record, snapshot);
+          record.createdAt = now;
+          record.updatedAt = now;
+        });
+        const restoredScopes = [...new Set(snapshot.scopedAccountIds)].map(accountId =>
+          budgetScopes.prepareCreate(scope => {
+            scope.workplaceId = workplaceId;
+            scope.budget.set(restored);
+            scope.accountId = accountId as AccountId;
+            scope.createdAt = now;
+            scope.updatedAt = now;
+          }),
+        );
+        return [
+          restored,
+          ...restoredScopes,
+          auditRepository.prepareLog(
+            {
+              entityType: 'budget',
+              entityId: budgetId,
+              eventType: 'budget.restored',
+              action: AuditAction.CREATE,
+              source: 'app',
+              revertsLogId: auditLogId,
+              undoable: false,
+              changes: { after: snapshot },
+            },
+            workplaceId,
+          ),
+        ];
       });
-      const restoredScopes = [...new Set(snapshot.scopedAccountIds)].map(accountId =>
-        budgetScopes.prepareCreate(scope => {
-          scope.workplaceId = workplaceId;
-          scope.budget.set(restored);
-          scope.accountId = accountId as AccountId;
-          scope.createdAt = new Date();
-          scope.updatedAt = new Date();
-        }),
-      );
-      await database.batch(
-        restored,
-        ...restoredScopes,
-        auditRepository.prepareLog(
-          {
-            entityType: 'budget',
-            entityId: budgetId,
-            eventType: 'budget.restored',
-            action: AuditAction.CREATE,
-            source: 'app',
-            revertsLogId: auditLogId,
-            undoable: false,
-            changes: { after: snapshot },
-          },
-          workplaceId,
-        ),
-      );
+
       return;
     }
 
@@ -272,45 +285,44 @@ export async function revertBudgetAuditEntry(
     );
     const restoredSnapshot = readBudgetSnapshot(restoredValues);
     await assertBudgetReferences(workplaceId, restoredSnapshot);
-
     const currentScopeIds = new Set(scopes.map(scope => scope.accountId));
     const restoredScopeIds = new Set(restoredSnapshot.scopedAccountIds as AccountId[]);
-    const addedScopes = [...restoredScopeIds]
-      .filter(accountId => !currentScopeIds.has(accountId))
-      .map(accountId =>
-        budgetScopes.prepareCreate(scope => {
-          scope.workplaceId = workplaceId;
-          scope.budget.set(budget);
-          scope.accountId = accountId;
-          scope.createdAt = new Date();
-          scope.updatedAt = new Date();
-        }),
-      );
-    const removedScopes = scopes
-      .filter(scope => !restoredScopeIds.has(scope.accountId))
-      .map(scope => scope.prepareDestroyPermanently());
-    const now = new Date();
-
-    await database.batch(
-      budget.prepareUpdate(record => {
-        assignBudgetSnapshot(record, restoredSnapshot);
-        record.updatedAt = now;
-      }),
-      ...addedScopes,
-      ...removedScopes,
-      auditRepository.prepareLog(
-        {
-          entityType: 'budget',
-          entityId: budgetId,
-          eventType: 'budget.reverted',
-          action: AuditAction.UPDATE,
-          source: 'app',
-          revertsLogId: auditLogId,
-          undoable: false,
-          changes: { before: current, after: restoredSnapshot },
-        },
-        workplaceId,
-      ),
+    const addedAccountIds = [...restoredScopeIds].filter(
+      accountId => !currentScopeIds.has(accountId),
     );
+    const removedScopes = scopes.filter(scope => !restoredScopeIds.has(scope.accountId));
+
+    stageModelWrite(session, () => {
+      const now = new Date();
+      return [
+        queueModelUpdate(budget, record => {
+          assignBudgetSnapshot(record, restoredSnapshot);
+          record.updatedAt = now;
+        }),
+        ...addedAccountIds.map(accountId =>
+          budgetScopes.prepareCreate(scope => {
+            scope.workplaceId = workplaceId;
+            scope.budget.set(budget);
+            scope.accountId = accountId;
+            scope.createdAt = now;
+            scope.updatedAt = now;
+          }),
+        ),
+        ...removedScopes.map(scope => queueModelDestroyPermanently(scope)),
+        auditRepository.prepareLog(
+          {
+            entityType: 'budget',
+            entityId: budgetId,
+            eventType: 'budget.reverted',
+            action: AuditAction.UPDATE,
+            source: 'app',
+            revertsLogId: auditLogId,
+            undoable: false,
+            changes: { before: current, after: restoredSnapshot },
+          },
+          workplaceId,
+        ),
+      ];
+    });
   });
 }

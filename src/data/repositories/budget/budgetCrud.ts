@@ -1,7 +1,9 @@
-import { database } from '@/src/data/database/Database';
 import {
+  runAccountingWriteSession,
   stageModelWrite,
   type AccountingWriteSession,
+  queueModelDestroyPermanently,
+  queueModelUpdate,
 } from '@/src/data/repositories/AccountingWriteSession';
 import Budget from '@/src/data/models/Budget';
 import { observeQueryWithModelChanges } from '@/src/data/repositories/observeQueryWithModelChanges';
@@ -86,8 +88,9 @@ export async function createBudget(
 ): Promise<Budget> {
   const budgets = budgetsCollection();
   const budgetScopes = budgetScopesCollection();
-  return await database.write(async () => {
+  return runAccountingWriteSession(async session => {
     await validateReferences?.();
+    const now = new Date();
     const budget = budgets.prepareCreate(record => {
       record.workplaceId = workplaceId;
       record.name = data.name;
@@ -102,8 +105,8 @@ export async function createBudget(
       record.active = data.active ?? true;
       if (data.assetAccountIds)
         record.assetAccountIds = persistFundingAccountIds(data.assetAccountIds);
-      record.createdAt = new Date();
-      record.updatedAt = new Date();
+      record.createdAt = now;
+      record.updatedAt = now;
     });
 
     const scopeCreates = accountIds.map(accountId =>
@@ -111,12 +114,12 @@ export async function createBudget(
         scope.workplaceId = workplaceId;
         scope.budget.set(budget);
         scope.accountId = accountId;
-        scope.createdAt = new Date();
-        scope.updatedAt = new Date();
+        scope.createdAt = now;
+        scope.updatedAt = now;
       }),
     );
 
-    await database.batch(
+    stageModelWrite(session, [
       budget,
       ...scopeCreates,
       auditRepository.prepareLog(
@@ -130,7 +133,8 @@ export async function createBudget(
         },
         workplaceId,
       ),
-    );
+    ]);
+
     return budget;
   });
 }
@@ -191,6 +195,7 @@ export async function createBudgetInSession(
       workplaceId,
     ),
   ]);
+
   return budget;
 }
 
@@ -202,7 +207,7 @@ export async function updateBudget(
   validateReferences?: () => Promise<unknown>,
 ): Promise<Budget> {
   const budgetScopes = budgetScopesCollection();
-  return await database.write(async () => {
+  return runAccountingWriteSession(async session => {
     await validateReferences?.();
     const existingScopes = await budgetScopes
       .query(Q.where('workplace_id', workplaceId), Q.where('budget_id', budget.id))
@@ -216,67 +221,66 @@ export async function updateBudget(
       existingBudget,
       existingScopes.map(scope => scope.accountId),
     );
-    const updateOp = existingBudget.prepareUpdate(record => {
-      if (updates.name !== undefined) record.name = updates.name;
-      if (updates.amount !== undefined) record.amount = updates.amount;
-      if (updates.currencyCode !== undefined) record.currencyCode = updates.currencyCode;
-      if (updates.startMonth !== undefined) record.startMonth = updates.startMonth;
-      if (updates.intervalType !== undefined)
-        record.intervalType = normalizeBudgetIntervalType(updates.intervalType);
-      if (updates.intervalN !== undefined)
-        record.intervalN = normalizeBudgetIntervalN(updates.intervalN);
-      record.intervalType = normalizeBudgetIntervalType(record.intervalType);
-      record.intervalN = normalizeBudgetIntervalN(record.intervalN);
-      if (updates.startDate !== undefined) record.startDate = updates.startDate;
-      if (updates.recurrenceDay !== undefined) record.recurrenceDay = updates.recurrenceDay;
-      if (updates.recurrenceMonth !== undefined) record.recurrenceMonth = updates.recurrenceMonth;
-      if (updates.active !== undefined) record.active = updates.active;
-      if (updates.assetAccountIds !== undefined)
-        record.assetAccountIds = persistFundingAccountIds(updates.assetAccountIds);
-      record.updatedAt = new Date();
-    });
-
     const existingAccountIdsSet = new Set(existingScopes.map(s => s.accountId));
     const accountIdsSet = new Set(accountIds);
     const toAdd = accountIds.filter(id => !existingAccountIdsSet.has(id));
     const toRemove = existingScopes.filter(s => !accountIdsSet.has(s.accountId));
 
-    const addOps = toAdd.map(accountId =>
-      budgetScopes.prepareCreate(scope => {
-        scope.workplaceId = workplaceId;
-        scope.budget.set(budget);
-        scope.accountId = accountId;
-        scope.createdAt = new Date();
-        scope.updatedAt = new Date();
-      }),
-    );
+    stageModelWrite(session, () => {
+      const now = new Date();
+      const updateOp = queueModelUpdate(existingBudget, record => {
+        if (updates.name !== undefined) record.name = updates.name;
+        if (updates.amount !== undefined) record.amount = updates.amount;
+        if (updates.currencyCode !== undefined) record.currencyCode = updates.currencyCode;
+        if (updates.startMonth !== undefined) record.startMonth = updates.startMonth;
+        if (updates.intervalType !== undefined)
+          record.intervalType = normalizeBudgetIntervalType(updates.intervalType);
+        if (updates.intervalN !== undefined)
+          record.intervalN = normalizeBudgetIntervalN(updates.intervalN);
+        if (updates.startDate !== undefined) record.startDate = updates.startDate;
+        if (updates.recurrenceDay !== undefined) record.recurrenceDay = updates.recurrenceDay;
+        if (updates.recurrenceMonth !== undefined) record.recurrenceMonth = updates.recurrenceMonth;
+        if (updates.active !== undefined) record.active = updates.active;
+        if (updates.assetAccountIds !== undefined)
+          record.assetAccountIds = persistFundingAccountIds(updates.assetAccountIds);
+        record.updatedAt = now;
+      });
+      const addOps = toAdd.map(accountId =>
+        budgetScopes.prepareCreate(scope => {
+          scope.workplaceId = workplaceId;
+          scope.budget.set(existingBudget);
+          scope.accountId = accountId;
+          scope.createdAt = now;
+          scope.updatedAt = now;
+        }),
+      );
+      const removeOps = toRemove.map(scope => queueModelDestroyPermanently(scope));
+      const after = auditBudgetState(existingBudget, accountIds);
+      return [
+        updateOp,
+        ...addOps,
+        ...removeOps,
+        auditRepository.prepareLog(
+          {
+            entityType: 'budget',
+            entityId: existingBudget.id,
+            eventType: 'budget.updated',
+            action: AuditAction.UPDATE,
+            changes: { before, after },
+            undoable: true,
+          },
+          workplaceId,
+        ),
+      ];
+    });
 
-    const removeOps = toRemove.map(scope => scope.prepareDestroyPermanently());
-
-    const after = auditBudgetState(existingBudget, accountIds);
-    await database.batch(
-      updateOp,
-      ...addOps,
-      ...removeOps,
-      auditRepository.prepareLog(
-        {
-          entityType: 'budget',
-          entityId: existingBudget.id,
-          eventType: 'budget.updated',
-          action: AuditAction.UPDATE,
-          changes: { before, after },
-          undoable: true,
-        },
-        workplaceId,
-      ),
-    );
     return budget;
   });
 }
 
 export async function deleteBudget(workplaceId: WorkplaceId, budget: Budget): Promise<void> {
   const budgetScopes = budgetScopesCollection();
-  return await database.write(async () => {
+  return runAccountingWriteSession(async session => {
     const existingBudget = await findBudget(workplaceId, budget.id);
     if (!existingBudget) {
       throw new Error('Budget not found');
@@ -284,11 +288,10 @@ export async function deleteBudget(workplaceId: WorkplaceId, budget: Budget): Pr
     const scopes = await budgetScopes
       .query(Q.where('workplace_id', workplaceId), Q.where('budget_id', budget.id))
       .fetch();
-    const removeScopes = scopes.map(s => s.prepareDestroyPermanently());
-    const removeBudget = existingBudget.prepareDestroyPermanently();
-    await database.batch(
-      ...removeScopes,
-      removeBudget,
+    // Defer destroys until expand so session capture can snapshot cached rows.
+    stageModelWrite(session, () => [
+      ...scopes.map(scope => queueModelDestroyPermanently(scope)),
+      queueModelDestroyPermanently(existingBudget),
       auditRepository.prepareLog(
         {
           entityType: 'budget',
@@ -305,6 +308,6 @@ export async function deleteBudget(workplaceId: WorkplaceId, budget: Budget): Pr
         },
         workplaceId,
       ),
-    );
+    ]);
   });
 }

@@ -1,6 +1,8 @@
 import {
   stageModelWrite,
   type AccountingWriteSession,
+  queueModelDestroyPermanently,
+  queueModelUpdate,
 } from '@/src/data/repositories/AccountingWriteSession';
 import Budget from '@/src/data/models/Budget';
 import BudgetScope from '@/src/data/models/BudgetScope';
@@ -85,14 +87,14 @@ function prepareLoadedBudgetMergeOperations(
     const sourceScopes = budgetScopes.filter(scope => sourceIds.has(scope.accountId));
     if (sourceScopes.length > 0) changedBudgetIds.add(budgetScopes[0].budget.id);
     if (targetScope) {
-      scopeOps.push(...sourceScopes.map(scope => scope.prepareDestroyPermanently()));
+      scopeOps.push(...sourceScopes.map(scope => queueModelDestroyPermanently(scope)));
     } else if (sourceScopes.length > 0) {
       scopeOps.push(
-        sourceScopes[0].prepareUpdate(record => {
+        queueModelUpdate(sourceScopes[0], record => {
           record.accountId = targetAccountId;
           record.updatedAt = new Date();
         }),
-        ...sourceScopes.slice(1).map(scope => scope.prepareDestroyPermanently()),
+        ...sourceScopes.slice(1).map(scope => queueModelDestroyPermanently(scope)),
       );
     }
   }
@@ -129,7 +131,7 @@ function prepareLoadedBudgetMergeOperations(
         scopedAccountIds: [...new Set(afterScopes)],
       };
       budgetOps.push(
-        budget.prepareUpdate(record => {
+        queueModelUpdate(budget, record => {
           record.assetAccountIds = persistFundingAccountIds(nextAssetAccountIds);
           record.updatedAt = new Date();
         }),
