@@ -244,6 +244,7 @@ export function LaunchCoordinatorProvider({
   setupDraft?: LaunchSetupDraft;
 }) {
   const { isInitialized } = useAppReady();
+  const { isResetInProgress, isRestartRequired } = useAppRestart();
   const [retryToken, setRetryToken] = useState(0);
   const activeWorkplaceId = useSyncExternalStore(
     onStoreChange => {
@@ -263,10 +264,12 @@ export function LaunchCoordinatorProvider({
   );
   const discovery = useWorkplaceDiscovery(isInitialized, retryToken);
   const [failedPointerRepairId, setFailedPointerRepairId] = useState<WorkplaceId | null>(null);
-  const [probedWorkplace, setProbedWorkplace] = useState<{
-    id: WorkplaceId;
-    workplace: PlainWorkplace | null;
-  } | null>(null);
+  const [probedWorkplace, setProbedWorkplace] = useState<
+    | ({ id: WorkplaceId } & (
+        { workplace: PlainWorkplace | null; error?: never } | { error: Error; workplace?: never }
+      ))
+    | null
+  >(null);
   const [creationOpeningTarget, setCreationOpeningTarget] = useState<CreationOpeningTarget | null>(
     null,
   );
@@ -293,6 +296,7 @@ export function LaunchCoordinatorProvider({
   const resolution = useMemo(() => {
     const retry = () => {
       setFailedPointerRepairId(null);
+      setProbedWorkplace(null);
       setRetryToken(token => token + 1);
     };
     if (
@@ -321,6 +325,7 @@ export function LaunchCoordinatorProvider({
     const workplace = discovery.workplaces.find(item => item.id === next.workplaceId);
     if (workplace) return { ...next, workplace };
     const probe = probedWorkplace?.id === next.workplaceId ? probedWorkplace : undefined;
+    if (probe?.error) return { kind: 'error' as const, error: probe.error, retry };
     if (probe?.workplace) return { ...next, workplace: probe.workplace };
     if (probe && !probe.workplace) {
       if (discovery.workplaces.length === 0) {
@@ -359,14 +364,32 @@ export function LaunchCoordinatorProvider({
   }, [activeWorkplaceId, creationOpeningTarget, discovery.workplaces, probedWorkplace, setupDraft]);
 
   useEffect(() => {
-    if (!isInitialized || discovery.loading || discovery.error || !activeWorkplaceId) return;
+    if (
+      isResetInProgress ||
+      isRestartRequired ||
+      !isInitialized ||
+      discovery.loading ||
+      discovery.error ||
+      !activeWorkplaceId
+    ) {
+      return;
+    }
     if (discovery.workplaces.some(workplace => workplace.id === activeWorkplaceId)) return;
     if (probedWorkplace?.id === activeWorkplaceId) return;
     let cancelled = false;
-    void workplaceService.findPlainWorkplace(activeWorkplaceId).then(workplace => {
-      if (cancelled) return;
-      setProbedWorkplace({ id: activeWorkplaceId, workplace });
-    });
+    void workplaceService
+      .findPlainWorkplace(activeWorkplaceId)
+      .then(workplace => {
+        if (cancelled) return;
+        setProbedWorkplace({ id: activeWorkplaceId, workplace });
+      })
+      .catch(error => {
+        if (cancelled) return;
+        setProbedWorkplace({
+          id: activeWorkplaceId,
+          error: error instanceof Error ? error : new Error(String(error)),
+        });
+      });
     return () => {
       cancelled = true;
     };
@@ -376,6 +399,8 @@ export function LaunchCoordinatorProvider({
     discovery.loading,
     discovery.workplaces,
     isInitialized,
+    isResetInProgress,
+    isRestartRequired,
     probedWorkplace,
   ]);
 
