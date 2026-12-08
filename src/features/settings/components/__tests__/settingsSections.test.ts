@@ -19,6 +19,8 @@ const actions = {
   onMaintenance: jest.fn(),
   onAbout: jest.fn(),
   onDeviceSettings: jest.fn(),
+  onCloudAccount: jest.fn(),
+  onSyncConflicts: jest.fn(),
 };
 
 const openGates: SettingsSearchCapabilities = {
@@ -27,6 +29,7 @@ const openGates: SettingsSearchCapabilities = {
   gmailCapture: true,
   gmailCaptureConnected: true,
   gmailCaptureAccountHelp: true,
+  cloudSync: true,
 };
 const sectionOnlyGates: SettingsSearchCapabilities = {
   smsReviewAlerts: true,
@@ -34,6 +37,7 @@ const sectionOnlyGates: SettingsSearchCapabilities = {
   gmailCapture: true,
   gmailCaptureConnected: false,
   gmailCaptureAccountHelp: false,
+  cloudSync: false,
 };
 const closedGates: SettingsSearchCapabilities = {
   smsReviewAlerts: false,
@@ -41,6 +45,7 @@ const closedGates: SettingsSearchCapabilities = {
   gmailCapture: false,
   gmailCaptureConnected: false,
   gmailCaptureAccountHelp: false,
+  cloudSync: false,
 };
 
 const IOS_FOCUS_TARGET_IDS = [
@@ -91,6 +96,8 @@ const IOS_FOCUS_TARGET_IDS = [
   'sms-review-notifications',
   'sms-notification-details',
   'sms-inbox',
+  'cloud-account',
+  'sync-conflicts',
 ];
 
 const ANDROID_FOCUS_TARGET_IDS = [...IOS_FOCUS_TARGET_IDS, 'sms-automation-import'];
@@ -133,6 +140,12 @@ describe('settings search catalog', () => {
     expect(filterSettingsSearchItems(catalog, 'gmail').map(item => item.id)).toContain(
       'transaction-capture-gmail',
     );
+    expect(filterSettingsSearchItems(catalog, 'cloud account').map(item => item.id)).toContain(
+      'cloud-account',
+    );
+    expect(filterSettingsSearchItems(catalog, 'sync conflict').map(item => item.id)).toContain(
+      'sync-conflicts',
+    );
     expect(filterSettingsSearchItems(catalog, 'background checks').map(item => item.id)).toContain(
       'transaction-capture-gmail-background',
     );
@@ -148,7 +161,10 @@ describe('settings search catalog', () => {
     const catalog = createSettingsSearchCatalog(actions, closedGates);
 
     expect(catalog.find(item => item.id === 'transaction-capture-gmail')).toBeUndefined();
+    expect(catalog.find(item => item.id === 'cloud-account')).toBeUndefined();
+    expect(catalog.find(item => item.id === 'sync-conflicts')).toBeUndefined();
     expect(filterSettingsSearchItems(catalog, 'gmail')).toEqual([]);
+    expect(filterSettingsSearchItems(catalog, 'sync conflict')).toEqual([]);
   });
 
   it('keeps the Gmail row without nested controls until Gmail is connected', () => {
