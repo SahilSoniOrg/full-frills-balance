@@ -1,4 +1,5 @@
 import { rebuildQueueService } from '@/src/services/RebuildQueueService';
+import { workplaceSyncWorker } from '@/src/services/sync/WorkplaceSyncWorker';
 import { logger } from '@/src/services/observability/logger';
 import { snapshotService } from '@/src/data/cache/SnapshotService';
 import { widgetProjectionService } from '@/src/services/widgets/WidgetProjectionService';
@@ -16,6 +17,7 @@ export function useAppForegroundMaintenance() {
 
   useEffect(() => {
     const stopRebuildWorker = rebuildQueueService.start();
+    const stopSyncWorker = workplaceSyncWorker.start();
     // App bootstrap mounts this hook after the database adapter is ready; drain
     // durable rebuild requests once on cold launch as well as on later resumes.
     rebuildQueueService.flush().catch(error => {
@@ -66,6 +68,7 @@ export function useAppForegroundMaintenance() {
     return () => {
       subscription.remove();
       stopRebuildWorker();
+      stopSyncWorker();
       if (flushTimeoutRef.current) {
         clearTimeout(flushTimeoutRef.current);
       }
