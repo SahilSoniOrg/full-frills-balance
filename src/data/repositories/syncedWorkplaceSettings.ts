@@ -2,6 +2,8 @@ import {
   parseCategoryDefaults,
   type CaptureCategoryDefault,
 } from '@/src/domain/transaction-intelligence/categoryDefaults';
+import type { SyncWorkplaceSettingsPayload } from '@/src/domain/sync/records';
+import { formatRecordKey, type SyncRecordKey } from '@/src/domain/sync/keys';
 import {
   DEFAULT_SAFE_TO_SPEND_DAYS,
   unionSuppressions,
@@ -151,8 +153,87 @@ export function sanitizeSyncedWorkplaceSettings(
   return sanitized;
 }
 
+export function toProjectableSyncedSettings(
+  settings: SyncWorkplaceSettingsPayload,
+): SyncedWorkplaceSettings {
+  return {
+    autoSettlePeopleBalances: settings.autoSettlePeopleBalances,
+    automaticTransactionCapture: settings.automaticTransactionCapture ?? undefined,
+    openCaptureMerchants: settings.openCaptureMerchants,
+    captureDescriptionDefaults: settings.captureDescriptionDefaults,
+    captureCategoryDefaults: settings.captureCategoryDefaults,
+    dismissedPatternIds: settings.dismissedPatternIds,
+    accountMatcherSuppressions: settings.accountMatcherSuppressions,
+    safeToSpendDays: settings.safeToSpendDays,
+  };
+}
+
 export function normalizeSyncedWorkplaceSettings(
   input: Partial<SyncedWorkplaceSettings>,
 ): SyncedWorkplaceSettings {
   return { ...DEFAULT_SYNCED_WORKPLACE_SETTINGS, ...sanitizeSyncedWorkplaceSettings(input) };
+}
+
+export function serializeSyncWorkplaceSettings(
+  workplaceId: SyncWorkplaceSettingsPayload['workplaceId'],
+  settings: SyncedWorkplaceSettings,
+): SyncWorkplaceSettingsPayload {
+  const normalized = normalizeSyncedWorkplaceSettings(settings);
+  return {
+    workplaceId,
+    autoSettlePeopleBalances: normalized.autoSettlePeopleBalances ?? false,
+    automaticTransactionCapture: normalized.automaticTransactionCapture
+      ? {
+          enabled: normalized.automaticTransactionCapture.enabled,
+          ...(normalized.automaticTransactionCapture.enabledAt !== undefined
+            ? { enabledAt: normalized.automaticTransactionCapture.enabledAt }
+            : {}),
+          uncategorizedAccountIds: {
+            ...normalized.automaticTransactionCapture.uncategorizedAccountIds,
+          },
+        }
+      : null,
+    openCaptureMerchants: [...(normalized.openCaptureMerchants ?? [])],
+    captureDescriptionDefaults: { ...(normalized.captureDescriptionDefaults ?? {}) },
+    captureCategoryDefaults: (normalized.captureCategoryDefaults ?? []).map(item => ({
+      merchant: item.merchant,
+      financialAccountId: item.financialAccountId,
+      kind: item.kind,
+      currencyCode: item.currencyCode,
+      categoryAccountId: item.categoryAccountId,
+      ...(item.conflictingCategoryAccountIds?.length
+        ? { conflictingCategoryAccountIds: [...item.conflictingCategoryAccountIds] }
+        : {}),
+    })),
+    dismissedPatternIds: [...normalized.dismissedPatternIds],
+    accountMatcherSuppressions: (normalized.accountMatcherSuppressions ?? []).map(item => ({
+      accountId: item.accountId,
+      conditionsKey: item.conditionsKey,
+      reason: item.reason,
+    })),
+    safeToSpendDays: normalized.safeToSpendDays,
+  };
+}
+
+export function extractWorkplaceSettingsAccountDependencies(
+  settings: SyncedWorkplaceSettings,
+): SyncRecordKey[] {
+  const accountIds = new Set<string>();
+  const addId = (id: string | undefined) => {
+    if (typeof id === 'string' && id.length > 0) accountIds.add(id);
+  };
+  for (const id of Object.values(
+    settings.automaticTransactionCapture?.uncategorizedAccountIds ?? {},
+  )) {
+    addId(id);
+  }
+  for (const item of settings.captureCategoryDefaults ?? []) {
+    addId(item.financialAccountId);
+    addId(item.categoryAccountId);
+    for (const conflictId of item.conflictingCategoryAccountIds ?? []) addId(conflictId);
+  }
+  for (const item of settings.accountMatcherSuppressions ?? []) addId(item.accountId);
+  return [...accountIds]
+    .sort((left, right) => left.localeCompare(right))
+    .map(id => formatRecordKey('account', id));
 }
