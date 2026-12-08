@@ -1,10 +1,10 @@
 import { database } from '@/src/data/database/Database';
 import Account from '@/src/data/models/Account';
-import type PersonAccount from '@/src/data/models/PersonAccount';
-import type OpenItem from '@/src/data/models/OpenItem';
-import type SettlementAllocation from '@/src/data/models/SettlementAllocation';
+import OpenItem from '@/src/data/models/OpenItem';
+import PersonAccount from '@/src/data/models/PersonAccount';
+import SettlementAllocation from '@/src/data/models/SettlementAllocation';
 import { AccountId, JournalId, WorkplaceId } from '@/src/types/ids';
-import type { Model } from '@nozbe/watermelondb';
+import { Model } from '@nozbe/watermelondb';
 import {
   balanceRebuildIntentRepository,
   balanceRebuildKey,
@@ -15,6 +15,24 @@ import {
   mergeCaptureSources,
   withCaptureSources,
 } from '@/src/domain/transaction-intelligence/captureMetadata';
+import {
+  batchPreparedModels,
+  didAdapterCommit,
+} from '@/src/data/repositories/persistBatch';
+import {
+  capturingPreparedModels,
+  createPreparedRecoveryContext,
+  prepareDeferredModelUpdates,
+  queueModelDestroyPermanently,
+  queueModelMarkAsDeleted,
+  queueModelUpdate,
+  recoverFailedPreparedModels,
+  runWithModelUpdateExpand,
+  type DeferredModelUpdate,
+  type PreparedRecoveryContext,
+} from '@/src/data/repositories/modelUpdateQueue';
+
+export { queueModelDestroyPermanently, queueModelMarkAsDeleted, queueModelUpdate };
 
 declare const accountingWriteSessionBrand: unique symbol;
 
@@ -36,12 +54,17 @@ interface SessionState {
   deletedOpenItemIds: Set<string>;
   captureMetadata: Map<JournalId, CaptureMetadataMutation>;
   rebuildIntents: Map<string, BalanceRebuildRequest>;
+  /** Session-owned prepare snapshots; capture binds only around sync prepare windows. */
+  recovery: PreparedRecoveryContext;
+  /** Set once Watermelon adapter.batch resolves for this session's persist. */
+  adapterCommitted: boolean;
   closed: boolean;
 }
 
 interface CaptureMetadataMutation {
   workplaceId: WorkplaceId;
   sources: CaptureSourceObservation[];
+  hasNonEmailWrite: boolean;
   writers: Map<
     string,
     {
@@ -53,6 +76,28 @@ interface CaptureMetadataMutation {
 
 const sessionStates = new WeakMap<AccountingWriteSession, SessionState>();
 
+/**
+ * Expand factories with in-memory queued updates so later factories see prior
+ * writers without calling prepareUpdate until the single batch window.
+ */
+function expandPreparedOperations(state: SessionState): {
+  operations: Model[];
+  deferred: DeferredModelUpdate[];
+} {
+  const { result, deferred } = runWithModelUpdateExpand(() => {
+    const operations = state.operations.flatMap(operation =>
+      typeof operation === 'function' ? [...operation()] : [operation],
+    );
+    for (const mutation of state.captureMetadata.values()) {
+      for (const writer of mutation.writers.values()) {
+        operations.push(...writer.write(withCaptureSources(writer.metadataJson, mutation.sources)));
+      }
+    }
+    return operations;
+  });
+  return { operations: result, deferred };
+}
+
 function getOpenState(session: AccountingWriteSession): SessionState {
   const state = sessionStates.get(session);
   if (!state || state.closed) {
@@ -61,10 +106,57 @@ function getOpenState(session: AccountingWriteSession): SessionState {
   return state;
 }
 
+async function persistSessionOperations(
+  state: SessionState,
+  prepareIntents: (() => Model[]) | undefined,
+): Promise<void> {
+  // Capture binds only around sync prepare windows on the session-owned recovery
+  // bag. Restore only when adapter.batch has not committed — never rewind after
+  // SQLite success (notify/projection failures are post-commit).
+  let expanded: ReturnType<typeof expandPreparedOperations> | null = null;
+  let adapterCommitted = false;
+  let operations: Model[] | null = null;
+
+  try {
+    expanded = capturingPreparedModels(state.recovery, () => expandPreparedOperations(state));
+
+    capturingPreparedModels(state.recovery, () => {
+      operations = prepareDeferredModelUpdates(expanded!.operations, expanded!.deferred);
+      if (prepareIntents) operations.push(...prepareIntents());
+    });
+
+    const batch = await batchPreparedModels(operations ?? [], () => {
+      // Mark before Database.batch cache/notify so any post-commit throw still
+      // sees session-owned durability even when the error value cannot be tagged.
+      adapterCommitted = true;
+      state.adapterCommitted = true;
+    });
+    adapterCommitted = batch.adapterCommitted;
+    state.adapterCommitted = adapterCommitted;
+  } catch (error) {
+    const committed =
+      adapterCommitted || state.adapterCommitted || didAdapterCommit(error);
+    if (committed) {
+      state.adapterCommitted = true;
+    } else {
+      // Prefer final ops; on pre-load / expand failure fall back to expanded ops so
+      // staged prepares are abandoned even when `operations` was never assigned.
+      recoverFailedPreparedModels(
+        state.recovery,
+        expanded?.deferred ?? [],
+        operations ?? expanded?.operations,
+      );
+    }
+    throw error;
+  }
+}
+
 /**
  * Runs typed repository operations in one WatermelonDB writer. Repositories stage
  * deferred model-operation factories so preparation happens synchronously just
- * before the single batch. If the callback rejects, no model updates are prepared.
+ * before the single batch (one SQLite exclusive transaction); adapter chunking is
+ * intentionally unavailable. If the callback rejects before expand, no model updates
+ * are prepared.
  */
 export async function runAccountingWriteSession<T>(
   work: (session: AccountingWriteSession) => Promise<T>,
@@ -83,27 +175,31 @@ export async function runAccountingWriteSession<T>(
       deletedOpenItemIds: new Set(),
       captureMetadata: new Map(),
       rebuildIntents: new Map(),
+      recovery: createPreparedRecoveryContext(),
+      adapterCommitted: false,
       closed: false,
     };
     sessionStates.set(session, state);
 
+    let reachedPersist = false;
     try {
       const result = await work(session);
       const prepareIntents = state.rebuildIntents.size
         ? await balanceRebuildIntentRepository.prepareUpserts([...state.rebuildIntents.values()])
         : undefined;
-      const operations = state.operations.flatMap(operation =>
-        typeof operation === 'function' ? operation() : [operation],
-      );
-      for (const mutation of state.captureMetadata.values()) {
-        for (const writer of mutation.writers.values())
-          operations.push(
-            ...writer.write(withCaptureSources(writer.metadataJson, mutation.sources)),
-          );
-      }
-      if (prepareIntents) operations.push(...prepareIntents());
-      if (operations.length) await database.batch(...operations);
+      reachedPersist = true;
+      await persistSessionOperations(state, prepareIntents);
       return result;
+    } catch (error) {
+      // Persist recovers its own prepare windows (and refuses to rewind after adapter
+      // commit). Only abandon eagerly staged models when persist never ran.
+      if (!reachedPersist && !state.adapterCommitted && !didAdapterCommit(error)) {
+        const staged = state.operations.flatMap(operation =>
+          typeof operation === 'function' ? [] : [operation],
+        );
+        recoverFailedPreparedModels(state.recovery, [], staged);
+      }
+      throw error;
     } finally {
       state.closed = true;
       sessionStates.delete(session);
@@ -146,7 +242,7 @@ export function stageOpenItemUpdate(
     state.operations.push(() => {
       const update = state.openItemPatches.get(item.id);
       return update
-        ? [update.item.prepareUpdate(record => Object.assign(record, update.patch))]
+        ? [queueModelUpdate(update.item, record => Object.assign(record, update.patch))]
         : [];
     });
   }
@@ -253,7 +349,7 @@ function captureMutationFor(
   const state = getOpenState(session);
   let mutation = state.captureMetadata.get(journalId);
   if (!mutation) {
-    mutation = { workplaceId, sources: [], writers: new Map() };
+    mutation = { workplaceId, sources: [], hasNonEmailWrite: false, writers: new Map() };
     state.captureMetadata.set(journalId, mutation);
   }
   if (mutation.workplaceId !== workplaceId)
@@ -269,6 +365,9 @@ export function addJournalCaptureSources(
   sources: readonly CaptureSourceObservation[],
 ): void {
   const mutation = captureMutationFor(session, workplaceId, journalId);
+  if (sources.some(source => source.channel !== 'email')) {
+    mutation.hasNonEmailWrite = true;
+  }
   mutation.sources = mergeCaptureSources(mutation.sources, sources);
 }
 
@@ -291,8 +390,13 @@ export function stageJournalCaptureMetadataWrite(
   writerKey: string,
   metadataJson: string | undefined,
   writer: (metadataJson: string | undefined) => readonly Model[],
+  options?: { syncEligible?: boolean },
 ): void {
-  captureMutationFor(session, workplaceId, journalId).writers.set(writerKey, {
+  const mutation = captureMutationFor(session, workplaceId, journalId);
+  if (options?.syncEligible !== false) {
+    mutation.hasNonEmailWrite = true;
+  }
+  mutation.writers.set(writerKey, {
     metadataJson,
     write: writer,
   });

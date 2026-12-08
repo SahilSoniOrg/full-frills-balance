@@ -1,5 +1,9 @@
 import { database } from '@/src/data/database/Database';
 import BalanceRebuildIntent from '@/src/data/models/BalanceRebuildIntent';
+import {
+  queueModelDestroyPermanently,
+  queueModelUpdate,
+} from '@/src/data/repositories/modelUpdateQueue';
 import { fetchSequentiallyInChunks } from './fetchSequentiallyInChunks';
 import type { AccountId, WorkplaceId } from '@/src/types/ids';
 import { type Model, Q } from '@nozbe/watermelondb';
@@ -66,7 +70,7 @@ export const balanceRebuildIntentRepository = {
           const row = existing.get(key);
           operations.push(
             row
-              ? row.prepareUpdate(record => {
+              ? queueModelUpdate(row, record => {
                   record.fromDate = Math.min(record.fromDate, fromDate);
                   record.peopleSettlementJournalDate =
                     Math.max(
@@ -143,7 +147,7 @@ export const balanceRebuildIntentRepository = {
       }
       const projectionOps = prepare();
       if (projectionOps === undefined) return;
-      await database.batch([...projectionOps, row.prepareDestroyPermanently()]);
+      await database.batch([...projectionOps, queueModelDestroyPermanently(row)]);
       outcome = 'rebuilt';
     });
     return outcome;

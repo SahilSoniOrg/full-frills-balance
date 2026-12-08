@@ -4,6 +4,7 @@ import {
   stageModelWrite,
   type AccountingWriteSession,
 } from '@/src/data/repositories/AccountingWriteSession';
+import { queueModelDestroyPermanently } from '@/src/data/repositories/modelUpdateQueue';
 import { AccountId, TransactionId, WorkplaceId } from '@/src/types/ids';
 import { logger } from '@/src/services/observability/logger';
 import { Q } from '@nozbe/watermelondb';
@@ -90,7 +91,7 @@ export class BalanceSnapshotRepository {
       throw new Error('Balance snapshot does not belong to the specified account and workplace');
     }
 
-    return snapshot.prepareDestroyPermanently();
+    return queueModelDestroyPermanently(snapshot);
   }
 
   async findAfterDate(
@@ -240,7 +241,7 @@ export class BalanceSnapshotRepository {
   }
 
   private prepareLoadedMergeOperations(snapshots: BalanceSnapshot[]): BalanceSnapshot[] {
-    return snapshots.map(s => s.prepareDestroyPermanently());
+    return snapshots.map(s => queueModelDestroyPermanently(s));
   }
 }
 

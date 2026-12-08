@@ -4,6 +4,8 @@ import { auditRepository } from '@/src/data/repositories/AuditRepository';
 import {
   stageModelWrite,
   type AccountingWriteSession,
+  queueModelDestroyPermanently,
+  queueModelUpdate,
 } from '@/src/data/repositories/AccountingWriteSession';
 import { AccountId, WorkplaceId } from '@/src/types/ids';
 import { AuditAction } from '@/src/types/enums';
@@ -11,7 +13,7 @@ import { Model, Q } from '@nozbe/watermelondb';
 import type { AccountMatcherDefinitionV1 } from '@/src/types/accountMatcher';
 import type { AuditEventType } from '@/src/types/auditEvents';
 
-export interface AccountMatcherWriteInput {
+interface AccountMatcherWriteInput {
   accountId: AccountId;
   definition: AccountMatcherDefinitionV1;
   conditionsKey: string;
@@ -168,7 +170,7 @@ export class AccountMatcherRepository {
       const after = state ? matcherAuditState(state.accountId, state.isEnabled) : undefined;
       const events: AuditEventType[] = [];
       if (!state) {
-        operations.push(record.prepareDestroyPermanently());
+        operations.push(queueModelDestroyPermanently(record));
         events.push('account_matcher.forgotten');
       } else {
         if (record.accountId !== state.accountId) events.push('account_matcher.moved');
@@ -184,7 +186,7 @@ export class AccountMatcherRepository {
         }
         if (events.length || createdAtMs(record) !== state.createdAt) {
           operations.push(
-            record.prepareUpdate(row => {
+            queueModelUpdate(record, row => {
               row.accountId = state.accountId;
               row.definitionJson = state.definitionJson;
               row.conditionsKey = state.conditionsKey;
@@ -278,6 +280,7 @@ export class AccountMatcherRepository {
       }
       return operations;
     });
+
     return matcher;
   }
 

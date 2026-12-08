@@ -9,7 +9,11 @@ import type {
   SmsWorkplaceReviewState,
 } from '@/src/types/smsInbox';
 import type { SmsRecognitionSummary } from '@/src/types/accountMatcher';
-import { stageModelWrite, type AccountingWriteSession } from './AccountingWriteSession';
+import {
+  queueModelUpdate,
+  stageModelWrite,
+  type AccountingWriteSession,
+} from './AccountingWriteSession';
 import { InboxParseStatus, InboxProcessingStatus } from '@/src/types/enums';
 import type { AccountId, WorkplaceId } from '@/src/types/ids';
 import { isSmsRedelivery } from '@/src/domain/transaction-intelligence/smsDeliveryIdentity';
@@ -172,7 +176,7 @@ export class DeviceSmsInboxRepository {
         const encoded = JSON.stringify(states);
         if (encoded === record.reviewStatesJson) return [];
         return [
-          record.prepareUpdate(entry => {
+          queueModelUpdate(record, entry => {
             entry.reviewStatesJson = encoded;
           }),
         ];
@@ -306,7 +310,7 @@ export class DeviceSmsInboxRepository {
       }
     };
     return existing
-      ? existing.prepareUpdate(apply)
+      ? queueModelUpdate(existing, apply)
       : this.inbox.prepareCreate(record => {
           record._raw.id = write.id;
           apply(record);
@@ -335,7 +339,7 @@ export class DeviceSmsInboxRepository {
         .fetch();
       await database.batch(
         ...records.map(record =>
-          record.prepareUpdate(entry => {
+          queueModelUpdate(record, entry => {
             entry.notificationState = state;
             entry.notificationGroupId = groupId ?? entry.notificationGroupId;
           }),
