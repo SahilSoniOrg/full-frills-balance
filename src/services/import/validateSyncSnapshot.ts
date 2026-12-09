@@ -2,6 +2,7 @@ import { formatFundingAccountIds } from '@/src/domain/budget/fundingAccountIds';
 import { evaluateJournalBalance } from '@/src/domain/accounting/journalBalanceEvaluator';
 import { getCurrencyPrecision, normalizeCurrencyCode } from '@/src/domain/money/currencyPrecision';
 import { JournalStatus } from '@/src/types/enums';
+import { EMPTY_ACCOUNT_ID } from '@/src/types/ids';
 import type { BatchImportData } from '@/src/types/importContracts';
 import type { SyncAuditEventPayload } from '@/src/domain/sync/keys';
 import type { SyncRecord } from '@/src/domain/sync/recordCodec';
@@ -98,19 +99,13 @@ export function batchImportDataFromSyncSnapshot(snapshot: SyncWorkplaceSnapshot)
       }
       case 'planned_payment': {
         const payment = record.payload;
-        const toAccountId = payment.toAccountId;
-        if (!toAccountId) {
-          throw new Error(
-            `Sync snapshot validation failed: planned payment "${payment.id}" has no destination account`,
-          );
-        }
         const { workplaceId: _workplaceId, ...row } = payment;
         data.plannedPayments?.push({
           ...row,
           description: row.description ?? undefined,
           fxMode: row.fxMode ?? undefined,
           destinationAmount: row.destinationAmount ?? undefined,
-          toAccountId,
+          toAccountId: payment.toAccountId ?? EMPTY_ACCOUNT_ID,
           endDate: row.endDate ?? undefined,
           recurrenceDay: row.recurrenceDay ?? undefined,
           recurrenceMonth: row.recurrenceMonth ?? undefined,
