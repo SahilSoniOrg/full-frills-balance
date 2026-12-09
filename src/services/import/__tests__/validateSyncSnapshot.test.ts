@@ -170,9 +170,9 @@ it('rejects unbalanced posted journals while allowing cloud People rows past imp
   expect(() => validateSyncSnapshot(snapshot(9))).toThrow(/posted journal.*unbalanced/);
 });
 
-it('validates People IDs and foreign keys without applying import-only People policy', () => {
-  const duplicate = snapshot(10);
-  duplicate.records.push(
+it('rejects records whose recordKey entity or id does not match the payload', () => {
+  const idMismatch = snapshot(10);
+  idMismatch.records.push(
     record('person', 'person-a', {
       id: 'same-person' as never,
       workplaceId,
@@ -190,8 +190,13 @@ it('validates People IDs and foreign keys without applying import-only People po
       updatedAt: 1,
       deletedAt: null,
     }),
-    record('person', 'person-b', {
-      id: 'same-person' as never,
+  );
+  expect(() => validateSyncSnapshot(idMismatch)).toThrow(/record key .* does not match payload id/);
+
+  const entityMismatch = snapshot(10);
+  entityMismatch.records.push({
+    ...record('person', 'person-1', {
+      id: 'person-1' as never,
       workplaceId,
       name: 'Alex',
       notes: null,
@@ -207,9 +212,14 @@ it('validates People IDs and foreign keys without applying import-only People po
       updatedAt: 1,
       deletedAt: null,
     }),
+    recordKey: formatRecordKey('account', 'person-1'),
+  } as SyncRecord);
+  expect(() => validateSyncSnapshot(entityMismatch)).toThrow(
+    /record key .* does not match record entity/,
   );
-  expect(() => validateSyncSnapshot(duplicate)).toThrow(/duplicate person id/);
+});
 
+it('validates People foreign keys without applying import-only People policy', () => {
   const missingPerson = snapshot(10);
   missingPerson.records.push(
     record('person_account', 'person-account-1', {
