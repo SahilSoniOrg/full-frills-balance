@@ -1,6 +1,5 @@
 import {
   parseDeviceEnrollmentResponse,
-  parseGetWorkplaceAuditPageResponse,
   parseGetWorkplaceSnapshotResponse,
   parseCloudWorkplacesResponse,
   parsePublishWorkplaceResponse,
@@ -166,29 +165,22 @@ test('parses snapshot pages as ordered aggregate records and audit pages with op
     }),
   ).toThrow();
 
-  const auditPage = parseGetWorkplaceAuditPageResponse({
+  const auditSnapshot = parseGetWorkplaceSnapshotResponse({
     workplaceId,
     checkpoint: 1,
-    auditEvents: [
+    records: [
       {
-        id: 'audit-1',
+        recordKey: 'audit_log:audit-1',
+        revision: 1,
         serverSeq: 1,
-        actingUserId: userId,
-        originDeviceId: deviceId,
-        serverAcceptedAt: publishedAt,
-        payload: auditPayload,
+        deleted: false,
+        payload: { id: 'audit-1', workplaceId, ...auditPayload },
       },
     ],
     hasMore: false,
-    nextAfterSeq: 1,
-    nextAfterId: 'audit-1',
+    nextAfterKey: null,
   });
-  expect(auditPage.auditEvents[0]?.payload.changes).not.toContain('private');
-  expect(JSON.parse(auditPage.auditEvents[0]?.payload.changes ?? '{}')).toEqual({
-    before: { name: 'Old' },
-    after: { name: 'Personal' },
-    importSource: null,
-  });
+  expect(auditSnapshot.records[0]?.entityType).toBe('audit_log');
 });
 
 test('parses push and pull action wire shapes from the SQL contract', () => {
@@ -266,15 +258,13 @@ test('parses push and pull action wire shapes from the SQL contract', () => {
         deleted: true,
         payload: null,
       },
-    ],
-    auditEvents: [
       {
-        id: 'audit-1',
-        actingUserId: userId,
-        originDeviceId: deviceId,
-        serverAcceptedAt: publishedAt,
+        entityType: 'audit_log',
+        recordKey: 'audit_log:audit-1',
+        revision: 1,
         serverSeq: 2,
-        payload: auditPayload,
+        deleted: false,
+        payload: { id: 'audit-1', workplaceId, ...auditPayload },
       },
     ],
     nextAfterSeq: null,
@@ -285,7 +275,7 @@ test('parses push and pull action wire shapes from the SQL contract', () => {
     revision: 3,
     deleted: true,
   });
-  expect(pull.auditEvents[0]?.id).toBe('audit-1');
+  expect(pull.records[2]?.recordKey).toBe('audit_log:audit-1');
   expect(() =>
     parsePullChangesResponse({
       workplaceId,

@@ -1,21 +1,29 @@
+import { z } from 'zod';
 import {
-  parseRecordKey,
   parseRecordKeyFor,
-  parseSyncAuditEvent,
   splitRecordKey,
-  type SyncAuditEventPayload,
+  zAuthUserId,
+  zDeviceEnrollmentId,
+  zRecordKey,
+  type AuthUserId,
+  type DeviceEnrollmentId,
   type SyncRecordEntityType,
   type SyncRecordKey,
 } from './keys';
 import {
-  decodeSyncAuditDetails,
-  scrubEncodedAuditDetails,
+  scrubEncodedAuditLogPayload,
   scrubEncodedJournalPayload,
-  SYNC_RECORD_PAYLOAD_DECODERS,
+  SYNC_RECORD_PAYLOAD_SCHEMAS,
+  type SyncAuditLogPayload,
   type SyncJournalPayload,
   type SyncRecordPayloadMap,
 } from './records';
-import { boolean, object, positiveInteger, SyncContractValidationError } from './wire';
+import {
+  isRecord,
+  parseWithSchema,
+  SyncContractValidationError,
+  zPositiveInt,
+} from './wire';
 
 type SyncRecordFor<E extends SyncRecordEntityType> = {
   entityType: E;
@@ -23,6 +31,8 @@ type SyncRecordFor<E extends SyncRecordEntityType> = {
   revision: number;
   serverSeq: number;
   deleted: boolean;
+  actingUserId?: AuthUserId | null;
+  originDeviceId?: DeviceEnrollmentId | null;
   payload: SyncRecordPayloadMap[E] | null;
 };
 
@@ -36,11 +46,10 @@ export function decodeSyncRecordPayload<E extends SyncRecordEntityType>(
   entityType: E,
   value: unknown,
 ): SyncRecordPayloadMap[E] {
-  const decode = SYNC_RECORD_PAYLOAD_DECODERS[entityType] as (
-    value: unknown,
-    label: string,
-  ) => SyncRecordPayloadMap[E];
-  return decode(value, `${entityType} payload`);
+  const schema = SYNC_RECORD_PAYLOAD_SCHEMAS[entityType] as unknown as z.ZodType<
+    SyncRecordPayloadMap[E]
+  >;
+  return parseWithSchema(schema, value, `${entityType} payload`);
 }
 
 export function decodeSyncPayloadOrNull<E extends SyncRecordEntityType>(
@@ -54,10 +63,7 @@ export function decodeSyncPayloadOrNull<E extends SyncRecordEntityType>(
   return value == null ? null : decodeSyncRecordPayload(entityType, value);
 }
 
-/**
- * Encode for push: trust TypeScript-shaped local models; apply privacy scrubbing only.
- * Accepts `unknown` pragmatically so out-of-domain callers with loosely typed payloads still compile.
- */
+/** Encode for push: apply privacy scrubbing only. */
 export function encodeSyncRecordPayload<E extends SyncRecordEntityType>(
   entityType: E,
   value: unknown,
@@ -66,8 +72,21 @@ export function encodeSyncRecordPayload<E extends SyncRecordEntityType>(
   if (entityType === 'journal') {
     return scrubEncodedJournalPayload(payload as SyncJournalPayload) as SyncRecordPayloadMap[E];
   }
+  if (entityType === 'audit_log') {
+    return scrubEncodedAuditLogPayload(payload as SyncAuditLogPayload) as SyncRecordPayloadMap[E];
+  }
   return payload;
 }
+
+const zSyncRecordEnvelope = z.object({
+  recordKey: zRecordKey,
+  revision: zPositiveInt,
+  serverSeq: zPositiveInt,
+  deleted: z.boolean(),
+  actingUserId: zAuthUserId.nullable().optional(),
+  originDeviceId: zDeviceEnrollmentId.nullable().optional(),
+  payload: z.unknown(),
+});
 
 function assertKeyMatchesPayload<E extends SyncRecordEntityType>(
   recordKey: SyncRecordKey<E>,
@@ -75,51 +94,37 @@ function assertKeyMatchesPayload<E extends SyncRecordEntityType>(
   payload: SyncRecordPayloadMap[E],
 ): void {
   const { entityId } = splitRecordKey(recordKey);
-  const row = object(payload, `${entityType} payload`);
-  const payloadId = entityType === 'workplace_settings' ? row.workplaceId : row.id;
+  if (!isRecord(payload)) {
+    throw new SyncContractValidationError(`Expected object for ${entityType} payload`);
+  }
+  const raw = payload as Record<string, unknown>;
+  const payloadId = entityType === 'workplace_settings' ? raw.workplaceId : raw.id;
   if (typeof payloadId === 'string' && payloadId !== entityId) {
     throw new SyncContractValidationError(`${entityType} record key does not match payload id`);
   }
 }
 
 export function decodeSyncRecord(value: unknown): SyncRecord {
-  const row = object(value, 'sync record');
-  const recordKey = parseRecordKey(row.recordKey);
-  const { entityType } = splitRecordKey(recordKey);
-  return decodeRecordFor(entityType, row) as SyncRecord;
+  const envelope = parseWithSchema(zSyncRecordEnvelope, value, 'sync record');
+  const { entityType } = splitRecordKey(envelope.recordKey);
+  return decodeRecordFor(entityType, envelope) as SyncRecord;
 }
 
 function decodeRecordFor<E extends SyncRecordEntityType>(
   entityType: E,
-  row: Record<string, unknown>,
+  envelope: z.infer<typeof zSyncRecordEnvelope>,
 ): SyncRecordFor<E> {
-  const recordKey = parseRecordKeyFor(row.recordKey, entityType);
-  const deleted = boolean(row.deleted, 'record deleted');
-  const payload = decodeSyncPayloadOrNull(entityType, row.payload, deleted);
+  const recordKey = parseRecordKeyFor(envelope.recordKey, entityType);
+  const payload = decodeSyncPayloadOrNull(entityType, envelope.payload, envelope.deleted);
   if (payload) assertKeyMatchesPayload(recordKey, entityType, payload);
   return {
     entityType,
     recordKey,
-    revision: positiveInteger(row.revision, 'record revision'),
-    serverSeq: positiveInteger(row.serverSeq, 'record serverSeq'),
-    deleted,
+    revision: envelope.revision,
+    serverSeq: envelope.serverSeq,
+    deleted: envelope.deleted,
+    ...(envelope.actingUserId === undefined ? {} : { actingUserId: envelope.actingUserId }),
+    ...(envelope.originDeviceId === undefined ? {} : { originDeviceId: envelope.originDeviceId }),
     payload,
-  };
-}
-
-export function decodeSyncAuditEvent(value: unknown): SyncAuditEventPayload {
-  const event = parseSyncAuditEvent(value);
-  return {
-    ...event,
-    payload: decodeSyncAuditDetails(event.payload, 'audit event payload'),
-  };
-}
-
-/** Encode for push: parse structure once, scrub private audit changes, no field-table revalidation. */
-export function encodeSyncAuditEvent(value: unknown): SyncAuditEventPayload {
-  const event = parseSyncAuditEvent(value);
-  return {
-    ...event,
-    payload: scrubEncodedAuditDetails(event.payload),
   };
 }

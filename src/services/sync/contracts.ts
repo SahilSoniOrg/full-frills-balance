@@ -1,29 +1,23 @@
+import { z } from 'zod';
 import type { WorkplaceId } from '@/src/types/ids';
 import {
-  parseAuthUserId,
-  parseDeviceEnrollmentId,
-  parseWorkplaceId,
+  zAuthUserId,
+  zDeviceEnrollmentId,
+  zWorkplaceId,
   type AuthUserId,
   type DeviceEnrollmentId,
-  SyncAuditEventPayload,
 } from '@/src/domain/sync/keys';
 import { parsePullChangesResponse, parsePushActionsResponse } from '@/src/domain/sync/actions';
-import { decodeSyncAuditEvent, decodeSyncRecord } from '@/src/domain/sync/recordCodec';
-import type { SyncRecord } from '@/src/domain/sync/recordCodec';
+import { decodeSyncRecord, type SyncRecord } from '@/src/domain/sync/recordCodec';
 import {
-  array,
-  boolean,
-  integer,
-  nonEmptyString,
-  nullable,
-  object,
-  oneOf,
-  positiveInteger,
-  string,
-  timestamp,
   isSyncError,
+  parseWithSchema,
   SyncContractValidationError,
   SyncError,
+  zNonEmptyString,
+  zNonNegativeInt,
+  zPositiveInt,
+  zTimestamp,
   type SyncErrorCode,
 } from '@/src/domain/sync/wire';
 
@@ -40,83 +34,9 @@ const CLOUD_WORKPLACE_DELETION_RETENTION_DAYS = 30;
 export const CLOUD_WORKPLACE_DELETION_RETENTION_MS =
   CLOUD_WORKPLACE_DELETION_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
-type DevicePlatform = 'ios' | 'android' | 'web' | 'unknown';
-type CloudWorkplaceLifecycleStatus =
-  'active' | 'deletion_pending' | 'deletion_expired' | 'not_found';
-
-export interface DeviceEnrollment {
-  userId: AuthUserId;
-  deviceId: DeviceEnrollmentId;
-  installationKey: string;
-  platform: DevicePlatform;
-  enrolledAt: string;
-  isNew: boolean;
-}
-
-export interface OwnedWorkplace {
-  workplaceId: WorkplaceId;
-  name: string;
-  icon: string;
-  defaultCurrencyCode: string;
-  updatedAt: number;
-  currentCheckpoint: number;
-  publishedAt: number;
-}
-
-export interface ActiveCloudWorkplace extends OwnedWorkplace {
-  lifecycleStatus: 'active';
-}
-
 interface SupabaseConfig {
   url: string;
   anonKey: string;
-}
-
-export interface PendingDeletionWorkplace extends OwnedWorkplace {
-  lifecycleStatus: 'deletion_pending' | 'deletion_expired';
-  deletionRequestedAt: number;
-  deletionExpiresAt: number;
-  canRestore: boolean;
-}
-
-export type CloudWorkplace = ActiveCloudWorkplace | PendingDeletionWorkplace;
-
-export interface CloudWorkplacesResponse {
-  workplaces: CloudWorkplace[];
-}
-
-export interface RequestWorkplaceDeletionResponse {
-  workplaceId: WorkplaceId;
-  lifecycleStatus: 'deletion_pending';
-  deletionRequestedAt: number;
-  deletionExpiresAt: number;
-  alreadyPending: boolean;
-}
-
-export interface RestoreWorkplaceResponse {
-  workplaceId: WorkplaceId;
-  lifecycleStatus: 'active';
-  restored: boolean;
-  alreadyActive: boolean;
-}
-
-export interface WorkplaceLifecycleStatusResponse {
-  workplaceId: WorkplaceId;
-  lifecycleStatus: CloudWorkplaceLifecycleStatus;
-  deletionRequestedAt: number | null;
-  deletionExpiresAt: number | null;
-  canRestore: boolean;
-}
-
-interface PublishWorkplaceResponse {
-  workplaceId: WorkplaceId;
-  ownerUserId: AuthUserId;
-  publishedByDeviceId: DeviceEnrollmentId;
-  serverAcceptedAt: number;
-  currentCheckpoint: number;
-  recordCount: number;
-  auditCount: number;
-  alreadyPublished: boolean;
 }
 
 export interface GetWorkplaceSnapshotResponse {
@@ -125,15 +45,6 @@ export interface GetWorkplaceSnapshotResponse {
   records: SyncRecord[];
   hasMore: boolean;
   nextAfterKey: string | null;
-}
-
-interface GetWorkplaceAuditPageResponse {
-  workplaceId: WorkplaceId;
-  checkpoint: number;
-  auditEvents: SyncAuditEventPayload[];
-  hasMore: boolean;
-  nextAfterSeq: number | null;
-  nextAfterId: string | null;
 }
 
 function parseDeletionErrorTimestamp(message: string): number | null {
@@ -170,62 +81,111 @@ export function throwSyncRpcError(error: { message: string }): never {
   throw classifySyncRpcError(error);
 }
 
-export function parseDeviceEnrollmentResponse(value: unknown): DeviceEnrollment {
-  const row = object(value, 'enroll_device response');
-  const platform = oneOf(row.platform, 'platform', ['ios', 'android', 'web', 'unknown'] as const);
-  const isNew = boolean(row.isNew, 'isNew');
-  if (row.userId === row.deviceId)
-    throw new SyncContractValidationError('Device and user IDs must differ');
-  const userId = parseAuthUserId(row.userId);
-  const deviceId = parseDeviceEnrollmentId(row.deviceId);
-  const enrolledAt = string(row.enrolledAt, 'enrolledAt');
-  if (!Number.isFinite(Date.parse(enrolledAt))) {
-    throw new SyncContractValidationError('Invalid enrollment date');
-  }
-  return {
-    userId,
-    deviceId,
-    installationKey: nonEmptyString(row.installationKey, 'installationKey'),
-    platform,
-    enrolledAt,
-    isNew,
-  };
-}
+const zDeviceEnrollment = z
+  .object({
+    userId: zAuthUserId,
+    deviceId: zDeviceEnrollmentId,
+    installationKey: zNonEmptyString,
+    platform: z.enum(['ios', 'android', 'web', 'unknown']),
+    enrolledAt: z.string().refine(value => Number.isFinite(Date.parse(value)), {
+      message: 'Invalid enrollment date',
+    }),
+    isNew: z.boolean(),
+  })
+  .refine(row => (row.userId as string) !== (row.deviceId as string), {
+    message: 'Device and user IDs must differ',
+  });
 
-function parseOwnedWorkplace(value: unknown): OwnedWorkplace {
-  const row = object(value, 'owned workplace');
-  return {
-    workplaceId: parseWorkplaceId(row.workplaceId),
-    name: nonEmptyString(row.name, 'name'),
-    icon: nonEmptyString(row.icon, 'icon'),
-    defaultCurrencyCode: nonEmptyString(row.defaultCurrencyCode, 'defaultCurrencyCode'),
-    updatedAt: timestamp(row.updatedAt, 'updatedAt'),
-    currentCheckpoint: positiveInteger(row.currentCheckpoint, 'currentCheckpoint'),
-    publishedAt: timestamp(row.publishedAt, 'publishedAt'),
-  };
+const zOwnedWorkplaceBase = z.object({
+  workplaceId: zWorkplaceId,
+  name: zNonEmptyString,
+  icon: zNonEmptyString,
+  defaultCurrencyCode: zNonEmptyString,
+  updatedAt: zTimestamp,
+  currentCheckpoint: zPositiveInt,
+  publishedAt: zTimestamp,
+});
+
+const zActiveCloudWorkplace = zOwnedWorkplaceBase.extend({ lifecycleStatus: z.literal('active') });
+
+const zPendingDeletionWorkplaceBase = zOwnedWorkplaceBase.extend({
+  deletionRequestedAt: zTimestamp,
+  deletionExpiresAt: zTimestamp,
+  canRestore: z.boolean(),
+});
+
+const zCloudWorkplace = z.discriminatedUnion('lifecycleStatus', [
+  zActiveCloudWorkplace,
+  zPendingDeletionWorkplaceBase.extend({ lifecycleStatus: z.literal('deletion_pending') }),
+  zPendingDeletionWorkplaceBase.extend({ lifecycleStatus: z.literal('deletion_expired') }),
+]);
+
+const zCloudWorkplacesResponse = z.object({
+  workplaces: z.array(zCloudWorkplace),
+});
+
+const zPublishWorkplaceResponse = z.object({
+  workplaceId: zWorkplaceId,
+  ownerUserId: zAuthUserId,
+  publishedByDeviceId: zDeviceEnrollmentId,
+  serverAcceptedAt: zTimestamp,
+  currentCheckpoint: zPositiveInt,
+  recordCount: zNonNegativeInt,
+  alreadyPublished: z.boolean(),
+});
+
+const zGetWorkplaceSnapshotResponse = z.object({
+  workplaceId: zWorkplaceId,
+  checkpoint: zPositiveInt,
+  records: z.array(z.unknown()),
+  hasMore: z.boolean(),
+  nextAfterKey: z.string().nullable(),
+});
+
+const zRequestWorkplaceDeletionResponse = z
+  .object({
+    workplaceId: zWorkplaceId,
+    lifecycleStatus: z.literal('deletion_pending'),
+    deletionRequestedAt: zTimestamp,
+    deletionExpiresAt: zTimestamp,
+    alreadyPending: z.boolean(),
+  })
+  .refine(row => row.deletionExpiresAt > row.deletionRequestedAt, {
+    message: 'deletionExpiresAt must exceed deletionRequestedAt',
+  });
+
+const zRestoreWorkplaceResponse = z.object({
+  workplaceId: zWorkplaceId,
+  lifecycleStatus: z.literal('active'),
+  restored: z.boolean(),
+  alreadyActive: z.boolean(),
+});
+
+const zWorkplaceLifecycleStatusResponse = z.object({
+  workplaceId: zWorkplaceId,
+  lifecycleStatus: z.enum(['active', 'deletion_pending', 'deletion_expired', 'not_found']),
+  deletionRequestedAt: zTimestamp.nullable(),
+  deletionExpiresAt: zTimestamp.nullable(),
+  canRestore: z.boolean(),
+});
+
+export type DeviceEnrollment = z.infer<typeof zDeviceEnrollment>;
+export type OwnedWorkplace = z.infer<typeof zOwnedWorkplaceBase>;
+export type ActiveCloudWorkplace = z.infer<typeof zActiveCloudWorkplace>;
+export type CloudWorkplace = z.infer<typeof zCloudWorkplace>;
+export type PendingDeletionWorkplace = Exclude<CloudWorkplace, ActiveCloudWorkplace>;
+export type CloudWorkplacesResponse = z.infer<typeof zCloudWorkplacesResponse>;
+export type RequestWorkplaceDeletionResponse = z.infer<typeof zRequestWorkplaceDeletionResponse>;
+export type RestoreWorkplaceResponse = z.infer<typeof zRestoreWorkplaceResponse>;
+export type WorkplaceLifecycleStatusResponse = z.infer<typeof zWorkplaceLifecycleStatusResponse>;
+type PublishWorkplaceResponse = z.infer<typeof zPublishWorkplaceResponse>;
+
+export function parseDeviceEnrollmentResponse(value: unknown): DeviceEnrollment {
+  return parseWithSchema(zDeviceEnrollment, value, 'enroll_device response');
 }
 
 export function parseCloudWorkplacesResponse(value: unknown): CloudWorkplacesResponse {
-  const row = object(value, 'list_cloud_workplaces response');
-  return {
-    workplaces: array(row.workplaces, 'workplaces', value => {
-      const workplace = object(value, 'cloud workplace');
-      const lifecycleStatus = oneOf(workplace.lifecycleStatus, 'lifecycleStatus', [
-        'active',
-        'deletion_pending',
-        'deletion_expired',
-      ] as const);
-      const owned = parseOwnedWorkplace(workplace);
-      if (lifecycleStatus === 'active') return { ...owned, lifecycleStatus };
-      return {
-        ...owned,
-        lifecycleStatus,
-        deletionRequestedAt: timestamp(workplace.deletionRequestedAt, 'deletionRequestedAt'),
-        deletionExpiresAt: timestamp(workplace.deletionExpiresAt, 'deletionExpiresAt'),
-        canRestore: boolean(workplace.canRestore, 'canRestore'),
-      };
-    }),
-  };
+  return parseWithSchema(zCloudWorkplacesResponse, value, 'list_cloud_workplaces response');
 }
 
 export function parseSupabaseConfig(value: {
@@ -245,22 +205,16 @@ export function parseSupabaseConfig(value: {
 }
 
 export function parsePublishWorkplaceResponse(value: unknown): PublishWorkplaceResponse {
-  const row = object(value, 'publish_workplace response');
-  return {
-    workplaceId: parseWorkplaceId(row.workplaceId),
-    ownerUserId: parseAuthUserId(row.ownerUserId),
-    publishedByDeviceId: parseDeviceEnrollmentId(row.publishedByDeviceId),
-    serverAcceptedAt: timestamp(row.serverAcceptedAt, 'serverAcceptedAt'),
-    currentCheckpoint: positiveInteger(row.currentCheckpoint, 'currentCheckpoint'),
-    recordCount: integer(row.recordCount, 'recordCount'),
-    auditCount: integer(row.auditCount, 'auditCount'),
-    alreadyPublished: boolean(row.alreadyPublished, 'alreadyPublished'),
-  };
+  return parseWithSchema(zPublishWorkplaceResponse, value, 'publish_workplace response');
 }
 
 export function parseGetWorkplaceSnapshotResponse(value: unknown): GetWorkplaceSnapshotResponse {
-  const row = object(value, 'get_workplace_snapshot response');
-  const records = array(row.records, 'records', decodeSyncRecord);
+  const parsed = parseWithSchema(
+    zGetWorkplaceSnapshotResponse,
+    value,
+    'get_workplace_snapshot response',
+  );
+  const records = parsed.records.map(decodeSyncRecord);
   let previousKey = '';
   for (const record of records) {
     if (record.recordKey <= previousKey) {
@@ -268,118 +222,43 @@ export function parseGetWorkplaceSnapshotResponse(value: unknown): GetWorkplaceS
     }
     previousKey = record.recordKey;
   }
-  const hasMore = boolean(row.hasMore, 'hasMore');
-  const nextAfterKey = nullable(row.nextAfterKey, 'nextAfterKey', string);
   const lastRecordKey = records.at(-1)?.recordKey ?? null;
   if (
-    (hasMore &&
-      (nextAfterKey === null || lastRecordKey === null || nextAfterKey !== lastRecordKey)) ||
-    (!hasMore && nextAfterKey !== null)
+    (parsed.hasMore &&
+      (parsed.nextAfterKey === null || lastRecordKey === null || parsed.nextAfterKey !== lastRecordKey)) ||
+    (!parsed.hasMore && parsed.nextAfterKey !== null)
   ) {
     throw new SyncContractValidationError('Snapshot page has an invalid cursor');
   }
   return {
-    workplaceId: parseWorkplaceId(row.workplaceId),
-    checkpoint: positiveInteger(row.checkpoint, 'checkpoint'),
+    workplaceId: parsed.workplaceId,
+    checkpoint: parsed.checkpoint,
     records,
-    hasMore,
-    nextAfterKey,
-  };
-}
-
-export function parseGetWorkplaceAuditPageResponse(value: unknown): GetWorkplaceAuditPageResponse {
-  const row = object(value, 'get_workplace_audit_page response');
-  const checkpoint = positiveInteger(row.checkpoint, 'checkpoint');
-  const auditEvents = array(row.auditEvents, 'auditEvents', value => {
-    const event = object(value, 'audit event');
-    if (
-      !('serverSeq' in event) ||
-      !('actingUserId' in event) ||
-      !('originDeviceId' in event) ||
-      !('serverAcceptedAt' in event)
-    ) {
-      throw new SyncContractValidationError('Audit event is missing server attribution');
-    }
-    return decodeSyncAuditEvent(event);
-  });
-  let previousSequence = 0;
-  let previousId = '';
-  for (const event of auditEvents) {
-    const sequence = event.serverSeq;
-    if (sequence === undefined || sequence < 1) {
-      throw new SyncContractValidationError('Audit event is missing its server sequence');
-    }
-    if (sequence < previousSequence || (sequence === previousSequence && event.id <= previousId)) {
-      throw new SyncContractValidationError('Audit page is not ordered by server sequence and id');
-    }
-    if (sequence > checkpoint)
-      throw new SyncContractValidationError('Audit event exceeds checkpoint');
-    previousSequence = sequence;
-    previousId = event.id;
-  }
-  const hasMore = boolean(row.hasMore, 'hasMore');
-  const nextAfterSeq = nullable(row.nextAfterSeq, 'nextAfterSeq', integer);
-  const nextAfterId = nullable(row.nextAfterId, 'nextAfterId', string);
-  const lastEvent = auditEvents.at(-1);
-  if (
-    (hasMore && (nextAfterSeq === null || nextAfterId === null || !lastEvent)) ||
-    (lastEvent && (nextAfterSeq !== lastEvent.serverSeq || nextAfterId !== lastEvent.id)) ||
-    (!lastEvent && (nextAfterSeq !== null || nextAfterId !== null))
-  ) {
-    throw new SyncContractValidationError('Audit page has an invalid cursor');
-  }
-  return {
-    workplaceId: parseWorkplaceId(row.workplaceId),
-    checkpoint,
-    auditEvents,
-    hasMore,
-    nextAfterSeq,
-    nextAfterId,
+    hasMore: parsed.hasMore,
+    nextAfterKey: parsed.nextAfterKey,
   };
 }
 
 export function parseRequestWorkplaceDeletionResponse(
   value: unknown,
 ): RequestWorkplaceDeletionResponse {
-  const row = object(value, 'request_workplace_deletion response');
-  const deletionRequestedAt = timestamp(row.deletionRequestedAt, 'deletionRequestedAt');
-  const deletionExpiresAt = timestamp(row.deletionExpiresAt, 'deletionExpiresAt');
-  if (deletionExpiresAt <= deletionRequestedAt) {
-    throw new SyncContractValidationError('deletionExpiresAt must exceed deletionRequestedAt');
-  }
-  return {
-    workplaceId: parseWorkplaceId(row.workplaceId),
-    lifecycleStatus: oneOf(row.lifecycleStatus, 'lifecycleStatus', ['deletion_pending'] as const),
-    deletionRequestedAt,
-    deletionExpiresAt,
-    alreadyPending: boolean(row.alreadyPending, 'alreadyPending'),
-  };
+  return parseWithSchema(
+    zRequestWorkplaceDeletionResponse,
+    value,
+    'request_workplace_deletion response',
+  );
 }
 
 export function parseRestoreWorkplaceResponse(value: unknown): RestoreWorkplaceResponse {
-  const row = object(value, 'restore_workplace response');
-  return {
-    workplaceId: parseWorkplaceId(row.workplaceId),
-    lifecycleStatus: oneOf(row.lifecycleStatus, 'lifecycleStatus', ['active'] as const),
-    restored: boolean(row.restored, 'restored'),
-    alreadyActive: boolean(row.alreadyActive, 'alreadyActive'),
-  };
+  return parseWithSchema(zRestoreWorkplaceResponse, value, 'restore_workplace response');
 }
 
 export function parseWorkplaceLifecycleStatusResponse(
   value: unknown,
 ): WorkplaceLifecycleStatusResponse {
-  const row = object(value, 'get_workplace_lifecycle_status response');
-  return {
-    workplaceId: parseWorkplaceId(row.workplaceId),
-    lifecycleStatus: oneOf(row.lifecycleStatus, 'lifecycleStatus', [
-      'active',
-      'deletion_pending',
-      'deletion_expired',
-      'not_found',
-    ] as const),
-    deletionRequestedAt: nullable(row.deletionRequestedAt, 'deletionRequestedAt', timestamp),
-    deletionExpiresAt: nullable(row.deletionExpiresAt, 'deletionExpiresAt', timestamp),
-    canRestore: boolean(row.canRestore, 'canRestore'),
-  };
+  return parseWithSchema(
+    zWorkplaceLifecycleStatusResponse,
+    value,
+    'get_workplace_lifecycle_status response',
+  );
 }

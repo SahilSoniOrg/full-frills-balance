@@ -16,10 +16,7 @@ import {
   asTransactionId,
   asWorkplaceId,
 } from '@/src/types/ids';
-import {
-  validateSyncSnapshot,
-  batchImportDataFromSyncSnapshot,
-} from '@/src/services/import/validateSyncSnapshot';
+import { validateSyncSnapshot } from '@/src/services/import/validateSyncSnapshot';
 
 const workplaceId = asWorkplaceId('workplace-1');
 function record<E extends keyof SyncRecordPayloadMap>(
@@ -133,16 +130,6 @@ const snapshot = (secondAmount: number) => ({
       metadata: null,
     }),
   ],
-  auditEvents: [],
-});
-
-it('maps aggregate children into canonical import rows', () => {
-  const data = batchImportDataFromSyncSnapshot(snapshot(10));
-  expect(data.transactions.map(transaction => transaction.journalId)).toEqual([
-    'journal-1',
-    'journal-1',
-  ]);
-  expect(data.importMetadata?.workplace?.name).toBe('Books');
 });
 
 it('rejects unbalanced posted journals while allowing cloud People rows past import-only policy', () => {

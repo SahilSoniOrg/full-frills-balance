@@ -1,7 +1,6 @@
 import {
   decodeSyncRecord,
   decodeSyncRecordPayload,
-  encodeSyncAuditEvent,
   encodeSyncRecordPayload,
 } from '../recordCodec';
 import { SYNC_RECORD_ENTITY_TYPES, type SyncRecordEntityType } from '../keys';
@@ -212,6 +211,19 @@ function samplePayloads(): { [E in SyncRecordEntityType]: SyncRecordPayloadMap[E
       updatedAt: 100,
       deletedAt: null,
     },
+    audit_log: {
+      id: 'audit-1',
+      workplaceId,
+      entityType: 'account',
+      entityId: 'acc-bank',
+      action: 'CREATE',
+      changes: '{}',
+      timestamp: 100,
+      createdAt: 100,
+      source: null,
+      eventType: null,
+      correlationId: null,
+    },
   };
 }
 
@@ -344,26 +356,25 @@ test('scrubs private SMS/email metadata and hashes legacy SMS fingerprints in jo
   expect(parsedMeta.transactionCapture.sources[0].rawBody).toBeUndefined();
   expect(parsedMeta.transactionCapture.sources[0].fingerprint).not.toBe('legacy-source-fp');
 
-  const auditEvent = encodeSyncAuditEvent({
+  const auditPayload = encodeSyncRecordPayload('audit_log', {
     id: 'audit-1',
-    payload: {
-      entityType: 'journal',
-      entityId: 'journal-1',
-      action: 'UPDATE',
-      changes: JSON.stringify({
-        before: { rawSmsBody: 'private sms', emailBody: 'private email' },
-        after: { notes: 'kept' },
-        importSource: 'email',
-      }),
-      timestamp: 1,
-      createdAt: 1,
-      source: null,
-      eventType: 'journal.updated',
-      correlationId: null,
-    },
+    workplaceId,
+    entityType: 'journal',
+    entityId: 'journal-1',
+    action: 'UPDATE',
+    changes: JSON.stringify({
+      before: { rawSmsBody: 'private sms', emailBody: 'private email' },
+      after: { notes: 'kept' },
+      importSource: 'email',
+    }),
+    timestamp: 1,
+    createdAt: 1,
+    source: null,
+    eventType: 'journal.updated',
+    correlationId: null,
   });
 
-  expect(JSON.parse(auditEvent.payload.changes)).toEqual({
+  expect(JSON.parse(auditPayload.changes)).toEqual({
     before: {},
     after: { notes: 'kept' },
     importSource: null,
