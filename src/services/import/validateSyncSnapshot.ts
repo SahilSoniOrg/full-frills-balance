@@ -44,12 +44,40 @@ export function batchImportDataFromSyncSnapshot(snapshot: SyncWorkplaceSnapshot)
         break;
       case 'account': {
         const { metadata, ...account } = record.payload;
-        data.accounts.push(account as unknown as BatchImportData['accounts'][number]);
+        const { workplaceId: _workplaceId, ...row } = account;
+        data.accounts.push({
+          ...row,
+          accountSubtype: row.accountSubtype ?? undefined,
+          parentAccountId: row.parentAccountId ?? undefined,
+          description: row.description ?? undefined,
+          icon: row.icon ?? undefined,
+          color: row.color ?? undefined,
+          orderNum: row.orderNum ?? undefined,
+          reconciledAt: row.reconciledAt ?? undefined,
+          archivedAt: row.archivedAt ?? undefined,
+          deletedAt: row.deletedAt ?? undefined,
+        });
         if (metadata)
           data.accountMetadata?.push({
-            ...metadata,
             accountId: account.id,
-          } as unknown as NonNullable<BatchImportData['accountMetadata']>[number]);
+            id: metadata.id,
+            statementDay: metadata.statementDay ?? undefined,
+            dueDay: metadata.dueDay ?? undefined,
+            minimumPaymentAmount: metadata.minimumPaymentAmount ?? undefined,
+            minimumBalanceAmount: metadata.minimumBalanceAmount ?? undefined,
+            creditLimitAmount: metadata.creditLimitAmount ?? undefined,
+            aprBps: metadata.aprBps ?? undefined,
+            emiDay: metadata.emiDay ?? undefined,
+            loanTenureMonths: metadata.loanTenureMonths ?? undefined,
+            autopayEnabled: metadata.autopayEnabled ?? undefined,
+            gracePeriodDays: metadata.gracePeriodDays ?? undefined,
+            payFromAccountId: metadata.payFromAccountId ?? undefined,
+            minPaymentOnly: metadata.minPaymentOnly ?? undefined,
+            minimumPaymentPercent: metadata.minimumPaymentPercent ?? undefined,
+            notes: metadata.notes ?? undefined,
+            createdAt: metadata.createdAt,
+            updatedAt: metadata.updatedAt,
+          });
         break;
       }
       case 'account_matcher':
@@ -57,60 +85,109 @@ export function batchImportDataFromSyncSnapshot(snapshot: SyncWorkplaceSnapshot)
         break;
       case 'budget': {
         const { scopes, assetAccountIds, ...budget } = record.payload;
+        const { workplaceId: _workplaceId, ...row } = budget;
         data.budgets?.push({
-          ...budget,
+          ...row,
+          startDate: row.startDate ?? undefined,
+          recurrenceDay: row.recurrenceDay ?? undefined,
+          recurrenceMonth: row.recurrenceMonth ?? undefined,
           assetAccountIds: formatFundingAccountIds(assetAccountIds),
-        } as unknown as NonNullable<BatchImportData['budgets']>[number]);
+        });
         data.budgetScopes?.push(...scopes.map(scope => ({ ...scope, budgetId: budget.id })));
         break;
       }
-      case 'planned_payment':
-        data.plannedPayments?.push(
-          record.payload as unknown as NonNullable<BatchImportData['plannedPayments']>[number],
-        );
-        break;
-      case 'journal': {
-        const { transactions, metadata, ...journal } = record.payload;
-        data.journals.push(journal as unknown as BatchImportData['journals'][number]);
-        data.transactions.push(
-          ...transactions.map(
-            transaction =>
-              ({
-                ...transaction,
-                journalId: journal.id,
-              }) as unknown as BatchImportData['transactions'][number],
-          ),
-        );
-        if (metadata)
-          data.journalMetadata?.push({
-            ...metadata,
-            journalId: journal.id,
-            importSource: metadata.importSource ?? '',
-          } as unknown as NonNullable<BatchImportData['journalMetadata']>[number]);
+      case 'planned_payment': {
+        const payment = record.payload;
+        const toAccountId = payment.toAccountId;
+        if (!toAccountId) {
+          throw new Error(
+            `Sync snapshot validation failed: planned payment "${payment.id}" has no destination account`,
+          );
+        }
+        const { workplaceId: _workplaceId, ...row } = payment;
+        data.plannedPayments?.push({
+          ...row,
+          description: row.description ?? undefined,
+          fxMode: row.fxMode ?? undefined,
+          destinationAmount: row.destinationAmount ?? undefined,
+          toAccountId,
+          endDate: row.endDate ?? undefined,
+          recurrenceDay: row.recurrenceDay ?? undefined,
+          recurrenceMonth: row.recurrenceMonth ?? undefined,
+          deletedAt: row.deletedAt ?? undefined,
+        });
         break;
       }
-      case 'person':
-        data.people?.push(
-          record.payload as unknown as NonNullable<BatchImportData['people']>[number],
+      case 'journal': {
+        const { transactions, metadata, ...journal } = record.payload;
+        const { workplaceId: _workplaceId, ...journalRow } = journal;
+        data.journals.push({
+          ...journalRow,
+          description: journalRow.description ?? undefined,
+          notes: journalRow.notes ?? undefined,
+          originalJournalId: journalRow.originalJournalId ?? undefined,
+          reversingJournalId: journalRow.reversingJournalId ?? undefined,
+          plannedPaymentId: journalRow.plannedPaymentId ?? undefined,
+          deletedAt: journalRow.deletedAt ?? undefined,
+        });
+        data.transactions.push(
+          ...transactions.map(transaction => ({
+            ...transaction,
+            journalId: journal.id,
+            notes: transaction.notes ?? undefined,
+            exchangeRate: transaction.exchangeRate ?? undefined,
+            deletedAt: transaction.deletedAt ?? undefined,
+          })),
         );
+        if (metadata) {
+          const journalMetadata = {
+            journalId: journal.id,
+            importSource: metadata.importSource ?? '',
+            originalSmsId: metadata.originalSmsId ?? undefined,
+            metadataJson: metadata.metadataJson ?? undefined,
+            referenceNumber: metadata.referenceNumber ?? undefined,
+            captureReviewState: metadata.captureReviewState ?? undefined,
+            hasHistoricalSmsEvidence: metadata.hasHistoricalSmsEvidence ?? undefined,
+            id: metadata.id,
+            createdAt: metadata.createdAt,
+            updatedAt: metadata.updatedAt,
+          };
+          data.journalMetadata?.push(journalMetadata);
+        }
         break;
-      case 'person_account':
-        data.personAccounts?.push(
-          record.payload as unknown as NonNullable<BatchImportData['personAccounts']>[number],
-        );
+      }
+      case 'person': {
+        const { workplaceId: _workplaceId, ...row } = record.payload;
+        data.people?.push({
+          ...row,
+          notes: row.notes ?? undefined,
+          icon: row.icon ?? undefined,
+          color: row.color ?? undefined,
+          defaultCurrencyCode: row.defaultCurrencyCode ?? undefined,
+          paymentHandle: row.paymentHandle ?? undefined,
+          phone: row.phone ?? undefined,
+          email: row.email ?? undefined,
+          isPinned: row.isPinned ?? undefined,
+          archivedAt: row.archivedAt ?? undefined,
+          deletedAt: row.deletedAt ?? undefined,
+        });
         break;
-      case 'open_item':
-        data.openItems?.push(
-          record.payload as unknown as NonNullable<BatchImportData['openItems']>[number],
-        );
+      }
+      case 'person_account': {
+        const { workplaceId: _workplaceId, ...row } = record.payload;
+        data.personAccounts?.push({ ...row, deletedAt: row.deletedAt ?? undefined });
         break;
-      case 'settlement_allocation':
-        data.settlementAllocations?.push(
-          record.payload as unknown as NonNullable<
-            BatchImportData['settlementAllocations']
-          >[number],
-        );
+      }
+      case 'open_item': {
+        const { workplaceId: _workplaceId, ...row } = record.payload;
+        data.openItems?.push({ ...row, deletedAt: row.deletedAt ?? undefined });
         break;
+      }
+      case 'settlement_allocation': {
+        const { workplaceId: _workplaceId, ...row } = record.payload;
+        data.settlementAllocations?.push({ ...row, deletedAt: row.deletedAt ?? undefined });
+        break;
+      }
     }
   }
   return data;
