@@ -1,8 +1,21 @@
 import { formatRecordKey } from '@/src/domain/sync/keys';
 import type { SyncRecord } from '@/src/domain/sync/recordCodec';
 import { SyncRecordPayloadMap } from '@/src/domain/sync/records';
-import { AccountType, JournalDisplayType, JournalStatus, TransactionType } from '@/src/types/enums';
-import { asAccountId, asJournalId, asTransactionId, asWorkplaceId } from '@/src/types/ids';
+import {
+  AccountType,
+  JournalDisplayType,
+  JournalStatus,
+  PlannedPaymentInterval,
+  PlannedPaymentStatus,
+  TransactionType,
+} from '@/src/types/enums';
+import {
+  asAccountId,
+  asJournalId,
+  asPlannedPaymentId,
+  asTransactionId,
+  asWorkplaceId,
+} from '@/src/types/ids';
 import {
   validateSyncSnapshot,
   batchImportDataFromSyncSnapshot,
@@ -245,4 +258,36 @@ it('accepts a valid reversal pair and rejects an unpaired reversal', () => {
 
   original.payload.reversingJournalId = asJournalId('missing-reversal');
   expect(() => validateSyncSnapshot(paired)).toThrow(/invalid reversal pair/);
+});
+
+test('accepts planned payment with null toAccountId', () => {
+  const input = snapshot(10);
+  input.records.push(
+    record('planned_payment', 'pp-1', {
+      id: asPlannedPaymentId('pp-1'),
+      workplaceId,
+      name: 'Rent',
+      description: null,
+      amount: 100,
+      currencyCode: 'USD',
+      fxMode: null,
+      destinationAmount: null,
+      fromAccountId: asAccountId('cash'),
+      toAccountId: null,
+      intervalN: 1,
+      intervalType: PlannedPaymentInterval.MONTHLY,
+      startDate: 1_700_000_000_000,
+      endDate: null,
+      nextOccurrence: 1_700_000_000_000,
+      status: PlannedPaymentStatus.ACTIVE,
+      isAutoPost: false,
+      recurrenceDay: 1,
+      recurrenceMonth: null,
+      createdAt: 1,
+      updatedAt: 1,
+      deletedAt: null,
+    }),
+  );
+
+  expect(() => validateSyncSnapshot(input)).not.toThrow();
 });
