@@ -1,4 +1,4 @@
--- Baseline schema for workplace-sync.v2.
+-- Baseline schema for workplace sync.
 -- Supabase Auth IDs are the User IDs; Postgres owns access, lifecycle, revisions, ordering, and attribution.
 -- Workplace records and audit payloads remain opaque client-owned JSON.
 
@@ -22,7 +22,6 @@ create table public.workplaces (
   id uuid primary key,
   owner_user_id uuid not null references auth.users(id) on delete cascade,
   published_by_device_id uuid not null,
-  incarnation_id uuid not null default gen_random_uuid(),
   published_at_ms bigint not null,
   current_checkpoint bigint not null check (current_checkpoint >= 1),
   deletion_requested_at_ms bigint,
@@ -100,27 +99,14 @@ create table public.workplace_audit_events (
 create index idx_workplace_audit_events_order
   on public.workplace_audit_events (workplace_id, server_seq asc, id asc);
 
-create table public.workplace_sync_events (
+create table sync_internal.applied_actions (
   workplace_id uuid not null references public.workplaces(id) on delete cascade,
+  action_id uuid not null,
   server_seq bigint not null check (server_seq >= 1),
-  action_id uuid not null,
-  acting_user_id uuid references auth.users(id) on delete set null,
-  origin_device_id uuid references public.devices(id) on delete set null,
-  client_edited_at_ms bigint not null,
   server_accepted_at_ms bigint not null,
-  writes_json jsonb not null,
-  audit_events_json jsonb not null,
-  foreign key (acting_user_id, origin_device_id)
-    references public.devices(user_id, id)
-    deferrable initially deferred,
-  primary key (workplace_id, server_seq),
-  unique (workplace_id, action_id)
-);
-
-create table sync_internal.workplace_conflict_receipts (
-  workplace_id uuid not null references public.workplaces(id) on delete cascade,
-  action_id uuid not null,
-  result_json jsonb not null,
+  acting_user_id uuid references auth.users(id) on delete set null,
+  new_revisions_json jsonb not null,
+  accepted_audit_ids_json jsonb not null,
   created_at timestamptz not null default now(),
   primary key (workplace_id, action_id)
 );
@@ -293,12 +279,11 @@ alter table public.workplaces enable row level security;
 alter table public.workplace_memberships enable row level security;
 alter table public.workplace_records enable row level security;
 alter table public.workplace_audit_events enable row level security;
-alter table public.workplace_sync_events enable row level security;
 alter table public.workplace_sync_hints enable row level security;
 
 revoke all on public.devices, public.workplaces,
   public.workplace_memberships, public.workplace_records, public.workplace_audit_events,
-  public.workplace_sync_events, public.workplace_sync_hints
+  public.workplace_sync_hints
 from anon, authenticated;
 
 grant select on public.workplace_sync_hints to authenticated;
@@ -385,7 +370,6 @@ begin
     jsonb_agg(
       jsonb_build_object(
         'workplaceId', w.id,
-        'incarnationId', w.incarnation_id,
         'name', coalesce(nullif(btrim(r.payload ->> 'name'), ''), 'Workplace'),
         'icon', coalesce(nullif(btrim(r.payload ->> 'icon'), ''), 'briefcase'),
         'defaultCurrencyCode',
@@ -426,8 +410,7 @@ $$;
 
 create function public.request_workplace_deletion(
   p_workplace_id uuid,
-  p_origin_device_id uuid,
-  p_expected_incarnation_id uuid
+  p_origin_device_id uuid
 )
 returns jsonb
 language plpgsql
@@ -452,14 +435,9 @@ begin
     raise exception using errcode = '42501', message = 'WORKPLACE_ACCESS_DENIED';
   end if;
 
-  if p_expected_incarnation_id is null or p_expected_incarnation_id <> v_workplace.incarnation_id then
-    raise exception using errcode = 'P0001', message = 'WORKPLACE_INCARNATION_MISMATCH';
-  end if;
-
   if v_workplace.deletion_requested_at_ms is not null then
     return jsonb_build_object(
       'workplaceId', v_workplace.id,
-      'incarnationId', v_workplace.incarnation_id,
       'lifecycleStatus', 'deletion_pending',
       'deletionRequestedAt', v_workplace.deletion_requested_at_ms,
       'deletionExpiresAt', v_workplace.deletion_expires_at_ms,
@@ -477,7 +455,6 @@ begin
 
   return jsonb_build_object(
     'workplaceId', p_workplace_id,
-    'incarnationId', v_workplace.incarnation_id,
     'lifecycleStatus', 'deletion_pending',
     'deletionRequestedAt', v_now_ms,
     'deletionExpiresAt', v_expires_at_ms,
@@ -512,7 +489,6 @@ begin
   if not found then
     return jsonb_build_object(
       'workplaceId', p_workplace_id,
-      'incarnationId', null,
       'lifecycleStatus', 'not_found',
       'deletionRequestedAt', null,
       'deletionExpiresAt', null,
@@ -527,7 +503,6 @@ begin
   if v_workplace.deletion_requested_at_ms is null then
     return jsonb_build_object(
       'workplaceId', v_workplace.id,
-      'incarnationId', v_workplace.incarnation_id,
       'lifecycleStatus', 'active',
       'deletionRequestedAt', null,
       'deletionExpiresAt', null,
@@ -537,7 +512,6 @@ begin
 
   return jsonb_build_object(
     'workplaceId', v_workplace.id,
-    'incarnationId', v_workplace.incarnation_id,
     'lifecycleStatus',
       case
         when v_workplace.deletion_expires_at_ms > v_now_ms then 'deletion_pending'
@@ -552,8 +526,7 @@ $$;
 
 create function public.restore_workplace(
   p_workplace_id uuid,
-  p_origin_device_id uuid,
-  p_expected_incarnation_id uuid
+  p_origin_device_id uuid
 )
 returns jsonb
 language plpgsql
@@ -577,14 +550,9 @@ begin
     raise exception using errcode = '42501', message = 'WORKPLACE_ACCESS_DENIED';
   end if;
 
-  if p_expected_incarnation_id is null or p_expected_incarnation_id <> v_workplace.incarnation_id then
-    raise exception using errcode = 'P0001', message = 'WORKPLACE_INCARNATION_MISMATCH';
-  end if;
-
   if v_workplace.deletion_requested_at_ms is null then
     return jsonb_build_object(
       'workplaceId', v_workplace.id,
-      'incarnationId', v_workplace.incarnation_id,
       'lifecycleStatus', 'active',
       'restored', false,
       'alreadyActive', true
@@ -604,7 +572,6 @@ begin
 
   return jsonb_build_object(
     'workplaceId', p_workplace_id,
-    'incarnationId', v_workplace.incarnation_id,
     'lifecycleStatus', 'active',
     'restored', true,
     'alreadyActive', false
@@ -675,7 +642,6 @@ $$;
 create function public.publish_workplace(
   p_workplace_id uuid,
   p_origin_device_id uuid,
-  p_incarnation_id uuid,
   p_records jsonb default '[]'::jsonb,
   p_audit_events jsonb default '[]'::jsonb
 )
@@ -692,8 +658,6 @@ declare
   v_record jsonb;
   v_audit jsonb;
   v_record_key text;
-  v_audit_actor_id uuid;
-  v_audit_device_id uuid;
   v_now_ms bigint := (extract(epoch from clock_timestamp()) * 1000)::bigint;
   v_record_count integer := 0;
   v_audit_count integer := 0;
@@ -701,7 +665,6 @@ begin
   v_user_id := sync_internal.require_enrolled_device(p_origin_device_id);
 
   if p_workplace_id is null
-     or p_incarnation_id is null
      or jsonb_typeof(v_records) <> 'array'
      or jsonb_typeof(v_audit_events) <> 'array' then
     raise exception using errcode = '22023', message = 'INVALID_PUBLISH_REQUEST';
@@ -728,7 +691,7 @@ begin
           message = 'WORKPLACE_DELETION_PENDING:' || v_existing.deletion_expires_at_ms::text;
       end if;
 
-      -- Expired cloud retention: allow republish under the caller-provided incarnation.
+      -- Expired cloud retention: the caller publishes a newly minted cloud workplace ID.
       delete from public.workplaces
       where id = p_workplace_id;
     else
@@ -742,7 +705,6 @@ begin
 
       return jsonb_build_object(
         'workplaceId', p_workplace_id,
-        'incarnationId', v_existing.incarnation_id,
         'ownerUserId', v_existing.owner_user_id,
         'publishedByDeviceId', v_existing.published_by_device_id,
         'serverAcceptedAt', v_existing.published_at_ms,
@@ -774,57 +736,59 @@ begin
     end if;
   end loop;
 
-  for v_audit in
-    select value from jsonb_array_elements(v_audit_events)
-  loop
-    if jsonb_typeof(v_audit) <> 'object'
-       or not (v_audit ? 'id')
-       or jsonb_typeof(v_audit -> 'id') <> 'string'
-       or length(v_audit ->> 'id') < 1
-       or length(v_audit ->> 'id') > 512
-       or not (v_audit ? 'payload') then
-      raise exception using errcode = '22023', message = 'INVALID_PUBLISH_AUDIT_EVENT';
-    end if;
-
-    if v_audit ? 'actingUserId'
-       and jsonb_typeof(v_audit -> 'actingUserId') not in ('string', 'null') then
-      raise exception using errcode = '22023', message = 'INVALID_AUDIT_ATTRIBUTION';
-    end if;
-    if v_audit ? 'originDeviceId'
-       and jsonb_typeof(v_audit -> 'originDeviceId') not in ('string', 'null') then
-      raise exception using errcode = '22023', message = 'INVALID_AUDIT_ATTRIBUTION';
-    end if;
-
-    begin
-      v_audit_actor_id := case
-        when v_audit -> 'actingUserId' is null or v_audit -> 'actingUserId' = 'null'::jsonb then null
-        else (v_audit ->> 'actingUserId')::uuid
-      end;
-      v_audit_device_id := case
-        when v_audit -> 'originDeviceId' is null or v_audit -> 'originDeviceId' = 'null'::jsonb then null
-        else (v_audit ->> 'originDeviceId')::uuid
-      end;
-    exception when invalid_text_representation then
-      raise exception using errcode = '22023', message = 'INVALID_AUDIT_ATTRIBUTION';
-    end;
-
-    if v_audit_actor_id is not null and not exists (
-      select 1 from auth.users where id = v_audit_actor_id
-    ) then
-      raise exception using errcode = '22023', message = 'INVALID_AUDIT_ATTRIBUTION';
-    end if;
-    if v_audit_device_id is not null and not exists (
-      select 1 from public.devices where id = v_audit_device_id
-    ) then
-      raise exception using errcode = '22023', message = 'INVALID_AUDIT_ATTRIBUTION';
-    end if;
-    if v_audit_actor_id is not null and v_audit_device_id is not null and not exists (
-      select 1 from public.devices
-      where user_id = v_audit_actor_id and id = v_audit_device_id
-    ) then
-      raise exception using errcode = '22023', message = 'INVALID_AUDIT_ATTRIBUTION';
-    end if;
-  end loop;
+  if exists (
+    select 1
+    from jsonb_array_elements(v_audit_events) as staged(audit)
+    cross join lateral (
+      select
+        case
+          when staged.audit ->> 'actingUserId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            then (staged.audit ->> 'actingUserId')::uuid
+          else null
+        end as actor_id,
+        case
+          when staged.audit ->> 'originDeviceId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            then (staged.audit ->> 'originDeviceId')::uuid
+          else null
+        end as device_id
+    ) attribution
+    where jsonb_typeof(staged.audit) <> 'object'
+      or not (staged.audit ? 'id')
+      or jsonb_typeof(staged.audit -> 'id') <> 'string'
+      or length(staged.audit ->> 'id') < 1
+      or length(staged.audit ->> 'id') > 512
+      or not (staged.audit ? 'payload')
+      or (
+        staged.audit ? 'actingUserId'
+        and jsonb_typeof(staged.audit -> 'actingUserId') not in ('string', 'null')
+      )
+      or (
+        staged.audit ? 'originDeviceId'
+        and jsonb_typeof(staged.audit -> 'originDeviceId') not in ('string', 'null')
+      )
+      or (
+      staged.audit ->> 'actingUserId' is not null
+      and (
+        staged.audit ->> 'actingUserId' !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        or not exists (select 1 from auth.users u where u.id = attribution.actor_id)
+      )
+    ) or (
+      staged.audit ->> 'originDeviceId' is not null
+      and (
+        staged.audit ->> 'originDeviceId' !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        or not exists (select 1 from public.devices d where d.id = attribution.device_id)
+      )
+    ) or (
+      attribution.actor_id is not null
+      and attribution.device_id is not null
+      and not exists (
+        select 1 from public.devices d
+        where d.user_id = attribution.actor_id and d.id = attribution.device_id
+      )
+    )
+  ) then
+    raise exception using errcode = '22023', message = 'INVALID_PUBLISH_AUDIT_EVENT_OR_ATTRIBUTION';
+  end if;
 
   if exists (
     select record_value ->> 'recordKey'
@@ -839,7 +803,6 @@ begin
     id,
     owner_user_id,
     published_by_device_id,
-    incarnation_id,
     published_at_ms,
     current_checkpoint,
     created_at_ms,
@@ -849,7 +812,6 @@ begin
     p_workplace_id,
     v_user_id,
     p_origin_device_id,
-    p_incarnation_id,
     v_now_ms,
     1,
     v_now_ms,
@@ -914,7 +876,6 @@ begin
 
   return jsonb_build_object(
     'workplaceId', p_workplace_id,
-    'incarnationId', p_incarnation_id,
     'ownerUserId', v_user_id,
     'publishedByDeviceId', p_origin_device_id,
     'serverAcceptedAt', v_now_ms,
@@ -929,7 +890,6 @@ $$;
 create function public.get_workplace_snapshot(
   p_workplace_id uuid,
   p_origin_device_id uuid,
-  p_expected_incarnation_id uuid default null,
   p_after_key text default null,
   p_limit integer default 500
 )
@@ -941,7 +901,6 @@ as $$
 declare
   v_user_id uuid;
   v_checkpoint bigint;
-  v_incarnation_id uuid;
   v_deletion_requested_at_ms bigint;
   v_deletion_expires_at_ms bigint;
   v_limit integer := greatest(1, least(coalesce(p_limit, 500), 500));
@@ -951,8 +910,8 @@ declare
 begin
   v_user_id := sync_internal.require_workplace_owner(p_workplace_id, p_origin_device_id);
 
-  select current_checkpoint, incarnation_id, deletion_requested_at_ms, deletion_expires_at_ms
-  into v_checkpoint, v_incarnation_id, v_deletion_requested_at_ms, v_deletion_expires_at_ms
+  select current_checkpoint, deletion_requested_at_ms, deletion_expires_at_ms
+  into v_checkpoint, v_deletion_requested_at_ms, v_deletion_expires_at_ms
   from public.workplaces
   where id = p_workplace_id
   for share;
@@ -965,9 +924,6 @@ begin
     v_deletion_requested_at_ms,
     v_deletion_expires_at_ms
   );
-  if p_expected_incarnation_id is not null and p_expected_incarnation_id <> v_incarnation_id then
-    raise exception using errcode = 'P0001', message = 'WORKPLACE_INCARNATION_MISMATCH';
-  end if;
 
   with paged as (
     select record_key, revision, server_seq, deleted, payload
@@ -1009,7 +965,6 @@ begin
 
   return jsonb_build_object(
     'workplaceId', p_workplace_id,
-    'incarnationId', v_incarnation_id,
     'checkpoint', v_checkpoint,
     'records', v_records,
     'hasMore', v_has_more,
@@ -1021,7 +976,6 @@ $$;
 create function public.get_workplace_audit_page(
   p_workplace_id uuid,
   p_origin_device_id uuid,
-  p_expected_incarnation_id uuid,
   p_checkpoint bigint,
   p_after_seq bigint default 0,
   p_after_id text default null,
@@ -1035,7 +989,6 @@ as $$
 declare
   v_user_id uuid;
   v_current_checkpoint bigint;
-  v_incarnation_id uuid;
   v_limit integer := greatest(1, least(coalesce(p_limit, 500), 500));
   v_events jsonb;
   v_has_more boolean;
@@ -1044,20 +997,15 @@ declare
 begin
   v_user_id := sync_internal.require_active_workplace_owner(p_workplace_id, p_origin_device_id);
 
-  -- Hold a share lock through generation check + page read so expiry republish cannot
-  -- interleave a new incarnation with this generation's audit rows (matches snapshot).
-  select current_checkpoint, incarnation_id
-  into v_current_checkpoint, v_incarnation_id
+  -- Hold a share lock through checkpoint capture and page read.
+  select current_checkpoint
+  into v_current_checkpoint
   from public.workplaces
   where id = p_workplace_id
   for share;
 
   if not found then
     raise exception using errcode = '42501', message = 'WORKPLACE_ACCESS_DENIED';
-  end if;
-
-  if p_expected_incarnation_id is null or p_expected_incarnation_id <> v_incarnation_id then
-    raise exception using errcode = 'P0001', message = 'WORKPLACE_INCARNATION_MISMATCH';
   end if;
 
   if p_checkpoint < 1 or p_checkpoint > v_current_checkpoint then
@@ -1109,7 +1057,6 @@ begin
 
   return jsonb_build_object(
     'workplaceId', p_workplace_id,
-    'incarnationId', v_incarnation_id,
     'checkpoint', p_checkpoint,
     'auditEvents', v_events,
     'hasMore', v_has_more,
@@ -1122,7 +1069,6 @@ $$;
 create function public.push_workplace_actions(
   p_workplace_id uuid,
   p_origin_device_id uuid,
-  p_expected_incarnation_id uuid,
   p_actions jsonb
 )
 returns jsonb
@@ -1136,12 +1082,9 @@ declare
   v_action jsonb;
   v_write jsonb;
   v_audit jsonb;
-  v_dependency jsonb;
   v_action_id uuid;
-  v_client_edited_at_ms bigint;
   v_writes jsonb;
   v_audit_input jsonb;
-  v_dependencies jsonb;
   v_record_key text;
   v_base_revision integer;
   v_deleted boolean;
@@ -1149,15 +1092,11 @@ declare
   v_current public.workplace_records%rowtype;
   v_new_revision integer;
   v_new_revisions jsonb;
-  v_applied_writes jsonb;
-  v_accepted_audits jsonb;
   v_accepted_audit_ids jsonb;
   v_result jsonb;
-  v_receipt_json jsonb;
-  v_sync_event public.workplace_sync_events%rowtype;
+  v_applied_action sync_internal.applied_actions%rowtype;
   v_conflicts jsonb;
   v_conflict jsonb;
-  v_missing_dependency text;
   v_current_checkpoint bigint;
   v_server_seq bigint;
   v_server_accepted_at_ms bigint;
@@ -1181,10 +1120,6 @@ begin
     raise exception using errcode = '42501', message = 'WORKPLACE_ACCESS_DENIED';
   end if;
 
-  if p_expected_incarnation_id is null or p_expected_incarnation_id <> v_workplace.incarnation_id then
-    raise exception using errcode = 'P0001', message = 'WORKPLACE_INCARNATION_MISMATCH';
-  end if;
-
   perform sync_internal.assert_workplace_not_deleting(
     v_workplace.deletion_requested_at_ms,
     v_workplace.deletion_expires_at_ms
@@ -1203,69 +1138,33 @@ begin
 
     v_action_id := (v_action ->> 'actionId')::uuid;
 
-    select result_json
-    into v_receipt_json
-    from sync_internal.workplace_conflict_receipts
-    where workplace_id = p_workplace_id
-      and action_id = v_action_id;
-
-    if found then
-      v_results := v_results || jsonb_build_array(
-        v_receipt_json || jsonb_build_object('status', 'duplicate_idempotent')
-      );
-      continue;
-    end if;
-
     select *
-    into v_sync_event
-    from public.workplace_sync_events
+    into v_applied_action
+    from sync_internal.applied_actions
     where workplace_id = p_workplace_id
       and action_id = v_action_id;
 
     if found then
       v_result := jsonb_build_object(
-        'actionId', v_sync_event.action_id,
+        'actionId', v_applied_action.action_id,
         'status', 'duplicate_idempotent',
-        'serverSeq', v_sync_event.server_seq,
-        'serverAcceptedAt', v_sync_event.server_accepted_at_ms,
-        'actingUserId', v_sync_event.acting_user_id,
-        'newRevisions', coalesce(
-          (
-            select jsonb_object_agg(
-              applied_write.value ->> 'recordKey',
-              applied_write.value -> 'revision'
-            )
-            from jsonb_array_elements(v_sync_event.writes_json) as applied_write(value)
-          ),
-          '{}'::jsonb
-        ),
-        'acceptedAuditIds', coalesce(
-          (
-            select jsonb_agg(audit.value -> 'id' order by audit.ordinality)
-            from jsonb_array_elements(v_sync_event.audit_events_json)
-              with ordinality as audit(value, ordinality)
-          ),
-          '[]'::jsonb
-        )
+        'serverSeq', v_applied_action.server_seq,
+        'serverAcceptedAt', v_applied_action.server_accepted_at_ms,
+        'actingUserId', v_applied_action.acting_user_id,
+        'newRevisions', v_applied_action.new_revisions_json,
+        'acceptedAuditIds', v_applied_action.accepted_audit_ids_json
       );
       v_results := v_results || jsonb_build_array(v_result);
       continue;
     end if;
 
-    if not (v_action ? 'clientEditedAt')
-       or jsonb_typeof(v_action -> 'clientEditedAt') <> 'number'
-       or (v_action ->> 'clientEditedAt') !~ '^-?[0-9]+$' then
-      raise exception using errcode = '22023', message = 'INVALID_ACTION_PAYLOAD: invalid clientEditedAt';
-    end if;
-
-    v_client_edited_at_ms := (v_action ->> 'clientEditedAt')::bigint;
     v_writes := coalesce(v_action -> 'writes', '[]'::jsonb);
     v_audit_input := coalesce(v_action -> 'auditEvents', '[]'::jsonb);
-    v_dependencies := coalesce(v_action -> 'dependencies', '[]'::jsonb);
-
-    if jsonb_typeof(v_writes) <> 'array'
+    if not (v_action ? 'clientEditedAt')
+       or jsonb_typeof(v_action -> 'clientEditedAt') <> 'number'
+       or (v_action ->> 'clientEditedAt') !~ '^-?[0-9]+$'
+       or jsonb_typeof(v_writes) <> 'array'
        or jsonb_typeof(v_audit_input) <> 'array'
-       or jsonb_typeof(v_dependencies) <> 'array'
        or (
          jsonb_array_length(v_writes) = 0
          and jsonb_array_length(v_audit_input) = 0
@@ -1317,43 +1216,6 @@ begin
         raise exception using errcode = '22023', message = 'INVALID_BASE_REVISION';
       end if;
     end loop;
-
-    for v_dependency in
-      select value from jsonb_array_elements(v_dependencies)
-    loop
-      if jsonb_typeof(v_dependency) <> 'string'
-         or length(v_dependency #>> '{}') < 1
-         or length(v_dependency #>> '{}') > 512
-         or (v_dependency #>> '{}') <> btrim(v_dependency #>> '{}')
-         or (v_dependency #>> '{}') ~ '[[:cntrl:]]' then
-        raise exception using errcode = '22023', message = 'INVALID_DEPENDENCY_KEY';
-      end if;
-
-      v_record_key := v_dependency #>> '{}';
-      if not exists (
-        select 1
-        from public.workplace_records r
-        where r.workplace_id = p_workplace_id
-          and r.record_key = v_record_key
-          and r.deleted = false
-      ) then
-        v_missing_dependency := v_record_key;
-        exit;
-      end if;
-    end loop;
-
-    if v_missing_dependency is not null then
-      v_result := jsonb_build_object(
-        'actionId', v_action_id,
-        'status', 'rejected_dependency',
-        'missingDependency', v_missing_dependency,
-        'errorCode', 'MISSING_DEPENDENCY',
-        'errorMessage', 'Missing dependency: ' || v_missing_dependency
-      );
-      v_results := v_results || jsonb_build_array(v_result);
-      v_missing_dependency := null;
-      continue;
-    end if;
 
     for v_audit in
       select value from jsonb_array_elements(v_audit_input)
@@ -1426,17 +1288,6 @@ begin
         'conflicts', v_conflicts
       );
 
-      insert into sync_internal.workplace_conflict_receipts (
-        workplace_id,
-        action_id,
-        result_json
-      )
-      values (
-        p_workplace_id,
-        v_action_id,
-        v_result
-      );
-
       v_results := v_results || jsonb_build_array(v_result);
       continue;
     end if;
@@ -1444,8 +1295,6 @@ begin
     v_server_seq := v_current_checkpoint + 1;
     v_server_accepted_at_ms := (extract(epoch from clock_timestamp()) * 1000)::bigint;
     v_new_revisions := '{}'::jsonb;
-    v_applied_writes := '[]'::jsonb;
-    v_accepted_audits := '[]'::jsonb;
     v_accepted_audit_ids := '[]'::jsonb;
 
     for v_write in
@@ -1494,14 +1343,6 @@ begin
         true
       );
 
-      v_applied_writes := v_applied_writes || jsonb_build_array(
-        jsonb_build_object(
-          'recordKey', v_record_key,
-          'revision', v_new_revision,
-          'deleted', v_deleted,
-          'payload', v_payload
-        )
-      );
     end loop;
 
     for v_audit in
@@ -1530,15 +1371,6 @@ begin
 
       if found then
         v_accepted_audit_ids := v_accepted_audit_ids || jsonb_build_array(v_record_key);
-        v_accepted_audits := v_accepted_audits || jsonb_build_array(
-          jsonb_build_object(
-            'id', v_record_key,
-            'actingUserId', v_user_id,
-            'originDeviceId', p_origin_device_id,
-            'serverAcceptedAt', v_server_accepted_at_ms,
-            'payload', v_audit -> 'payload'
-          )
-        );
       end if;
     end loop;
 
@@ -1547,28 +1379,30 @@ begin
         updated_at_ms = v_server_accepted_at_ms
     where id = p_workplace_id;
 
-    insert into public.workplace_sync_events (
+    insert into sync_internal.applied_actions (
       workplace_id,
-      server_seq,
       action_id,
-      acting_user_id,
-      origin_device_id,
-      client_edited_at_ms,
+      server_seq,
       server_accepted_at_ms,
-      writes_json,
-      audit_events_json
+      acting_user_id,
+      new_revisions_json,
+      accepted_audit_ids_json
     )
     values (
       p_workplace_id,
-      v_server_seq,
       v_action_id,
-      v_user_id,
-      p_origin_device_id,
-      v_client_edited_at_ms,
+      v_server_seq,
       v_server_accepted_at_ms,
-      v_applied_writes,
-      v_accepted_audits
+      v_user_id,
+      v_new_revisions,
+      v_accepted_audit_ids
     );
+
+    insert into public.workplace_sync_hints (workplace_id, server_seq)
+    values (p_workplace_id, v_server_seq)
+    on conflict (workplace_id) do update
+    set server_seq = greatest(public.workplace_sync_hints.server_seq, excluded.server_seq),
+        created_at = now();
 
     v_result := jsonb_build_object(
       'actionId', v_action_id,
@@ -1594,7 +1428,6 @@ $$;
 create function public.pull_workplace_changes(
   p_workplace_id uuid,
   p_origin_device_id uuid,
-  p_expected_incarnation_id uuid,
   p_after_seq bigint default 0,
   p_limit integer default 100
 )
@@ -1606,18 +1439,18 @@ as $$
 declare
   v_user_id uuid;
   v_checkpoint bigint;
-  v_incarnation_id uuid;
   v_after_seq bigint := greatest(0, coalesce(p_after_seq, 0));
   v_limit integer := greatest(1, least(coalesce(p_limit, 100), 500));
-  v_entries jsonb;
+  v_records jsonb;
+  v_audit_events jsonb;
   v_has_more boolean;
+  v_next_after_seq bigint;
 begin
   v_user_id := sync_internal.require_active_workplace_owner(p_workplace_id, p_origin_device_id);
 
-  -- Hold a share lock through generation check + page read so expiry republish cannot
-  -- interleave a new incarnation with this generation's sync events (matches snapshot).
-  select current_checkpoint, incarnation_id
-  into v_checkpoint, v_incarnation_id
+  -- Hold a share lock through checkpoint capture and page read.
+  select current_checkpoint
+  into v_checkpoint
   from public.workplaces
   where id = p_workplace_id
   for share;
@@ -1626,82 +1459,65 @@ begin
     raise exception using errcode = '42501', message = 'WORKPLACE_ACCESS_DENIED';
   end if;
 
-  if p_expected_incarnation_id is null or p_expected_incarnation_id <> v_incarnation_id then
-    raise exception using errcode = 'P0001', message = 'WORKPLACE_INCARNATION_MISMATCH';
-  end if;
-
-  with paged as (
-    select
-      server_seq,
-      action_id,
-      acting_user_id,
-      origin_device_id,
-      client_edited_at_ms,
-      server_accepted_at_ms,
-      writes_json,
-      audit_events_json
-    from public.workplace_sync_events
-    where workplace_id = p_workplace_id
-      and server_seq > v_after_seq
+  with available_seqs as (
+    select server_seq from public.workplace_records
+    where workplace_id = p_workplace_id and server_seq > v_after_seq
+    union
+    select server_seq from public.workplace_audit_events
+    where workplace_id = p_workplace_id and server_seq > v_after_seq
+  ),
+  paged_seqs as (
+    select server_seq
+    from available_seqs
     order by server_seq asc
     limit v_limit + 1
   ),
-  trimmed as (
-    select *
-    from paged
-    order by server_seq asc
-    limit v_limit
+  selected_seqs as (
+    select server_seq from paged_seqs order by server_seq asc limit v_limit
   )
   select
-    coalesce(
-      jsonb_agg(
-        jsonb_build_object(
-          'serverSeq', server_seq,
-          'actionId', action_id,
-          'actingUserId', acting_user_id,
-          'originDeviceId', origin_device_id,
-          'clientEditedAt', client_edited_at_ms,
-          'serverAcceptedAt', server_accepted_at_ms,
-          'writes', writes_json,
-          'auditEvents', audit_events_json
-        )
-        order by server_seq asc
-      ),
-      '[]'::jsonb
-    ),
-    (select count(*) from paged) > v_limit
-  into v_entries, v_has_more
-  from trimmed;
+    coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'recordKey', r.record_key,
+        'revision', r.revision,
+        'serverSeq', r.server_seq,
+        'deleted', r.deleted,
+        'actingUserId', r.acting_user_id,
+        'originDeviceId', r.origin_device_id,
+        'updatedAt', r.updated_at_ms,
+        'payload', r.payload
+      ) order by r.server_seq asc, r.record_key asc)
+      from public.workplace_records r
+      where r.workplace_id = p_workplace_id
+        and r.server_seq in (select server_seq from selected_seqs)
+    ), '[]'::jsonb),
+    coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', a.id,
+        'serverSeq', a.server_seq,
+        'actingUserId', a.acting_user_id,
+        'originDeviceId', a.origin_device_id,
+        'serverAcceptedAt', a.server_accepted_at_ms,
+        'payload', a.payload
+      ) order by a.server_seq asc, a.id asc)
+      from public.workplace_audit_events a
+      where a.workplace_id = p_workplace_id
+        and a.server_seq in (select server_seq from selected_seqs)
+    ), '[]'::jsonb),
+    (select count(*) from paged_seqs) > v_limit,
+    coalesce((select max(server_seq) from selected_seqs), v_after_seq)
+  into v_records, v_audit_events, v_has_more, v_next_after_seq;
 
   return jsonb_build_object(
     'workplaceId', p_workplace_id,
-    'incarnationId', v_incarnation_id,
     'checkpoint', v_checkpoint,
     'hasMore', v_has_more,
-    'entries', v_entries
+    'records', v_records,
+    'auditEvents', v_audit_events,
+    'nextAfterSeq', v_next_after_seq
   );
 end
 $$;
-
-create function sync_internal.emit_workplace_sync_hint()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  insert into public.workplace_sync_hints (workplace_id, server_seq)
-  values (new.workplace_id, new.server_seq)
-  on conflict (workplace_id) do update
-  set server_seq = greatest(public.workplace_sync_hints.server_seq, excluded.server_seq),
-      created_at = now();
-  return new;
-end
-$$;
-
-create trigger emit_workplace_sync_hint
-after insert on public.workplace_sync_events
-for each row execute function sync_internal.emit_workplace_sync_hint();
 
 revoke all on all tables in schema sync_internal from public, anon, authenticated;
 revoke all on all functions in schema sync_internal from public, anon, authenticated;
@@ -1709,28 +1525,28 @@ revoke all on all functions in schema sync_internal from public, anon, authentic
 revoke all on function
   public.enroll_device(text, text),
   public.list_cloud_workplaces(uuid),
-  public.request_workplace_deletion(uuid, uuid, uuid),
+  public.request_workplace_deletion(uuid, uuid),
   public.get_workplace_lifecycle_status(uuid, uuid),
-  public.restore_workplace(uuid, uuid, uuid),
+  public.restore_workplace(uuid, uuid),
   public.purge_expired_workplaces(integer),
-  public.publish_workplace(uuid, uuid, uuid, jsonb, jsonb),
-  public.get_workplace_snapshot(uuid, uuid, uuid, text, integer),
-  public.get_workplace_audit_page(uuid, uuid, uuid, bigint, bigint, text, integer),
-  public.push_workplace_actions(uuid, uuid, uuid, jsonb),
-  public.pull_workplace_changes(uuid, uuid, uuid, bigint, integer)
+  public.publish_workplace(uuid, uuid, jsonb, jsonb),
+  public.get_workplace_snapshot(uuid, uuid, text, integer),
+  public.get_workplace_audit_page(uuid, uuid, bigint, bigint, text, integer),
+  public.push_workplace_actions(uuid, uuid, jsonb),
+  public.pull_workplace_changes(uuid, uuid, bigint, integer)
 from public, anon;
 
 grant execute on function
   public.enroll_device(text, text),
   public.list_cloud_workplaces(uuid),
-  public.request_workplace_deletion(uuid, uuid, uuid),
+  public.request_workplace_deletion(uuid, uuid),
   public.get_workplace_lifecycle_status(uuid, uuid),
-  public.restore_workplace(uuid, uuid, uuid),
-  public.publish_workplace(uuid, uuid, uuid, jsonb, jsonb),
-  public.get_workplace_snapshot(uuid, uuid, uuid, text, integer),
-  public.get_workplace_audit_page(uuid, uuid, uuid, bigint, bigint, text, integer),
-  public.push_workplace_actions(uuid, uuid, uuid, jsonb),
-  public.pull_workplace_changes(uuid, uuid, uuid, bigint, integer)
+  public.restore_workplace(uuid, uuid),
+  public.publish_workplace(uuid, uuid, jsonb, jsonb),
+  public.get_workplace_snapshot(uuid, uuid, text, integer),
+  public.get_workplace_audit_page(uuid, uuid, bigint, bigint, text, integer),
+  public.push_workplace_actions(uuid, uuid, jsonb),
+  public.pull_workplace_changes(uuid, uuid, bigint, integer)
 to authenticated;
 
 revoke all on function public.purge_expired_workplaces(integer) from public, anon, authenticated;
