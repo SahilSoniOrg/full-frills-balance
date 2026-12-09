@@ -24,14 +24,9 @@ export const FRIENDLY_SYNC_CONFLICTS_STRINGS = {
   discardFailedAction: 'Keep edits on this device',
   discardFailedActionConfirmTitle: 'Keep these edits on this device?',
   discardFailedActionConfirmMessage:
-    'This removes the unsent upload. Your data on this device stays unchanged, and the cloud keeps its last accepted version. Dependent uploads will be checked.',
+    'This removes the unsent upload. Your data on this device stays unchanged, and the cloud keeps its last accepted version.',
   discardFailedActionSuccess:
     'The upload was removed. Your data on this device remains unchanged and the cloud keeps its last accepted version.',
-  discardFailedActionInvalidated: (count: number) =>
-    count === 1
-      ? 'The upload was removed. 1 dependent change needs review because a required cloud record is missing.'
-      : `The upload was removed. ${count} dependent changes need review because required cloud records are missing.`,
-
   preservedProposalTitle: 'Unsent proposal from an earlier cloud copy',
   preservedProposalDetail:
     'This proposal may not be in your data on this device. Recreate the edit manually if you still need it, or discard the proposal.',
@@ -41,10 +36,6 @@ export const FRIENDLY_SYNC_CONFLICTS_STRINGS = {
     'This permanently removes the saved proposal from this device. Your data on this device stays as it is. This cannot be undone.',
   discardPreservedProposalSuccess:
     'Discarded the saved proposal. Your data on this device is unchanged.',
-  discardPreservedProposalInvalidated: (count: number) =>
-    count === 1
-      ? 'Discarded the saved proposal. 1 dependent change needs review because a required cloud record is missing.'
-      : `Discarded the saved proposal. ${count} dependent changes need review because required cloud records are missing.`,
   cloudDeletedBadge: 'Deleted in cloud',
   cloudDeletedNote:
     'Another device deleted this record in the cloud. Keeping your version will reinstate it if valid.',
@@ -86,7 +77,6 @@ export const FRIENDLY_SYNC_CONFLICTS_STRINGS = {
     person_account: 'Person account link',
     open_item: 'Open balance item',
     settlement_allocation: 'Settlement allocation',
-    inbox_record: 'Inbox record',
   },
   reasonLabels: {
     revision_mismatch: {
