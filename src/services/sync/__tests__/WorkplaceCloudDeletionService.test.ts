@@ -98,7 +98,6 @@ async function seedSyncedWorkplace(
       workplaceId,
       actionId: parseSyncActionId('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'),
       writes: [workplaceWrite(workplaceId, 'Cloud Books Edited Offline', 1)],
-      auditEvents: [],
       clientEditedAt: 1796296000000,
     });
   }

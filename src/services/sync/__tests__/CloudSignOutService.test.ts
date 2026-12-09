@@ -160,14 +160,12 @@ describe('CloudSignOutService (PR 9a)', () => {
       workplaceId: WP_SYNCED_PUB,
       actionId: ACTION_1,
       writes: [accountWrite(makeAccountUpsertPayload(WP_SYNCED_PUB).account, 1)],
-      auditEvents: [],
       clientEditedAt: NOW,
     });
     await enqueueSyncWrite({
       workplaceId: WP_SYNCED_PUB,
       actionId: ACTION_2,
       writes: [accountWrite(makeAccountUpsertPayload(WP_SYNCED_PUB).account, 1)],
-      auditEvents: [],
       clientEditedAt: NOW + 1,
     });
     await syncOutboxRepository.applyBatchTransitions(WP_SYNCED_PUB, [
@@ -222,7 +220,6 @@ describe('CloudSignOutService (PR 9a)', () => {
       workplaceId: WP_SYNCED_PUB,
       actionId: ACTION_1,
       writes: [accountWrite(makeAccountUpsertPayload(WP_SYNCED_PUB).account, 1)],
-      auditEvents: [],
       clientEditedAt: NOW,
     });
 
@@ -364,7 +361,6 @@ describe('CloudSignOutService (PR 9a)', () => {
       workplaceId: WP_SYNCED_PUB,
       actionId: ACTION_1,
       writes: [accountWrite(makeAccountUpsertPayload(WP_SYNCED_PUB).account, 1)],
-      auditEvents: [],
       clientEditedAt: NOW,
     });
     pushMode = 'success';

@@ -1,7 +1,6 @@
 import { enqueueSyncWrite, findSyncAction, workplaceWrite } from '@/src/testing/syncFixtures';
 import { Q } from '@nozbe/watermelondb';
 import { workplaceSnapshotRepository } from '@/src/data/repositories/WorkplaceSnapshotRepository';
-import { LOCAL_ONLY_DIVERGENCE_ERROR_CODE } from '@/src/domain/sync/outboxState';
 import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import { workplaceRepository } from '@/src/data/repositories/WorkplaceRepository';
 import { formatRecordKey } from '@/src/domain/sync/keys';
@@ -54,8 +53,6 @@ import {
 import { clearPlaintextUploadDisclosureAccepted } from '../deviceEnrollmentStore';
 import { WorkplaceSnapshotSyncService } from '../WorkplaceSnapshotSyncService';
 
-const RETIRED_GENERATION_CONFLICT_MESSAGE =
-  'An unsent proposal from an earlier cloud generation is not applied to your local books. Recreate it manually or discard it.';
 
 jest.mock('@/src/services/import/importAccountBalanceRebuild', () => ({
   rebuildAllAccountBalancesAfterImport: jest.fn().mockResolvedValue(undefined),
@@ -338,7 +335,6 @@ it('uploads only allowed snapshot fields and imports the same snapshot with its 
           data: publishReceipt({
             workplaceId: publishedCloudWorkplaceId,
             recordCount: snapshot.records.length,
-            auditCount: snapshot.auditEvents.length,
           }),
           error: null,
         };
@@ -357,29 +353,17 @@ it('uploads only allowed snapshot fields and imports the same snapshot with its 
           error: null,
         };
       }
-      case 'get_workplace_audit_page': {
-        const auditEvents = [...snapshot.auditEvents]
-          .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
-          .map(event => ({
-            ...event,
-            serverSeq: 1,
-            actingUserId: USER_A,
-            originDeviceId: DEVICE_A,
-            serverAcceptedAt: NOW,
-          }));
-        const last = auditEvents.at(-1);
+      case 'pull_workplace_changes':
         return {
           data: {
             workplaceId: publishedCloudWorkplaceId,
             checkpoint: 1,
-            auditEvents,
+            records: [],
             hasMore: false,
-            nextAfterSeq: last?.serverSeq ?? null,
-            nextAfterId: last?.id ?? null,
+            nextAfterSeq: null,
           },
           error: null,
         };
-      }
       default:
         throw new Error(name);
     }
@@ -441,7 +425,6 @@ it('recovers cleanly when a publish response is lost and retries idempotently', 
     enqueueSyncWrite({
       workplaceId: WP_ID,
       writes: [workplaceWrite(WP_ID, name)],
-      auditEvents: [],
     });
   const original = await enqueue('Original');
   const { snapshot } = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID);
@@ -458,7 +441,6 @@ it('recovers cleanly when a publish response is lost and retries idempotently', 
         workplaceId: String(params.p_workplace_id),
         alreadyPublished: true,
         recordCount: snapshot.records.length,
-        auditCount: snapshot.auditEvents.length,
       }),
     };
   });
@@ -477,7 +459,6 @@ it('holds the shared write lock for the publish RPC and releases it after commit
   const rpc = jest.fn(async (name: string, params: Record<string, unknown>) => {
     if (name !== 'publish_workplace') throw new Error(name);
     const records = params.p_records as UploadedWorkplaceRecord[];
-    const audits = params.p_audit_events as unknown[];
     sentPayloads.push({ p_records: records });
 
     expect(isWorkplacePublishInFlight(WP_ID)).toBe(true);
@@ -487,7 +468,6 @@ it('holds the shared write lock for the publish RPC and releases it after commit
       data: publishReceipt({
         workplaceId: String(params.p_workplace_id),
         recordCount: records.length,
-        auditCount: audits.length,
       }),
     };
   });
@@ -536,7 +516,6 @@ it('reuses the pending cloud ID on lost-response retry after offline edits', asy
         alreadyPublished: true,
         currentCheckpoint: 3,
         recordCount: snapshot.records.length + 1,
-        auditCount: snapshot.auditEvents.length + 1,
       }),
     };
   });
@@ -589,7 +568,6 @@ it('rejects uninitiated alreadyPublished, foreign device retry, and mismatched p
       workplaceId: String(params.p_workplace_id),
       alreadyPublished: true,
       recordCount: snapshot.records.length,
-      auditCount: snapshot.auditEvents.length,
     }),
   }));
   await expect(
@@ -613,7 +591,6 @@ it('rejects uninitiated alreadyPublished, foreign device retry, and mismatched p
         alreadyPublished: true,
         publishedByDeviceId: DEVICE_B,
         recordCount: snapshot.records.length,
-        auditCount: snapshot.auditEvents.length,
       }),
     };
   });
@@ -636,7 +613,6 @@ it('rejects uninitiated alreadyPublished, foreign device retry, and mismatched p
       workplaceId: String(params.p_workplace_id),
       alreadyPublished: false,
       recordCount: 1,
-      auditCount: snapshot.auditEvents.length,
     }),
   }));
   await expect(
@@ -687,25 +663,6 @@ it('republishes an expired workplace resetting stale checkpoint, revisions, conf
   const preExpiredOutbox = await enqueueSyncWrite({
     workplaceId: WP_ID,
     writes: [workplaceWrite(WP_ID, 'Stale Pre-Republish Outbox')],
-    auditEvents: [],
-  });
-
-  // Retired generation conflict: proposed write lives only in the outbox, not book rows.
-  const retiredConflictOutbox = await enqueueSyncWrite({
-    workplaceId: WP_ID,
-    writes: [workplaceWrite(WP_ID, 'Conflicted Proposal Never Applied To Books')],
-    auditEvents: [],
-  });
-  await database.write(async () => {
-    const [row] = await database
-      .get<SyncOutboxAction>('sync_outbox_actions')
-      .query(Q.where('id', `${WP_ID}:${retiredConflictOutbox.actionId}`))
-      .fetch();
-    await row.update(item => {
-      item.status = 'failed_validation';
-      item.lastErrorCode = LOCAL_ONLY_DIVERGENCE_ERROR_CODE;
-      item.lastErrorMessage = RETIRED_GENERATION_CONFLICT_MESSAGE;
-    });
   });
 
   const wp = await database.get<Workplace>('workplaces').find(WP_ID);
@@ -722,7 +679,6 @@ it('republishes an expired workplace resetting stale checkpoint, revisions, conf
       if (name !== 'publish_workplace') throw new Error(name);
       const records = params.p_records as UploadedWorkplaceRecord[];
       publishedCloudWorkplaceId = params.p_workplace_id;
-      const audits = params.p_audit_events as unknown[];
       const wpRecord = records.find(r => r.recordKey === wpKey);
       expect(wpRecord?.payload.name).toBe('Updated Offline Before Republish');
 
@@ -733,7 +689,6 @@ it('republishes an expired workplace resetting stale checkpoint, revisions, conf
           alreadyPublished: false,
           currentCheckpoint: 1,
           recordCount: records.length,
-          auditCount: audits.length,
         }),
       };
     });
@@ -761,18 +716,6 @@ it('republishes an expired workplace resetting stale checkpoint, revisions, conf
     expect(remainingConflicts).toHaveLength(0);
 
     expect(await findSyncAction(WP_ID, preExpiredOutbox.actionId)).toBeNull();
-    const preservedDivergence = await findSyncAction(WP_ID, retiredConflictOutbox.actionId);
-    expect(preservedDivergence).toMatchObject({
-      status: 'failed_validation',
-      lastErrorCode: LOCAL_ONLY_DIVERGENCE_ERROR_CODE,
-      lastErrorMessage: RETIRED_GENERATION_CONFLICT_MESSAGE,
-    });
-    expect(preservedDivergence?.writes[0]?.baseRevision).toBe(
-      retiredConflictOutbox.writes[0]?.baseRevision,
-    );
-    expect(preservedDivergence?.writes[0]?.payload).toEqual(
-      expect.objectContaining({ name: 'Conflicted Proposal Never Applied To Books' }),
-    );
     const postRepublishPending = await syncOutboxRepository.listActions(WP_ID, {
       statuses: ['pending'],
     });
@@ -783,7 +726,7 @@ it('republishes an expired workplace resetting stale checkpoint, revisions, conf
   }
 });
 
-it('retires leftover conflicted proposals during republish instead of deleting or uploading them', async () => {
+it('clears leftover conflicted proposals during republish', async () => {
   await seedLocalWorkplace();
   const wpKey = formatRecordKey('workplace', WP_ID);
 
@@ -796,7 +739,6 @@ it('retires leftover conflicted proposals during republish instead of deleting o
   const conflictedOutbox = await enqueueSyncWrite({
     workplaceId: WP_ID,
     writes: [workplaceWrite(WP_ID, 'Orphan Conflict Proposal')],
-    auditEvents: [],
   });
   await database.write(async () => {
     const [row] = await database
@@ -811,7 +753,6 @@ it('retires leftover conflicted proposals during republish instead of deleting o
   const rpc = jest.fn(async (name: string, params: Record<string, unknown>) => {
     if (name !== 'publish_workplace') throw new Error(name);
     const records = params.p_records as UploadedWorkplaceRecord[];
-    const audits = params.p_audit_events as unknown[];
     expect(records.some(record => record.recordKey === wpKey)).toBe(true);
     return {
       error: null,
@@ -820,7 +761,6 @@ it('retires leftover conflicted proposals during republish instead of deleting o
         alreadyPublished: false,
         currentCheckpoint: 1,
         recordCount: records.length,
-        auditCount: audits.length,
       }),
     };
   });
@@ -830,16 +770,7 @@ it('retires leftover conflicted proposals during republish instead of deleting o
     disclosureAccepted: true,
   });
 
-  const preserved = await findSyncAction(WP_ID, conflictedOutbox.actionId);
-  expect(preserved).toMatchObject({
-    status: 'failed_validation',
-    lastErrorCode: LOCAL_ONLY_DIVERGENCE_ERROR_CODE,
-    lastErrorMessage: RETIRED_GENERATION_CONFLICT_MESSAGE,
-  });
-  expect(preserved?.writes[0]?.payload).toEqual(
-    expect.objectContaining({ name: 'Orphan Conflict Proposal' }),
-  );
-  expect(preserved?.writes[0]?.baseRevision).toBe(conflictedOutbox.writes[0]?.baseRevision);
+  expect(await findSyncAction(WP_ID, conflictedOutbox.actionId)).toBeNull();
   const pending = await syncOutboxRepository.listActions(WP_ID, { statuses: ['pending'] });
   expect(pending).toHaveLength(0);
 });

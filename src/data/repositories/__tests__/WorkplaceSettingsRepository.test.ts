@@ -68,11 +68,16 @@ describe('WorkplaceSettingsRepository', () => {
     const actions = await syncOutboxRepository.listActions(WP);
     expect(actions).toHaveLength(1);
 
-    expect(actions[0].writes[0]?.recordKey).toBe(formatRecordKey('workplace_settings', WP));
-    expect(actions[0].auditEvents).toHaveLength(1);
-    expect(actions[0].auditEvents[0]?.payload.entityType).toBe('workplace_settings');
-    expect(actions[0].auditEvents[0]?.payload.entityId).toBe(WP);
-    expect(actions[0].auditEvents[0]?.payload.action).toBe('CREATE');
+    expect(
+      actions[0].writes.some(w => w.recordKey === formatRecordKey('workplace_settings', WP)),
+    ).toBe(true);
+    const auditWrites = actions[0].writes.filter(w => w.recordKey.startsWith('audit_log:'));
+    expect(auditWrites).toHaveLength(1);
+    expect(auditWrites[0]?.payload).toMatchObject({
+      entityType: 'workplace_settings',
+      entityId: WP,
+      action: 'CREATE',
+    });
 
     const auditLogs = (
       await database.collections.get<AuditLog>('audit_logs').query().fetch()

@@ -190,9 +190,6 @@ describe('useSyncConflictsViewModel', () => {
       conflict: makeRecord({ status: 'resolved_cloud' }),
       alreadyResolved: false,
       removedActionIds: [ACT_1],
-      releasedActionIds: [],
-      preservedActionIds: [],
-      invalidatedActions: [],
     });
     jest
       .mocked(workplaceConflictResolutionService.listOpenConflicts)
@@ -279,16 +276,10 @@ describe('useSyncConflictsViewModel', () => {
       .mockResolvedValueOnce({
         discardedConflictIds: ['cnf-1', 'cnf-2'],
         removedActionIds: [ACT_1, ACT_2],
-        preservedActionIds: [],
-        releasedActionIds: [],
-        invalidatedActions: [],
       })
       .mockResolvedValueOnce({
         discardedConflictIds: ['cnf-1'],
         removedActionIds: [ACT_1],
-        preservedActionIds: [],
-        releasedActionIds: [],
-        invalidatedActions: [],
       });
 
     const { result } = renderHook(() => useSyncConflictsViewModel());

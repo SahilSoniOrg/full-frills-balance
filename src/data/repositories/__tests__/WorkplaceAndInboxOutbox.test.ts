@@ -46,11 +46,13 @@ describe('WorkplaceRepository and TransactionInboxRepository atomic outbox stagi
     const actions = await syncOutboxRepository.listActions(WP);
     expect(actions).toHaveLength(1);
 
-    expect(actions[0].writes[0]?.recordKey).toBe(workplaceKey);
-    expect(actions[0].writes[0]?.baseRevision).toBe(4);
-    expect(actions[0].auditEvents).toHaveLength(1);
-    expect(actions[0].auditEvents[0]?.payload.eventType).toBe('workplace.updated');
-    expect(actions[0].writes[0]?.payload).toEqual(
+    const workplaceWrite = actions[0].writes.find(w => w.recordKey === workplaceKey);
+    expect(workplaceWrite?.recordKey).toBe(workplaceKey);
+    expect(workplaceWrite?.baseRevision).toBe(4);
+    const auditWrites = actions[0].writes.filter(w => w.recordKey.startsWith('audit_log:'));
+    expect(auditWrites).toHaveLength(1);
+    expect(auditWrites[0]?.payload).toMatchObject({ eventType: 'workplace.updated' });
+    expect(workplaceWrite?.payload).toEqual(
       expect.objectContaining({ id: WP, name: 'Household', icon: 'home' }),
     );
 

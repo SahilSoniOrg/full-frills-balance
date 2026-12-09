@@ -114,7 +114,6 @@ it('retries the same action ID after a lost push response, then prunes by the pu
   const action = await enqueueSyncWrite({
     workplaceId,
     writes: [updated],
-    auditEvents: [],
   });
   const rpc = jest
     .fn()
@@ -262,7 +261,6 @@ it('pushes more than 25 queued actions across multiple batches without skipping 
           updatedAt: 100,
         }),
       ],
-      auditEvents: [],
     });
     queuedIds.push(action.actionId);
   }
@@ -358,7 +356,7 @@ it('catches up cleanly after a no-op pull followed by a later accepted change (S
 
 it('increments pullConflictCount when a pulled record conflicts with a local outbox write', async () => {
   const localWrite = workplaceWrite(workplaceId, 'Local Mine', 1);
-  const action = await enqueueSyncWrite({ workplaceId, writes: [localWrite], auditEvents: [] });
+  const action = await enqueueSyncWrite({ workplaceId, writes: [localWrite] });
   await syncOutboxRepository.applyBatchTransitions(workplaceId, [
     { kind: 'retryable_failure', actionId: action.actionId, nextRetryAt: 9_999_999_999_999 },
   ]);
