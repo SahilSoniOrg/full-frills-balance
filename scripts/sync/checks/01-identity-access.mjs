@@ -83,7 +83,6 @@ export async function runIdentityAccessChecks(ctx) {
   assert.equal(list.status, 200, JSON.stringify(list.value));
   assert.deepEqual(list.value.workplaces[0], {
     workplaceId,
-    incarnationId: publish.incarnationId,
     name: 'Identity checks',
     icon: 'briefcase',
     defaultCurrencyCode: 'INR',
@@ -141,7 +140,7 @@ export async function runIdentityAccessChecks(ctx) {
   );
   assert.match(JSON.stringify(otherStatus.value), /WORKPLACE_ACCESS_DENIED/);
 
-  // API-16: genuinely absent Workplace ID returns not_found with null incarnation.
+  // API-16: genuinely absent Workplace ID returns not_found.
   const missingStatus = await ctx.rpc(
     owner.session,
     'get_workplace_lifecycle_status',
@@ -150,7 +149,5 @@ export async function runIdentityAccessChecks(ctx) {
   );
   assert.equal(missingStatus.status, 200, JSON.stringify(missingStatus.value));
   assert.equal(missingStatus.value.lifecycleStatus, 'not_found');
-  assert.equal(missingStatus.value.incarnationId, null);
-
-  return { owner, ownerDevice, secondDevice, other, otherDevice, workplaceId, incarnationId: publish.incarnationId, publish };
+  return { owner, ownerDevice, secondDevice, other, otherDevice, workplaceId, publish };
 }

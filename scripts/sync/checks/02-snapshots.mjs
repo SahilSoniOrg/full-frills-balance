@@ -55,7 +55,6 @@ export async function runSnapshotChecks(ctx) {
     const res = await ctx.rpc(user.session, 'publish_workplace', {
       p_workplace_id: rejectedId,
       p_origin_device_id: firstDevice.deviceId,
-      p_incarnation_id: ctx.randomUUID(),
       p_records: invalidCase.records,
       p_audit_events: invalidCase.auditEvents,
     });
@@ -102,7 +101,6 @@ export async function runSnapshotChecks(ctx) {
     records,
     auditEvents,
   });
-  const incarnationId = published.incarnationId;
   assert.equal(published.finalized.recordCount, records.length);
   assert.equal(published.finalized.auditCount, auditEvents.length);
 
@@ -116,7 +114,6 @@ export async function runSnapshotChecks(ctx) {
       {
         p_workplace_id: workplaceId,
         p_origin_device_id: firstDevice.deviceId,
-        p_expected_incarnation_id: incarnationId,
         p_after_key: afterKey,
         p_limit: 1,
       },
@@ -125,7 +122,6 @@ export async function runSnapshotChecks(ctx) {
     assert.equal(page.status, 200, JSON.stringify(page.value));
     checkpoint ??= page.value.checkpoint;
     assert.equal(page.value.checkpoint, checkpoint);
-    assert.equal(page.value.incarnationId, incarnationId);
     firstPages.push(...page.value.records);
     if (!page.value.hasMore) break;
     assert.ok(page.value.nextAfterKey);
@@ -140,19 +136,10 @@ export async function runSnapshotChecks(ctx) {
   assert.ok(firstPages.every(record => record.revision === 1 && record.serverSeq === 1));
   assert.ok(firstPages.every(record => record.deleted === false));
 
-  // API-08: stale incarnation and foreign device must be rejected.
-  const staleIncarnationSnap = await ctx.rpc(user.session, 'get_workplace_snapshot', {
-    p_workplace_id: workplaceId,
-    p_origin_device_id: firstDevice.deviceId,
-    p_expected_incarnation_id: ctx.randomUUID(),
-  });
-  assert.ok(staleIncarnationSnap.status >= 400);
-  assert.match(JSON.stringify(staleIncarnationSnap.value), /WORKPLACE_INCARNATION_MISMATCH/);
-
+  // API-08: a foreign device must be rejected.
   const foreignSnap = await ctx.rpc(other.session, 'get_workplace_snapshot', {
     p_workplace_id: workplaceId,
     p_origin_device_id: otherDevice.deviceId,
-    p_expected_incarnation_id: incarnationId,
   });
   assert.ok(foreignSnap.status === 401 || foreignSnap.status === 403);
   assert.match(JSON.stringify(foreignSnap.value), /WORKPLACE_ACCESS_DENIED/);
@@ -163,7 +150,6 @@ export async function runSnapshotChecks(ctx) {
     {
       p_workplace_id: workplaceId,
       p_origin_device_id: secondDevice.deviceId,
-      p_expected_incarnation_id: incarnationId,
       p_limit: 500,
     },
     secondDevice.deviceId,
@@ -181,7 +167,7 @@ export async function runSnapshotChecks(ctx) {
   );
 
   // API-08: tombstoned records must appear in subsequent snapshots with deleted: true.
-  const deletePush = await ctx.push(user, firstDevice, workplaceId, incarnationId, [
+  const deletePush = await ctx.push(user, firstDevice, workplaceId, [
     {
       actionId: ctx.randomUUID(),
       clientEditedAt: 2000,
@@ -199,7 +185,6 @@ export async function runSnapshotChecks(ctx) {
   const tombstoneSnap = await ctx.rpc(user.session, 'get_workplace_snapshot', {
     p_workplace_id: workplaceId,
     p_origin_device_id: secondDevice.deviceId,
-    p_expected_incarnation_id: incarnationId,
   });
   assert.equal(tombstoneSnap.status, 200, JSON.stringify(tombstoneSnap.value));
   const cardRecord = tombstoneSnap.value.records.find(r => r.recordKey === 'account:card');
@@ -207,7 +192,7 @@ export async function runSnapshotChecks(ctx) {
   assert.equal(cardRecord.revision, 2);
   assert.deepEqual(cardRecord.payload, { summary: 'Card archived' });
 
-  // API-09: multi-page audit read with tie-breaking at same serverSeq, plus stale checkpoint & incarnation checks.
+  // API-09: multi-page audit read with tie-breaking at the same serverSeq and stale checkpoint checks.
   const auditPages = [];
   let afterSeq = 0;
   let afterId = null;
@@ -218,7 +203,6 @@ export async function runSnapshotChecks(ctx) {
       {
         p_workplace_id: workplaceId,
         p_origin_device_id: secondDevice.deviceId,
-        p_expected_incarnation_id: incarnationId,
         p_checkpoint: checkpoint,
         p_after_seq: afterSeq,
         p_after_id: afterId,
@@ -248,20 +232,10 @@ export async function runSnapshotChecks(ctx) {
   const badAuditCheckpoint = await ctx.rpc(user.session, 'get_workplace_audit_page', {
     p_workplace_id: workplaceId,
     p_origin_device_id: secondDevice.deviceId,
-    p_expected_incarnation_id: incarnationId,
     p_checkpoint: 999,
   });
   assert.ok(badAuditCheckpoint.status >= 400);
   assert.match(JSON.stringify(badAuditCheckpoint.value), /INVALID_AUDIT_CHECKPOINT/);
 
-  const badAuditIncarnation = await ctx.rpc(user.session, 'get_workplace_audit_page', {
-    p_workplace_id: workplaceId,
-    p_origin_device_id: secondDevice.deviceId,
-    p_expected_incarnation_id: ctx.randomUUID(),
-    p_checkpoint: checkpoint,
-  });
-  assert.ok(badAuditIncarnation.status >= 400);
-  assert.match(JSON.stringify(badAuditIncarnation.value), /WORKPLACE_INCARNATION_MISMATCH/);
-
-  return { user, firstDevice, secondDevice, workplaceId, incarnationId, checkpoint };
+  return { user, firstDevice, secondDevice, workplaceId, checkpoint };
 }

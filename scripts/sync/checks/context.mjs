@@ -95,7 +95,6 @@ export function createVerifyContext() {
     device,
     {
       workplaceId = randomUUID(),
-      incarnationId = randomUUID(),
       records = [],
       auditEvents = [],
     } = {},
@@ -103,25 +102,20 @@ export function createVerifyContext() {
     const finalized = await rpc(user.session, 'publish_workplace', {
       p_workplace_id: workplaceId,
       p_origin_device_id: device.deviceId,
-      p_incarnation_id: incarnationId,
       p_records: records,
       p_audit_events: auditEvents,
     });
     assert.equal(finalized.status, 200, JSON.stringify(finalized.value));
-    assert.equal(finalized.value.incarnationId, incarnationId);
-
     return {
       workplaceId,
-      incarnationId,
       finalized: finalized.value,
     };
   }
 
-  async function push(user, device, workplaceId, incarnationId, actions) {
+  async function push(user, device, workplaceId, actions) {
     return rpc(user.session, 'push_workplace_actions', {
       p_workplace_id: workplaceId,
       p_origin_device_id: device.deviceId,
-      p_expected_incarnation_id: incarnationId,
       p_actions: actions,
     });
   }

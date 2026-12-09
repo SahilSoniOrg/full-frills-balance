@@ -103,15 +103,13 @@ test.describe('Two-context web workplace sync (WEB-01..WEB-05)', () => {
       expect(enrollA.data.userId).toBe(userId);
 
       // WEB-02: Publish from Device A, download snapshot from Device B.
-      const workplaceId = randomUUID();
-      const incarnationId = randomUUID();
+      const cloudWorkplaceId = randomUUID();
       const publishRes = await clientA.rpc('publish_workplace', {
-        p_workplace_id: workplaceId,
+        p_workplace_id: cloudWorkplaceId,
         p_origin_device_id: enrollA.data.deviceId,
-        p_incarnation_id: incarnationId,
         p_records: [
           {
-            recordKey: `workplace:${workplaceId}`,
+            recordKey: `workplace:${cloudWorkplaceId}`,
             payload: { name: 'Web E2E Books', icon: 'briefcase', defaultCurrencyCode: 'INR' },
           },
           {
@@ -125,14 +123,13 @@ test.describe('Two-context web workplace sync (WEB-01..WEB-05)', () => {
       expect(publishRes.data.currentCheckpoint).toBe(1);
 
       const snapshotB = await clientB.rpc('get_workplace_snapshot', {
-        p_workplace_id: workplaceId,
+        p_workplace_id: cloudWorkplaceId,
         p_origin_device_id: enrollB.data.deviceId,
-        p_expected_incarnation_id: incarnationId,
       });
       expect(snapshotB.error).toBeNull();
       expect(snapshotB.data.records.map((r: { recordKey: string }) => r.recordKey)).toEqual([
         'account:cash',
-        `workplace:${workplaceId}`,
+        `workplace:${cloudWorkplaceId}`,
       ]);
 
       // WEB-03: Distinct offline edits pushed in reverse order converge cleanly.
@@ -142,9 +139,8 @@ test.describe('Two-context web workplace sync (WEB-01..WEB-05)', () => {
       await contextA.setOffline(false);
 
       const pushB = await clientB.rpc('push_workplace_actions', {
-        p_workplace_id: workplaceId,
+        p_workplace_id: cloudWorkplaceId,
         p_origin_device_id: enrollB.data.deviceId,
-        p_expected_incarnation_id: incarnationId,
         p_actions: [
           {
             actionId: randomUUID(),
@@ -164,9 +160,8 @@ test.describe('Two-context web workplace sync (WEB-01..WEB-05)', () => {
       expect(pushB.data.results[0].status).toBe('applied');
 
       const pushA = await clientA.rpc('push_workplace_actions', {
-        p_workplace_id: workplaceId,
+        p_workplace_id: cloudWorkplaceId,
         p_origin_device_id: enrollA.data.deviceId,
-        p_expected_incarnation_id: incarnationId,
         p_actions: [
           {
             actionId: randomUUID(),
@@ -187,9 +182,8 @@ test.describe('Two-context web workplace sync (WEB-01..WEB-05)', () => {
 
       // WEB-04: Competing edits to account:cash from baseRevision 1 produce one applied + one conflict.
       const winA = await clientA.rpc('push_workplace_actions', {
-        p_workplace_id: workplaceId,
+        p_workplace_id: cloudWorkplaceId,
         p_origin_device_id: enrollA.data.deviceId,
-        p_expected_incarnation_id: incarnationId,
         p_actions: [
           {
             actionId: randomUUID(),
@@ -209,9 +203,8 @@ test.describe('Two-context web workplace sync (WEB-01..WEB-05)', () => {
       expect(winA.data.results[0].status).toBe('applied');
 
       const conflictB = await clientB.rpc('push_workplace_actions', {
-        p_workplace_id: workplaceId,
+        p_workplace_id: cloudWorkplaceId,
         p_origin_device_id: enrollB.data.deviceId,
-        p_expected_incarnation_id: incarnationId,
         p_actions: [
           {
             actionId: randomUUID(),
@@ -233,9 +226,8 @@ test.describe('Two-context web workplace sync (WEB-01..WEB-05)', () => {
 
       // Resolve conflict (Keep mine rebased on acceptedRevision 2) and verify both pull to checkpoint 5.
       const resolveB = await clientB.rpc('push_workplace_actions', {
-        p_workplace_id: workplaceId,
+        p_workplace_id: cloudWorkplaceId,
         p_origin_device_id: enrollB.data.deviceId,
-        p_expected_incarnation_id: incarnationId,
         p_actions: [
           {
             actionId: randomUUID(),
@@ -257,15 +249,15 @@ test.describe('Two-context web workplace sync (WEB-01..WEB-05)', () => {
       // WEB-05: Reload contexts and verify pull catch-up from checkpoint 1 reaches checkpoint 5.
       await Promise.all([pageA.reload(), pageB.reload()]);
       const pullA = await clientA.rpc('pull_workplace_changes', {
-        p_workplace_id: workplaceId,
+        p_workplace_id: cloudWorkplaceId,
         p_origin_device_id: enrollA.data.deviceId,
-        p_expected_incarnation_id: incarnationId,
         p_after_seq: 1,
         p_limit: 100,
       });
       expect(pullA.error).toBeNull();
       expect(pullA.data.checkpoint).toBe(5);
-      expect(pullA.data.entries).toHaveLength(4);
+      expect(pullA.data.records).toHaveLength(4);
+      expect(pullA.data.auditEvents).toEqual([]);
 
       expect(errorsA, 'Uncaught browser errors in Context A').toEqual([]);
       expect(errorsB, 'Uncaught browser errors in Context B').toEqual([]);
