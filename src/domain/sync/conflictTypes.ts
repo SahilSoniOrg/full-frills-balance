@@ -12,7 +12,6 @@ export const SYNC_CONFLICT_ENTITY_CAPABILITIES = {
   person_account: true,
   open_item: true,
   settlement_allocation: true,
-  inbox_record: false,
 } as const satisfies Record<SyncRecordEntityType, boolean>;
 
 export type SyncConflictEntityType = keyof typeof SYNC_CONFLICT_ENTITY_CAPABILITIES;

@@ -15,7 +15,6 @@ export type SyncErrorCode =
   | 'already_local'
   | 'deletion_pending'
   | 'deletion_expired'
-  | 'incarnation_mismatch'
   | 'pending_publish_user_mismatch'
   | 'conflict_not_found'
   | 'conflict_invariant';
@@ -86,14 +85,6 @@ export function integer(value: unknown, label = 'sync integer'): number {
   const result = number(value, label);
   if (!Number.isSafeInteger(result) || result < 0) {
     throw new SyncContractValidationError(`Expected nonnegative safe integer for ${label}`);
-  }
-  return result;
-}
-
-export function signedInteger(value: unknown, label = 'sync integer'): number {
-  const result = number(value, label);
-  if (!Number.isSafeInteger(result)) {
-    throw new SyncContractValidationError(`Expected safe integer for ${label}`);
   }
   return result;
 }

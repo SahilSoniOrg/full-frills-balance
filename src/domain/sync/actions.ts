@@ -1,14 +1,11 @@
 import {
   parseAuthUserId,
-  parseCloudIncarnationId,
   parseDeviceEnrollmentId,
   parseRecordKey,
-  parseRecordKeyFor,
   parseSyncActionId,
   parseWorkplaceId,
   splitRecordKey,
   type AuthUserId,
-  type CloudIncarnationId,
   type DeviceEnrollmentId,
   type SyncActionId,
   type SyncAuditEventDetails,
@@ -19,8 +16,9 @@ import {
 import type { WorkplaceId } from '@/src/types/ids';
 import {
   decodeSyncAuditEvent,
-  decodeSyncPayloadOrNull,
+  decodeSyncRecord,
   decodeSyncRecordPayload,
+  type SyncRecord,
   type SyncRecordPayload,
 } from './recordCodec';
 import type { SyncRecordPayloadMap } from './records';
@@ -28,17 +26,17 @@ import {
   array,
   boolean,
   integer,
+  nullable,
   object,
   oneOf,
   positiveInteger,
   requiredNullable,
-  signedInteger,
   string,
   timestamp,
   SyncContractValidationError,
 } from './wire';
 
-export type SyncRecordWriteFor<E extends SyncRecordEntityType> = {
+type SyncRecordWriteFor<E extends SyncRecordEntityType> = {
   recordKey: SyncRecordKey<E>;
   baseRevision: number | null;
   deleted: boolean;
@@ -60,7 +58,6 @@ export interface SyncPushAction {
   actionId: SyncActionId;
   clientEditedAt: number;
   writes: SyncRecordWrite[];
-  dependencies: SyncRecordKey[];
   auditEvents: SyncAuditEventWrite[];
 }
 
@@ -79,7 +76,7 @@ export interface SyncConflictProposal {
   acceptedPayload: SyncRecordPayload | null;
 }
 
-export interface SyncAppliedActionResult {
+interface SyncAppliedActionResult {
   actionId: SyncActionId;
   status: 'applied';
   serverSeq: number;
@@ -89,100 +86,33 @@ export interface SyncAppliedActionResult {
   acceptedAuditIds: string[];
 }
 
-export interface SyncConflictActionResult {
+interface SyncConflictActionResult {
   actionId: SyncActionId;
   status: 'conflict';
   conflicts: SyncConflictProposal[];
 }
 
-export interface SyncDuplicateAppliedActionResult extends Omit<SyncAppliedActionResult, 'status'> {
+interface SyncDuplicateAppliedActionResult extends Omit<SyncAppliedActionResult, 'status'> {
   status: 'duplicate_idempotent';
-}
-
-export interface SyncDuplicateConflictActionResult extends Omit<
-  SyncConflictActionResult,
-  'status'
-> {
-  status: 'duplicate_idempotent';
-}
-
-export interface SyncRejectedDependencyActionResult {
-  actionId: SyncActionId;
-  status: 'rejected_dependency';
-  missingDependency: SyncRecordKey;
-  errorCode: string;
-  errorMessage: string;
 }
 
 export type SyncPushActionResult =
   | SyncAppliedActionResult
   | SyncConflictActionResult
-  | SyncDuplicateAppliedActionResult
-  | SyncDuplicateConflictActionResult
-  | SyncRejectedDependencyActionResult;
+  | SyncDuplicateAppliedActionResult;
 
-export interface SyncPushActionsResponse {
+interface SyncPushActionsResponse {
   workplaceId: WorkplaceId;
   results: SyncPushActionResult[];
 }
 
-export interface SyncAcceptedWrite {
-  recordKey: SyncRecordKey;
-  revision: number;
-  deleted: boolean;
-  payload: SyncRecordPayload | null;
-}
-
-export interface SyncPullEntry {
-  serverSeq: number;
-  actionId: SyncActionId;
-  actingUserId: AuthUserId | null;
-  originDeviceId: DeviceEnrollmentId | null;
-  clientEditedAt: number;
-  serverAcceptedAt: number;
-  writes: SyncAcceptedWrite[];
-  auditEvents: SyncAuditEventPayload[];
-}
-
 export interface SyncPullChangesResponse {
   workplaceId: WorkplaceId;
-  incarnationId: CloudIncarnationId;
   checkpoint: number;
   hasMore: boolean;
-  entries: SyncPullEntry[];
-}
-
-export function parseSyncRecordWrite(value: unknown): SyncRecordWrite {
-  const row = object(value, 'record write');
-  const recordKey = parseRecordKey(row.recordKey);
-  const { entityType } = splitRecordKey(recordKey);
-  return parseSyncRecordWriteFor(row, entityType) as SyncRecordWrite;
-}
-
-function parseSyncRecordWriteFor<E extends SyncRecordEntityType>(
-  row: Record<string, unknown>,
-  entityType: E,
-): SyncRecordWriteFor<E> {
-  const deleted = boolean(row.deleted, 'deleted');
-  return {
-    recordKey: parseRecordKeyFor(row.recordKey, entityType),
-    baseRevision: requiredNullable(row, 'baseRevision', 'baseRevision', integer),
-    deleted,
-    payload: decodeSyncPayloadOrNull(entityType, row.payload, deleted),
-  };
-}
-
-function parseAcceptedWrite(value: unknown): SyncAcceptedWrite {
-  const row = object(value, 'accepted write');
-  const recordKey = parseRecordKey(row.recordKey);
-  const { entityType } = splitRecordKey(recordKey);
-  const deleted = boolean(row.deleted, 'write deleted');
-  return {
-    recordKey,
-    revision: positiveInteger(row.revision, 'write revision'),
-    deleted,
-    payload: decodeSyncPayloadOrNull(entityType, row.payload, deleted),
-  };
+  records: SyncRecord[];
+  auditEvents: SyncAuditEventPayload[];
+  nextAfterSeq: number | null;
 }
 
 function parseRevisionMap(value: unknown): Record<string, number> {
@@ -249,7 +179,7 @@ function parseAppliedResult(
   const acceptedAuditIds = array(row.acceptedAuditIds, 'acceptedAuditIds', (item, label) =>
     string(item, label),
   );
-  const result = {
+  return {
     actionId,
     status,
     serverSeq,
@@ -258,17 +188,15 @@ function parseAppliedResult(
     newRevisions: parseRevisionMap(row.newRevisions),
     acceptedAuditIds,
   };
-  return result;
 }
 
 function parseConflictResult(
   row: Record<string, unknown>,
   actionId: SyncActionId,
-  status: 'conflict' | 'duplicate_idempotent',
-): SyncConflictActionResult | SyncDuplicateConflictActionResult {
+): SyncConflictActionResult {
   return {
     actionId,
-    status,
+    status: 'conflict',
     conflicts: parseConflicts(row.conflicts),
   };
 }
@@ -277,20 +205,9 @@ function parsePushActionResult(value: unknown): SyncPushActionResult {
   const row = object(value, 'push action result');
   const actionId = parseSyncActionId(row.actionId);
   if (row.status === 'applied') return parseAppliedResult(row, actionId, 'applied');
-  if (row.status === 'conflict') return parseConflictResult(row, actionId, 'conflict');
+  if (row.status === 'conflict') return parseConflictResult(row, actionId);
   if (row.status === 'duplicate_idempotent') {
-    return 'conflicts' in row
-      ? parseConflictResult(row, actionId, 'duplicate_idempotent')
-      : parseAppliedResult(row, actionId, 'duplicate_idempotent');
-  }
-  if (row.status === 'rejected_dependency') {
-    return {
-      actionId,
-      status: 'rejected_dependency',
-      missingDependency: parseRecordKey(row.missingDependency),
-      errorCode: string(row.errorCode, 'errorCode'),
-      errorMessage: string(row.errorMessage, 'errorMessage'),
-    };
+    return parseAppliedResult(row, actionId, 'duplicate_idempotent');
   }
   throw new SyncContractValidationError('Invalid push action result status');
 }
@@ -300,25 +217,6 @@ export function parsePushActionsResponse(value: unknown): SyncPushActionsRespons
   return {
     workplaceId: parseWorkplaceId(row.workplaceId),
     results: array(row.results, 'results', parsePushActionResult),
-  };
-}
-
-function parsePullEntry(value: unknown): SyncPullEntry {
-  const row = object(value, 'pull entry');
-  return {
-    serverSeq: positiveInteger(row.serverSeq, 'serverSeq'),
-    actionId: parseSyncActionId(row.actionId),
-    actingUserId: requiredNullable(row, 'actingUserId', 'actingUserId', parseAuthUserId),
-    originDeviceId: requiredNullable(
-      row,
-      'originDeviceId',
-      'originDeviceId',
-      parseDeviceEnrollmentId,
-    ),
-    clientEditedAt: signedInteger(row.clientEditedAt, 'clientEditedAt'),
-    serverAcceptedAt: timestamp(row.serverAcceptedAt, 'serverAcceptedAt'),
-    writes: array(row.writes, 'writes', parseAcceptedWrite),
-    auditEvents: array(row.auditEvents, 'auditEvents', parseAcceptedAuditEvent),
   };
 }
 
@@ -334,22 +232,33 @@ export function parsePullChangesResponse(value: unknown): SyncPullChangesRespons
   const row = object(value, 'pull changes response');
   const checkpoint = positiveInteger(row.checkpoint, 'checkpoint');
   const hasMore = boolean(row.hasMore, 'hasMore');
-  const entries = array(row.entries, 'entries', parsePullEntry);
-  let previousSeq = 0;
-  for (const entry of entries) {
-    if (entry.serverSeq <= previousSeq || entry.serverSeq > checkpoint) {
-      throw new SyncContractValidationError('Invalid pull entry sequence');
+  const records = array(row.records, 'records', decodeSyncRecord);
+  const auditEvents = array(row.auditEvents, 'auditEvents', parseAcceptedAuditEvent);
+  const nextAfterSeq = nullable(row.nextAfterSeq, 'nextAfterSeq', integer);
+
+  for (const record of records) {
+    if (record.serverSeq > checkpoint) {
+      throw new SyncContractValidationError('Invalid pull checkpoint');
     }
-    previousSeq = entry.serverSeq;
   }
-  if (hasMore && entries.length === 0) {
+  for (const event of auditEvents) {
+    if (event.serverSeq !== undefined && event.serverSeq > checkpoint) {
+      throw new SyncContractValidationError('Invalid pull checkpoint');
+    }
+  }
+  if (
+    hasMore &&
+    ((records.length === 0 && auditEvents.length === 0) || nextAfterSeq === null)
+  ) {
     throw new SyncContractValidationError('Invalid pull checkpoint');
   }
+
   return {
     workplaceId: parseWorkplaceId(row.workplaceId),
-    incarnationId: parseCloudIncarnationId(row.incarnationId),
     checkpoint,
     hasMore,
-    entries,
+    records,
+    auditEvents,
+    nextAfterSeq,
   };
 }

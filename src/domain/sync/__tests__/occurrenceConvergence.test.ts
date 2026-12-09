@@ -1,10 +1,6 @@
 import { JournalStatus, TransactionType } from '@/src/types/enums';
 import type { SyncJournalPayload } from '../records';
-import {
-  arePostedOccurrenceEntriesEquivalent,
-  convergePlannedOccurrence,
-  reconcileNextOccurrence,
-} from '../occurrenceConvergence';
+import { convergePlannedOccurrence, reconcileNextOccurrence } from '../occurrenceConvergence';
 
 function journal(
   status: JournalStatus,
@@ -99,19 +95,19 @@ test('diverges when two devices post the same occurrence with different financia
   expect(result.kind).toBe('diverged');
 });
 
-test('compares posted financial entries and reconciles the highest occurrence cursor', () => {
-  expect(
-    arePostedOccurrenceEntriesEquivalent(
-      journal(JournalStatus.POSTED),
-      journal(JournalStatus.POSTED),
-    ),
-  ).toBe(true);
-  expect(
-    arePostedOccurrenceEntriesEquivalent(
-      journal(JournalStatus.POSTED),
-      journal(JournalStatus.POSTED, 600),
-    ),
-  ).toBe(false);
+test('compares posted financial entries via converge and reconciles the highest occurrence cursor', () => {
+  const equivalent = convergePlannedOccurrence(
+    journal(JournalStatus.POSTED),
+    journal(JournalStatus.POSTED),
+  );
+  expect(equivalent.kind).toBe('converged');
+
+  const differentAmount = convergePlannedOccurrence(
+    journal(JournalStatus.POSTED),
+    journal(JournalStatus.POSTED, 600),
+  );
+  expect(differentAmount.kind).toBe('diverged');
+
   expect(
     reconcileNextOccurrence({
       durableNextOccurrence: 100,

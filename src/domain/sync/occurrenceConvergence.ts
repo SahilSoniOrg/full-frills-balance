@@ -6,17 +6,17 @@ import type {
 } from './records';
 import { isRecord, SyncContractValidationError } from './wire';
 
-export interface SyncOccurrenceCursorInput {
+interface SyncOccurrenceCursorInput {
   durableNextOccurrence: number;
   acceptedNextOccurrence?: number;
   proposedNextOccurrence?: number;
 }
 
-export type SyncOccurrenceConvergence =
+type SyncOccurrenceConvergence =
   | { kind: 'converged'; payload: SyncJournalPayload; redundant: boolean }
   | { kind: 'diverged'; accepted: SyncJournalPayload; proposed: SyncJournalPayload };
 
-export function arePostedOccurrenceEntriesEquivalent(
+function arePostedOccurrenceEntriesEquivalent(
   left: SyncJournalPayload,
   right: SyncJournalPayload,
 ): boolean {
@@ -49,7 +49,7 @@ function financialEntryKey(transaction: SyncTransactionEmbedded): string {
   ]);
 }
 
-export function isOccurrenceDiverged(
+function isOccurrenceDiverged(
   accepted: SyncJournalPayload,
   proposed: SyncJournalPayload,
 ): boolean {
@@ -67,7 +67,7 @@ export function isOccurrenceDiverged(
   );
 }
 
-export function mergeOccurrenceEvidence(
+function mergeOccurrenceEvidence(
   canonical: SyncJournalPayload,
   other: SyncJournalPayload,
 ): SyncJournalPayload {
