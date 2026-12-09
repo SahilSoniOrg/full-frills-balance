@@ -5,6 +5,7 @@ import {
   type LocalWorkplaceSummary,
 } from '@/src/data/repositories/WorkplaceSnapshotRepository';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
+import { beginWorkplacePublish } from '@/src/data/repositories/workplacePublishLock';
 import { currencyInitService } from '@/src/services/currency-init-service';
 import { rebuildAllAccountBalancesAfterImport } from '@/src/services/import/importAccountBalanceRebuild';
 import { preferences } from '@/src/services/preferences';
@@ -21,7 +22,6 @@ import {
   SyncContractValidationError,
   SyncError,
   throwSyncRpcError,
-  type CloudIncarnationId,
   type DeviceEnrollment,
   type GetWorkplaceSnapshotResponse,
 } from './contracts';
@@ -31,9 +31,9 @@ import {
   recordPlaintextUploadDisclosureAccepted,
 } from './deviceEnrollmentStore';
 import {
-  validateSyncSnapshotIntegrity,
+  validateSyncSnapshot,
   type SyncWorkplaceSnapshot,
-} from '@/src/domain/sync/workplaceSnapshotIntegrity';
+} from '@/src/services/import/validateSyncSnapshot';
 import type { SyncRecord } from '@/src/domain/sync/recordCodec';
 import type { SyncAuditEventPayload } from '@/src/domain/sync/keys';
 
@@ -42,7 +42,6 @@ const publishingWorkplaces = new Map<WorkplaceId, Promise<PublishWorkplaceResult
 
 interface PublishWorkplaceResult {
   workplaceId: WorkplaceId;
-  incarnationId: CloudIncarnationId;
   currentCheckpoint: number;
   serverAcceptedAt: number;
   recordCount: number;
@@ -88,9 +87,11 @@ export class WorkplaceSnapshotSyncService {
   ): Promise<PublishWorkplaceResult> {
     const current = publishingWorkplaces.get(workplaceId);
     if (current) return current;
-    const publishing = this.publish(workplaceId, options).finally(() =>
-      publishingWorkplaces.delete(workplaceId),
-    );
+    const releasePublishLock = beginWorkplacePublish(workplaceId);
+    const publishing = this.publish(workplaceId, options).finally(() => {
+      publishingWorkplaces.delete(workplaceId);
+      releasePublishLock();
+    });
     publishingWorkplaces.set(workplaceId, publishing);
     return publishing;
   }
@@ -107,20 +108,14 @@ export class WorkplaceSnapshotSyncService {
       );
     }
     const enrollment = await this.auth.resolveEnrollment(options.enrollment);
-    const { pending, isRetry } = await workplaceSnapshotRepository.beginLocalPublishSnapshot(
-      workplaceId,
-      {
-        userId: enrollment.userId,
-        deviceId: enrollment.deviceId,
-      },
-    );
+    const pending = await workplaceSnapshotRepository.beginLocalPublishSnapshot(workplaceId);
+    const cloudWorkplaceId = pending.pendingPublishId as WorkplaceId;
 
     const publishRes = await this.client.rpc('publish_workplace', {
-      p_workplace_id: workplaceId,
+      p_workplace_id: cloudWorkplaceId,
       p_origin_device_id: enrollment.deviceId,
-      p_incarnation_id: pending.incarnationId,
-      p_records: pending.records,
-      p_audit_events: pending.auditEvents,
+      p_records: pending.snapshot.records,
+      p_audit_events: pending.snapshot.auditEvents,
     });
     if (publishRes.error) {
       const error = classifySyncRpcError(publishRes.error);
@@ -130,24 +125,18 @@ export class WorkplaceSnapshotSyncService {
         try {
           sameOwnerSession = (await this.auth.resolveEnrollment()).userId === enrollment.userId;
         } catch {
-          // Auth may have changed or expired while the RPC was in flight. Keep the frozen intent.
+          // Auth may have changed or expired while the RPC was in flight. Keep the pending ID.
         }
         if (sameOwnerSession) {
-          await workplaceSnapshotRepository.abortPendingPublish(workplaceId, {
-            userId: enrollment.userId,
-            incarnationId: pending.incarnationId,
-          });
+          await workplaceSnapshotRepository.abortPendingPublish(
+            workplaceId,
+            pending.pendingPublishId,
+          );
         } else {
-          await workplaceSyncStateRepository.recordPendingPublishError(workplaceId, error.message, {
-            userId: enrollment.userId,
-            incarnationId: pending.incarnationId,
-          });
+          await workplaceSyncStateRepository.recordPendingPublishError(workplaceId, error.message);
         }
       } else {
-        await workplaceSyncStateRepository.recordPendingPublishError(workplaceId, error.message, {
-          userId: enrollment.userId,
-          incarnationId: pending.incarnationId,
-        });
+        await workplaceSyncStateRepository.recordPendingPublishError(workplaceId, error.message);
       }
       throw error;
     }
@@ -155,24 +144,10 @@ export class WorkplaceSnapshotSyncService {
     let published: ReturnType<typeof parsePublishWorkplaceResponse>;
     try {
       published = parsePublishWorkplaceResponse(publishRes.data);
-      if (published.workplaceId !== workplaceId || published.ownerUserId !== enrollment.userId) {
-        throw new SyncContractValidationError('Server returned mismatched publish response');
-      }
-
-      // Foreign already-published generation must clear the frozen intent before any
-      // incarnation equality validation, or retries stay stuck forever.
-      if (published.alreadyPublished && published.incarnationId !== pending.incarnationId) {
-        await workplaceSnapshotRepository.abortPendingPublish(workplaceId, {
-          userId: enrollment.userId,
-          incarnationId: pending.incarnationId,
-        });
-        throw new SyncError(
-          'already_published',
-          `Workplace "${workplaceId}" is already published to cloud sync`,
-        );
-      }
-
-      if (published.incarnationId !== pending.incarnationId) {
+      if (
+        published.workplaceId !== cloudWorkplaceId ||
+        published.ownerUserId !== enrollment.userId
+      ) {
         throw new SyncContractValidationError('Server returned mismatched publish response');
       }
 
@@ -180,55 +155,36 @@ export class WorkplaceSnapshotSyncService {
         if (
           published.currentCheckpoint !== 1 ||
           published.publishedByDeviceId !== enrollment.deviceId ||
-          published.recordCount !== pending.records.length ||
-          published.auditCount !== pending.auditEvents.length
+          published.recordCount !== pending.snapshot.records.length ||
+          published.auditCount !== pending.snapshot.auditEvents.length
         ) {
           throw new SyncContractValidationError('Server returned mismatched publish response');
         }
       } else {
-        const originatedOnThisDevice =
-          published.publishedByDeviceId === pending.deviceId ||
-          published.publishedByDeviceId === enrollment.deviceId;
-        if (!isRetry || !originatedOnThisDevice) {
-          await workplaceSnapshotRepository.abortPendingPublish(workplaceId, {
-            userId: enrollment.userId,
-            incarnationId: pending.incarnationId,
-          });
+        const originatedOnThisDevice = published.publishedByDeviceId === enrollment.deviceId;
+        if (!pending.isRetry || !originatedOnThisDevice) {
+          await workplaceSnapshotRepository.abortPendingPublish(
+            workplaceId,
+            pending.pendingPublishId,
+          );
           throw new SyncError(
             'already_published',
             `Workplace "${workplaceId}" is already published to cloud sync`,
           );
         }
-        const countsMatch =
-          published.currentCheckpoint === 1
-            ? published.recordCount === pending.records.length &&
-              published.auditCount === pending.auditEvents.length
-            : published.recordCount >= pending.records.length &&
-              published.auditCount >= pending.auditEvents.length;
-        if (!countsMatch) {
-          throw new SyncContractValidationError('Server returned mismatched publish response');
-        }
       }
     } catch (error) {
-      // A successful RPC may already have committed. Keep the frozen request so a retry
-      // can resolve the ambiguous result by the same incarnation ID.
+      // A successful RPC may already have committed. Keep the pending ID for retry reconciliation.
       if (error instanceof SyncContractValidationError) {
-        await workplaceSyncStateRepository.recordPendingPublishError(workplaceId, error.message, {
-          userId: enrollment.userId,
-          incarnationId: pending.incarnationId,
-        });
+        await workplaceSyncStateRepository.recordPendingPublishError(workplaceId, error.message);
       }
       throw error;
     }
 
     const committed = await workplaceSnapshotRepository.commitPublishedWorkplaceState(workplaceId, {
-      cloudWorkplaceId: published.workplaceId,
-      incarnationId: published.incarnationId,
-      userId: enrollment.userId,
+      pendingPublishId: pending.pendingPublishId,
       checkpoint: 1,
       serverAcceptedAt: published.serverAcceptedAt,
-      recordKeys: pending.records.map(record => record.recordKey),
-      maxIncludedOutboxSeq: pending.maxIncludedOutboxSeq,
     });
     if (!committed) {
       throw new Error('Publish finished after its local Workplace was removed or changed');
@@ -241,26 +197,27 @@ export class WorkplaceSnapshotSyncService {
     options: DownloadCloudWorkplaceOptions = {},
   ): Promise<DownloadCloudWorkplaceResult> {
     const enrollment = await this.auth.resolveEnrollment(options.enrollment);
-    if (await workplaceSnapshotRepository.existsLocally(workplaceId)) {
+    const linkedWorkplaces = await workplaceSnapshotRepository.listLocalWorkplacesWithSyncState();
+    if (linkedWorkplaces.some(workplace => workplace.cloudWorkplaceId === workplaceId)) {
       throw new SyncError(
         'already_local',
         `Workplace "${workplaceId}" already exists on this device`,
       );
     }
     const snapshot = await this.downloadStableSnapshot(workplaceId, enrollment.deviceId);
-    validateSyncSnapshotIntegrity(snapshot.snapshot);
+    validateSyncSnapshot(snapshot.snapshot);
     const settings = snapshot.snapshot.records.find(
       record => record.entityType === 'workplace_settings',
     );
     const committed = await workplaceSnapshotRepository.commitDownloadedWorkplaceSnapshot(
       snapshot.snapshot,
       {
-        incarnationId: snapshot.incarnationId,
+        cloudWorkplaceId: snapshot.cloudWorkplaceId,
         checkpoint: snapshot.checkpoint,
         serverAcceptedAt: Date.now(),
       },
     );
-    applySyncWorkplaceLocalEffects(workplaceId, {
+    applySyncWorkplaceLocalEffects(committed.workplaceId, {
       updatedSettings: settings?.entityType === 'workplace_settings' ? settings.payload : undefined,
       clearCaches: true,
       flushRebuilds: false,
@@ -269,14 +226,14 @@ export class WorkplaceSnapshotSyncService {
     await currencyInitService.initialize();
     if (committed.accounts.length > 0) {
       await rebuildAllAccountBalancesAfterImport(
-        workplaceId,
+        committed.workplaceId,
         committed.accounts,
         AppConfig.performance.import.postImportAccountRebuildConcurrency,
       );
     }
-    if (options.activate) preferences.device.setActiveWorkplaceId(workplaceId);
+    if (options.activate) preferences.device.setActiveWorkplaceId(committed.workplaceId);
     return {
-      workplaceId,
+      workplaceId: committed.workplaceId,
       checkpoint: snapshot.checkpoint,
       serverSnapshotAt: Date.now(),
       rebuiltAccountCount: committed.accounts.length,
@@ -289,7 +246,7 @@ export class WorkplaceSnapshotSyncService {
   ): Promise<{
     snapshot: SyncWorkplaceSnapshot;
     checkpoint: number;
-    incarnationId: CloudIncarnationId;
+    cloudWorkplaceId: WorkplaceId;
   }> {
     for (let attempt = 0; attempt < 8; attempt += 1) {
       try {
@@ -312,15 +269,15 @@ export class WorkplaceSnapshotSyncService {
   ): Promise<{
     snapshot: SyncWorkplaceSnapshot;
     checkpoint: number;
-    incarnationId: CloudIncarnationId;
+    cloudWorkplaceId: WorkplaceId;
   }> {
     const first = await this.snapshotPage(workplaceId, deviceId, null);
     const records: SyncRecord[] = [...first.records];
     let cursor = first.nextAfterKey;
     while (first.hasMore || cursor) {
       if (!cursor) break;
-      const page = await this.snapshotPage(workplaceId, deviceId, cursor, first.incarnationId);
-      if (page.checkpoint !== first.checkpoint || page.incarnationId !== first.incarnationId) {
+      const page = await this.snapshotPage(workplaceId, deviceId, cursor);
+      if (page.checkpoint !== first.checkpoint) {
         throw new SyncContractValidationError('SNAPSHOT_CHECKPOINT_CHANGED');
       }
       records.push(...page.records);
@@ -334,7 +291,6 @@ export class WorkplaceSnapshotSyncService {
       const pageRes = await this.client.rpc('get_workplace_audit_page', {
         p_workplace_id: workplaceId,
         p_origin_device_id: deviceId,
-        p_expected_incarnation_id: first.incarnationId,
         p_checkpoint: first.checkpoint,
         p_after_seq: afterSeq,
         p_after_id: afterId,
@@ -342,11 +298,7 @@ export class WorkplaceSnapshotSyncService {
       });
       if (pageRes.error) throwSyncRpcError(pageRes.error);
       const page = parseGetWorkplaceAuditPageResponse(pageRes.data);
-      if (
-        page.workplaceId !== workplaceId ||
-        page.checkpoint !== first.checkpoint ||
-        page.incarnationId !== first.incarnationId
-      ) {
+      if (page.workplaceId !== workplaceId || page.checkpoint !== first.checkpoint) {
         throw new SyncContractValidationError('SNAPSHOT_CHECKPOINT_CHANGED');
       }
       auditEvents.push(...page.auditEvents);
@@ -360,7 +312,7 @@ export class WorkplaceSnapshotSyncService {
     return {
       snapshot: { records, auditEvents },
       checkpoint: first.checkpoint,
-      incarnationId: first.incarnationId,
+      cloudWorkplaceId: first.workplaceId,
     };
   }
 
@@ -368,14 +320,12 @@ export class WorkplaceSnapshotSyncService {
     workplaceId: WorkplaceId,
     deviceId: string,
     afterKey: string | null,
-    expectedIncarnationId?: CloudIncarnationId,
   ): Promise<GetWorkplaceSnapshotResponse> {
     const response = await this.client.rpc('get_workplace_snapshot', {
       p_workplace_id: workplaceId,
       p_origin_device_id: deviceId,
       p_after_key: afterKey,
       p_limit: DOWNLOAD_PAGE_SIZE,
-      ...(expectedIncarnationId ? { p_expected_incarnation_id: expectedIncarnationId } : {}),
     });
     if (response.error) throwSyncRpcError(response.error);
     const page = parseGetWorkplaceSnapshotResponse(response.data);

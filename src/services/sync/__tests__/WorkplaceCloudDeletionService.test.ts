@@ -22,7 +22,6 @@ import { WorkplaceCloudDeletionService } from '../WorkplaceCloudDeletionService'
 import { WorkplaceIncrementalSyncService } from '../WorkplaceIncrementalSyncService';
 import { WorkplaceSyncWorker } from '../WorkplaceSyncWorker';
 
-const TEST_INCARNATION = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const TEST_WP_ID = asWorkplaceId('55555555-5555-4555-8555-555555555555');
 const TEST_ENROLLMENT: DeviceEnrollment = {
   userId: '11111111-1111-4111-8111-111111111111' as AuthUserId,
@@ -68,7 +67,6 @@ async function seedSyncedWorkplace(
       row._raw.id = workplaceId;
       row.workplaceId = workplaceId;
       row.cloudWorkplaceId = workplaceId;
-      row.cloudIncarnationId = TEST_INCARNATION;
       row.syncMode = options.syncMode ?? 'automatic';
       row.lastAcceptedCheckpoint = options.checkpoint ?? 5;
       row.lastSyncedAt = 1796295000000;
@@ -98,7 +96,6 @@ async function seedSyncedWorkplace(
       workplaceId,
       actionId: parseSyncActionId('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'),
       writes: [workplaceWrite(workplaceId, 'Cloud Books Edited Offline', 1)],
-      dependencies: [],
       auditEvents: [],
       clientEditedAt: 1796296000000,
     });
@@ -202,7 +199,6 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
         return {
           data: {
             workplaceId: TEST_WP_ID,
-            incarnationId: TEST_INCARNATION,
             lifecycleStatus: 'deletion_pending',
             deletionRequestedAt: requestedAt,
             deletionExpiresAt: expiresAt,
@@ -288,7 +284,6 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
         return {
           data: {
             workplaceId: TEST_WP_ID,
-            incarnationId: TEST_INCARNATION,
             lifecycleStatus: serverStatus,
             deletionRequestedAt: serverStatus === 'deletion_pending' ? 1796300000000 : null,
             deletionExpiresAt: serverStatus === 'deletion_pending' ? expiresAt : null,
@@ -301,11 +296,11 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
         return {
           data: {
             workplaceId: TEST_WP_ID,
-            incarnationId: TEST_INCARNATION,
             checkpoint: 7,
-            latestSeq: 7,
             hasMore: false,
-            entries: [],
+            records: [],
+            auditEvents: [],
+            nextAfterSeq: null,
           },
           error: null,
         };
@@ -315,7 +310,6 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
         return {
           data: {
             workplaceId: TEST_WP_ID,
-            incarnationId: TEST_INCARNATION,
             lifecycleStatus: 'active',
             restored: true,
             alreadyActive: false,
@@ -381,7 +375,6 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
         return {
           data: {
             workplaceId: TEST_WP_ID,
-            incarnationId: null,
             lifecycleStatus: 'not_found',
             deletionRequestedAt: null,
             deletionExpiresAt: null,

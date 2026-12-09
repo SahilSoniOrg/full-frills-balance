@@ -64,6 +64,30 @@ test('offers email authentication without exposing workplace actions', () => {
   expect(screen.queryByText('Download')).toBeNull();
 });
 
+test('shows Publishing while the cloud publish request is in flight', () => {
+  const vm = makeVm({
+    session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
+    busyReason: 'publish',
+    localWorkplaces: [
+      {
+        workplaceId: LOCAL_WP,
+        name: 'Personal',
+        icon: 'briefcase',
+        defaultCurrencyCode: 'INR',
+        cloudWorkplaceId: null,
+        syncMode: 'off',
+        lastAcceptedCheckpoint: 0,
+        lastSyncedAt: null,
+        lastSyncError: null,
+        syncPausedReason: null,
+        cloudDeletionExpiresAt: null,
+      },
+    ],
+  });
+  const screen = render(<CloudAccountView vm={vm} />);
+  expect(screen.getByRole('button', { name: CLOUD_ACCOUNT_STRINGS.publishing })).toBeDisabled();
+});
+
 test('shows signed-in email and owned workplaces without exposing identifiers', () => {
   const vm = makeVm({
     session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
@@ -78,7 +102,6 @@ test('shows signed-in email and owned workplaces without exposing identifiers', 
     workplaces: [
       {
         workplaceId: CLOUD_WP,
-        incarnationId: '66666666-6666-4666-8666-666666666666' as any,
         name: 'Personal',
         icon: 'briefcase',
         defaultCurrencyCode: 'INR',
@@ -190,7 +213,6 @@ test('shows pending cloud deletions section with Owner restore button and cloud 
     pendingDeletionWorkplaces: [
       {
         workplaceId: CLOUD_WP,
-        incarnationId: '66666666-6666-4666-8666-666666666666' as any,
         name: 'Deleted Cloud Books',
         icon: 'briefcase',
         defaultCurrencyCode: 'INR',

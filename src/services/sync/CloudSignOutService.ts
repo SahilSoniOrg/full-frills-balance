@@ -104,7 +104,7 @@ export class CloudSignOutService {
       localOnlyWorkplaceCount: localOnlyWorkplaceNames.length,
       localOnlyWorkplaceNames,
       syncedWorkplaceCount: syncedWorkplaceIds.size,
-      pendingPublishCount: syncStates.filter(state => Boolean(state.pendingPublishJson)).length,
+      pendingPublishCount: syncStates.filter(state => Boolean(state.pendingPublishId)).length,
       pendingEditCount: workload.signOutPendingEditCount,
       conflictCount: openConflictCount,
       failedUploadCount: workload.failedUploadCount,

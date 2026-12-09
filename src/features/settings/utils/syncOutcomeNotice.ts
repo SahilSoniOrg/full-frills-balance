@@ -29,13 +29,6 @@ export function syncOutcomeNotice(
   if (result.skippedReason === 'cloud_expired') {
     return { severity: 'warning', message: CLOUD_ACCOUNT_STRINGS.cloudExpiredStatusLabel };
   }
-  if (result.skippedReason === 'incarnation_mismatch') {
-    return {
-      severity: 'warning',
-      message: CLOUD_ACCOUNT_STRINGS.cloudIncarnationMismatchStatusLabel,
-    };
-  }
-
   const conflicts = conflictCount(result);
   if (conflicts > 0) {
     return { severity: 'warning', message: CLOUD_ACCOUNT_STRINGS.syncConflictsNotice(conflicts) };

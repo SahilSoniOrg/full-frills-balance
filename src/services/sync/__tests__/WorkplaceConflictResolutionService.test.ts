@@ -11,7 +11,7 @@ import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxReposito
 import { syncConflictRepository } from '@/src/data/repositories/SyncConflictRepository';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
 import { syncPullApplyRepository } from '@/src/data/repositories/SyncPullApplyRepository';
-import { formatRecordKey, parseSyncActionId } from '@/src/domain/sync/keys';
+import { formatRecordKey } from '@/src/domain/sync/keys';
 import type { SyncWorkplacePayload } from '@/src/domain/sync/records';
 import { JournalDisplayType, JournalStatus } from '@/src/types/enums';
 import { asJournalId, asWorkplaceId } from '@/src/types/ids';
@@ -22,7 +22,6 @@ import {
   emptyIncrementalSyncRunResult,
   WorkplaceIncrementalSyncService,
 } from '../WorkplaceIncrementalSyncService';
-import type { AuthUserId, DeviceEnrollmentId } from '../contracts';
 
 const workplaceId = asWorkplaceId('11111111-1111-4111-8111-111111111111');
 const key = formatRecordKey('workplace', workplaceId);
@@ -82,25 +81,17 @@ it('applies a newer pull immediately and keep-cloud only closes the conflict', a
     workplaceId,
     checkpoint: 3,
     syncedAt: 130,
-    entries: [
+    records: [
       {
-        actionId: parseSyncActionId('218f7c20-0001-7000-8000-000000000001'),
+        entityType: 'workplace',
+        recordKey: key,
+        revision: 3,
         serverSeq: 3,
-        serverAcceptedAt: 120,
-        clientEditedAt: 120,
-        actingUserId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' as AuthUserId,
-        originDeviceId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' as DeviceEnrollmentId,
-        writes: [
-          {
-            recordKey: key,
-            revision: 3,
-            deleted: false,
-            payload: { ...cloud, name: 'Cloud newer' },
-          },
-        ],
-        auditEvents: [],
+        deleted: false,
+        payload: { ...cloud, name: 'Cloud newer' },
       },
     ],
+    auditEvents: [],
   });
   expect((await database.get<Workplace>('workplaces').find(workplaceId)).name).toBe('Cloud newer');
   const service = new WorkplaceConflictResolutionService();
@@ -114,7 +105,6 @@ it('reports applied only after the exact Keep Mine replacement has an acceptance
   const unrelated = await enqueueSyncWrite({
     workplaceId,
     writes: [workplaceWrite(workplaceId, 'Unrelated', 1)],
-    dependencies: [],
     auditEvents: [],
   });
   const incremental = new WorkplaceIncrementalSyncService();

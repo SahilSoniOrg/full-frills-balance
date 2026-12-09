@@ -13,16 +13,12 @@ import {
   parseRequestWorkplaceDeletionResponse,
   parseRestoreWorkplaceResponse,
   SyncContractValidationError,
-  SyncError,
   type DeviceEnrollment,
   type RequestWorkplaceDeletionResponse,
   type RestoreWorkplaceResponse,
 } from './contracts';
 import type { SyncPausedReason } from '@/src/domain/sync/outboxState';
-import { syncConflictRepository } from '@/src/data/repositories/SyncConflictRepository';
-import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import { invokeWorkplaceRpc, resolveSyncClientAndAuth, summarizeSyncWorkload } from './syncClient';
-import { INCARNATION_MISMATCH_SYNC_ERROR, pauseForIncarnationIdentity } from './incarnationPause';
 import { WorkplaceSyncWorker, workplaceSyncWorker } from './WorkplaceSyncWorker';
 
 export interface WorkplaceRemovalImpact {
@@ -136,25 +132,6 @@ export class WorkplaceCloudDeletionService {
   }
 
   /**
-   * Clears the cloud link after an unknown/changed generation pause while keeping the
-   * local Workplace, books, and queued edits on this device as local-only.
-   * Retires open generation conflicts without applying accepted cloud payloads.
-   */
-  async keepLocalOnlyAfterGenerationPause(workplaceId: WorkplaceId): Promise<void> {
-    this.worker.pauseWorkplace(workplaceId);
-    await syncOutboxRepository.requeueInFlight(workplaceId);
-    await syncConflictRepository.retireOpenGenerationConflicts(workplaceId);
-    await workplaceSyncStateRepository.upsertState(workplaceId, {
-      cloudWorkplaceId: null,
-      cloudIncarnationId: null,
-      syncMode: 'off',
-      syncPausedReason: null,
-      cloudDeletionExpiresAt: null,
-      lastSyncError: null,
-    });
-  }
-
-  /**
    * Requests cloud deletion on the server first.
    * A lost response retries the same request once. Auth, access, and contract errors
    * are not retried, and the local copy is removed only after a confirmed response.
@@ -165,33 +142,22 @@ export class WorkplaceCloudDeletionService {
   ): Promise<RequestWorkplaceDeletionResponse> {
     const enrollment = await this.auth.resolveEnrollment(options.enrollment);
     const localState = await workplaceSyncStateRepository.findState(workplaceId);
-    const expectedIncarnation = localState?.cloudWorkplaceId
-      ? localState.cloudIncarnationId
-      : (await this.auth.listCloudWorkplaces(enrollment)).workplaces.find(
-          workplace => workplace.workplaceId === workplaceId,
-        )?.incarnationId;
-    if (!expectedIncarnation) {
-      throw new SyncError('incarnation_mismatch', 'Cloud Workplace identity is unavailable');
-    }
+    const cloudWorkplaceId = localState?.cloudWorkplaceId ?? workplaceId;
 
     const invokeRequest = async (): Promise<RequestWorkplaceDeletionResponse> => {
       const response = await invokeWorkplaceRpc(
         this.client,
         'request_workplace_deletion',
         {
-          p_workplace_id: workplaceId,
+          p_workplace_id: cloudWorkplaceId,
           p_origin_device_id: enrollment.deviceId,
-          p_expected_incarnation_id: expectedIncarnation,
         },
         parseRequestWorkplaceDeletionResponse,
         {
-          workplaceId,
+          workplaceId: cloudWorkplaceId as WorkplaceId,
           mismatch: 'Server returned mismatched workplaceId on delete',
         },
       );
-      if (response.incarnationId !== expectedIncarnation) {
-        throw new SyncContractValidationError('Server returned mismatched incarnation on delete');
-      }
       return response;
     };
 
@@ -236,42 +202,22 @@ export class WorkplaceCloudDeletionService {
   ): Promise<RestoreWorkplaceResponse> {
     const enrollment = await this.auth.resolveEnrollment(options.enrollment);
     const localState = await workplaceSyncStateRepository.findState(workplaceId);
-    const expectedIncarnation = localState?.cloudWorkplaceId
-      ? localState.cloudIncarnationId
-      : (await this.auth.listCloudWorkplaces(enrollment)).workplaces.find(
-          workplace => workplace.workplaceId === workplaceId,
-        )?.incarnationId;
-    if (!expectedIncarnation) {
-      throw new SyncError('incarnation_mismatch', 'Cloud Workplace identity is unavailable');
-    }
+    const cloudWorkplaceId = localState?.cloudWorkplaceId ?? workplaceId;
     const parsed = await invokeWorkplaceRpc(
       this.client,
       'restore_workplace',
       {
-        p_workplace_id: workplaceId,
+        p_workplace_id: cloudWorkplaceId,
         p_origin_device_id: enrollment.deviceId,
-        p_expected_incarnation_id: expectedIncarnation,
       },
       parseRestoreWorkplaceResponse,
       {
-        workplaceId,
+        workplaceId: cloudWorkplaceId as WorkplaceId,
         mismatch: 'Server returned mismatched workplaceId on restore',
       },
     );
-    if (parsed.incarnationId !== expectedIncarnation) {
-      throw new SyncContractValidationError('Server returned mismatched incarnation on restore');
-    }
-
-    const committedLocalState = await workplaceSyncStateRepository.findState(workplaceId);
+    const committedLocalState = localState;
     if (committedLocalState?.cloudWorkplaceId) {
-      if (committedLocalState.cloudIncarnationId == null) {
-        await pauseForIncarnationIdentity(workplaceId, INCARNATION_MISMATCH_SYNC_ERROR);
-        return parsed;
-      }
-      if (committedLocalState.cloudIncarnationId !== parsed.incarnationId) {
-        await pauseForIncarnationIdentity(workplaceId, INCARNATION_MISMATCH_SYNC_ERROR);
-        return parsed;
-      }
       await workplaceSyncStateRepository.upsertState(workplaceId, {
         syncPausedReason: null,
         cloudDeletionExpiresAt: null,

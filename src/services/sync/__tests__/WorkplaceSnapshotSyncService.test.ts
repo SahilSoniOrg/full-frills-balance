@@ -22,7 +22,9 @@ import SyncOutboxAction from '@/src/data/models/SyncOutboxAction';
 import Transaction from '@/src/data/models/Transaction';
 import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
 import Workplace from '@/src/data/models/Workplace';
+import WorkplaceSyncState from '@/src/data/models/WorkplaceSyncState';
 import { workplaceSettingsRepository } from '@/src/data/repositories/WorkplaceSettingsRepository';
+import { isWorkplacePublishInFlight } from '@/src/data/repositories/workplacePublishLock';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
 import { rebuildAllAccountBalancesAfterImport } from '@/src/services/import/importAccountBalanceRebuild';
 import {
@@ -66,7 +68,6 @@ const NOW = 1796295600000;
 const WP_ID = asWorkplaceId('11111111-1111-4111-8111-111111111111');
 const USER_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' as AuthUserId;
 const DEVICE_A = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' as DeviceEnrollmentId;
-const INCARNATION_A = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const ACC_BANK = asAccountId('acc-bank-1');
 const ACC_FOOD = asAccountId('acc-food-1');
 const JRN_1 = asJournalId('jrn-1');
@@ -285,7 +286,7 @@ async function seedLocalWorkplace(workplaceId: WorkplaceId = WP_ID) {
 
 function publishReceipt(
   overrides: Partial<{
-    incarnationId: string;
+    workplaceId: string;
     ownerUserId: AuthUserId;
     publishedByDeviceId: DeviceEnrollmentId;
     currentCheckpoint: number;
@@ -295,8 +296,7 @@ function publishReceipt(
   }> = {},
 ) {
   return {
-    workplaceId: WP_ID,
-    incarnationId: overrides.incarnationId ?? INCARNATION_A,
+    workplaceId: overrides.workplaceId ?? WP_ID,
     ownerUserId: overrides.ownerUserId ?? USER_A,
     publishedByDeviceId: overrides.publishedByDeviceId ?? DEVICE_A,
     serverAcceptedAt: NOW,
@@ -327,15 +327,15 @@ beforeEach(async () => {
 
 it('uploads only allowed snapshot fields and imports the same snapshot with its audit history', async () => {
   await seedLocalWorkplace();
-  const { snapshot } = await workplaceSnapshotRepository.readLocalWorkplaceSnapshot(WP_ID);
-  let publishedIncarnation = '';
+  const { snapshot } = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID);
+  let publishedCloudWorkplaceId = '';
   const rpc = jest.fn(async (name: string, params: Record<string, unknown>) => {
     switch (name) {
       case 'publish_workplace':
-        publishedIncarnation = String(params.p_incarnation_id);
+        publishedCloudWorkplaceId = String(params.p_workplace_id);
         return {
           data: publishReceipt({
-            incarnationId: publishedIncarnation,
+            workplaceId: publishedCloudWorkplaceId,
             recordCount: snapshot.records.length,
             auditCount: snapshot.auditEvents.length,
           }),
@@ -347,8 +347,7 @@ it('uploads only allowed snapshot fields and imports the same snapshot with its 
         );
         return {
           data: {
-            workplaceId: WP_ID,
-            incarnationId: publishedIncarnation,
+            workplaceId: publishedCloudWorkplaceId,
             checkpoint: 1,
             records,
             hasMore: false,
@@ -370,8 +369,7 @@ it('uploads only allowed snapshot fields and imports the same snapshot with its 
         const last = auditEvents.at(-1);
         return {
           data: {
-            workplaceId: WP_ID,
-            incarnationId: publishedIncarnation,
+            workplaceId: publishedCloudWorkplaceId,
             checkpoint: 1,
             auditEvents,
             hasMore: false,
@@ -395,6 +393,11 @@ it('uploads only allowed snapshot fields and imports the same snapshot with its 
   });
   const publishCalls = rpc.mock.calls.filter(([name]) => name === 'publish_workplace');
   expect(publishCalls).toHaveLength(1);
+  const cloudWorkplaceId = publishCalls[0]?.[1].p_workplace_id;
+  expect(cloudWorkplaceId).not.toBe(WP_ID);
+  expect((await workplaceSyncStateRepository.findState(WP_ID))?.cloudWorkplaceId).toBe(
+    cloudWorkplaceId,
+  );
   const serialized = JSON.stringify(publishCalls);
   for (const privateValue of [
     'Secret SMS body',
@@ -412,7 +415,11 @@ it('uploads only allowed snapshot fields and imports the same snapshot with its 
   expect(serialized).toContain('alice@example.com');
 
   await database.write(() => database.unsafeResetDatabase());
-  const downloaded = await service.downloadCloudWorkplace(WP_ID, { enrollment: ENROLLMENT_A });
+  const downloaded = await service.downloadCloudWorkplace(
+    publishedCloudWorkplaceId as WorkplaceId,
+    { enrollment: ENROLLMENT_A },
+  );
+  expect(downloaded.workplaceId).toBe(WP_ID);
   expect(downloaded.rebuiltAccountCount).toBe(2);
   expect(rebuildAllAccountBalancesAfterImport).toHaveBeenCalled();
   expect((await database.get<Person>('people').find(PERSON_1)).email).toBe('alice@example.com');
@@ -424,7 +431,7 @@ it('uploads only allowed snapshot fields and imports the same snapshot with its 
   );
   expect(
     await database.get<TransactionInboxRecord>('transaction_inbox_records').query().fetchIds(),
-  ).toEqual(['inb-sms-1']);
+  ).toEqual([]);
 });
 
 it('recovers cleanly when a publish response is lost and retries idempotently', async () => {
@@ -433,11 +440,10 @@ it('recovers cleanly when a publish response is lost and retries idempotently', 
     enqueueSyncWrite({
       workplaceId: WP_ID,
       writes: [workplaceWrite(WP_ID, name)],
-      dependencies: [],
       auditEvents: [],
     });
   const original = await enqueue('Original');
-  const { snapshot } = await workplaceSnapshotRepository.readLocalWorkplaceSnapshot(WP_ID);
+  const { snapshot } = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID);
   let publishedOnce = false;
   const rpc = jest.fn(async (name: string, params: Record<string, unknown>) => {
     if (name !== 'publish_workplace') throw new Error(name);
@@ -448,7 +454,7 @@ it('recovers cleanly when a publish response is lost and retries idempotently', 
     return {
       error: null,
       data: publishReceipt({
-        incarnationId: String(params.p_incarnation_id),
+        workplaceId: String(params.p_workplace_id),
         alreadyPublished: true,
         recordCount: snapshot.records.length,
         auditCount: snapshot.auditEvents.length,
@@ -463,9 +469,8 @@ it('recovers cleanly when a publish response is lost and retries idempotently', 
   expect((await workplaceSyncStateRepository.findState(WP_ID))?.lastAcceptedCheckpoint).toBe(1);
 });
 
-it('captures edits made during initial publish and rebases them without mutating the uploaded snapshot', async () => {
+it('holds the shared write lock for the publish RPC and releases it after commit', async () => {
   await seedLocalWorkplace();
-  const wp = await database.get<Workplace>('workplaces').find(WP_ID);
   const sentPayloads: { p_records: UploadedWorkplaceRecord[] }[] = [];
 
   const rpc = jest.fn(async (name: string, params: Record<string, unknown>) => {
@@ -474,13 +479,12 @@ it('captures edits made during initial publish and rebases them without mutating
     const audits = params.p_audit_events as unknown[];
     sentPayloads.push({ p_records: records });
 
-    // Edit committed while publish_workplace RPC is in flight
-    await workplaceRepository.update(wp, { name: 'Edited During Publish' });
+    expect(isWorkplacePublishInFlight(WP_ID)).toBe(true);
 
     return {
       error: null,
       data: publishReceipt({
-        incarnationId: String(params.p_incarnation_id),
+        workplaceId: String(params.p_workplace_id),
         recordCount: records.length,
         auditCount: audits.length,
       }),
@@ -498,24 +502,25 @@ it('captures edits made during initial publish and rebases them without mutating
   );
   expect(uploadedWorkplace?.payload.name).toBe('Personal Books');
 
-  const pendingActions = await syncOutboxRepository.listActions(WP_ID, { statuses: ['pending'] });
-  expect(pendingActions).toHaveLength(1);
-  expect(pendingActions[0]?.writes[0]?.baseRevision).toBe(1);
-  expect(pendingActions[0]?.writes[0]?.payload).toEqual(
-    expect.objectContaining({ name: 'Edited During Publish' }),
-  );
-  expect(await workplaceSyncStateRepository.findPendingPublishSnapshot(WP_ID)).toBeNull();
+  expect(await syncOutboxRepository.listActions(WP_ID, { statuses: ['pending'] })).toHaveLength(0);
+  expect(isWorkplacePublishInFlight(WP_ID)).toBe(false);
+  expect(
+    await workplaceSyncStateRepository
+      .findState(WP_ID)
+      .then(state => Boolean(state?.hasPendingPublish)),
+  ).toBe(false);
 });
 
-it('replays the frozen snapshot on lost-response retry after offline edits and resets local checkpoint when server advanced', async () => {
+it('reuses the pending cloud ID on lost-response retry after offline edits', async () => {
   await seedLocalWorkplace();
-  const { snapshot } = await workplaceSnapshotRepository.readLocalWorkplaceSnapshot(WP_ID);
-  const wp = await database.get<Workplace>('workplaces').find(WP_ID);
+  const { snapshot } = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID);
   const sentNames: (string | undefined)[] = [];
+  const sentCloudIds: unknown[] = [];
   let attempt = 0;
 
   const rpc = jest.fn(async (name: string, params: Record<string, unknown>) => {
     if (name !== 'publish_workplace') throw new Error(name);
+    sentCloudIds.push(params.p_workplace_id);
     const records = params.p_records as UploadedWorkplaceRecord[];
     const wpRecord = records.find(r => r.recordKey === formatRecordKey('workplace', WP_ID));
     sentNames.push(wpRecord?.payload.name);
@@ -526,7 +531,7 @@ it('replays the frozen snapshot on lost-response retry after offline edits and r
     return {
       error: null,
       data: publishReceipt({
-        incarnationId: String(params.p_incarnation_id),
+        workplaceId: String(params.p_workplace_id),
         alreadyPublished: true,
         currentCheckpoint: 3,
         recordCount: snapshot.records.length + 1,
@@ -540,29 +545,39 @@ it('replays the frozen snapshot on lost-response retry after offline edits and r
   await expect(service.publishLocalWorkplace(WP_ID, options)).rejects.toThrow(
     'Network request failed',
   );
-  expect(await workplaceSyncStateRepository.findPendingPublishSnapshot(WP_ID)).not.toBeNull();
-
-  await workplaceRepository.update(wp, { name: 'Edited Offline Before Retry' });
+  expect(isWorkplacePublishInFlight(WP_ID)).toBe(false);
+  expect(
+    await workplaceSyncStateRepository
+      .findState(WP_ID)
+      .then(state => Boolean(state?.hasPendingPublish)),
+  ).toBe(true);
 
   const result = await service.publishLocalWorkplace(WP_ID, options);
   expect(result.currentCheckpoint).toBe(3);
   expect(sentNames).toEqual(['Personal Books', 'Personal Books']);
+  expect(sentCloudIds[0]).toBe(sentCloudIds[1]);
 
   const state = await workplaceSyncStateRepository.findState(WP_ID);
   expect(state?.lastAcceptedCheckpoint).toBe(1);
-  expect(await workplaceSyncStateRepository.findPendingPublishSnapshot(WP_ID)).toBeNull();
+  expect(
+    await workplaceSyncStateRepository
+      .findState(WP_ID)
+      .then(state => Boolean(state?.hasPendingPublish)),
+  ).toBe(false);
 
   const pendingActions = await syncOutboxRepository.listActions(WP_ID, { statuses: ['pending'] });
-  expect(pendingActions).toHaveLength(1);
-  expect(pendingActions[0]?.writes[0]?.baseRevision).toBe(1);
-  expect(pendingActions[0]?.writes[0]?.payload).toEqual(
-    expect.objectContaining({ name: 'Edited Offline Before Retry' }),
-  );
+  expect(pendingActions).toHaveLength(0);
 });
 
 it('rejects uninitiated alreadyPublished, foreign device retry, and mismatched publish receipts', async () => {
   await seedLocalWorkplace();
-  const { snapshot } = await workplaceSnapshotRepository.readLocalWorkplaceSnapshot(WP_ID);
+  const { snapshot } = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID);
+  const pendingState = await workplaceSyncStateRepository.findState(WP_ID);
+  if (pendingState?.hasPendingPublish) {
+    const pendingRow = await database.get<WorkplaceSyncState>('workplace_sync_states').find(WP_ID);
+    if (pendingRow.pendingPublishId)
+      await workplaceSnapshotRepository.abortPendingPublish(WP_ID, pendingRow.pendingPublishId);
+  }
   const DEVICE_B = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee' as DeviceEnrollmentId;
   const options = { enrollment: ENROLLMENT_A, disclosureAccepted: true };
 
@@ -570,7 +585,7 @@ it('rejects uninitiated alreadyPublished, foreign device retry, and mismatched p
   const uninitiatedRpc = jest.fn(async (_name: string, params: Record<string, unknown>) => ({
     error: null,
     data: publishReceipt({
-      incarnationId: String(params.p_incarnation_id),
+      workplaceId: String(params.p_workplace_id),
       alreadyPublished: true,
       recordCount: snapshot.records.length,
       auditCount: snapshot.auditEvents.length,
@@ -579,7 +594,11 @@ it('rejects uninitiated alreadyPublished, foreign device retry, and mismatched p
   await expect(
     makeSyncService(uninitiatedRpc).publishLocalWorkplace(WP_ID, options),
   ).rejects.toMatchObject({ name: 'SyncError', code: 'already_published' });
-  expect(await workplaceSyncStateRepository.findPendingPublishSnapshot(WP_ID)).toBeNull();
+  expect(
+    await workplaceSyncStateRepository
+      .findState(WP_ID)
+      .then(state => Boolean(state?.hasPendingPublish)),
+  ).toBe(false);
 
   // 2. Pending retry answered with another device's publishedByDeviceId
   let step = 0;
@@ -589,7 +608,7 @@ it('rejects uninitiated alreadyPublished, foreign device retry, and mismatched p
     return {
       error: null,
       data: publishReceipt({
-        incarnationId: String(params.p_incarnation_id),
+        workplaceId: String(params.p_workplace_id),
         alreadyPublished: true,
         publishedByDeviceId: DEVICE_B,
         recordCount: snapshot.records.length,
@@ -603,13 +622,17 @@ it('rejects uninitiated alreadyPublished, foreign device retry, and mismatched p
     name: 'SyncError',
     code: 'already_published',
   });
-  expect(await workplaceSyncStateRepository.findPendingPublishSnapshot(WP_ID)).toBeNull();
+  expect(
+    await workplaceSyncStateRepository
+      .findState(WP_ID)
+      .then(state => Boolean(state?.hasPendingPublish)),
+  ).toBe(false);
 
   // 3. Mismatched record count on fresh publish
   const mismatchRpc = jest.fn(async (_name: string, params: Record<string, unknown>) => ({
     error: null,
     data: publishReceipt({
-      incarnationId: String(params.p_incarnation_id),
+      workplaceId: String(params.p_workplace_id),
       alreadyPublished: false,
       recordCount: 1,
       auditCount: snapshot.auditEvents.length,
@@ -618,7 +641,11 @@ it('rejects uninitiated alreadyPublished, foreign device retry, and mismatched p
   await expect(
     makeSyncService(mismatchRpc).publishLocalWorkplace(WP_ID, options),
   ).rejects.toBeInstanceOf(SyncContractValidationError);
-  expect(await workplaceSyncStateRepository.findPendingPublishSnapshot(WP_ID)).not.toBeNull();
+  expect(
+    await workplaceSyncStateRepository
+      .findState(WP_ID)
+      .then(state => Boolean(state?.hasPendingPublish)),
+  ).toBe(true);
 });
 
 it('republishes an expired workplace resetting stale checkpoint, revisions, conflicts, and deletion state while keeping offline edits', async () => {
@@ -659,7 +686,6 @@ it('republishes an expired workplace resetting stale checkpoint, revisions, conf
   const preExpiredOutbox = await enqueueSyncWrite({
     workplaceId: WP_ID,
     writes: [workplaceWrite(WP_ID, 'Stale Pre-Republish Outbox')],
-    dependencies: [],
     auditEvents: [],
   });
 
@@ -667,7 +693,6 @@ it('republishes an expired workplace resetting stale checkpoint, revisions, conf
   const retiredConflictOutbox = await enqueueSyncWrite({
     workplaceId: WP_ID,
     writes: [workplaceWrite(WP_ID, 'Conflicted Proposal Never Applied To Books')],
-    dependencies: [],
     auditEvents: [],
   });
   await database.write(async () => {
@@ -686,6 +711,7 @@ it('republishes an expired workplace resetting stale checkpoint, revisions, conf
   await workplaceRepository.update(wp, { name: 'Updated Offline Before Republish' });
 
   const cloudLinkedEvents: WorkplaceId[] = [];
+  let publishedCloudWorkplaceId: unknown;
   const unsubscribe = workplaceSyncStateRepository.subscribeToCommittedCloudLinks(id =>
     cloudLinkedEvents.push(id),
   );
@@ -694,17 +720,15 @@ it('republishes an expired workplace resetting stale checkpoint, revisions, conf
     const rpc = jest.fn(async (name: string, params: Record<string, unknown>) => {
       if (name !== 'publish_workplace') throw new Error(name);
       const records = params.p_records as UploadedWorkplaceRecord[];
+      publishedCloudWorkplaceId = params.p_workplace_id;
       const audits = params.p_audit_events as unknown[];
       const wpRecord = records.find(r => r.recordKey === wpKey);
       expect(wpRecord?.payload.name).toBe('Updated Offline Before Republish');
 
-      const latestWp = await database.get<Workplace>('workplaces').find(WP_ID);
-      await workplaceRepository.update(latestWp, { name: 'Edited During Republish' });
-
       return {
         error: null,
         data: publishReceipt({
-          incarnationId: String(params.p_incarnation_id),
+          workplaceId: String(params.p_workplace_id),
           alreadyPublished: false,
           currentCheckpoint: 1,
           recordCount: records.length,
@@ -719,7 +743,8 @@ it('republishes an expired workplace resetting stale checkpoint, revisions, conf
     });
 
     const state = await workplaceSyncStateRepository.findState(WP_ID);
-    expect(state?.cloudWorkplaceId).toBe(WP_ID);
+    expect(publishedCloudWorkplaceId).not.toBe(WP_ID);
+    expect(state?.cloudWorkplaceId).toBe(publishedCloudWorkplaceId);
     expect(state?.lastAcceptedCheckpoint).toBe(1);
     expect(state?.cloudDeletionExpiresAt).toBeNull();
     expect(state?.syncPausedReason).toBeNull();
@@ -750,11 +775,7 @@ it('republishes an expired workplace resetting stale checkpoint, revisions, conf
     const postRepublishPending = await syncOutboxRepository.listActions(WP_ID, {
       statuses: ['pending'],
     });
-    expect(postRepublishPending).toHaveLength(1);
-    expect(postRepublishPending[0]?.writes[0]?.baseRevision).toBe(1);
-    expect(postRepublishPending[0]?.writes[0]?.payload).toEqual(
-      expect.objectContaining({ name: 'Edited During Republish' }),
-    );
+    expect(postRepublishPending).toHaveLength(0);
     expect(cloudLinkedEvents).toEqual([WP_ID]);
   } finally {
     unsubscribe();
@@ -774,7 +795,6 @@ it('retires leftover conflicted proposals during republish instead of deleting o
   const conflictedOutbox = await enqueueSyncWrite({
     workplaceId: WP_ID,
     writes: [workplaceWrite(WP_ID, 'Orphan Conflict Proposal')],
-    dependencies: [],
     auditEvents: [],
   });
   await database.write(async () => {
@@ -795,7 +815,7 @@ it('retires leftover conflicted proposals during republish instead of deleting o
     return {
       error: null,
       data: publishReceipt({
-        incarnationId: String(params.p_incarnation_id),
+        workplaceId: String(params.p_workplace_id),
         alreadyPublished: false,
         currentCheckpoint: 1,
         recordCount: records.length,

@@ -30,7 +30,7 @@ import {
   type SyncErrorCode,
 } from '@/src/services/sync';
 
-export type CloudAccountBusyReason = 'load' | 'refresh' | 'signOut' | null;
+export type CloudAccountBusyReason = 'load' | 'refresh' | 'publish' | 'signOut' | null;
 
 const SYNC_ERROR_MESSAGES: Partial<Record<SyncErrorCode, string>> = {
   not_configured: CLOUD_ACCOUNT_STRINGS.notConfigured,
@@ -143,8 +143,9 @@ export function useCloudAccountViewModel() {
   const run = useCallback(
     async (
       action: () => Promise<{ severity: 'success' | 'info' | 'warning'; message: string } | void>,
+      reason: 'refresh' | 'publish' = 'refresh',
     ) => {
-      setBusyReason('refresh');
+      setBusyReason(reason);
       setError(null);
       try {
         const nextNotice = await action();
@@ -155,7 +156,7 @@ export function useCloudAccountViewModel() {
         setError(formatCloudAccountError(cause));
         return false;
       } finally {
-        setBusyReason(current => (current === 'refresh' ? null : current));
+        setBusyReason(current => (current === reason ? null : current));
       }
     },
     [applySnapshot, configured],
@@ -221,44 +222,31 @@ export function useCloudAccountViewModel() {
     }
   }, [appRestart, clearSnapshot]);
 
-  const syncBeforeSignOut = useCallback(async function syncBeforeSignOut() {
-    if (signOutLock.current) return;
-    signOutLock.current = true;
-    setError(null);
-    setBusyReason('signOut');
-    try {
-      const result = await cloudSignOutService.syncBeforeSignOut({
-        enrollment: enrollment ?? undefined,
-      });
-      await refreshSnapshot();
-      const hasRemainingIssues =
-        result.failedWorkplaceCount > 0 ||
-        result.summary.pendingEditCount > 0 ||
-        result.summary.pendingPublishCount > 0 ||
-        result.summary.conflictCount > 0 ||
-        result.summary.failedUploadCount > 0;
-      const warning = hasRemainingIssues
-        ? result.errors[0]
-          ? `${CLOUD_ACCOUNT_STRINGS.signOutSyncIncompleteWarning} (${result.errors[0]})`
-          : CLOUD_ACCOUNT_STRINGS.signOutSyncIncompleteWarning
-        : null;
-      if (!warning) toast.success(CLOUD_ACCOUNT_STRINGS.signOutSyncCleanNotice);
-      showSignOutResetConfirm({
-        summary: result.summary,
-        warning,
-        onExport: openExportBackup,
-        onSyncBefore: () => {
-          void syncBeforeSignOut();
-        },
-        onConfirm: () => {
-          void confirmSignOut();
-        },
-      });
-    } catch (cause) {
-      const warning = formatCloudAccountError(cause);
+  const syncBeforeSignOut = useCallback(
+    async function syncBeforeSignOut() {
+      if (signOutLock.current) return;
+      signOutLock.current = true;
+      setError(null);
+      setBusyReason('signOut');
       try {
+        const result = await cloudSignOutService.syncBeforeSignOut({
+          enrollment: enrollment ?? undefined,
+        });
+        await refreshSnapshot();
+        const hasRemainingIssues =
+          result.failedWorkplaceCount > 0 ||
+          result.summary.pendingEditCount > 0 ||
+          result.summary.pendingPublishCount > 0 ||
+          result.summary.conflictCount > 0 ||
+          result.summary.failedUploadCount > 0;
+        const warning = hasRemainingIssues
+          ? result.errors[0]
+            ? `${CLOUD_ACCOUNT_STRINGS.signOutSyncIncompleteWarning} (${result.errors[0]})`
+            : CLOUD_ACCOUNT_STRINGS.signOutSyncIncompleteWarning
+          : null;
+        if (!warning) toast.success(CLOUD_ACCOUNT_STRINGS.signOutSyncCleanNotice);
         showSignOutResetConfirm({
-          summary: await cloudSignOutService.inspectPreSignOutState(),
+          summary: result.summary,
           warning,
           onExport: openExportBackup,
           onSyncBefore: () => {
@@ -268,14 +256,30 @@ export function useCloudAccountViewModel() {
             void confirmSignOut();
           },
         });
-      } catch {
-        setError(warning);
+      } catch (cause) {
+        const warning = formatCloudAccountError(cause);
+        try {
+          showSignOutResetConfirm({
+            summary: await cloudSignOutService.inspectPreSignOutState(),
+            warning,
+            onExport: openExportBackup,
+            onSyncBefore: () => {
+              void syncBeforeSignOut();
+            },
+            onConfirm: () => {
+              void confirmSignOut();
+            },
+          });
+        } catch {
+          setError(warning);
+        }
+      } finally {
+        signOutLock.current = false;
+        setBusyReason(current => (current === 'signOut' ? null : current));
       }
-    } finally {
-      signOutLock.current = false;
-      setBusyReason(current => (current === 'signOut' ? null : current));
-    }
-  }, [confirmSignOut, enrollment, openExportBackup, refreshSnapshot]);
+    },
+    [confirmSignOut, enrollment, openExportBackup, refreshSnapshot],
+  );
 
   const requestSignOut = useCallback(async () => {
     if (signOutLock.current) return;
@@ -332,7 +336,7 @@ export function useCloudAccountViewModel() {
             enrollment: enrollment ?? undefined,
           });
           return { severity: 'success', message: CLOUD_ACCOUNT_STRINGS.publishSuccess };
-        });
+        }, 'publish');
       },
     });
   };

@@ -1,8 +1,6 @@
-import { syncConflictRepository } from '@/src/data/repositories/SyncConflictRepository';
 import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
 import type { WorkplaceId } from '@/src/types/ids';
-import type { CloudIncarnationId } from '@/src/domain/sync/keys';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   classifySyncRpcError,
@@ -11,13 +9,11 @@ import {
   type DeviceEnrollmentId,
   type WorkplaceLifecycleStatusResponse,
 } from './contracts';
-import { INCARNATION_MISMATCH_SYNC_ERROR, pauseForIncarnationIdentity } from './incarnationPause';
 
 export type AppliedWorkplaceLifecycle =
-  'deletion_pending' | 'cloud_expired' | 'resumed' | 'incarnation_mismatch' | 'unchanged';
+  'deletion_pending' | 'cloud_expired' | 'resumed' | 'unchanged';
 
 interface LifecycleStatusInput {
-  incarnationId?: CloudIncarnationId | null;
   lifecycleStatus: 'active' | 'deletion_pending' | 'deletion_expired' | 'not_found';
   deletionRequestedAt?: number | null;
   deletionExpiresAt?: number | null;
@@ -47,13 +43,15 @@ export async function fetchWorkplaceLifecycleStatus(
   workplaceId: WorkplaceId,
   deviceId: DeviceEnrollmentId,
 ): Promise<WorkplaceLifecycleStatusResponse> {
+  const state = await workplaceSyncStateRepository.findState(workplaceId);
+  const cloudWorkplaceId = state?.cloudWorkplaceId ?? workplaceId;
   const { data, error } = await client.rpc('get_workplace_lifecycle_status', {
-    p_workplace_id: workplaceId,
+    p_workplace_id: cloudWorkplaceId,
     p_origin_device_id: deviceId,
   });
   if (error) throw classifySyncRpcError(error);
   const parsed = parseWorkplaceLifecycleStatusResponse(data);
-  if (parsed.workplaceId !== workplaceId) {
+  if (parsed.workplaceId !== cloudWorkplaceId) {
     throw new SyncContractValidationError(
       'Server returned mismatched workplaceId on lifecycle status',
     );
@@ -75,17 +73,6 @@ export async function applyWorkplaceLifecycleStatus(
   },
 ): Promise<AppliedWorkplaceLifecycle> {
   const timestamps = timestampPatch(status, options?.cachedExpiresAt);
-  const local = await workplaceSyncStateRepository.findState(workplaceId);
-  if (
-    status.lifecycleStatus !== 'not_found' &&
-    status.incarnationId != null &&
-    local?.cloudIncarnationId != null &&
-    local.cloudIncarnationId !== status.incarnationId
-  ) {
-    await pauseForIncarnationIdentity(workplaceId, INCARNATION_MISMATCH_SYNC_ERROR);
-    return 'incarnation_mismatch';
-  }
-
   if (status.lifecycleStatus === 'deletion_pending') {
     if (options?.requeueInFlight) await syncOutboxRepository.requeueInFlight(workplaceId);
     await workplaceSyncStateRepository.upsertState(workplaceId, {
@@ -98,23 +85,14 @@ export async function applyWorkplaceLifecycleStatus(
 
   if (status.lifecycleStatus === 'deletion_expired' || status.lifecycleStatus === 'not_found') {
     if (options?.requeueInFlight) await syncOutboxRepository.requeueInFlight(workplaceId);
-    // Detach prior-generation conflicts without applying accepted cloud payloads so a
-    // later keep-cloud cannot rewrite local-only books after the cloud link is cleared.
-    await syncConflictRepository.retireOpenGenerationConflicts(workplaceId);
     await workplaceSyncStateRepository.upsertState(workplaceId, {
       cloudWorkplaceId: null,
-      cloudIncarnationId: null,
       syncMode: 'off',
       syncPausedReason: 'cloud_expired',
       ...timestamps,
       lastSyncError: null,
     });
     return 'cloud_expired';
-  }
-
-  if (local?.cloudWorkplaceId && local.cloudIncarnationId == null) {
-    await pauseForIncarnationIdentity(workplaceId, INCARNATION_MISMATCH_SYNC_ERROR);
-    return 'incarnation_mismatch';
   }
 
   if (options?.onlyClearIfDeletionPending) {

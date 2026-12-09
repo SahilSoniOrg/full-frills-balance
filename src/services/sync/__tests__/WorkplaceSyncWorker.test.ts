@@ -19,7 +19,6 @@ import { WorkplaceSyncWorker } from '../WorkplaceSyncWorker';
 const WP_ID = asWorkplaceId('22222222-2222-4222-8222-222222222222');
 const ACC_ID = asAccountId('acc-1');
 const USER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' as AuthUserId;
-const INCARNATION_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const DEVICE_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' as DeviceEnrollmentId;
 const ACTION_1 = parseSyncActionId('018f7c20-0001-7000-8000-000000000001');
 const ENROLLMENT: DeviceEnrollment = {
@@ -52,7 +51,6 @@ describe('WorkplaceSyncWorker', () => {
           row._raw.id = WP_ID;
           row.workplaceId = WP_ID;
           row.cloudWorkplaceId = WP_ID;
-          row.cloudIncarnationId = INCARNATION_ID;
           row.syncMode = 'automatic';
           row.lastAcceptedCheckpoint = 1;
         }),
@@ -153,7 +151,6 @@ describe('WorkplaceSyncWorker', () => {
     await enqueueSyncWrite({
       workplaceId: WP_ID,
       writes: [workplaceWrite(WP_ID, 'Edited while active')],
-      dependencies: [],
       auditEvents: [],
     });
     jest.advanceTimersByTime(300);
@@ -199,11 +196,11 @@ describe('WorkplaceSyncWorker', () => {
         return {
           data: {
             workplaceId: WP_ID,
-            incarnationId: INCARNATION_ID,
             checkpoint: 2,
-            latestSeq: 2,
             hasMore: false,
-            entries: [],
+            records: [],
+            auditEvents: [],
+            nextAfterSeq: null,
           },
           error: null,
         };
@@ -253,7 +250,6 @@ describe('WorkplaceSyncWorker', () => {
           updatedAt: NOW,
         }),
       ],
-      dependencies: [],
       auditEvents: [],
       clientEditedAt: NOW,
     });
@@ -270,7 +266,9 @@ describe('WorkplaceSyncWorker', () => {
     const pausedState = await workplaceSyncStateRepository.findState(WP_ID);
     expect(pausedState?.syncMode).toBe('off');
     expect(pausedState?.lastAcceptedCheckpoint).toBe(1);
-    expect(await syncOutboxRepository.countPendingActions(WP_ID)).toBe(1);
+    expect((await syncOutboxRepository.listActions(WP_ID, { statuses: ['pending'] })).length).toBe(
+      1,
+    );
 
     // Switching back to Automatic resumes catch-up in both directions
     const resumed = await worker.setSyncMode(WP_ID, 'automatic', {
@@ -287,6 +285,8 @@ describe('WorkplaceSyncWorker', () => {
     const resumedState = await workplaceSyncStateRepository.findState(WP_ID);
     expect(resumedState?.syncMode).toBe('automatic');
     expect(resumedState?.lastAcceptedCheckpoint).toBe(2);
-    expect(await syncOutboxRepository.countPendingActions(WP_ID)).toBe(0);
+    expect((await syncOutboxRepository.listActions(WP_ID, { statuses: ['pending'] })).length).toBe(
+      0,
+    );
   });
 });

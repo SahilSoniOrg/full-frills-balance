@@ -42,12 +42,9 @@ export interface WorkplaceSettingsViewModel {
   openConflictCount: number;
   isSyncing: boolean;
   isRestoringCloud: boolean;
-  isKeepingLocalOnly: boolean;
   onChangeSyncMode: (mode: SyncMode) => Promise<void>;
   onRetrySync: () => Promise<void>;
   onRestoreCloudWorkplace: () => Promise<void>;
-  onExportBackupForGenerationPause: () => void;
-  onKeepLocalOnlyAfterGenerationPause: () => Promise<void>;
   onReviewSyncConflicts: () => void;
   updateWorkplaceDetails: (name: string, icon: IconName) => Promise<boolean>;
   deleteWorkplace: () => void;
@@ -98,7 +95,6 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
   const [sync, setSync] = useState(EMPTY_SYNC);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isRestoringCloud, setIsRestoringCloud] = useState(false);
-  const [isKeepingLocalOnly, setIsKeepingLocalOnly] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -178,19 +174,6 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
       runSyncAction(setIsRestoringCloud, async () => {
         await workplaceCloudDeletionService.restoreCloudWorkplace(activeWorkplace.id);
         toast.success(CLOUD_ACCOUNT_STRINGS.restoreCloudSuccess);
-      }),
-    [activeWorkplace.id, runSyncAction],
-  );
-
-  const onExportBackupForGenerationPause = useCallback(() => {
-    AppNavigation.toDataManagementSettings('data-export');
-  }, []);
-
-  const onKeepLocalOnlyAfterGenerationPause = useCallback(
-    () =>
-      runSyncAction(setIsKeepingLocalOnly, async () => {
-        await workplaceCloudDeletionService.keepLocalOnlyAfterGenerationPause(activeWorkplace.id);
-        toast.success(CLOUD_ACCOUNT_STRINGS.keepLocalOnlyAfterGenerationPauseSuccess);
       }),
     [activeWorkplace.id, runSyncAction],
   );
@@ -380,12 +363,9 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
     openConflictCount: sync.openConflictCount,
     isSyncing,
     isRestoringCloud,
-    isKeepingLocalOnly,
     onChangeSyncMode,
     onRetrySync,
     onRestoreCloudWorkplace,
-    onExportBackupForGenerationPause,
-    onKeepLocalOnlyAfterGenerationPause,
     onReviewSyncConflicts,
     updateWorkplaceDetails,
     deleteWorkplace,

@@ -15,7 +15,6 @@ import {
 const userId = '11111111-1111-4111-8111-111111111111';
 const deviceId = '22222222-2222-4222-8222-222222222222';
 const workplaceId = '44444444-4444-4444-8444-444444444444';
-const incarnationId = '66666666-6666-4666-8666-666666666666';
 const actionId = '55555555-5555-4555-8555-555555555555';
 const publishedAt = 1_800_000_000_000;
 
@@ -80,7 +79,6 @@ test('parses owned workplace and Supabase configuration responses', () => {
       workplaces: [
         {
           workplaceId,
-          incarnationId,
           name: 'Personal',
           icon: 'briefcase',
           defaultCurrencyCode: 'INR',
@@ -94,7 +92,6 @@ test('parses owned workplace and Supabase configuration responses', () => {
     }).workplaces[0],
   ).toEqual({
     workplaceId,
-    incarnationId,
     name: 'Personal',
     icon: 'briefcase',
     defaultCurrencyCode: 'INR',
@@ -115,7 +112,6 @@ test('matches publish_workplace RPC result fields', () => {
   expect(
     parsePublishWorkplaceResponse({
       workplaceId,
-      incarnationId,
       ownerUserId: userId,
       publishedByDeviceId: deviceId,
       serverAcceptedAt: publishedAt,
@@ -128,7 +124,6 @@ test('matches publish_workplace RPC result fields', () => {
   expect(
     parsePublishWorkplaceResponse({
       workplaceId,
-      incarnationId,
       ownerUserId: userId,
       publishedByDeviceId: deviceId,
       serverAcceptedAt: publishedAt,
@@ -143,7 +138,6 @@ test('matches publish_workplace RPC result fields', () => {
 test('parses snapshot pages as ordered aggregate records and audit pages with opaque payloads', () => {
   const snapshot = parseGetWorkplaceSnapshotResponse({
     workplaceId,
-    incarnationId,
     checkpoint: 1,
     records: [
       {
@@ -165,7 +159,6 @@ test('parses snapshot pages as ordered aggregate records and audit pages with op
   expect(() =>
     parseGetWorkplaceSnapshotResponse({
       workplaceId,
-      incarnationId,
       checkpoint: 1,
       records: [],
       hasMore: true,
@@ -175,7 +168,6 @@ test('parses snapshot pages as ordered aggregate records and audit pages with op
 
   const auditPage = parseGetWorkplaceAuditPageResponse({
     workplaceId,
-    incarnationId,
     checkpoint: 1,
     auditEvents: [
       {
@@ -234,88 +226,74 @@ test('parses push and pull action wire shapes from the SQL contract', () => {
     conflicts: [{ recordKey: `workplace:${workplaceId}` }],
   });
   expect(conflictResult).not.toHaveProperty('conflict');
-  expect(
+  expect(() =>
     parsePushActionsResponse({
       workplaceId,
-      results: [
-        {
-          actionId,
-          status: 'rejected_dependency',
-          missingDependency: `account:${workplaceId}`,
-          errorCode: 'MISSING_DEPENDENCY',
-          errorMessage: 'Missing dependency',
-        },
-      ],
-    }).results[0],
-  ).toMatchObject({ status: 'rejected_dependency', missingDependency: `account:${workplaceId}` });
+      results: [{ actionId, status: 'rejected_dependency', errorCode: 'MISSING_DEPENDENCY' }],
+    }),
+  ).toThrow();
   expect(
     parsePushActionsResponse({
       workplaceId,
       results: [{ ...applied, status: 'duplicate_idempotent' }],
     }).results[0]?.status,
   ).toBe('duplicate_idempotent');
-  const duplicateConflictResult = parsePushActionsResponse({
-    workplaceId,
-    results: [{ actionId, status: 'duplicate_idempotent', conflicts: [conflict] }],
-  }).results[0];
-  expect(duplicateConflictResult?.status).toBe('duplicate_idempotent');
-  expect(duplicateConflictResult).not.toHaveProperty('conflict');
+  expect(
+    parsePushActionsResponse({
+      workplaceId,
+      results: [{ actionId, status: 'conflict', conflicts: [conflict] }],
+    }).results[0]?.status,
+  ).toBe('conflict');
 
   const pull = parsePullChangesResponse({
     workplaceId,
-    incarnationId,
     checkpoint: 2,
     hasMore: false,
-    entries: [
+    records: [
       {
+        entityType: 'workplace',
+        recordKey: `workplace:${workplaceId}`,
+        revision: 2,
         serverSeq: 2,
-        actionId,
-        actingUserId: userId,
-        originDeviceId: deviceId,
-        clientEditedAt: publishedAt,
-        serverAcceptedAt: publishedAt,
-        writes: [
-          {
-            recordKey: `workplace:${workplaceId}`,
-            revision: 2,
-            deleted: false,
-            payload: workplacePayload,
-          },
-          {
-            recordKey: `account_matcher:${workplaceId}`,
-            revision: 3,
-            deleted: true,
-            payload: null,
-          },
-        ],
-        auditEvents: [
-          {
-            id: 'audit-1',
-            actingUserId: userId,
-            originDeviceId: deviceId,
-            serverAcceptedAt: publishedAt,
-            payload: auditPayload,
-          },
-        ],
+        deleted: false,
+        payload: workplacePayload,
+      },
+      {
+        entityType: 'account_matcher',
+        recordKey: `account_matcher:${workplaceId}`,
+        revision: 3,
+        serverSeq: 2,
+        deleted: true,
+        payload: null,
       },
     ],
+    auditEvents: [
+      {
+        id: 'audit-1',
+        actingUserId: userId,
+        originDeviceId: deviceId,
+        serverAcceptedAt: publishedAt,
+        serverSeq: 2,
+        payload: auditPayload,
+      },
+    ],
+    nextAfterSeq: null,
   });
-  expect(pull).not.toHaveProperty('latestSeq');
-  expect(pull.entries[0]?.writes[0]?.recordKey).toBe(`workplace:${workplaceId}`);
-  expect(pull.entries[0]?.writes[1]).toEqual({
+  expect(pull.records[0]?.recordKey).toBe(`workplace:${workplaceId}`);
+  expect(pull.records[1]).toMatchObject({
     recordKey: `account_matcher:${workplaceId}`,
     revision: 3,
     deleted: true,
-    payload: null,
   });
-  expect(pull.entries[0]?.auditEvents[0]?.id).toBe('audit-1');
+  expect(pull.auditEvents[0]?.id).toBe('audit-1');
   expect(() =>
     parsePullChangesResponse({
       workplaceId,
-      incarnationId,
       checkpoint: 2,
       hasMore: true,
-      entries: [],
+      records: [],
+      auditEvents: [],
+      nextAfterSeq: null,
     }),
   ).toThrow();
 });
@@ -324,7 +302,6 @@ test('parses workplace lifecycle responses', () => {
   expect(
     parseRequestWorkplaceDeletionResponse({
       workplaceId,
-      incarnationId,
       lifecycleStatus: 'deletion_pending',
       deletionRequestedAt: 10,
       deletionExpiresAt: 20,
@@ -336,7 +313,6 @@ test('parses workplace lifecycle responses', () => {
       workplaces: [
         {
           workplaceId,
-          incarnationId,
           name: 'Personal',
           icon: 'briefcase',
           defaultCurrencyCode: 'INR',
@@ -354,7 +330,6 @@ test('parses workplace lifecycle responses', () => {
   expect(
     parseRestoreWorkplaceResponse({
       workplaceId,
-      incarnationId,
       lifecycleStatus: 'active',
       restored: true,
       alreadyActive: false,
@@ -363,7 +338,6 @@ test('parses workplace lifecycle responses', () => {
   expect(
     parseWorkplaceLifecycleStatusResponse({
       workplaceId,
-      incarnationId: null,
       lifecycleStatus: 'not_found',
       deletionRequestedAt: null,
       deletionExpiresAt: null,

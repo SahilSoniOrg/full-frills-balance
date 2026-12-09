@@ -88,7 +88,7 @@ export class WorkplaceConflictResolutionService {
   /**
    * **Keep cloud:** Closes the conflict, discards its conflicted local proposal,
    * keeps the newest accepted cloud state (never overwriting a newer cloud revision
-   * with an older `acceptedState`), and revalidates dependent held actions atomically.
+   * with an older `acceptedState`), while the FIFO outbox remains paused at this action.
    */
   async keepCloud(
     workplaceId: WorkplaceId,
@@ -100,7 +100,7 @@ export class WorkplaceConflictResolutionService {
   /**
    * **Keep mine:** Creates a brand-new `actionId` rebased against `conflict.acceptedRevision`,
    * closes the conflict, removes the old conflicted action, applies local state + any required
-   * reinstatement audit event, and revalidates dependent held actions atomically.
+   * reinstatement audit event, then resumes the FIFO outbox from the resolved action.
    *
    * When `syncImmediately` (or `syncOptions`) is provided, reuses the normal push/pull path.
    * If the cloud revision changed again, preserves the proposal and returns the newer conflict.
@@ -169,7 +169,7 @@ export class WorkplaceConflictResolutionService {
   /**
    * **Discard my conflicts:** Atomically closes all open conflicts, removes ONLY their
    * conflicted proposal actions, preserves unrelated conflict-free outbox actions, and
-   * revalidates held actions (surfacing any whose required records no longer exist).
+   * resumes the FIFO queue after applying the user's conflict decision.
    */
   async discardMyConflicts(workplaceId: WorkplaceId): Promise<DiscardConflictsResolutionResult> {
     const res = await this.conflicts.applyDiscardAllConflicts(workplaceId);

@@ -155,7 +155,6 @@ describe('workplace settings', () => {
       mockSyncState$.next({
         workplaceId: asWorkplaceId('home'),
         cloudWorkplaceId: 'cloud-home',
-        cloudIncarnationId: '66666666-6666-4666-8666-666666666666',
         syncMode: 'automatic',
         lastAcceptedCheckpoint: 7,
         lastSyncedAt: 1796295000000,

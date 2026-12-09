@@ -30,7 +30,9 @@ function formatWorkplaceSyncSubtitle(workplace: LocalWorkplaceSummary): string {
 }
 
 export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
-  const localIds = new Set(vm.localWorkplaces.map(item => item.workplaceId));
+  const localCloudIds = new Set(
+    vm.localWorkplaces.flatMap(item => (item.cloudWorkplaceId ? [item.cloudWorkplaceId] : [])),
+  );
   const loading = vm.busyReason === 'load';
   const busy = vm.busyReason !== null;
   const pendingDeletions = vm.pendingDeletionWorkplaces ?? [];
@@ -89,11 +91,7 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
                 const isPublished = workplace.cloudWorkplaceId !== null;
                 const isDeletionPending = workplace.syncPausedReason === 'deletion_pending';
                 const isCloudExpired = workplace.syncPausedReason === 'cloud_expired';
-                const isIncarnationMismatch = workplace.syncPausedReason === 'incarnation_mismatch';
-                const canSyncNow =
-                  isPublished &&
-                  workplace.syncMode === 'automatic' &&
-                  !isIncarnationMismatch;
+                const canSyncNow = isPublished && workplace.syncMode === 'automatic';
                 return (
                   <ListRow
                     key={workplace.workplaceId}
@@ -112,7 +110,7 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
                           disabled={busy}
                           onPress={() => vm.requestPublishWorkplace(workplace.workplaceId)}
                         >
-                          {strings.publish}
+                          {vm.busyReason === 'publish' ? strings.publishing : strings.publish}
                         </AppButton>
                       ) : (
                         <AppButton
@@ -132,18 +130,14 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
                   >
                     <WorkplaceSyncStatusBanners
                       syncPausedReason={
-                        isCloudExpired ||
-                        (isPublished && (isDeletionPending || isIncarnationMismatch))
+                        isCloudExpired || (isPublished && isDeletionPending)
                           ? workplace.syncPausedReason
                           : null
                       }
                       cloudDeletionExpiresAt={isPublished ? workplace.cloudDeletionExpiresAt : null}
-                      lastSyncError={
-                        isPublished && !isIncarnationMismatch ? workplace.lastSyncError : null
-                      }
+                      lastSyncError={isPublished ? workplace.lastSyncError : null}
                       expiredTestID={`cloud-workplace-expired-${workplace.workplaceId}`}
                       deletionTestID={`cloud-workplace-deletion-pending-${workplace.workplaceId}`}
-                      incarnationMismatchTestID={`cloud-workplace-incarnation-mismatch-${workplace.workplaceId}`}
                     />
                   </ListRow>
                 );
@@ -155,7 +149,7 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
 
             <ListGroup variant="plain" header={strings.workplaces}>
               {vm.workplaces.map(workplace => {
-                const isLocal = localIds.has(workplace.workplaceId);
+                const isLocal = localCloudIds.has(workplace.workplaceId);
                 return (
                   <ListRow
                     key={workplace.workplaceId}

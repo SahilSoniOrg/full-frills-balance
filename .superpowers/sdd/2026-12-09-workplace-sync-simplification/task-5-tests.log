@@ -1,0 +1,20 @@
+$ jest --runInBand src/services/sync/__tests__/CloudAuthService.test.ts src/services/sync/__tests__/contracts.test.ts src/services/sync/__tests__/WorkplaceSnapshotSyncService.test.ts src/services/sync/__tests__/WorkplaceIncrementalSyncService.test.ts src/services/sync/__tests__/WorkplaceConflictResolutionService.test.ts src/services/sync/__tests__/WorkplaceCloudDeletionService.test.ts src/services/sync/__tests__/CloudSignOutService.test.ts src/services/sync/__tests__/WorkplaceSyncWorker.test.ts src/features/settings/components/__tests__/CloudAccountView.test.tsx src/features/settings/components/__tests__/WorkplaceSettingsView.test.tsx src/features/settings/hooks/__tests__/useWorkplaceSettingsViewModel.test.ts src/features/settings/utils/__tests__/syncOutcomeNotice.test.ts
+
+Test Suites: 12 passed, 12 total
+Tests:       65 passed, 65 total
+Snapshots:   0 total
+Time:        3.274 s, estimated 4 s
+Ran all test suites matching src/services/sync/__tests__/CloudAuthService.test.ts|src/services/sync/__tests__/contracts.test.ts|src/services/sync/__tests__/WorkplaceSnapshotSyncService.test.ts|src/services/sync/__tests__/WorkplaceIncrementalSyncService.test.ts|src/services/sync/__tests__/WorkplaceConflictResolutionService.test.ts|src/services/sync/__tests__/WorkplaceCloudDeletionService.test.ts|src/services/sync/__tests__/CloudSignOutService.test.ts|src/services/sync/__tests__/WorkplaceSyncWorker.test.ts|src/features/settings/components/__tests__/CloudAccountView.test.tsx|src/features/settings/components/__tests__/WorkplaceSettingsView.test.tsx|src/features/settings/hooks/__tests__/useWorkplaceSettingsViewModel.test.ts|src/features/settings/utils/__tests__/syncOutcomeNotice.test.ts.
+
+===== RED sensitivity checks (behavior temporarily disabled) =====
+Cloud ID minting:
+  FAIL WorkplaceSnapshotSyncService.test.ts: SyncContractValidationError: Server returned mismatched publish response
+  Test Suites: 1 failed; Tests: 1 failed, 7 skipped, 8 total
+
+Publish lock:
+  FAIL WorkplaceSnapshotSyncService.test.ts: Expected true / Received false
+  Test Suites: 1 failed; Tests: 1 failed, 7 skipped, 8 total
+
+Settings busy label:
+  FAIL CloudAccountView.test.tsx: Unable to find an element with role: button, name: Publishing…
+  Test Suites: 1 failed; Tests: 1 failed, 8 skipped, 9 total

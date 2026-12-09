@@ -65,7 +65,7 @@ export function summarizeSyncWorkload(actions: readonly SyncWorkloadAction[]): {
   let failedValidationCount = 0;
   let failedUploadCount = 0;
   for (const action of actions) {
-    if (action.status === 'pending' || action.status === 'in_flight' || action.status === 'held') {
+    if (action.status === 'pending' || action.status === 'in_flight') {
       queuedEditCount += 1;
     } else if (action.status === 'failed_validation') {
       failedValidationCount += 1;

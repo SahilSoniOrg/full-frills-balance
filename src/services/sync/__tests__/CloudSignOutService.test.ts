@@ -49,7 +49,6 @@ const WP_SYNCED_DL = asWorkplaceId('33333333-3333-4333-8333-333333333333');
 const ACC_LOCAL = asAccountId('acc-local-1');
 const ACC_SYNCED = asAccountId('acc-synced-1');
 const USER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' as AuthUserId;
-const INCARNATION_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const DEVICE_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' as DeviceEnrollmentId;
 const ACTION_1 = parseSyncActionId('018f7c20-0001-7000-8000-000000000001');
 const ACTION_2 = parseSyncActionId('018f7c20-0002-7000-8000-000000000002');
@@ -106,7 +105,6 @@ async function seedMixedWorkplaces() {
         row._raw.id = WP_SYNCED_PUB;
         row.workplaceId = WP_SYNCED_PUB;
         row.cloudWorkplaceId = WP_SYNCED_PUB;
-        row.cloudIncarnationId = INCARNATION_ID;
         row.syncMode = 'automatic';
         row.lastAcceptedCheckpoint = 5;
         row.lastSyncedAt = NOW - 10_000;
@@ -115,7 +113,6 @@ async function seedMixedWorkplaces() {
         row._raw.id = WP_SYNCED_DL;
         row.workplaceId = WP_SYNCED_DL;
         row.cloudWorkplaceId = WP_SYNCED_DL;
-        row.cloudIncarnationId = INCARNATION_ID;
         row.syncMode = 'automatic';
         row.lastAcceptedCheckpoint = 2;
         row.lastSyncedAt = NOW - 5_000;
@@ -163,7 +160,6 @@ describe('CloudSignOutService (PR 9a)', () => {
       workplaceId: WP_SYNCED_PUB,
       actionId: ACTION_1,
       writes: [accountWrite(makeAccountUpsertPayload(WP_SYNCED_PUB).account, 1)],
-      dependencies: [],
       auditEvents: [],
       clientEditedAt: NOW,
     });
@@ -171,7 +167,6 @@ describe('CloudSignOutService (PR 9a)', () => {
       workplaceId: WP_SYNCED_PUB,
       actionId: ACTION_2,
       writes: [accountWrite(makeAccountUpsertPayload(WP_SYNCED_PUB).account, 1)],
-      dependencies: [],
       auditEvents: [],
       clientEditedAt: NOW + 1,
     });
@@ -227,7 +222,6 @@ describe('CloudSignOutService (PR 9a)', () => {
       workplaceId: WP_SYNCED_PUB,
       actionId: ACTION_1,
       writes: [accountWrite(makeAccountUpsertPayload(WP_SYNCED_PUB).account, 1)],
-      dependencies: [],
       auditEvents: [],
       clientEditedAt: NOW,
     });
@@ -306,11 +300,11 @@ describe('CloudSignOutService (PR 9a)', () => {
         return {
           data: {
             workplaceId: args.p_workplace_id,
-            incarnationId: INCARNATION_ID,
             checkpoint: Math.max(nextSeq, 1),
-            latestSeq: Math.max(nextSeq, 1),
             hasMore: false,
-            entries: [],
+            records: [],
+            auditEvents: [],
+            nextAfterSeq: null,
           },
           error: null,
         };
@@ -370,7 +364,6 @@ describe('CloudSignOutService (PR 9a)', () => {
       workplaceId: WP_SYNCED_PUB,
       actionId: ACTION_1,
       writes: [accountWrite(makeAccountUpsertPayload(WP_SYNCED_PUB).account, 1)],
-      dependencies: [],
       auditEvents: [],
       clientEditedAt: NOW,
     });
