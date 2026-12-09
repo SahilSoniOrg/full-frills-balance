@@ -91,9 +91,7 @@ export class CloudAuthService {
     return enrollment;
   }
   async listCloudWorkplaces(providedEnrollment?: DeviceEnrollment) {
-    const enrollment = await this.resolveEnrollment(
-      providedEnrollment ?? getCachedDeviceEnrollment() ?? undefined,
-    );
+    const enrollment = await this.resolveEnrollment(providedEnrollment);
     const { data, error } = await this.client.rpc('list_cloud_workplaces', {
       p_origin_device_id: enrollment.deviceId,
     });

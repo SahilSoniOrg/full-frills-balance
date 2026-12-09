@@ -10,11 +10,10 @@ import {
   type WorkplaceLifecycleStatusResponse,
 } from './contracts';
 
-type AppliedWorkplaceLifecycle = 'deletion_pending' | 'cloud_expired' | 'resumed' | 'unchanged';
+type AppliedWorkplaceLifecycle = 'deletion_pending' | 'cloud_expired' | 'resumed';
 
 interface LifecycleStatusInput {
   lifecycleStatus: 'active' | 'deletion_pending' | 'deletion_expired' | 'not_found';
-  deletionRequestedAt?: number | null;
   deletionExpiresAt?: number | null;
 }
 
@@ -24,17 +23,16 @@ function timestampPatch(
 ): {
   cloudDeletionExpiresAt?: number | null;
 } {
-  const patch: {
-    cloudDeletionExpiresAt?: number | null;
-  } = {};
   if (status.deletionExpiresAt != null) {
-    patch.cloudDeletionExpiresAt = status.deletionExpiresAt;
-  } else if (cachedExpiresAt != null) {
-    patch.cloudDeletionExpiresAt = cachedExpiresAt;
-  } else if (status.deletionExpiresAt === null && status.deletionRequestedAt !== undefined) {
-    patch.cloudDeletionExpiresAt = null;
+    return { cloudDeletionExpiresAt: status.deletionExpiresAt };
   }
-  return patch;
+  if (cachedExpiresAt != null) {
+    return { cloudDeletionExpiresAt: cachedExpiresAt };
+  }
+  if (status.deletionExpiresAt === null) {
+    return { cloudDeletionExpiresAt: null };
+  }
+  return {};
 }
 
 export async function fetchWorkplaceLifecycleStatus(
@@ -67,7 +65,6 @@ export async function applyWorkplaceLifecycleStatus(
   status: LifecycleStatusInput,
   options?: {
     cachedExpiresAt?: number | null;
-    onlyClearIfDeletionPending?: boolean;
     requeueInFlight?: boolean;
   },
 ): Promise<AppliedWorkplaceLifecycle> {
@@ -92,11 +89,6 @@ export async function applyWorkplaceLifecycleStatus(
       lastSyncError: null,
     });
     return 'cloud_expired';
-  }
-
-  if (options?.onlyClearIfDeletionPending) {
-    const latest = await workplaceSyncStateRepository.findState(workplaceId);
-    if (latest?.syncPausedReason !== 'deletion_pending') return 'unchanged';
   }
 
   await workplaceSyncStateRepository.upsertState(workplaceId, {

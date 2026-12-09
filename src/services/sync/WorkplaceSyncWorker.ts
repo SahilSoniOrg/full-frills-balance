@@ -307,21 +307,13 @@ export class WorkplaceSyncWorker {
     } else {
       this.pauseWorkplace(workplaceId);
     }
-    const runRes = await this.runTrackedSync(workplaceId, options, forceRetry);
-    this.reconcileRealtimeAfterRun(workplaceId, state, runRes);
-    this.enqueueOutboxRetryLookup(workplaceId, runRes);
-    return runRes;
-  }
-
-  private runTrackedSync(
-    workplaceId: WorkplaceId,
-    options: IncrementalSyncOptions,
-    forceRetry = false,
-  ): Promise<IncrementalSyncRunResult> {
-    return this.syncService.syncWorkplace(workplaceId, {
+    const runRes = await this.syncService.syncWorkplace(workplaceId, {
       ...options,
       ...(forceRetry ? { forceRetry: true } : {}),
     });
+    this.reconcileRealtimeAfterRun(workplaceId, state, runRes);
+    this.enqueueOutboxRetryLookup(workplaceId, runRes);
+    return runRes;
   }
 
   private enqueueOutboxRetryLookup(

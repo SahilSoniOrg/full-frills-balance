@@ -1,19 +1,17 @@
-import { database } from '@/src/data/database/Database';
-import SyncConflict from '@/src/data/models/SyncConflict';
-import SyncOutboxAction from '@/src/data/models/SyncOutboxAction';
-import Workplace from '@/src/data/models/Workplace';
-import WorkplaceSyncState from '@/src/data/models/WorkplaceSyncState';
+import { syncConflictRepository } from '@/src/data/repositories/SyncConflictRepository';
+import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
+import { workplaceSnapshotRepository } from '@/src/data/repositories/WorkplaceSnapshotRepository';
+import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
+import { summarizeSyncWorkload } from '@/src/domain/sync/outboxState';
 import { resetDatabase } from '@/src/services/integrity/integrityMaintenance';
 import { logger } from '@/src/services/observability/logger';
 import type { WorkplaceId } from '@/src/types/ids';
-import { Q } from '@nozbe/watermelondb';
 import { CloudAuthService, cloudAuthService } from './CloudAuthService';
 import {
   clearCloudSyncIdentity,
   clearPlaintextUploadDisclosureAccepted,
 } from './deviceEnrollmentStore';
 import type { IncrementalSyncOptions } from './WorkplaceIncrementalSyncService';
-import { summarizeSyncWorkload } from './syncClient';
 import { WorkplaceSyncWorker, workplaceSyncWorker } from './WorkplaceSyncWorker';
 
 export interface SignOutWorkSummary {
@@ -68,28 +66,27 @@ export class CloudSignOutService {
   }
 
   async inspectPreSignOutState(): Promise<SignOutWorkSummary> {
-    const [workplaces, syncStates, outboxActions, openConflictCount] = await Promise.all([
-      database.get<Workplace>('workplaces').query().fetch(),
-      database.get<WorkplaceSyncState>('workplace_sync_states').query().fetch(),
-      database.get<SyncOutboxAction>('sync_outbox_actions').query().fetch(),
-      database.get<SyncConflict>('sync_conflicts').query(Q.where('status', 'open')).fetchCount(),
+    const [workplaces, outboxActions, openConflictCount] = await Promise.all([
+      workplaceSnapshotRepository.listLocalWorkplacesWithSyncState(),
+      syncOutboxRepository.listAllActions(),
+      syncConflictRepository.countOpenConflicts(),
     ]);
 
-    const stateByWorkplace = new Map(syncStates.map(row => [row.workplaceId, row]));
     const syncedWorkplaceIds = new Set<WorkplaceId>();
     const localOnlyWorkplaceNames: string[] = [];
+    let pendingPublishCount = 0;
     let pausedWorkplaceCount = 0;
     const syncErrors: string[] = [];
 
     for (const wp of workplaces) {
-      const state = stateByWorkplace.get(wp.id);
-      if (state?.cloudWorkplaceId) {
-        syncedWorkplaceIds.add(wp.id);
-        if (state.syncMode !== 'automatic' || state.syncPausedReason != null) {
+      if (wp.hasPendingPublish) pendingPublishCount++;
+      if (wp.cloudWorkplaceId) {
+        syncedWorkplaceIds.add(wp.workplaceId);
+        if (wp.syncMode !== 'automatic' || wp.syncPausedReason != null) {
           pausedWorkplaceCount++;
         }
-        if (state.lastSyncError) {
-          syncErrors.push(state.lastSyncError);
+        if (wp.lastSyncError) {
+          syncErrors.push(wp.lastSyncError);
         }
       } else {
         localOnlyWorkplaceNames.push(wp.name);
@@ -104,7 +101,7 @@ export class CloudSignOutService {
       localOnlyWorkplaceCount: localOnlyWorkplaceNames.length,
       localOnlyWorkplaceNames,
       syncedWorkplaceCount: syncedWorkplaceIds.size,
-      pendingPublishCount: syncStates.filter(state => Boolean(state.pendingPublishId)).length,
+      pendingPublishCount,
       pendingEditCount: workload.signOutPendingEditCount,
       conflictCount: openConflictCount,
       failedUploadCount: workload.failedUploadCount,
@@ -114,10 +111,7 @@ export class CloudSignOutService {
   }
 
   async syncBeforeSignOut(options: IncrementalSyncOptions = {}): Promise<SyncBeforeSignOutResult> {
-    const syncStates = await database
-      .get<WorkplaceSyncState>('workplace_sync_states')
-      .query(Q.where('cloud_workplace_id', Q.notEq(null)))
-      .fetch();
+    const syncStates = await workplaceSyncStateRepository.listSyncedStates();
 
     let attemptedWorkplaceCount = 0;
     let failedWorkplaceCount = 0;
@@ -130,12 +124,7 @@ export class CloudSignOutService {
       attemptedWorkplaceCount++;
       try {
         const res = await this.worker.syncNow(state.workplaceId, options);
-        const refreshedState = (
-          await database
-            .get<WorkplaceSyncState>('workplace_sync_states')
-            .query(Q.where('workplace_id', state.workplaceId))
-            .fetch()
-        )[0];
+        const refreshedState = await workplaceSyncStateRepository.findState(state.workplaceId);
 
         if (res.skippedReason === 'auth_required') {
           failedWorkplaceCount++;

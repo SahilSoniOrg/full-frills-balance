@@ -186,9 +186,7 @@ function FailedActionCard({
           onPress={() => onDiscardFailed(action.actionId)}
           testID={`sync-failed-action-discard-${action.actionId}`}
         >
-          {action.isLocalOnlyDivergence
-            ? strings.discardPreservedProposal
-            : strings.discardFailedAction}
+          {strings.discardFailedAction}
         </AppButton>
       </Stack>
     </AppCard>
