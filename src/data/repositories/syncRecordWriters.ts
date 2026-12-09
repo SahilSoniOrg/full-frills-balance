@@ -18,11 +18,11 @@ import { applyJournalMetadataProjections } from '@/src/data/repositories/journal
 import { toProjectableSyncedSettings } from '@/src/data/repositories/syncedWorkplaceSettings';
 import { prepareWorkplaceSettingsUpdate } from '@/src/data/repositories/workplaceSettingsRow';
 import { formatFundingAccountIds } from '@/src/domain/budget/fundingAccountIds';
-import type { SyncAuditEventPayload } from '@/src/domain/sync/keys';
 import type {
   SyncAccountMatcherPayload,
   SyncAccountMetadataEmbedded,
   SyncAccountPayload,
+  SyncAuditLogPayload,
   SyncBudgetPayload,
   SyncBudgetScopeEmbedded,
   SyncJournalMetadataEmbedded,
@@ -474,22 +474,24 @@ export function prepareSyncedSettlement(
 
 export function prepareSyncedAuditLog(
   workplaceId: WorkplaceId,
-  audit: SyncAuditEventPayload,
+  audit: SyncAuditLogPayload,
+  actingUserId?: string | null,
+  originDeviceId?: string | null,
 ): AuditLog {
   return database.get<AuditLog>('audit_logs').prepareCreate(row => {
     row._raw.id = audit.id;
     row.workplaceId = workplaceId;
-    row.entityType = audit.payload.entityType as AuditEntityType;
-    row.entityId = audit.payload.entityId;
-    row.action = audit.payload.action as AuditAction;
-    row.changes = audit.payload.changes;
-    row.timestamp = audit.payload.timestamp;
-    row.source = audit.payload.source;
-    row.eventType = audit.payload.eventType;
-    row.correlationId = audit.payload.correlationId;
-    row.actingUserId = audit.actingUserId ?? null;
-    row.originDeviceId = audit.originDeviceId ?? null;
-    setTimestamps(row, { createdAt: audit.payload.createdAt });
+    row.entityType = audit.entityType as AuditEntityType;
+    row.entityId = audit.entityId;
+    row.action = audit.action as AuditAction;
+    row.changes = audit.changes;
+    row.timestamp = audit.timestamp;
+    row.source = audit.source;
+    row.eventType = audit.eventType;
+    row.correlationId = audit.correlationId;
+    row.actingUserId = actingUserId ?? null;
+    row.originDeviceId = originDeviceId ?? null;
+    setTimestamps(row, { createdAt: audit.createdAt });
   });
 }
 

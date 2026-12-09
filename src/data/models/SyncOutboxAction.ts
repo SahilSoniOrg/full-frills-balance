@@ -9,7 +9,6 @@ export default class SyncOutboxAction extends Model {
   @field('sequence_num') sequenceNum!: number;
   @field('status') status!: string;
   @field('action_payload_json') actionPayloadJson!: string;
-  @field('audit_events_json') auditEventsJson!: string;
   @field('client_edited_at') clientEditedAt!: number;
   @field('attempt_count') attemptCount!: number;
   @field('next_retry_at') nextRetryAt?: number;

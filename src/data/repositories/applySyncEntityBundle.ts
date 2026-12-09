@@ -1,19 +1,16 @@
 import type { BalanceRebuildRequest } from '@/src/data/repositories/BalanceRebuildIntentRepository';
-import type AuditLog from '@/src/data/models/AuditLog';
-import {
-  prepareSettingsFromPayload,
-  prepareSyncedAuditLog,
-  prepareSyncedWorkplaceCreate,
-  prepareSyncedWorkplaceUpdate,
-} from '@/src/data/repositories/syncRecordWriters';
 import {
   syncAggregateRowsFromLoaded,
   writeSyncEntityAggregate,
-} from '@/src/data/repositories/syncEntityRegistry';
-import { toProjectableSyncedSettings } from '@/src/data/repositories/syncedWorkplaceSettings';
+} from '@/src/data/repositories/syncEntities';
 import type { LoadedSyncRecords } from '@/src/data/repositories/syncEntityStore';
-import type { SyncAuditEventPayload, SyncRecordKey } from '@/src/domain/sync/keys';
-import { splitRecordKey } from '@/src/domain/sync/keys';
+import {
+  prepareSettingsFromPayload,
+  prepareSyncedWorkplaceCreate,
+  prepareSyncedWorkplaceUpdate,
+} from '@/src/data/repositories/syncRecordWriters';
+import { toProjectableSyncedSettings } from '@/src/data/repositories/syncedWorkplaceSettings';
+import { splitRecordKey, type SyncRecordKey } from '@/src/domain/sync/keys';
 import type { SyncRecordPayload } from '@/src/domain/sync/recordCodec';
 import type { SyncWorkplacePayload, SyncWorkplaceSettingsPayload } from '@/src/domain/sync/records';
 import type { AccountId, WorkplaceId } from '@/src/types/ids';
@@ -23,6 +20,8 @@ export interface SyncRecordApplyInput {
   recordKey: SyncRecordKey;
   deleted: boolean;
   payload: SyncRecordPayload | null;
+  actingUserId?: string | null;
+  originDeviceId?: string | null;
 }
 
 interface ApplySyncRecordsResult {
@@ -112,7 +111,8 @@ export function applySyncRecords(params: {
       existing: syncAggregateRowsFromLoaded(entityType, entityId, params.loaded),
       payload: record.payload,
       deleted: record.deleted,
-      createWorkplaceIfMissing: params.createWorkplaceIfMissing,
+      actingUserId: record.actingUserId,
+      originDeviceId: record.originDeviceId,
     });
     ops.push(...result.ops);
     for (const rebuild of result.rebuilds) {
@@ -133,36 +133,4 @@ export function applySyncRecords(params: {
       fromDate,
     })),
   };
-}
-
-export function prepareMissingAuditLogs(
-  workplaceId: WorkplaceId,
-  audits: readonly SyncAuditEventPayload[],
-  existingAudits: ReadonlyMap<string, AuditLog>,
-): Model[] {
-  const operations: Model[] = [];
-  const seen = new Set<string>();
-  for (const audit of audits) {
-    if (seen.has(audit.id)) continue;
-    seen.add(audit.id);
-
-    const existing = existingAudits.get(audit.id);
-    if (!existing) {
-      operations.push(prepareSyncedAuditLog(workplaceId, audit));
-      continue;
-    }
-
-    // Null may mean unknown or deleted; only non-null server values fill gaps.
-    const actingUserId = existing.actingUserId ?? audit.actingUserId ?? null;
-    const originDeviceId = existing.originDeviceId ?? audit.originDeviceId ?? null;
-    if (actingUserId !== existing.actingUserId || originDeviceId !== existing.originDeviceId) {
-      operations.push(
-        existing.prepareUpdate(row => {
-          row.actingUserId = actingUserId;
-          row.originDeviceId = originDeviceId;
-        }),
-      );
-    }
-  }
-  return operations;
 }

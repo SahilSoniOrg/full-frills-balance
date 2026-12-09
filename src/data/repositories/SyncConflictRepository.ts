@@ -1,20 +1,12 @@
 import { database } from '@/src/data/database/Database';
 import SyncConflict from '@/src/data/models/SyncConflict';
-import SyncOutboxAction from '@/src/data/models/SyncOutboxAction';
 import {
   applySyncRecords,
   type SyncRecordApplyInput,
 } from '@/src/data/repositories/applySyncEntityBundle';
 import { balanceRebuildIntentRepository } from '@/src/data/repositories/BalanceRebuildIntentRepository';
 import { batchPreparedModels } from '@/src/data/repositories/persistBatch';
-import {
-  encodePlannedPaymentRecord,
-  recordWrite,
-} from '@/src/data/repositories/syncAggregateRecords';
-import {
-  convergePlannedOccurrence,
-  reconcileNextOccurrence,
-} from '@/src/domain/sync/occurrenceConvergence';
+import { encodePlannedPaymentRecord, recordWrite } from '@/src/data/repositories/syncEntities';
 import {
   addRecordKey,
   emptySyncLoadRequest,
@@ -30,11 +22,6 @@ import {
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
 import type { SyncConflictProposal, SyncRecordWrite } from '@/src/domain/sync/actions';
 import {
-  LOCAL_ONLY_DIVERGENCE_ERROR_CODE,
-  type SyncOutboxActionRecord,
-} from '@/src/domain/sync/outboxState';
-import { isSyncError, SyncError } from '@/src/domain/sync/wire';
-import {
   formatRecordKey,
   isRecordKeyFor,
   parseRecordKey,
@@ -43,38 +30,20 @@ import {
   type SyncRecordEntityType,
   type SyncRecordKey,
 } from '@/src/domain/sync/keys';
+import {
+  convergePlannedOccurrence,
+  reconcileNextOccurrence,
+} from '@/src/domain/sync/occurrenceConvergence';
+import type { SyncOutboxActionRecord } from '@/src/domain/sync/outboxState';
 import type { SyncRecordPayload } from '@/src/domain/sync/recordCodec';
 import type { SyncJournalPayload, SyncPlannedPaymentPayload } from '@/src/domain/sync/records';
+import { isSyncError, SyncError } from '@/src/domain/sync/wire';
 import type { WorkplaceId } from '@/src/types/ids';
 import { generator } from '@/src/utils/idGenerator';
 import { Q, type Model } from '@nozbe/watermelondb';
 
 type SyncConflictStatus = 'open' | 'resolved_cloud' | 'resolved_mine' | 'discarded';
 type StoredConflictReason = SyncConflictProposal['conflictReason'] | 'planned_occurrence_diverged';
-
-/** A prior-generation proposal is not necessarily present in local books. */
-const RETIRED_GENERATION_CONFLICT_MESSAGE =
-  'An unsent proposal from an earlier cloud generation is not applied to your local books. Recreate it manually or discard it.';
-
-export function isLocalOnlyDivergenceOutboxRow(row: {
-  status: string;
-  lastErrorCode?: string | null;
-}): boolean {
-  return (
-    row.status === 'failed_validation' && row.lastErrorCode === LOCAL_ONLY_DIVERGENCE_ERROR_CODE
-  );
-}
-
-/**
- * Proposed writes that are not represented by book rows in a publish snapshot.
- * Snapshot inclusion must not be treated as capturing these payloads.
- */
-export function isPublishPreservedProposalOutboxRow(row: {
-  status: string;
-  lastErrorCode?: string | null;
-}): boolean {
-  return row.status === 'conflicted' || isLocalOnlyDivergenceOutboxRow(row);
-}
 
 export interface SyncConflictRecord {
   conflictId: string;
@@ -92,37 +61,19 @@ export interface SyncConflictRecord {
   proposedBaseRevision: number | null;
   proposed: { deleted: boolean; payload: SyncRecordPayload | null } | null;
   replacementActionId: string | null;
-  replacementAcceptedSeq: number | null;
   createdAt: number;
   updatedAt: number;
-}
-
-export interface InvalidatedDependentAction {
-  actionId: string;
-  missingDependencies: SyncRecordKey[];
 }
 
 export interface KeepCloudPersistenceResult {
   conflict: SyncConflictRecord;
   alreadyResolved: boolean;
   removedActionIds: string[];
-  releasedActionIds: string[];
-  invalidatedActions: InvalidatedDependentAction[];
-  preservedActionIds: string[];
 }
 
 export interface DiscardConflictsPersistenceResult {
   discardedConflictIds: string[];
   removedActionIds: string[];
-  releasedActionIds: string[];
-  invalidatedActions: InvalidatedDependentAction[];
-  preservedActionIds: string[];
-}
-
-export interface DiscardFailedActionPersistenceResult {
-  preservedActionIds: string[];
-  releasedActionIds: string[];
-  invalidatedActions: InvalidatedDependentAction[];
 }
 
 interface KeepMinePersistenceResult {
@@ -131,6 +82,14 @@ interface KeepMinePersistenceResult {
   oldActionId: string;
   newActionId: string | null;
   rebasedBaseRevisions: Record<string, number | null>;
+}
+
+interface ConflictDecision {
+  proposal: SyncConflictProposal;
+  write: SyncRecordWrite | undefined;
+  converged: SyncJournalPayload | null;
+  redundant: boolean;
+  occurrence: ReturnType<typeof convergePlannedOccurrence> | null;
 }
 
 const conflicts = () => database.get<SyncConflict>('sync_conflicts');
@@ -182,7 +141,6 @@ function toRecord(row: SyncConflict): SyncConflictRecord {
     proposedBaseRevision: row.proposedBaseRevision ?? null,
     proposed: decodeProposedPayload(row.proposedPayloadJson),
     replacementActionId: row.replacementActionId ?? null,
-    replacementAcceptedSeq: row.replacementAcceptedSeq ?? null,
     createdAt: row.createdAt.getTime(),
     updatedAt: row.updatedAt.getTime(),
   };
@@ -239,6 +197,91 @@ function planPayload(
   return payload as SyncPlannedPaymentPayload;
 }
 
+function acceptedInput(proposal: SyncConflictProposal): SyncRecordApplyInput {
+  return {
+    recordKey: proposal.recordKey,
+    deleted: proposal.acceptedDeleted,
+    payload: (proposal.acceptedPayload ?? {}) as SyncRecordPayload,
+  };
+}
+
+function evaluateConflictDecisions(
+  proposals: readonly SyncConflictProposal[],
+  action: SyncOutboxActionRecord,
+): ConflictDecision[] {
+  const skipConvergence = action.lastErrorCode === 'occurrence_converged';
+  return proposals.map(proposal => {
+    const write = action.writes.find(item => item.recordKey === proposal.recordKey);
+    const accepted = journalPayload(proposal.acceptedPayload);
+    const proposed = journalPayload(write?.payload);
+    const occurrence = accepted && proposed ? convergePlannedOccurrence(accepted, proposed) : null;
+    const canApply =
+      !skipConvergence &&
+      Boolean(write && accepted && proposed && !proposal.acceptedDeleted && !write.deleted);
+    if (canApply && occurrence?.kind === 'converged') {
+      return {
+        proposal,
+        write,
+        converged: occurrence.payload,
+        redundant: occurrence.redundant,
+        occurrence,
+      };
+    }
+    return { proposal, write, converged: null, redundant: false, occurrence };
+  });
+}
+
+function resolveOccurrenceConvergence(
+  decisions: readonly ConflictDecision[],
+  proposals: readonly SyncConflictProposal[],
+  action: SyncOutboxActionRecord,
+  loaded: Awaited<ReturnType<typeof loadSyncRecords>>,
+): { applyInputs: SyncRecordApplyInput[]; planWrites: Map<string, SyncRecordWrite> } {
+  const planWrites = new Map<string, SyncRecordWrite>();
+  const applyInputs: SyncRecordApplyInput[] = [];
+  for (const decision of decisions) {
+    const merged = decision.converged;
+    if (!merged || decision.redundant) {
+      applyInputs.push(acceptedInput(decision.proposal));
+      continue;
+    }
+    applyInputs.push({ recordKey: decision.proposal.recordKey, deleted: false, payload: merged });
+    const planId = merged.plannedPaymentId;
+    if (!planId) continue;
+    const plan = loaded.plans.get(planId);
+    if (!plan) continue;
+    const acceptedPlan = planPayload(
+      proposals.find(
+        item =>
+          isRecordKeyFor(item.recordKey, 'planned_payment') &&
+          splitRecordKey(item.recordKey).entityId === planId,
+      )?.acceptedPayload,
+    );
+    const proposedPlan = planPayload(
+      action.writes.find(
+        item =>
+          isRecordKeyFor(item.recordKey, 'planned_payment') &&
+          splitRecordKey(item.recordKey).entityId === planId,
+      )?.payload,
+    );
+    const cursor = reconcileNextOccurrence({
+      durableNextOccurrence: plan.nextOccurrence,
+      acceptedNextOccurrence: acceptedPlan?.nextOccurrence,
+      proposedNextOccurrence: proposedPlan?.nextOccurrence,
+    });
+    if (cursor !== (acceptedPlan?.nextOccurrence ?? plan.nextOccurrence)) {
+      const payload = encodePlannedPaymentRecord(plan, cursor);
+      const key = formatRecordKey('planned_payment', planId);
+      planWrites.set(
+        key,
+        recordWrite(key, false, payload, acceptedPlan ? decision.proposal.acceptedRevision : null),
+      );
+      applyInputs.push({ recordKey: key, deleted: false, payload });
+    }
+  }
+  return { applyInputs, planWrites };
+}
+
 export class SyncConflictRepository {
   private async findRow(workplaceId: WorkplaceId, conflictId: string): Promise<SyncConflict> {
     const [row] = await conflicts()
@@ -264,6 +307,12 @@ export class SyncConflictRepository {
 
   observeOpenConflictCount(workplaceId: WorkplaceId) {
     return this.openRows(workplaceId).observeCount(false);
+  }
+
+  countOpenConflicts(workplaceId?: WorkplaceId): Promise<number> {
+    return workplaceId
+      ? this.openRows(workplaceId).fetchCount()
+      : conflicts().query(Q.where('status', 'open')).fetchCount();
   }
 
   async findOpenByActionId(workplaceId: WorkplaceId, actionId: string) {
@@ -293,35 +342,10 @@ export class SyncConflictRepository {
         .query(Q.where('id', `${workplaceId}:${action.actionId}`))
         .fetch();
       if (!outbox || outbox.status === 'applied') return { userConflict: false };
-      const open = await this.openRows(workplaceId).fetch();
-      const existingById = new Map(open.map(row => [row.id, row]));
-      const skipConvergence = action.lastErrorCode === 'occurrence_converged';
-      const decisions = proposals.map(proposal => {
-        const write = action.writes.find(item => item.recordKey === proposal.recordKey);
-        const accepted = journalPayload(proposal.acceptedPayload);
-        const proposed = journalPayload(write?.payload);
-        const occurrence =
-          accepted && proposed ? convergePlannedOccurrence(accepted, proposed) : null;
-        const canApply =
-          !skipConvergence &&
-          Boolean(write && accepted && proposed && !proposal.acceptedDeleted && !write.deleted);
-        if (canApply && occurrence?.kind === 'converged') {
-          return {
-            proposal,
-            write,
-            converged: occurrence.payload,
-            redundant: occurrence.redundant,
-            occurrence,
-          };
-        }
-        return {
-          proposal,
-          write,
-          converged: null as SyncJournalPayload | null,
-          redundant: false,
-          occurrence,
-        };
-      });
+      const existingById = new Map(
+        (await this.openRows(workplaceId).fetch()).map(row => [row.id, row]),
+      );
+      const decisions = evaluateConflictDecisions(proposals, action);
       const userConflicts = decisions.filter(decision => !decision.converged);
       const request = emptySyncLoadRequest();
       for (const proposal of proposals) addRecordKey(request, proposal.recordKey);
@@ -334,61 +358,12 @@ export class SyncConflictRepository {
         }
       }
       const loaded = await loadSyncRecords(workplaceId, request);
-      const planWrites = new Map<string, SyncRecordWrite>();
-      const applyInputs: SyncRecordApplyInput[] = [];
-      for (const decision of decisions) {
-        const merged = decision.converged;
-        if (merged && decision.redundant) {
-          applyInputs.push(acceptedInput(decision.proposal));
-        } else if (merged) {
-          applyInputs.push({
-            recordKey: decision.proposal.recordKey,
-            deleted: false,
-            payload: merged,
-          });
-          const planId = merged.plannedPaymentId;
-          if (planId) {
-            const plan = loaded.plans.get(planId);
-            const acceptedPlan = planPayload(
-              proposals.find(
-                item =>
-                  isRecordKeyFor(item.recordKey, 'planned_payment') &&
-                  splitRecordKey(item.recordKey).entityId === planId,
-              )?.acceptedPayload,
-            );
-            const proposedPlan = planPayload(
-              action.writes.find(
-                item =>
-                  isRecordKeyFor(item.recordKey, 'planned_payment') &&
-                  splitRecordKey(item.recordKey).entityId === planId,
-              )?.payload,
-            );
-            if (plan) {
-              const cursor = reconcileNextOccurrence({
-                durableNextOccurrence: plan.nextOccurrence,
-                acceptedNextOccurrence: acceptedPlan?.nextOccurrence,
-                proposedNextOccurrence: proposedPlan?.nextOccurrence,
-              });
-              if (cursor !== (acceptedPlan?.nextOccurrence ?? plan.nextOccurrence)) {
-                const payload = encodePlannedPaymentRecord(plan, cursor);
-                const key = formatRecordKey('planned_payment', planId);
-                planWrites.set(
-                  key,
-                  recordWrite(
-                    key,
-                    false,
-                    payload,
-                    acceptedPlan ? decision.proposal.acceptedRevision : null,
-                  ),
-                );
-                applyInputs.push({ recordKey: key, deleted: false, payload });
-              }
-            }
-          }
-        } else {
-          applyInputs.push(acceptedInput(decision.proposal));
-        }
-      }
+      const { applyInputs, planWrites } = resolveOccurrenceConvergence(
+        decisions,
+        proposals,
+        action,
+        loaded,
+      );
       const applied = applySyncRecords({ workplaceId, records: applyInputs, loaded });
       const revisions: Record<string, number> = {};
       for (const proposal of proposals) {
@@ -421,26 +396,6 @@ export class SyncConflictRepository {
         ),
       ];
       if (userConflicts.length === 0) {
-        if (resubmit.length || action.auditEvents.length) {
-          const context = await syncOutboxRepository.preloadEnqueueContext([
-            { workplaceId, recordKeys: resubmit.map(write => write.recordKey) },
-          ]);
-          ops.push(
-            ...syncOutboxRepository
-              .prepareEnqueueBatchSync(
-                [
-                  {
-                    workplaceId,
-                    writes: resubmit,
-                    auditEvents: action.auditEvents,
-                    initialErrorCode: 'occurrence_converged',
-                  },
-                ],
-                context,
-              )
-              .operations(),
-          );
-        }
         ops.push(outbox.prepareDestroyPermanently());
       } else {
         const remaining = action.writes.filter(write =>
@@ -475,26 +430,19 @@ export class SyncConflictRepository {
             }),
           );
         }
-        if (resubmit.length) {
-          const context = await syncOutboxRepository.preloadEnqueueContext([
-            { workplaceId, recordKeys: resubmit.map(write => write.recordKey) },
-          ]);
-          ops.push(
-            ...syncOutboxRepository
-              .prepareEnqueueBatchSync(
-                [
-                  {
-                    workplaceId,
-                    writes: resubmit,
-                    auditEvents: [],
-                    initialErrorCode: 'occurrence_converged',
-                  },
-                ],
-                context,
-              )
-              .operations(),
-          );
-        }
+      }
+      if (resubmit.length) {
+        const context = await syncOutboxRepository.preloadEnqueueContext([
+          { workplaceId, recordKeys: resubmit.map(write => write.recordKey) },
+        ]);
+        ops.push(
+          ...syncOutboxRepository
+            .prepareEnqueueBatchSync(
+              [{ workplaceId, writes: resubmit, initialErrorCode: 'occurrence_converged' }],
+              context,
+            )
+            .operations(),
+        );
       }
       await batchPreparedModels(ops);
       return { userConflict: userConflicts.length > 0 };
@@ -569,7 +517,6 @@ export class SyncConflictRepository {
             workplaceId,
             actionId: replacementId,
             writes,
-            auditEvents: old ? readOutboxAction(old).auditEvents : [],
             clientEditedAt: options?.nowMs ?? Date.now(),
           },
         ],
@@ -601,35 +548,6 @@ export class SyncConflictRepository {
     return rows.map(row => row.prepareDestroyPermanently());
   }
 
-  /** Retire old cloud state while retaining unresolved proposals for explicit discard. */
-  async prepareRetireOpenGenerationConflicts(workplaceId: WorkplaceId): Promise<Model[]> {
-    const [destroyConflicts, conflicted] = await Promise.all([
-      this.prepareDestroyWorkplaceConflicts(workplaceId),
-      syncOutboxActions()
-        .query(Q.where('workplace_id', workplaceId), Q.where('status', 'conflicted'))
-        .fetch(),
-    ]);
-    return [...destroyConflicts, ...this.prepareRetireProposalRows(conflicted)];
-  }
-
-  /** Atomically retires open generation conflicts inside the repository persistence seam. */
-  async retireOpenGenerationConflicts(workplaceId: WorkplaceId): Promise<void> {
-    await database.write(async () => {
-      const ops = await this.prepareRetireOpenGenerationConflicts(workplaceId);
-      await batchPreparedModels(ops);
-    });
-  }
-
-  prepareRetireProposalRows(rows: readonly SyncOutboxAction[]): Model[] {
-    return rows.map(row =>
-      row.prepareUpdate(item => {
-        item.status = 'failed_validation';
-        item.lastErrorCode = LOCAL_ONLY_DIVERGENCE_ERROR_CODE;
-        item.lastErrorMessage = RETIRED_GENERATION_CONFLICT_MESSAGE;
-      }),
-    );
-  }
-
   async applyKeepCloud(
     workplaceId: WorkplaceId,
     conflictId: string,
@@ -641,9 +559,6 @@ export class SyncConflictRepository {
           conflict: toRecord(row),
           alreadyResolved: true,
           removedActionIds: [],
-          releasedActionIds: [],
-          invalidatedActions: [],
-          preservedActionIds: [],
         };
       }
       const closed = await this.discardConflictRows(workplaceId, [row], 'resolved_cloud');
@@ -661,19 +576,14 @@ export class SyncConflictRepository {
     );
   }
 
-  discardFailedValidationAction(
-    workplaceId: WorkplaceId,
-    actionId: string,
-  ): Promise<DiscardFailedActionPersistenceResult> {
+  discardFailedValidationAction(workplaceId: WorkplaceId, actionId: string): Promise<void> {
     return database.write(async () => {
       parseSyncActionId(actionId);
       const [target] = await syncOutboxActions()
         .query(Q.where('id', `${workplaceId}:${actionId}`), Q.where('status', 'failed_validation'))
         .fetch();
-      if (!target) return { preservedActionIds: [], releasedActionIds: [], invalidatedActions: [] };
-
+      if (!target) return;
       await batchPreparedModels([target.prepareDestroyPermanently()]);
-      return { preservedActionIds: [], releasedActionIds: [], invalidatedActions: [] };
     });
   }
 
@@ -686,9 +596,6 @@ export class SyncConflictRepository {
       return {
         discardedConflictIds: [],
         removedActionIds: [],
-        releasedActionIds: [],
-        invalidatedActions: [],
-        preservedActionIds: [],
       };
     }
     const actionIds = [...new Set(rows.map(row => row.actionId))];
@@ -696,43 +603,28 @@ export class SyncConflictRepository {
       .extend(Q.where('action_id', Q.oneOf(actionIds)))
       .fetch();
     const closing = [...new Map([...rows, ...related].map(row => [row.id, row])).values()];
-    const removed = new Set(closing.map(row => row.actionId));
+    const removed = [...new Set(closing.map(row => row.actionId))];
     const actions = await syncOutboxActions()
       .query(
         Q.where('workplace_id', workplaceId),
+        Q.where('action_id', Q.oneOf(removed)),
         Q.where('status', Q.oneOf(unappliedStatuses)),
-        Q.sortBy('sequence_num', Q.asc),
       )
       .fetch();
-    const ops: Model[] = [];
-    for (const row of actions) {
-      if (removed.has(row.actionId)) ops.push(row.prepareDestroyPermanently());
-    }
-    for (const row of closing)
-      ops.push(
+    const ops: Model[] = [
+      ...actions.map(row => row.prepareDestroyPermanently()),
+      ...closing.map(row =>
         row.prepareUpdate(item => {
           item.status = status;
         }),
-      );
+      ),
+    ];
     await batchPreparedModels(ops);
     return {
       discardedConflictIds: closing.map(row => row.id),
-      removedActionIds: [...removed],
-      releasedActionIds: [],
-      invalidatedActions: [],
-      preservedActionIds: actions
-        .filter(row => !removed.has(row.actionId))
-        .map(row => row.actionId),
+      removedActionIds: removed,
     };
   }
-}
-
-function acceptedInput(proposal: SyncConflictProposal): SyncRecordApplyInput {
-  return {
-    recordKey: proposal.recordKey,
-    deleted: proposal.acceptedDeleted,
-    payload: (proposal.acceptedPayload ?? {}) as SyncRecordPayload,
-  };
 }
 
 export const syncConflictRepository = new SyncConflictRepository();

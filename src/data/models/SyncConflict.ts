@@ -12,7 +12,6 @@ export default class SyncConflict extends Model {
   @field('conflict_reason') conflictReason!: string;
   @field('accepted_revision') acceptedRevision!: number;
   @field('replacement_action_id') replacementActionId?: string;
-  @field('replacement_accepted_seq') replacementAcceptedSeq?: number;
   @field('accepted_seq') acceptedSeq!: number;
   @field('accepted_deleted') acceptedDeleted!: boolean;
   @field('accepted_payload_json') acceptedPayloadJson?: string;

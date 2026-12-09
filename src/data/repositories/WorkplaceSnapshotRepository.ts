@@ -1,29 +1,15 @@
 import { database } from '@/src/data/database/Database';
-import Account from '@/src/data/models/Account';
-import AccountMatcher from '@/src/data/models/AccountMatcher';
-import AccountMetadata from '@/src/data/models/AccountMetadata';
-import AuditLog from '@/src/data/models/AuditLog';
-import Budget from '@/src/data/models/Budget';
-import BudgetScope from '@/src/data/models/BudgetScope';
-import Journal from '@/src/data/models/Journal';
-import JournalMetadata from '@/src/data/models/JournalMetadata';
-import OpenItem from '@/src/data/models/OpenItem';
-import Person from '@/src/data/models/Person';
-import PersonAccount from '@/src/data/models/PersonAccount';
-import PlannedPayment from '@/src/data/models/PlannedPayment';
-import SettlementAllocation from '@/src/data/models/SettlementAllocation';
 import SyncOutboxAction from '@/src/data/models/SyncOutboxAction';
-import Transaction from '@/src/data/models/Transaction';
 import Workplace from '@/src/data/models/Workplace';
 import WorkplaceSyncState from '@/src/data/models/WorkplaceSyncState';
-import {
-  applySyncRecords,
-  prepareMissingAuditLogs,
-} from '@/src/data/repositories/applySyncEntityBundle';
+import { applySyncRecords } from '@/src/data/repositories/applySyncEntityBundle';
 import { balanceRebuildIntentRepository } from '@/src/data/repositories/BalanceRebuildIntentRepository';
 import { batchPreparedModels } from '@/src/data/repositories/persistBatch';
+import { syncConflictRepository } from '@/src/data/repositories/SyncConflictRepository';
 import {
+  encodeAccountMatcherRecord,
   encodeAccountRecord,
+  encodeAuditLogRecord,
   encodeBudgetRecord,
   encodeJournalRecord,
   encodeOpenItemRecord,
@@ -33,47 +19,30 @@ import {
   encodeSettlementRecord,
   encodeWorkplaceRecord,
   encodeWorkplaceSettingsRecord,
-  encodeAccountMatcherRecord,
-  serializeSyncAuditEvent,
-} from '@/src/data/repositories/syncAggregateRecords';
+  isSyncedAuditEntityType,
+} from '@/src/data/repositories/syncEntities';
 import {
-  isPublishPreservedProposalOutboxRow,
-  syncConflictRepository,
-} from '@/src/data/repositories/SyncConflictRepository';
-import { emptyLoadedSyncRecords, groupBy } from '@/src/data/repositories/syncEntityStore';
+  emptyLoadedSyncRecords,
+  loadAllWorkplaceEntities,
+} from '@/src/data/repositories/syncEntityStore';
 import {
   parseWorkplaceSettingsRow,
   settingsSnapshot,
 } from '@/src/data/repositories/workplaceSettingsRow';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
 import { formatRecordKey, splitRecordKey, type SyncRecordKey } from '@/src/domain/sync/keys';
-import type { SyncRecord } from '@/src/domain/sync/recordCodec';
-import type { SyncWorkplaceSnapshot } from '@/src/services/import/validateSyncSnapshot';
 import {
   isSyncPausedReason,
   type SyncMode,
   type SyncPausedReason,
 } from '@/src/domain/sync/outboxState';
+import type { SyncRecord } from '@/src/domain/sync/recordCodec';
 import { SyncError } from '@/src/domain/sync/wire';
+import type { SyncWorkplaceSnapshot } from '@/src/services/import/validateSyncSnapshot';
 import { WORKPLACE_DATA_TABLES } from '@/src/services/workplace/workplaceDataTables';
 import type { AccountId, WorkplaceId } from '@/src/types/ids';
 import { generator } from '@/src/utils/idGenerator';
 import { Q, type Model } from '@nozbe/watermelondb';
-
-const SYNCED_AUDIT_ENTITY_TYPES = new Set<string>([
-  'workplace',
-  'workplace_settings',
-  'account',
-  'account_matcher',
-  'budget',
-  'planned_payment',
-  'journal',
-  'transaction',
-  'person',
-  'person_account',
-  'open_item',
-  'settlement_allocation',
-]);
 
 export interface LocalWorkplaceSummary {
   workplaceId: WorkplaceId;
@@ -106,7 +75,6 @@ interface BeginLocalPublishResult {
   pendingPublishId: string;
   isRetry: boolean;
   snapshot: SyncWorkplaceSnapshot;
-  maxOutboxSequenceNum: number;
 }
 
 export class WorkplaceSnapshotRepository {
@@ -157,7 +125,7 @@ export class WorkplaceSnapshotRepository {
         );
       }
 
-      const { snapshot, maxOutboxSequenceNum } = await this.readSnapshotData(workplaceId);
+      const snapshot = await this.readSnapshotData(workplaceId);
       const isRetry = existingState?.hasPendingPublish ?? false;
       const pendingPublishId = isRetry ? await this.findPendingPublishId(workplaceId) : generator();
       const prepared = await workplaceSyncStateRepository.prepareBeginPendingPublish(
@@ -165,7 +133,7 @@ export class WorkplaceSnapshotRepository {
         pendingPublishId,
       );
       await batchPreparedModels([...prepared.prepareRevisionOps(), prepared.prepareStateOp()]);
-      return { pendingPublishId, isRetry, snapshot, maxOutboxSequenceNum };
+      return { pendingPublishId, isRetry, snapshot };
     });
   }
 
@@ -194,56 +162,10 @@ export class WorkplaceSnapshotRepository {
     });
   }
 
-  private async readSnapshotData(workplaceId: WorkplaceId): Promise<{
-    snapshot: SyncWorkplaceSnapshot;
-    maxOutboxSequenceNum: number;
-  }> {
-    const [workplaceRow] = await database
-      .get<Workplace>('workplaces')
-      .query(Q.where('id', workplaceId))
-      .fetch();
-    if (!workplaceRow) throw new Error(`Local Workplace not found: ${workplaceId}`);
-    const outboxRows = await database
-      .get<SyncOutboxAction>('sync_outbox_actions')
-      .query(Q.where('workplace_id', workplaceId))
-      .fetch();
-    const maxOutboxSequenceNum = outboxRows.reduce((max, row) => Math.max(max, row.sequenceNum), 0);
-    const where = Q.where('workplace_id', workplaceId);
-    const [
-      accounts,
-      metadata,
-      matchers,
-      budgets,
-      scopes,
-      plans,
-      journals,
-      transactions,
-      journalMetadata,
-      people,
-      personAccounts,
-      openItems,
-      settlements,
-      audits,
-    ] = await Promise.all([
-      database.get<Account>('accounts').query(where).fetch(),
-      database.get<AccountMetadata>('account_metadata').query(where).fetch(),
-      database.get<AccountMatcher>('account_matchers').query(where).fetch(),
-      database.get<Budget>('budgets').query(where).fetch(),
-      database.get<BudgetScope>('budget_scopes').query(where).fetch(),
-      database.get<PlannedPayment>('planned_payments').query(where).fetch(),
-      database.get<Journal>('journals').query(where).fetch(),
-      database.get<Transaction>('transactions').query(where).fetch(),
-      database.get<JournalMetadata>('journal_metadata').query(where).fetch(),
-      database.get<Person>('people').query(where).fetch(),
-      database.get<PersonAccount>('person_accounts').query(where).fetch(),
-      database.get<OpenItem>('open_items').query(where).fetch(),
-      database.get<SettlementAllocation>('settlement_allocations').query(where).fetch(),
-      database.get<AuditLog>('audit_logs').query(where).fetch(),
-    ]);
-    const metadataByAccount = groupBy(metadata, row => row.accountId);
-    const scopesByBudget = groupBy(scopes, row => row.budgetId);
-    const transactionsByJournal = groupBy(transactions, row => row.journalId);
-    const metadataByJournal = groupBy(journalMetadata, row => row.journalId);
+  private async readSnapshotData(workplaceId: WorkplaceId): Promise<SyncWorkplaceSnapshot> {
+    const loaded = await loadAllWorkplaceEntities(workplaceId);
+    if (!loaded.workplace) throw new Error(`Local Workplace not found: ${workplaceId}`);
+    const workplaceRow = loaded.workplace;
     const records: SyncRecord[] = [
       publishedRecord(
         formatRecordKey('workplace', workplaceRow.id),
@@ -257,15 +179,15 @@ export class WorkplaceSnapshotRepository {
         ),
       ),
     ];
-    for (const account of accounts) {
+    for (const account of loaded.accounts.values()) {
       records.push(
         publishedRecord(
           formatRecordKey('account', account.id),
-          encodeAccountRecord(account, metadataByAccount.get(account.id)?.[0] ?? null),
+          encodeAccountRecord(account, loaded.metadataByAccount.get(account.id)?.[0] ?? null),
         ),
       );
     }
-    for (const matcher of matchers) {
+    for (const matcher of loaded.matchers.values()) {
       records.push(
         publishedRecord(
           formatRecordKey('account_matcher', matcher.id),
@@ -273,15 +195,15 @@ export class WorkplaceSnapshotRepository {
         ),
       );
     }
-    for (const budget of budgets) {
+    for (const budget of loaded.budgets.values()) {
       records.push(
         publishedRecord(
           formatRecordKey('budget', budget.id),
-          encodeBudgetRecord(budget, scopesByBudget.get(budget.id) ?? []),
+          encodeBudgetRecord(budget, loaded.scopesByBudget.get(budget.id) ?? []),
         ),
       );
     }
-    for (const plan of plans) {
+    for (const plan of loaded.plans.values()) {
       records.push(
         publishedRecord(
           formatRecordKey('planned_payment', plan.id),
@@ -289,24 +211,24 @@ export class WorkplaceSnapshotRepository {
         ),
       );
     }
-    for (const journal of journals) {
+    for (const journal of loaded.journals.values()) {
       records.push(
         publishedRecord(
           formatRecordKey('journal', journal.id),
           encodeJournalRecord(
             journal,
-            transactionsByJournal.get(journal.id) ?? [],
-            metadataByJournal.get(journal.id)?.[0] ?? null,
+            loaded.transactionsByJournal.get(journal.id) ?? [],
+            loaded.metadataByJournal.get(journal.id)?.[0] ?? null,
           ),
         ),
       );
     }
-    for (const person of people) {
+    for (const person of loaded.people.values()) {
       records.push(
         publishedRecord(formatRecordKey('person', person.id), encodePersonRecord(person)),
       );
     }
-    for (const link of personAccounts) {
+    for (const link of loaded.personAccounts.values()) {
       records.push(
         publishedRecord(
           formatRecordKey('person_account', link.id),
@@ -314,12 +236,12 @@ export class WorkplaceSnapshotRepository {
         ),
       );
     }
-    for (const item of openItems) {
+    for (const item of loaded.openItems.values()) {
       records.push(
         publishedRecord(formatRecordKey('open_item', item.id), encodeOpenItemRecord(item)),
       );
     }
-    for (const allocation of settlements) {
+    for (const allocation of loaded.settlements.values()) {
       records.push(
         publishedRecord(
           formatRecordKey('settlement_allocation', allocation.id),
@@ -327,25 +249,27 @@ export class WorkplaceSnapshotRepository {
         ),
       );
     }
-    const auditEvents = audits
-      .filter(row => SYNCED_AUDIT_ENTITY_TYPES.has(String(row.entityType).toLowerCase()))
-      .map(row => serializeSyncAuditEvent(row));
-    return { snapshot: { records, auditEvents }, maxOutboxSequenceNum };
+    for (const audit of loaded.auditsById.values()) {
+      if (!isSyncedAuditEntityType(String(audit.entityType))) continue;
+      records.push(
+        publishedRecord(formatRecordKey('audit_log', audit.id), encodeAuditLogRecord(audit)),
+      );
+    }
+    return { records };
   }
 
   async commitPublishedWorkplaceState(
     workplaceId: WorkplaceId,
     params: {
       pendingPublishId: string;
+      recordKeys: readonly SyncRecordKey[];
       checkpoint: number;
       serverAcceptedAt: number;
     },
   ): Promise<boolean> {
     const committed = await database.write(async () => {
       if (!(await this.existsLocally(workplaceId))) return false;
-      const { snapshot } = await this.readSnapshotData(workplaceId);
-      const recordKeys = snapshot.records.map(record => record.recordKey);
-      const revisions = Object.fromEntries(recordKeys.map(key => [key, 1]));
+      const revisions = Object.fromEntries(params.recordKeys.map(key => [key, 1]));
       const prepared = await workplaceSyncStateRepository.prepareCommitPublishedState(
         workplaceId,
         { pendingPublishId: params.pendingPublishId },
@@ -361,20 +285,17 @@ export class WorkplaceSnapshotRepository {
         },
       );
       if (prepared.status !== 'ready') return false;
-      const outbox = await database
-        .get<SyncOutboxAction>('sync_outbox_actions')
-        .query(Q.where('workplace_id', workplaceId))
-        .fetch();
-      const conflicted = outbox.filter(row => row.status === 'conflicted');
-      const retireConflicts =
-        await syncConflictRepository.prepareDestroyWorkplaceConflicts(workplaceId);
-      const retireProposals = syncConflictRepository.prepareRetireProposalRows(conflicted);
-      const prune = outbox.filter(row => !isPublishPreservedProposalOutboxRow(row));
+      const [outbox, destroyConflicts] = await Promise.all([
+        database
+          .get<SyncOutboxAction>('sync_outbox_actions')
+          .query(Q.where('workplace_id', workplaceId))
+          .fetch(),
+        syncConflictRepository.prepareDestroyWorkplaceConflicts(workplaceId),
+      ]);
       await batchPreparedModels([
         ...prepared.prepareRevisionOps(),
-        ...retireConflicts,
-        ...retireProposals,
-        ...prune.map(row => row.prepareDestroyPermanently()),
+        ...destroyConflicts,
+        ...outbox.map(row => row.prepareDestroyPermanently()),
         prepared.prepareStateOp(),
       ]);
       return true;
@@ -428,6 +349,8 @@ export class WorkplaceSnapshotRepository {
           recordKey: record.recordKey,
           deleted: record.deleted,
           payload: record.payload,
+          actingUserId: record.actingUserId,
+          originDeviceId: record.originDeviceId,
         })),
         loaded: emptyLoadedSyncRecords(),
         createWorkplaceIfMissing: false,
@@ -465,7 +388,6 @@ export class WorkplaceSnapshotRepository {
       // half-applied download without shell/state linkage.
       await batchPreparedModels([
         ...applied.ops,
-        ...prepareMissingAuditLogs(workplaceId, snapshot.auditEvents, new Map()),
         ...prepareRebuilds(),
         ...shell.ops,
         ...preparedState.prepareRevisionOps(),
