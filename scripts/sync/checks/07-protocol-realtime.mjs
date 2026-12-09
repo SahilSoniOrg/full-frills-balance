@@ -4,59 +4,64 @@ import { readFileSync } from 'node:fs';
 const rpcSignatures = [
   [
     'publish_workplace',
-    'p_workplace_id uuid, p_origin_device_id uuid, p_incarnation_id uuid, p_records jsonb default',
+    'p_workplace_id uuid, p_origin_device_id uuid, p_records jsonb default',
   ],
   [
     'get_workplace_snapshot',
-    'p_workplace_id uuid, p_origin_device_id uuid, p_expected_incarnation_id uuid default null, p_after_key text default null, p_limit integer default 500',
+    'p_workplace_id uuid, p_origin_device_id uuid, p_after_key text default null, p_limit integer default 500',
   ],
   [
     'get_workplace_audit_page',
-    'p_workplace_id uuid, p_origin_device_id uuid, p_expected_incarnation_id uuid, p_checkpoint bigint, p_after_seq bigint default 0, p_after_id text default null, p_limit integer default 500',
+    'p_workplace_id uuid, p_origin_device_id uuid, p_checkpoint bigint, p_after_seq bigint default 0, p_after_id text default null, p_limit integer default 500',
   ],
   [
     'push_workplace_actions',
-    'p_workplace_id uuid, p_origin_device_id uuid, p_expected_incarnation_id uuid, p_actions jsonb',
+    'p_workplace_id uuid, p_origin_device_id uuid, p_actions jsonb',
   ],
   [
     'pull_workplace_changes',
-    'p_workplace_id uuid, p_origin_device_id uuid, p_expected_incarnation_id uuid, p_after_seq bigint default 0, p_limit integer default 100',
+    'p_workplace_id uuid, p_origin_device_id uuid, p_after_seq bigint default 0, p_limit integer default 100',
   ],
 ];
 
 export async function runProtocolAndRealtimeChecks(ctx, state) {
-  const { owner, ownerDevice, secondDevice, other, otherDevice, workplaceId, incarnationId } = state;
+  const { owner, ownerDevice, secondDevice, other, otherDevice, workplaceId } = state;
 
   const publishedRetry = await ctx.rpc(owner.session, 'publish_workplace', {
     p_workplace_id: workplaceId,
     p_origin_device_id: ownerDevice.deviceId,
-    p_incarnation_id: incarnationId,
     p_records: [],
     p_audit_events: [],
   });
   assert.equal(publishedRetry.status, 200, JSON.stringify(publishedRetry.value));
   assert.equal(publishedRetry.value.alreadyPublished, true);
   assert.equal(publishedRetry.value.currentCheckpoint, 1);
-  assert.equal(publishedRetry.value.incarnationId, incarnationId);
+  assert.equal(publishedRetry.value.workplaceId, workplaceId);
 
-  // API-05: second-device owner retry with mismatched incarnation preserves the existing incarnation.
+  // API-05: second-device owner retry is idempotent and cannot rewrite records.
   const secondDeviceRetry = await ctx.rpc(owner.session, 'publish_workplace', {
     p_workplace_id: workplaceId,
     p_origin_device_id: secondDevice.deviceId,
-    p_incarnation_id: ctx.randomUUID(),
     p_records: [{ recordKey: 'account:ignored', payload: { amount: 999 } }],
     p_audit_events: [],
   });
   assert.equal(secondDeviceRetry.status, 200, JSON.stringify(secondDeviceRetry.value));
   assert.equal(secondDeviceRetry.value.alreadyPublished, true);
-  assert.equal(secondDeviceRetry.value.incarnationId, incarnationId);
+  assert.equal(secondDeviceRetry.value.workplaceId, workplaceId);
   assert.equal(secondDeviceRetry.value.currentCheckpoint, 1);
   assert.equal(secondDeviceRetry.value.recordCount, 1);
+  const { data: ignoredRecord, error: ignoredRecordError } = await ctx.admin
+    .from('workplace_records')
+    .select('record_key')
+    .eq('workplace_id', workplaceId)
+    .eq('record_key', 'account:ignored')
+    .maybeSingle();
+  assert.ifError(ignoredRecordError);
+  assert.equal(ignoredRecord, null, 'An idempotent publish retry must not rewrite records.');
 
   const otherPublish = await ctx.rpc(other.session, 'publish_workplace', {
     p_workplace_id: workplaceId,
     p_origin_device_id: otherDevice.deviceId,
-    p_incarnation_id: ctx.randomUUID(),
     p_records: [],
     p_audit_events: [],
   });
@@ -66,7 +71,6 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
   for (const resource of [
     'workplace_records',
     'workplace_audit_events',
-    'workplace_sync_events',
   ]) {
     const response = await ctx.table(
       owner.session,
@@ -159,7 +163,7 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
     // real push a bounded number of times so the check proves live delivery, not timing.
     let lastSeq = 1;
     for (let attempt = 0; attempt < 3 && ownerReceived.length === 0; attempt += 1) {
-      const pushForHint = await ctx.push(owner, ownerDevice, workplaceId, incarnationId, [
+      const pushForHint = await ctx.push(owner, ownerDevice, workplaceId, [
         {
           actionId: ctx.randomUUID(),
           clientEditedAt: Date.now(),
@@ -189,6 +193,12 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
       `Owner must receive hint for pushed server_seq ${lastSeq}.`,
     );
     assert.deepEqual(otherReceived, [], 'Foreign user must not receive live Realtime hints.');
+    const { data: storedHints, error: storedHintsError } = await ctx.admin
+      .from('workplace_sync_hints')
+      .select('server_seq')
+      .eq('workplace_id', workplaceId);
+    assert.ifError(storedHintsError);
+    assert.deepEqual(storedHints.map(hint => hint.server_seq), [lastSeq]);
   } finally {
     await owner.client.removeAllChannels();
     await other.client.removeAllChannels();
@@ -218,7 +228,7 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
       defaultCurrencyCode: 'INR',
     },
   );
-  assert.equal(typeof fallback.incarnationId, 'string');
+  assert.equal(fallback.workplaceId, fallbackId);
 
   const deniedHints = await ctx.table(
     other.session,
@@ -237,18 +247,17 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
     );
     assert.ok(declaration, `Missing public RPC ${name}.`);
     assert.match(declaration[1].replace(/\s+/g, ' ').toLowerCase(), new RegExp(signature, 'i'));
+    assert.doesNotMatch(declaration[1], /incarnation/i);
   }
 
   assert.match(migration, /create table public\.workplace_records\s*\(/i);
   assert.match(migration, /create table public\.workplace_audit_events\s*\(/i);
-  assert.match(migration, /create table public\.workplace_sync_events\s*\(/i);
+  assert.doesNotMatch(migration, /workplace_sync_events|workplace_conflict_receipts|rejected_dependency|incarnation/i);
   assert.match(migration, /alter table public\.workplace_records enable row level security/i);
-  assert.match(migration, /alter table public\.workplace_sync_events enable row level security/i);
   assert.match(
     migration,
-    /revoke all on public\.devices,[\s\S]*?public\.workplace_sync_events,[\s\S]*?from anon, authenticated;/i,
+    /revoke all on public\.devices,[\s\S]*?from anon, authenticated;/i,
   );
-  assert.doesNotMatch(migration, /create policy[^;]*on public\.workplace_sync_events/i);
   assert.doesNotMatch(migration, /server_created_at|server_updated_at|v_bad_ref|v_key/i);
   assert.match(migration, /create extension if not exists pg_cron/i);
   assert.match(migration, /cron\.schedule\(/i);

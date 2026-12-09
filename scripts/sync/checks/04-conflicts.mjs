@@ -13,7 +13,6 @@ export async function runConflictChecks(ctx) {
       { recordKey: 'account:cash', payload: { amount: 10, label: 'opening balance' } },
     ],
   });
-  const incarnationId = published.incarnationId;
 
   const acceptedAction = {
     actionId: ctx.randomUUID(),
@@ -27,7 +26,7 @@ export async function runConflictChecks(ctx) {
       },
     ],
   };
-  const accepted = await ctx.push(user, firstDevice, workplaceId, incarnationId, [acceptedAction]);
+  const accepted = await ctx.push(user, firstDevice, workplaceId, [acceptedAction]);
   assert.equal(accepted.status, 200, JSON.stringify(accepted.value));
   assert.equal(accepted.value.results[0].status, 'applied');
   assert.equal(accepted.value.results[0].serverSeq, 2);
@@ -50,7 +49,7 @@ export async function runConflictChecks(ctx) {
       },
     ],
   };
-  const conflict = await ctx.push(user, secondDevice, workplaceId, incarnationId, [concurrentAction]);
+  const conflict = await ctx.push(user, secondDevice, workplaceId, [concurrentAction]);
   assert.equal(conflict.status, 200, JSON.stringify(conflict.value));
   assert.equal(conflict.value.results[0].status, 'conflict');
 
@@ -77,7 +76,7 @@ export async function runConflictChecks(ctx) {
   assert.equal(typeof details.acceptedAt, 'number');
   assert.equal(conflict.value.results[0].conflicts.length, 1);
 
-  const retry = await ctx.push(user, secondDevice, workplaceId, incarnationId, [concurrentAction]);
+  const retry = await ctx.push(user, secondDevice, workplaceId, [concurrentAction]);
   assert.equal(retry.status, 200, JSON.stringify(retry.value));
   assert.equal(retry.value.results[0].status, 'duplicate_idempotent');
   assert.equal(retry.value.results[0].conflicts[0].acceptedRevision, 2);
@@ -92,7 +91,7 @@ export async function runConflictChecks(ctx) {
   assert.equal(missingRecord, null, 'A conflicted multi-record action must apply no writes.');
 
   // CON-03 / API-11: mixed-outcome batch — conflict on action #1 does not block independent action #2.
-  const mixedBatch = await ctx.push(user, secondDevice, workplaceId, incarnationId, [
+  const mixedBatch = await ctx.push(user, secondDevice, workplaceId, [
     {
       actionId: ctx.randomUUID(),
       clientEditedAt: 20_001,
@@ -135,12 +134,12 @@ export async function runConflictChecks(ctx) {
       },
     ],
   };
-  const deleted = await ctx.push(user, firstDevice, workplaceId, incarnationId, [deleteAction]);
+  const deleted = await ctx.push(user, firstDevice, workplaceId, [deleteAction]);
   assert.equal(deleted.status, 200, JSON.stringify(deleted.value));
   assert.equal(deleted.value.results[0].status, 'applied');
   assert.equal(deleted.value.results[0].newRevisions['account:cash'], 3);
 
-  const staleAfterDelete = await ctx.push(user, secondDevice, workplaceId, incarnationId, [
+  const staleAfterDelete = await ctx.push(user, secondDevice, workplaceId, [
     {
       actionId: ctx.randomUUID(),
       clientEditedAt: 20_003,
@@ -163,86 +162,5 @@ export async function runConflictChecks(ctx) {
     lastKnownSummary: 'Cash account removed',
   });
 
-  // API-12: deleted dependency must also be rejected as rejected_dependency.
-  const deletedDependency = await ctx.push(user, secondDevice, workplaceId, incarnationId, [
-    {
-      actionId: ctx.randomUUID(),
-      clientEditedAt: 20_004,
-      dependencies: ['account:cash'],
-      writes: [
-        {
-          recordKey: 'journal:depends-on-deleted',
-          baseRevision: null,
-          deleted: false,
-          payload: { entries: [] },
-        },
-      ],
-    },
-  ]);
-  assert.equal(deletedDependency.status, 200, JSON.stringify(deletedDependency.value));
-  assert.equal(deletedDependency.value.results[0].status, 'rejected_dependency');
-  assert.equal(deletedDependency.value.results[0].missingDependency, 'account:cash');
-
-  // API-12: missing dependency rejected, then succeeds after dependency is created.
-  const missingDependency = await ctx.push(user, secondDevice, workplaceId, incarnationId, [
-    {
-      actionId: ctx.randomUUID(),
-      clientEditedAt: 20_004,
-      dependencies: ['account:not-yet-created'],
-      writes: [
-        {
-          recordKey: 'journal:dependent',
-          baseRevision: null,
-          deleted: false,
-          payload: { entries: [] },
-        },
-      ],
-    },
-  ]);
-  assert.equal(missingDependency.status, 200, JSON.stringify(missingDependency.value));
-  assert.deepEqual(missingDependency.value.results[0], {
-    actionId: missingDependency.value.results[0].actionId,
-    status: 'rejected_dependency',
-    missingDependency: 'account:not-yet-created',
-    errorCode: 'MISSING_DEPENDENCY',
-    errorMessage: 'Missing dependency: account:not-yet-created',
-  });
-
-  const createDep = await ctx.push(user, firstDevice, workplaceId, incarnationId, [
-    {
-      actionId: ctx.randomUUID(),
-      clientEditedAt: 20_005,
-      writes: [
-        {
-          recordKey: 'account:not-yet-created',
-          baseRevision: null,
-          deleted: false,
-          payload: { amount: 0 },
-        },
-      ],
-    },
-  ]);
-  assert.equal(createDep.status, 200, JSON.stringify(createDep.value));
-  assert.equal(createDep.value.results[0].status, 'applied');
-
-  const retryAfterDepExists = await ctx.push(user, secondDevice, workplaceId, incarnationId, [
-    {
-      actionId: ctx.randomUUID(),
-      clientEditedAt: 20_006,
-      dependencies: ['account:not-yet-created'],
-      writes: [
-        {
-          recordKey: 'journal:dependent',
-          baseRevision: null,
-          deleted: false,
-          payload: { entries: [] },
-        },
-      ],
-    },
-  ]);
-  assert.equal(retryAfterDepExists.status, 200, JSON.stringify(retryAfterDepExists.value));
-  assert.equal(retryAfterDepExists.value.results[0].status, 'applied');
-  assert.equal(retryAfterDepExists.value.results[0].newRevisions['journal:dependent'], 1);
-
-  return { workplaceId, incarnationId, firstDevice, secondDevice };
+  return { workplaceId, firstDevice, secondDevice };
 }

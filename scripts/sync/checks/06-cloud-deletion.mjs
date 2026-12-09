@@ -18,16 +18,13 @@ export async function runCloudDeletionChecks(ctx) {
     ],
     auditEvents: [{ id: 'audit:restore', payload: { change: 'seed' } }],
   });
-  const restorableIncarnationId = restorable.incarnationId;
-
-  const request = async (workplaceId, incarnationId) =>
+  const request = async workplaceId =>
     ctx.rpc(
       user.session,
       'request_workplace_deletion',
       {
         p_workplace_id: workplaceId,
         p_origin_device_id: device.deviceId,
-        p_expected_incarnation_id: incarnationId,
       },
       device.deviceId,
     );
@@ -36,17 +33,16 @@ export async function runCloudDeletionChecks(ctx) {
   const foreignDelete = await ctx.rpc(other.session, 'request_workplace_deletion', {
     p_workplace_id: restorableId,
     p_origin_device_id: otherDevice.deviceId,
-    p_expected_incarnation_id: restorableIncarnationId,
   });
   assert.ok(foreignDelete.status === 401 || foreignDelete.status === 403);
   assert.match(JSON.stringify(foreignDelete.value), /WORKPLACE_ACCESS_DENIED/);
 
-  const firstRequest = await request(restorableId, restorableIncarnationId);
+  const firstRequest = await request(restorableId);
   assert.equal(firstRequest.status, 200, JSON.stringify(firstRequest.value));
   assert.equal(firstRequest.value.lifecycleStatus, 'deletion_pending');
   assert.equal(firstRequest.value.alreadyPending, false);
 
-  const retry = await request(restorableId, restorableIncarnationId);
+  const retry = await request(restorableId);
   assert.equal(retry.status, 200, JSON.stringify(retry.value));
   assert.equal(retry.value.alreadyPending, true);
   assert.equal(retry.value.deletionRequestedAt, firstRequest.value.deletionRequestedAt);
@@ -74,7 +70,6 @@ export async function runCloudDeletionChecks(ctx) {
   const pending = listed.value.workplaces.find(item => item.workplaceId === restorableId);
   assert.deepEqual(pending, {
     workplaceId: restorableId,
-    incarnationId: restorableIncarnationId,
     name: 'Restore me',
     icon: 'folder',
     defaultCurrencyCode: 'CAD',
@@ -104,7 +99,6 @@ export async function runCloudDeletionChecks(ctx) {
     {
       p_workplace_id: restorableId,
       p_origin_device_id: device.deviceId,
-      p_expected_incarnation_id: restorableIncarnationId,
     },
     device.deviceId,
   );
@@ -120,7 +114,7 @@ export async function runCloudDeletionChecks(ctx) {
   );
 
   // API-15: push_workplace_actions and publish_workplace must be blocked while deletion is pending.
-  const blockedPush = await ctx.push(user, device, restorableId, restorableIncarnationId, [
+  const blockedPush = await ctx.push(user, device, restorableId, [
     {
       actionId: ctx.randomUUID(),
       clientEditedAt: Date.now(),
@@ -133,7 +127,6 @@ export async function runCloudDeletionChecks(ctx) {
   const blockedRepublish = await ctx.rpc(user.session, 'publish_workplace', {
     p_workplace_id: restorableId,
     p_origin_device_id: device.deviceId,
-    p_incarnation_id: ctx.randomUUID(),
     p_records: [],
     p_audit_events: [],
   });
@@ -146,7 +139,6 @@ export async function runCloudDeletionChecks(ctx) {
     {
       p_workplace_id: restorableId,
       p_origin_device_id: device.deviceId,
-      p_expected_incarnation_id: restorableIncarnationId,
       p_after_seq: 0,
     },
     device.deviceId,
@@ -154,22 +146,12 @@ export async function runCloudDeletionChecks(ctx) {
   assert.notEqual(blockedSync.status, 200);
   assert.match(JSON.stringify(blockedSync.value), /WORKPLACE_DELETION_PENDING/);
 
-  // API-17: restore_workplace with stale incarnation must fail.
-  const staleRestore = await ctx.rpc(user.session, 'restore_workplace', {
-    p_workplace_id: restorableId,
-    p_origin_device_id: device.deviceId,
-    p_expected_incarnation_id: ctx.randomUUID(),
-  });
-  assert.ok(staleRestore.status >= 400);
-  assert.match(JSON.stringify(staleRestore.value), /WORKPLACE_INCARNATION_MISMATCH/);
-
   const restored = await ctx.rpc(
     user.session,
     'restore_workplace',
     {
       p_workplace_id: restorableId,
       p_origin_device_id: device.deviceId,
-      p_expected_incarnation_id: restorableIncarnationId,
     },
     device.deviceId,
   );
@@ -185,33 +167,24 @@ export async function runCloudDeletionChecks(ctx) {
   );
   assert.equal(activeAgain.value.lifecycleStatus, 'active');
 
-  // API-17, API-18 & LIFE-07: seed sync_events and conflict_receipts, test expiry boundary, batch limit, and 6-table cascade.
+  // API-17, API-18 & LIFE-07: test expiry boundary, batch limit, and cascade deletion.
   const purgeId = ctx.randomUUID();
-  const purgedPublish = await ctx.publish(user, device, {
+  await ctx.publish(user, device, {
     workplaceId: purgeId,
     records: [{ recordKey: 'account:purge', payload: { amount: 1 } }],
     auditEvents: [{ id: 'audit:purge', payload: { change: 'purged with workplace' } }],
   });
-  // Seed workplace_sync_events and sync_internal.workplace_conflict_receipts on purgeId.
-  const seedPush = await ctx.push(user, device, purgeId, purgedPublish.incarnationId, [
-    {
-      actionId: ctx.randomUUID(),
-      clientEditedAt: Date.now(),
-      writes: [{ recordKey: 'account:purge', baseRevision: 1, deleted: false, payload: { amount: 2 } }],
-    },
-  ]);
-  assert.equal(seedPush.status, 200, JSON.stringify(seedPush.value));
-  const seedConflict = await ctx.push(user, device, purgeId, purgedPublish.incarnationId, [
+  const seedPush = await ctx.push(user, device, purgeId, [
     {
       actionId: ctx.randomUUID(),
       clientEditedAt: Date.now(),
       writes: [{ recordKey: 'account:purge', baseRevision: 1, deleted: false, payload: { amount: 3 } }],
     },
   ]);
-  assert.equal(seedConflict.status, 200, JSON.stringify(seedConflict.value));
-  assert.equal(seedConflict.value.results[0].status, 'conflict');
+  assert.equal(seedPush.status, 200, JSON.stringify(seedPush.value));
+  assert.equal(seedPush.value.results[0].status, 'applied');
 
-  const purgeRequest = await request(purgeId, purgedPublish.incarnationId);
+  const purgeRequest = await request(purgeId);
   assert.equal(purgeRequest.status, 200, JSON.stringify(purgeRequest.value));
 
   // Second expired workplace to test p_batch_limit and list_cloud_workplaces sort order.
@@ -220,7 +193,7 @@ export async function runCloudDeletionChecks(ctx) {
     workplaceId: secondPurgeId,
     records: [{ recordKey: `workplace:${secondPurgeId}`, payload: { name: 'Expired second' } }],
   });
-  const secondDeleteReq = await request(secondPurgeId, secondPublish.incarnationId);
+  const secondDeleteReq = await request(secondPurgeId);
   assert.equal(secondDeleteReq.status, 200);
 
   // API-18: authenticated user must be denied purge_expired_workplaces.
@@ -270,18 +243,17 @@ export async function runCloudDeletionChecks(ctx) {
   const expiredRestore = await ctx.rpc(user.session, 'restore_workplace', {
     p_workplace_id: purgeId,
     p_origin_device_id: device.deviceId,
-    p_expected_incarnation_id: purgedPublish.incarnationId,
   });
   assert.ok(expiredRestore.status >= 400);
   assert.match(JSON.stringify(expiredRestore.value), /WORKPLACE_DELETION_EXPIRED/);
 
-  // API-05: republishing an expired (not yet purged) workplace succeeds under a new incarnation.
+  // API-05: republishing after expiry succeeds under a freshly minted cloud workplace ID.
   const republishExpiredId = ctx.randomUUID();
   const firstGen = await ctx.publish(user, device, {
     workplaceId: republishExpiredId,
     records: [{ recordKey: `workplace:${republishExpiredId}`, payload: { name: 'Gen 1' } }],
   });
-  assert.equal((await request(republishExpiredId, firstGen.incarnationId)).status, 200);
+  assert.equal((await request(republishExpiredId)).status, 200);
   const { error: expireRepublishErr } = await ctx.admin
     .from('workplaces')
     .update({
@@ -290,11 +262,12 @@ export async function runCloudDeletionChecks(ctx) {
     })
     .eq('id', republishExpiredId);
   assert.ifError(expireRepublishErr);
+  const secondCloudWorkplaceId = ctx.randomUUID();
   const secondGen = await ctx.publish(user, device, {
-    workplaceId: republishExpiredId,
-    records: [{ recordKey: `workplace:${republishExpiredId}`, payload: { name: 'Gen 2' } }],
+    workplaceId: secondCloudWorkplaceId,
+    records: [{ recordKey: `workplace:${secondCloudWorkplaceId}`, payload: { name: 'Gen 2' } }],
   });
-  assert.notEqual(secondGen.incarnationId, firstGen.incarnationId);
+  assert.notEqual(secondGen.workplaceId, firstGen.workplaceId);
   assert.equal(secondGen.finalized.alreadyPublished, false);
 
   // API-18: p_batch_limit: 1 purges only the earliest-expiring expired workplace (purgeId).
@@ -319,7 +292,6 @@ export async function runCloudDeletionChecks(ctx) {
   for (const tableName of [
     'workplace_records',
     'workplace_audit_events',
-    'workplace_sync_events',
     'workplace_memberships',
     'workplace_sync_hints',
   ]) {

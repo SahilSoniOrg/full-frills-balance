@@ -9,7 +9,6 @@ export async function runIncrementalSyncChecks(ctx) {
     workplaceId,
     records: [{ recordKey: `workplace:${workplaceId}`, payload: { name: 'Incremental' } }],
   });
-  const incarnationId = published.incarnationId;
 
   const firstAction = {
     actionId: ctx.randomUUID(),
@@ -25,7 +24,7 @@ export async function runIncrementalSyncChecks(ctx) {
     auditEvents: [{ id: 'edit:cash', payload: { note: 'first accepted edit' } }],
   };
 
-  const firstPush = await ctx.push(user, device, workplaceId, incarnationId, [firstAction]);
+  const firstPush = await ctx.push(user, device, workplaceId, [firstAction]);
   assert.equal(firstPush.status, 200, JSON.stringify(firstPush.value));
   assert.equal(firstPush.value.results[0].status, 'applied');
   assert.equal(firstPush.value.results[0].serverSeq, 2);
@@ -33,7 +32,7 @@ export async function runIncrementalSyncChecks(ctx) {
   assert.deepEqual(firstPush.value.results[0].newRevisions, { 'account:cash': 1 });
   assert.deepEqual(firstPush.value.results[0].acceptedAuditIds, ['edit:cash']);
 
-  const retry = await ctx.push(user, device, workplaceId, incarnationId, [firstAction]);
+  const retry = await ctx.push(user, device, workplaceId, [firstAction]);
   assert.equal(retry.status, 200, JSON.stringify(retry.value));
   assert.equal(retry.value.results[0].status, 'duplicate_idempotent');
   assert.equal(retry.value.results[0].serverSeq, 2);
@@ -50,7 +49,7 @@ export async function runIncrementalSyncChecks(ctx) {
       },
     ],
   };
-  const reusedPush = await ctx.push(user, device, workplaceId, incarnationId, [
+  const reusedPush = await ctx.push(user, device, workplaceId, [
     reusedWithDifferentPayload,
   ]);
   assert.equal(reusedPush.status, 200, JSON.stringify(reusedPush.value));
@@ -66,7 +65,7 @@ export async function runIncrementalSyncChecks(ctx) {
   assert.equal(cashRow.revision, 1);
   assert.deepEqual(cashRow.payload, { accountType: 'cash', customField: { retained: true } });
 
-  // API-13: invalid envelopes, duplicate keys, invalid base revisions, bad dependencies, bad audits,
+  // API-13: invalid envelopes, duplicate keys, invalid base revisions, bad audits,
   // and mixed valid+invalid batch must fail atomically without changing checkpoint or records.
   const invalidPushCases = [
     { label: 'empty actions', actions: [] },
@@ -95,17 +94,6 @@ export async function runIncrementalSyncChecks(ctx) {
       ],
     },
     {
-      label: 'malformed dependency key',
-      actions: [
-        {
-          actionId: ctx.randomUUID(),
-          clientEditedAt: 1,
-          dependencies: [' bad-dep '],
-          writes: [{ recordKey: 'account:dep', baseRevision: null, deleted: false, payload: {} }],
-        },
-      ],
-    },
-    {
       label: 'malformed audit event',
       actions: [
         {
@@ -129,7 +117,7 @@ export async function runIncrementalSyncChecks(ctx) {
     },
   ];
   for (const invalidCase of invalidPushCases) {
-    const res = await ctx.push(user, device, workplaceId, incarnationId, invalidCase.actions);
+    const res = await ctx.push(user, device, workplaceId, invalidCase.actions);
     assert.ok(
       res.status >= 400,
       `push_workplace_actions must reject ${invalidCase.label}, got ${res.status}`,
@@ -156,7 +144,7 @@ export async function runIncrementalSyncChecks(ctx) {
       },
     ],
   };
-  const secondPush = await ctx.push(user, device, workplaceId, incarnationId, [secondAction]);
+  const secondPush = await ctx.push(user, device, workplaceId, [secondAction]);
   assert.equal(secondPush.status, 200, JSON.stringify(secondPush.value));
   assert.equal(secondPush.value.results[0].serverSeq, 3);
 
@@ -166,7 +154,6 @@ export async function runIncrementalSyncChecks(ctx) {
     {
       p_workplace_id: workplaceId,
       p_origin_device_id: device.deviceId,
-      p_expected_incarnation_id: incarnationId,
       p_after_seq: 0,
       p_limit: 1,
     },
@@ -176,11 +163,12 @@ export async function runIncrementalSyncChecks(ctx) {
   assert.equal(firstPage.value.checkpoint, 3);
   assert.equal('latestSeq' in firstPage.value, false);
   assert.equal(firstPage.value.hasMore, true);
-  assert.equal(firstPage.value.entries.length, 1);
-  assert.equal(firstPage.value.entries[0].serverSeq, 2);
-  assert.equal(firstPage.value.entries[0].clientEditedAt, 10_000);
-  assert.equal(firstPage.value.entries[0].writes[0].recordKey, 'account:cash');
-  assert.deepEqual(firstPage.value.entries[0].auditEvents.map(event => event.id), ['edit:cash']);
+  assert.equal(firstPage.value.records.length, 1);
+  assert.equal(firstPage.value.records[0].serverSeq, 2);
+  assert.equal(firstPage.value.records[0].recordKey, 'account:cash');
+  assert.equal(firstPage.value.records[0].actingUserId, user.userId);
+  assert.equal(firstPage.value.records[0].originDeviceId, device.deviceId);
+  assert.deepEqual(firstPage.value.auditEvents.map(event => event.id), ['edit:cash']);
 
   // API-14: repeating a page returns identical deterministic results.
   const repeatedFirstPage = await ctx.rpc(
@@ -189,7 +177,6 @@ export async function runIncrementalSyncChecks(ctx) {
     {
       p_workplace_id: workplaceId,
       p_origin_device_id: device.deviceId,
-      p_expected_incarnation_id: incarnationId,
       p_after_seq: 0,
       p_limit: 1,
     },
@@ -204,26 +191,24 @@ export async function runIncrementalSyncChecks(ctx) {
     {
       p_workplace_id: workplaceId,
       p_origin_device_id: device.deviceId,
-      p_expected_incarnation_id: incarnationId,
-      p_after_seq: firstPage.value.entries[0].serverSeq,
+      p_after_seq: firstPage.value.records[0].serverSeq,
       p_limit: 1,
     },
     device.deviceId,
   );
   assert.equal(secondPage.status, 200, JSON.stringify(secondPage.value));
   assert.equal(secondPage.value.hasMore, false);
-  assert.equal(secondPage.value.entries.length, 1);
-  assert.equal(secondPage.value.entries[0].serverSeq, 3);
-  assert.equal(secondPage.value.entries[0].writes[0].recordKey, 'account:card');
+  assert.equal(secondPage.value.records.length, 1);
+  assert.equal(secondPage.value.records[0].serverSeq, 3);
+  assert.equal(secondPage.value.records[0].recordKey, 'account:card');
 
-  // API-14: pulling at or past the final sequence returns empty entries and hasMore: false.
+  // API-14: pulling at or past the final sequence returns empty record and audit pages.
   const pastFinal = await ctx.rpc(
     user.session,
     'pull_workplace_changes',
     {
       p_workplace_id: workplaceId,
       p_origin_device_id: device.deviceId,
-      p_expected_incarnation_id: incarnationId,
       p_after_seq: 3,
       p_limit: 100,
     },
@@ -232,7 +217,8 @@ export async function runIncrementalSyncChecks(ctx) {
   assert.equal(pastFinal.status, 200, JSON.stringify(pastFinal.value));
   assert.equal(pastFinal.value.checkpoint, 3);
   assert.equal(pastFinal.value.hasMore, false);
-  assert.deepEqual(pastFinal.value.entries, []);
+  assert.deepEqual(pastFinal.value.records, []);
+  assert.deepEqual(pastFinal.value.auditEvents, []);
 
   const snapshot = await ctx.rpc(
     user.session,
@@ -240,7 +226,6 @@ export async function runIncrementalSyncChecks(ctx) {
     {
       p_workplace_id: workplaceId,
       p_origin_device_id: device.deviceId,
-      p_expected_incarnation_id: incarnationId,
       p_limit: 500,
     },
     device.deviceId,
@@ -252,14 +237,6 @@ export async function runIncrementalSyncChecks(ctx) {
     ['account:card', 'account:cash', `workplace:${workplaceId}`],
   );
 
-  const { data: events, error } = await ctx.admin
-    .from('workplace_sync_events')
-    .select('server_seq,action_id')
-    .eq('workplace_id', workplaceId)
-    .order('server_seq');
-  assert.ifError(error);
-  assert.deepEqual(events.map(event => event.server_seq), [2, 3]);
-
   const { data: hints, error: hintsError } = await ctx.admin
     .from('workplace_sync_hints')
     .select('server_seq')
@@ -268,5 +245,5 @@ export async function runIncrementalSyncChecks(ctx) {
   assert.ifError(hintsError);
   assert.deepEqual(hints.map(hint => hint.server_seq), [3]);
 
-  return { workplaceId, incarnationId, firstAction, secondAction };
+  return { workplaceId, firstAction, secondAction };
 }
