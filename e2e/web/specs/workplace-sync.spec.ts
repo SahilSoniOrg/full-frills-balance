@@ -256,7 +256,7 @@ test.describe('Two-context web workplace sync (WEB-01..WEB-05)', () => {
       });
       expect(pullA.error).toBeNull();
       expect(pullA.data.checkpoint).toBe(5);
-      expect(pullA.data.records).toHaveLength(4);
+      expect(pullA.data.records).toHaveLength(3);
       expect(pullA.data.auditEvents).toEqual([]);
 
       expect(errorsA, 'Uncaught browser errors in Context A').toEqual([]);

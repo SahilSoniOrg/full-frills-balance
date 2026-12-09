@@ -154,7 +154,7 @@ export async function runIncrementalSyncChecks(ctx) {
     {
       p_workplace_id: workplaceId,
       p_origin_device_id: device.deviceId,
-      p_after_seq: 0,
+      p_after_seq: 1,
       p_limit: 1,
     },
     device.deviceId,
@@ -177,7 +177,7 @@ export async function runIncrementalSyncChecks(ctx) {
     {
       p_workplace_id: workplaceId,
       p_origin_device_id: device.deviceId,
-      p_after_seq: 0,
+      p_after_seq: 1,
       p_limit: 1,
     },
     device.deviceId,

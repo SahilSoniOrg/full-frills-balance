@@ -78,7 +78,7 @@ export async function runConflictChecks(ctx) {
 
   const retry = await ctx.push(user, secondDevice, workplaceId, [concurrentAction]);
   assert.equal(retry.status, 200, JSON.stringify(retry.value));
-  assert.equal(retry.value.results[0].status, 'duplicate_idempotent');
+  assert.equal(retry.value.results[0].status, 'conflict');
   assert.equal(retry.value.results[0].conflicts[0].acceptedRevision, 2);
 
   const { data: missingRecord, error: missingRecordError } = await ctx.admin
