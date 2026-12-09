@@ -4,7 +4,7 @@ import { getCurrencyPrecision, normalizeCurrencyCode } from '@/src/domain/money/
 import { JournalStatus } from '@/src/types/enums';
 import { EMPTY_ACCOUNT_ID } from '@/src/types/ids';
 import type { BatchImportData } from '@/src/types/importContracts';
-import type { SyncAuditEventPayload } from '@/src/domain/sync/keys';
+import { splitRecordKey, type SyncAuditEventPayload } from '@/src/domain/sync/keys';
 import type { SyncRecord } from '@/src/domain/sync/recordCodec';
 import { validateImportedData } from './validateImportedData';
 
@@ -322,7 +322,20 @@ export function validateSyncSnapshot(snapshot: SyncWorkplaceSnapshot): void {
     if (keys.has(record.recordKey))
       throw new Error(`Sync snapshot contains duplicate record "${record.recordKey}"`);
     keys.add(record.recordKey);
+    const { entityType: keyEntityType, entityId: keyEntityId } = splitRecordKey(record.recordKey);
+    if (keyEntityType !== record.entityType) {
+      throw new Error(
+        `Sync snapshot record key "${record.recordKey}" does not match record entity "${record.entityType}"`,
+      );
+    }
     if (!record.payload) continue;
+    const payloadId =
+      record.entityType === 'workplace_settings' ? record.payload.workplaceId : record.payload.id;
+    if (keyEntityId !== payloadId) {
+      throw new Error(
+        `Sync snapshot record key "${record.recordKey}" does not match payload id "${payloadId}"`,
+      );
+    }
     const payloadWorkplaceId =
       record.entityType === 'workplace'
         ? record.payload.id
