@@ -1,7 +1,7 @@
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import type { SyncMode, SyncPausedReason } from '@/src/services/sync';
 
-export interface SyncPausedSubtitleInput {
+interface SyncPausedSubtitleInput {
   syncMode: SyncMode;
   syncPausedReason: SyncPausedReason;
   lastSyncedAt: number | null;

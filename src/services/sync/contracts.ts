@@ -7,14 +7,7 @@ import {
   type DeviceEnrollmentId,
   SyncAuditEventPayload,
 } from '@/src/domain/sync/keys';
-import {
-  parsePullChangesResponse,
-  parsePushActionsResponse,
-  type SyncConflictProposal,
-  type SyncConflictReason,
-  type SyncPullChangesResponse,
-  type SyncPushActionResult,
-} from '@/src/domain/sync/actions';
+import { parsePullChangesResponse, parsePushActionsResponse } from '@/src/domain/sync/actions';
 import { decodeSyncAuditEvent, decodeSyncRecord } from '@/src/domain/sync/recordCodec';
 import type { SyncRecord } from '@/src/domain/sync/recordCodec';
 import {
@@ -41,15 +34,7 @@ export {
   SyncContractValidationError,
   SyncError,
 };
-export type {
-  AuthUserId,
-  DeviceEnrollmentId,
-  SyncConflictProposal,
-  SyncConflictReason,
-  SyncErrorCode,
-  SyncPullChangesResponse,
-  SyncPushActionResult,
-};
+export type { AuthUserId, DeviceEnrollmentId, SyncErrorCode };
 
 const CLOUD_WORKPLACE_DELETION_RETENTION_DAYS = 30;
 export const CLOUD_WORKPLACE_DELETION_RETENTION_MS =
@@ -82,7 +67,7 @@ export interface ActiveCloudWorkplace extends OwnedWorkplace {
   lifecycleStatus: 'active';
 }
 
-export interface SupabaseConfig {
+interface SupabaseConfig {
   url: string;
   anonKey: string;
 }
@@ -123,7 +108,7 @@ export interface WorkplaceLifecycleStatusResponse {
   canRestore: boolean;
 }
 
-export interface PublishWorkplaceResponse {
+interface PublishWorkplaceResponse {
   workplaceId: WorkplaceId;
   ownerUserId: AuthUserId;
   publishedByDeviceId: DeviceEnrollmentId;
@@ -142,7 +127,7 @@ export interface GetWorkplaceSnapshotResponse {
   nextAfterKey: string | null;
 }
 
-export interface GetWorkplaceAuditPageResponse {
+interface GetWorkplaceAuditPageResponse {
   workplaceId: WorkplaceId;
   checkpoint: number;
   auditEvents: SyncAuditEventPayload[];

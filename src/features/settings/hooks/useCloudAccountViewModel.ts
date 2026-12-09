@@ -30,7 +30,7 @@ import {
   type SyncErrorCode,
 } from '@/src/services/sync';
 
-export type CloudAccountBusyReason = 'load' | 'refresh' | 'publish' | 'signOut' | null;
+type CloudAccountBusyReason = 'load' | 'refresh' | 'publish' | 'signOut' | null;
 
 const SYNC_ERROR_MESSAGES: Partial<Record<SyncErrorCode, string>> = {
   not_configured: CLOUD_ACCOUNT_STRINGS.notConfigured,

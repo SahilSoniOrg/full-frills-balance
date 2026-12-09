@@ -1,10 +1,7 @@
 import { enqueueSyncWrite, findSyncAction, workplaceWrite } from '@/src/testing/syncFixtures';
 import { Q } from '@nozbe/watermelondb';
 import { workplaceSnapshotRepository } from '@/src/data/repositories/WorkplaceSnapshotRepository';
-import {
-  LOCAL_ONLY_DIVERGENCE_ERROR_CODE,
-  RETIRED_GENERATION_CONFLICT_MESSAGE,
-} from '@/src/data/repositories/SyncConflictRepository';
+import { LOCAL_ONLY_DIVERGENCE_ERROR_CODE } from '@/src/domain/sync/outboxState';
 import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import { workplaceRepository } from '@/src/data/repositories/WorkplaceRepository';
 import { formatRecordKey } from '@/src/domain/sync/keys';
@@ -22,6 +19,7 @@ import SyncOutboxAction from '@/src/data/models/SyncOutboxAction';
 import Transaction from '@/src/data/models/Transaction';
 import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
 import Workplace from '@/src/data/models/Workplace';
+
 import WorkplaceSyncState from '@/src/data/models/WorkplaceSyncState';
 import { workplaceSettingsRepository } from '@/src/data/repositories/WorkplaceSettingsRepository';
 import { isWorkplacePublishInFlight } from '@/src/data/repositories/workplacePublishLock';
@@ -55,6 +53,9 @@ import {
 } from '../contracts';
 import { clearPlaintextUploadDisclosureAccepted } from '../deviceEnrollmentStore';
 import { WorkplaceSnapshotSyncService } from '../WorkplaceSnapshotSyncService';
+
+const RETIRED_GENERATION_CONFLICT_MESSAGE =
+  'An unsent proposal from an earlier cloud generation is not applied to your local books. Recreate it manually or discard it.';
 
 jest.mock('@/src/services/import/importAccountBalanceRebuild', () => ({
   rebuildAllAccountBalancesAfterImport: jest.fn().mockResolvedValue(undefined),

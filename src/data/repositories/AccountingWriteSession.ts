@@ -24,7 +24,6 @@ import {
   dedupeModelsByIdentity,
   prepareDeferredModelUpdates,
   queueModelDestroyPermanently,
-  queueModelMarkAsDeleted,
   queueModelUpdate,
   recoverFailedPreparedModels,
   runWithModelUpdateExpand,
@@ -45,7 +44,7 @@ import { preferences } from '@/src/services/preferences';
 import { isWorkplacePublishInFlight } from '@/src/data/repositories/workplacePublishLock';
 import { SyncError } from '@/src/domain/sync/wire';
 
-export { queueModelDestroyPermanently, queueModelMarkAsDeleted, queueModelUpdate };
+export { queueModelDestroyPermanently, queueModelUpdate };
 
 declare const accountingWriteSessionBrand: unique symbol;
 

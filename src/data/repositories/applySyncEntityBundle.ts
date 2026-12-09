@@ -25,7 +25,7 @@ export interface SyncRecordApplyInput {
   payload: SyncRecordPayload | null;
 }
 
-export interface ApplySyncRecordsResult {
+interface ApplySyncRecordsResult {
   ops: Model[];
   updatedSettings: SyncWorkplaceSettingsPayload | null;
   rebuilds: BalanceRebuildRequest[];

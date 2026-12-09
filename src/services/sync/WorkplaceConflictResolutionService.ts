@@ -2,7 +2,6 @@ import {
   syncConflictRepository,
   type DiscardConflictsPersistenceResult,
   type DiscardFailedActionPersistenceResult,
-  type InvalidatedDependentAction,
   type KeepCloudPersistenceResult,
   type SyncConflictRecord,
   type SyncConflictRepository,
@@ -24,7 +23,7 @@ import {
 } from './WorkplaceIncrementalSyncService';
 import { applySyncWorkplaceLocalEffects } from './syncWorkplaceLocalEffects';
 
-export type { InvalidatedDependentAction, SyncConflictRecord };
+export type { SyncConflictRecord };
 type KeepCloudResolutionResult = KeepCloudPersistenceResult;
 
 interface KeepMineResolutionOptions {

@@ -13,12 +13,11 @@ import {
   workplacePreferencesStorageKey,
 } from '@/src/services/preferences/workplaceTypes';
 import { formatRecordKey } from '@/src/domain/sync/keys';
-import { extractWorkplaceSettingsAccountDependencies } from '@/src/data/repositories/syncedWorkplaceSettings';
 import { transactionCaptureService } from '@/src/services/transaction-intelligence/transactionCaptureService';
 import { linkWorkplaceToCloud } from '@/src/testing/syncFixtures';
 import { resetDatabase } from '@/src/testing/resetDatabase';
 import { AccountType } from '@/src/types/enums';
-import { asAccountId, asWorkplaceId } from '@/src/types/ids';
+import { asWorkplaceId } from '@/src/types/ids';
 
 const WP = asWorkplaceId('11111111-1111-4111-8111-111111111111');
 
@@ -87,52 +86,6 @@ describe('WorkplaceSettingsRepository', () => {
 
     const actions = await syncOutboxRepository.listActions(WP);
     expect(actions).toHaveLength(1);
-  });
-
-  it('extracts deduplicated account dependencies across capture roles, category defaults, and matcher suppressions', () => {
-    const deps = extractWorkplaceSettingsAccountDependencies({
-      dismissedPatternIds: [],
-      safeToSpendDays: 30,
-      automaticTransactionCapture: {
-        enabled: true,
-        enabledAt: 1000,
-        uncategorizedAccountIds: {
-          'expense:INR': asAccountId('acc-uncat-exp'),
-          'income:INR': asAccountId('acc-uncat-inc'),
-        },
-      },
-      captureCategoryDefaults: [
-        {
-          merchant: 'swiggy',
-          financialAccountId: asAccountId('acc-bank'),
-          kind: 'expense',
-          currencyCode: 'INR',
-          categoryAccountId: asAccountId('acc-food'),
-          conflictingCategoryAccountIds: [asAccountId('acc-dining'), asAccountId('acc-food')],
-        },
-      ],
-      accountMatcherSuppressions: [
-        {
-          accountId: asAccountId('acc-bank'),
-          conditionsKey: 'sender:hdfc',
-          reason: 'dismissed',
-        },
-        {
-          accountId: asAccountId('acc-card'),
-          conditionsKey: 'sender:icici',
-          reason: 'forgotten',
-        },
-      ],
-    });
-
-    expect(deps).toEqual([
-      formatRecordKey('account', 'acc-bank'),
-      formatRecordKey('account', 'acc-card'),
-      formatRecordKey('account', 'acc-dining'),
-      formatRecordKey('account', 'acc-food'),
-      formatRecordKey('account', 'acc-uncat-exp'),
-      formatRecordKey('account', 'acc-uncat-inc'),
-    ]);
   });
 
   it('bundles workplace_settings.update with newly created capture accounts in one atomic action', async () => {

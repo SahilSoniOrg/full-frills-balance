@@ -3,7 +3,7 @@ import {
   type CaptureCategoryDefault,
 } from '@/src/domain/transaction-intelligence/categoryDefaults';
 import type { SyncWorkplaceSettingsPayload } from '@/src/domain/sync/records';
-import { formatRecordKey, type SyncRecordKey } from '@/src/domain/sync/keys';
+
 import {
   DEFAULT_SAFE_TO_SPEND_DAYS,
   unionSuppressions,
@@ -213,27 +213,4 @@ export function serializeSyncWorkplaceSettings(
     })),
     safeToSpendDays: normalized.safeToSpendDays,
   };
-}
-
-export function extractWorkplaceSettingsAccountDependencies(
-  settings: SyncedWorkplaceSettings,
-): SyncRecordKey[] {
-  const accountIds = new Set<string>();
-  const addId = (id: string | undefined) => {
-    if (typeof id === 'string' && id.length > 0) accountIds.add(id);
-  };
-  for (const id of Object.values(
-    settings.automaticTransactionCapture?.uncategorizedAccountIds ?? {},
-  )) {
-    addId(id);
-  }
-  for (const item of settings.captureCategoryDefaults ?? []) {
-    addId(item.financialAccountId);
-    addId(item.categoryAccountId);
-    for (const conflictId of item.conflictingCategoryAccountIds ?? []) addId(conflictId);
-  }
-  for (const item of settings.accountMatcherSuppressions ?? []) addId(item.accountId);
-  return [...accountIds]
-    .sort((left, right) => left.localeCompare(right))
-    .map(id => formatRecordKey('account', id));
 }

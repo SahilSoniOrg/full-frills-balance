@@ -35,10 +35,6 @@ import {
   type SyncedWorkplaceSettings,
 } from './syncedWorkplaceSettings';
 
-export function isRowSoftDeleted(row: { deletedAt?: Date | null } | undefined): boolean {
-  return !row || row.deletedAt != null;
-}
-
 export function isHardDeleted(model: Model): boolean {
   return model._preparedState === 'destroyPermanently' || model._preparedState === 'markAsDeleted';
 }
