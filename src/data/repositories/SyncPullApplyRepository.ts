@@ -2,7 +2,7 @@ import { database } from '@/src/data/database/Database';
 import SyncOutboxAction from '@/src/data/models/SyncOutboxAction';
 import {
   applySyncRecords,
-  prepareMissingAuditLogs,
+  type SyncRecordApplyInput,
 } from '@/src/data/repositories/applySyncEntityBundle';
 import { balanceRebuildIntentRepository } from '@/src/data/repositories/BalanceRebuildIntentRepository';
 import { batchPreparedModels } from '@/src/data/repositories/persistBatch';
@@ -22,7 +22,7 @@ import {
   loadSyncRecords,
 } from '@/src/data/repositories/syncEntityStore';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
-import type { SyncAuditEventPayload, SyncRecordKey } from '@/src/domain/sync/keys';
+import type { SyncRecordKey } from '@/src/domain/sync/keys';
 import type { SyncRecord } from '@/src/domain/sync/recordCodec';
 import type { SyncWorkplaceSettingsPayload } from '@/src/domain/sync/records';
 import type { WorkplaceId } from '@/src/types/ids';
@@ -32,17 +32,15 @@ export class SyncPullApplyRepository {
   async applyPulledPage(input: {
     workplaceId: WorkplaceId;
     records: readonly SyncRecord[];
-    auditEvents: readonly SyncAuditEventPayload[];
     checkpoint: number;
     syncedAt: number;
   }) {
-    const { workplaceId, records, auditEvents, checkpoint, syncedAt } = input;
+    const { workplaceId, records, checkpoint, syncedAt } = input;
     return database.write(async () => {
       const state = await workplaceSyncStateRepository.findState(workplaceId);
       if (!state?.cloudWorkplaceId) {
         return {
           appliedRecordCount: 0,
-          appliedAuditCount: 0,
           conflictCount: 0,
           updatedSettings: null as SyncWorkplaceSettingsPayload | null,
           rebuildAccountIds: [],
@@ -52,11 +50,9 @@ export class SyncPullApplyRepository {
 
       const cursor = state.lastAcceptedCheckpoint;
       const incomingRecords = records.filter(record => record.serverSeq > cursor);
-      const incomingAudits = auditEvents.filter(event => (event.serverSeq ?? 0) > cursor);
       const nextCheckpoint = Math.max(cursor, checkpoint);
       const request = emptySyncLoadRequest();
       for (const record of incomingRecords) addRecordKey(request, record.recordKey);
-      request.auditIds.push(...incomingAudits.map(event => event.id));
       const loaded = await loadSyncRecords(workplaceId, request);
 
       const outboxRows = await syncOutboxActions()
@@ -87,22 +83,21 @@ export class SyncPullApplyRepository {
       );
       const revisions: Record<string, number> = {};
       const conflictedRows = new Map<string, SyncOutboxAction>();
-      const applyRecords: {
-        recordKey: SyncRecordKey;
-        deleted: boolean;
-        payload: SyncRecord['payload'];
-      }[] = [];
+      const applyRecords: SyncRecordApplyInput[] = [];
       const operations: Model[] = [];
       let conflictCount = 0;
       for (const record of incomingRecords) {
         revisions[record.recordKey] = record.revision;
+        const applyItem: SyncRecordApplyInput = {
+          recordKey: record.recordKey,
+          deleted: record.deleted,
+          payload: record.payload,
+          actingUserId: record.actingUserId,
+          originDeviceId: record.originDeviceId,
+        };
         const writer = writersByKey.get(record.recordKey);
         if (!writer || writer.write.baseRevision === record.revision) {
-          applyRecords.push({
-            recordKey: record.recordKey,
-            deleted: record.deleted,
-            payload: record.payload,
-          });
+          applyRecords.push(applyItem);
           continue;
         }
         const isInFlightPushEcho =
@@ -111,11 +106,7 @@ export class SyncPullApplyRepository {
           writer.write.deleted === record.deleted &&
           (record.deleted ||
             JSON.stringify(writer.write.payload) === JSON.stringify(record.payload));
-        applyRecords.push({
-          recordKey: record.recordKey,
-          deleted: record.deleted,
-          payload: record.payload,
-        });
+        applyRecords.push(applyItem);
         if (isInFlightPushEcho) continue;
         const id = conflictRowId(workplaceId, writer.action.actionId, record.recordKey);
         conflictedRows.set(writer.row.id, writer.row);
@@ -147,12 +138,7 @@ export class SyncPullApplyRepository {
         );
 
       const applied = applySyncRecords({ workplaceId, records: applyRecords, loaded });
-      const auditOps = prepareMissingAuditLogs(workplaceId, incomingAudits, loaded.auditsById);
-      const maxServerSeq = Math.max(
-        0,
-        ...incomingRecords.map(record => record.serverSeq),
-        ...incomingAudits.map(event => event.serverSeq ?? 0),
-      );
+      const maxServerSeq = Math.max(0, ...incomingRecords.map(record => record.serverSeq));
       const prepareState = await workplaceSyncStateRepository.prepareAcceptedState(
         workplaceId,
         revisions,
@@ -177,14 +163,12 @@ export class SyncPullApplyRepository {
       await batchPreparedModels([
         ...operations,
         ...applied.ops,
-        ...auditOps,
         ...prepareState(),
         ...prepareRebuilds(),
         ...prune.map(row => row.prepareDestroyPermanently()),
       ]);
       return {
         appliedRecordCount: applyRecords.length,
-        appliedAuditCount: incomingAudits.length,
         conflictCount,
         updatedSettings: applied.updatedSettings,
         rebuildAccountIds: applied.rebuilds.map(rebuild => rebuild.accountId),

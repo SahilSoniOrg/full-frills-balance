@@ -14,10 +14,7 @@ import PlannedPayment from '@/src/data/models/PlannedPayment';
 import SettlementAllocation from '@/src/data/models/SettlementAllocation';
 import Transaction from '@/src/data/models/Transaction';
 import Workplace from '@/src/data/models/Workplace';
-import {
-  getSyncEntityDefinition,
-  syncEntityRegistry,
-} from '@/src/data/repositories/syncEntityRegistry';
+import { getSyncEntityDefinition, syncEntityRegistry } from '@/src/data/repositories/syncEntities';
 import {
   SYNC_RECORD_ENTITY_TYPES,
   splitRecordKey,
@@ -164,12 +161,8 @@ export function groupBy<T>(rows: readonly T[], key: (row: T) => string): Map<str
   return grouped;
 }
 
-export async function loadSyncRecords(
-  workplaceId: WorkplaceId,
-  request: SyncLoadRequest,
-): Promise<LoadedSyncRecords> {
+function toLoadedSyncRecords(workplaceId: WorkplaceId, rows: SyncEntityRows): LoadedSyncRecords {
   const loaded = emptyLoadedSyncRecords();
-  const rows = await fetchSyncEntityRows(request.workplace ? [workplaceId] : [], request);
   loaded.workplace = rows.workplaces.find(row => row.id === workplaceId) ?? null;
   for (const row of rows.accounts) loaded.accounts.set(row.id, row);
   loaded.metadataByAccount = groupBy(rows.metadata, row => row.accountId);
@@ -186,6 +179,71 @@ export async function loadSyncRecords(
   for (const row of rows.settlements) loaded.settlements.set(row.id, row);
   for (const row of rows.audits) loaded.auditsById.set(row.id, row);
   return loaded;
+}
+
+export async function loadSyncRecords(
+  workplaceId: WorkplaceId,
+  request: SyncLoadRequest,
+): Promise<LoadedSyncRecords> {
+  const rows = await fetchSyncEntityRows(request.workplace ? [workplaceId] : [], request);
+  return toLoadedSyncRecords(workplaceId, rows);
+}
+
+/** Loads every synced table for a single workplace into the canonical LoadedSyncRecords shape. */
+export async function loadAllWorkplaceEntities(
+  workplaceId: WorkplaceId,
+): Promise<LoadedSyncRecords> {
+  const where = Q.where('workplace_id', workplaceId);
+  const [
+    workplaces,
+    accounts,
+    metadata,
+    matchers,
+    budgets,
+    scopes,
+    plans,
+    journals,
+    transactions,
+    journalMetadata,
+    people,
+    personAccounts,
+    openItems,
+    settlements,
+    audits,
+  ] = await Promise.all([
+    database.get<Workplace>('workplaces').query(Q.where('id', workplaceId)).fetch(),
+    database.get<Account>('accounts').query(where).fetch(),
+    database.get<AccountMetadata>('account_metadata').query(where).fetch(),
+    database.get<AccountMatcher>('account_matchers').query(where).fetch(),
+    database.get<Budget>('budgets').query(where).fetch(),
+    database.get<BudgetScope>('budget_scopes').query(where).fetch(),
+    database.get<PlannedPayment>('planned_payments').query(where).fetch(),
+    database.get<Journal>('journals').query(where).fetch(),
+    database.get<Transaction>('transactions').query(where).fetch(),
+    database.get<JournalMetadata>('journal_metadata').query(where).fetch(),
+    database.get<Person>('people').query(where).fetch(),
+    database.get<PersonAccount>('person_accounts').query(where).fetch(),
+    database.get<OpenItem>('open_items').query(where).fetch(),
+    database.get<SettlementAllocation>('settlement_allocations').query(where).fetch(),
+    database.get<AuditLog>('audit_logs').query(where).fetch(),
+  ]);
+  return toLoadedSyncRecords(workplaceId, {
+    workplaces,
+    accounts,
+    metadata,
+    matchers,
+    budgets,
+    scopes,
+    plans,
+    journals,
+    transactions,
+    journalMetadata,
+    people,
+    personAccounts,
+    openItems,
+    settlements,
+    audits,
+  });
 }
 
 /** Fetch the common sync row set once; consumers can apply their own overlays and grouping. */
@@ -206,13 +264,13 @@ export async function fetchSyncEntityRows(
     const rootIds = rootIdsByTable.get(definition.table) ?? new Set<string>();
     for (const id of ids) rootIds.add(id);
     rootIdsByTable.set(definition.table, rootIds);
-    for (const child of definition.childTables) {
-      const existing = children.get(child.table) ?? {
-        foreignKey: child.foreignKey,
+    for (const childTable of definition.childTables) {
+      const existing = children.get(childTable.table) ?? {
+        foreignKey: childTable.foreignKey,
         ids: new Set<string>(),
       };
       for (const id of ids) existing.ids.add(id);
-      children.set(child.table, existing);
+      children.set(childTable.table, existing);
     }
   }
   const tableNames = new Set([...rootIdsByTable.keys(), ...children.keys()]);
@@ -220,45 +278,30 @@ export async function fetchSyncEntityRows(
   await Promise.all(
     [...tableNames].map(async table => {
       const ids = rootIdsByTable.get(table);
-      const child = children.get(table);
+      const childTable = children.get(table);
       const rows = ids
         ? await fetchByIds<Model>(table, [...ids])
-        : child
-          ? await fetchByField<Model>(table, child.foreignKey, [...child.ids])
+        : childTable
+          ? await fetchByField<Model>(table, childTable.foreignKey, [...childTable.ids])
           : [];
       tableRows.set(table, rows);
     }),
   );
-  const [audits] = await Promise.all([fetchByIds<AuditLog>('audit_logs', request.auditIds)]);
-  const workplace = (tableRows.get('workplaces') ?? []) as Workplace[];
-  const accounts = (tableRows.get('accounts') ?? []) as Account[];
-  const metadata = (tableRows.get('account_metadata') ?? []) as AccountMetadata[];
-  const matchers = (tableRows.get('account_matchers') ?? []) as AccountMatcher[];
-  const budgets = (tableRows.get('budgets') ?? []) as Budget[];
-  const scopes = (tableRows.get('budget_scopes') ?? []) as BudgetScope[];
-  const plans = (tableRows.get('planned_payments') ?? []) as PlannedPayment[];
-  const journals = (tableRows.get('journals') ?? []) as Journal[];
-  const transactions = (tableRows.get('transactions') ?? []) as Transaction[];
-  const journalMetadata = (tableRows.get('journal_metadata') ?? []) as JournalMetadata[];
-  const people = (tableRows.get('people') ?? []) as Person[];
-  const personAccounts = (tableRows.get('person_accounts') ?? []) as PersonAccount[];
-  const openItems = (tableRows.get('open_items') ?? []) as OpenItem[];
-  const settlements = (tableRows.get('settlement_allocations') ?? []) as SettlementAllocation[];
   return {
-    workplaces: workplace,
-    accounts,
-    metadata,
-    matchers,
-    budgets,
-    scopes,
-    plans,
-    journals,
-    transactions,
-    journalMetadata,
-    people,
-    personAccounts,
-    openItems,
-    settlements,
-    audits,
+    workplaces: (tableRows.get('workplaces') ?? []) as Workplace[],
+    accounts: (tableRows.get('accounts') ?? []) as Account[],
+    metadata: (tableRows.get('account_metadata') ?? []) as AccountMetadata[],
+    matchers: (tableRows.get('account_matchers') ?? []) as AccountMatcher[],
+    budgets: (tableRows.get('budgets') ?? []) as Budget[],
+    scopes: (tableRows.get('budget_scopes') ?? []) as BudgetScope[],
+    plans: (tableRows.get('planned_payments') ?? []) as PlannedPayment[],
+    journals: (tableRows.get('journals') ?? []) as Journal[],
+    transactions: (tableRows.get('transactions') ?? []) as Transaction[],
+    journalMetadata: (tableRows.get('journal_metadata') ?? []) as JournalMetadata[],
+    people: (tableRows.get('people') ?? []) as Person[],
+    personAccounts: (tableRows.get('person_accounts') ?? []) as PersonAccount[],
+    openItems: (tableRows.get('open_items') ?? []) as OpenItem[],
+    settlements: (tableRows.get('settlement_allocations') ?? []) as SettlementAllocation[],
+    audits: (tableRows.get('audit_logs') ?? []) as AuditLog[],
   };
 }

@@ -316,7 +316,6 @@ export class WorkplaceSyncStateRepository {
     if (!existing || existing.cloudWorkplaceId || existing.pendingPublishId !== pendingPublishId)
       return null;
     return {
-      prepareRevisionOps: await this.prepareClearEntityRevisions(id),
       prepareStateOp: () => this.prepareState(id, existing, { pendingPublishId: null }),
     };
   }

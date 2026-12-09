@@ -33,6 +33,7 @@ import {
 import { findWorkplaceSettingsRows } from '@/src/data/repositories/workplaceSettingsRow';
 import {
   encodeSyncWrites,
+  filterSyncWriteIndex,
   indexSyncWrites,
   loadSyncWriteRows,
   prepareSettingsWrites,
@@ -173,11 +174,7 @@ async function persistSessionOperations(
     // Capture is intentionally unbound during these awaits so unrelated prepare
     // helpers cannot join this session's snapshot map.
     if (linkedWorkplaceIds.size > 0) {
-      const preview = indexSyncWrites(
-        modelsForSyncPreview(expanded),
-        expanded.emailOnly,
-        linkedWorkplaceIds,
-      );
+      const preview = filterSyncWriteIndex(allTargetsPreview, linkedWorkplaceIds);
       const settingsTargets = [...state.workplaceSettingsPatches.keys()]
         .filter(workplaceId => linkedWorkplaceIds.has(workplaceId))
         .map(workplaceId => ({

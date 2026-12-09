@@ -1,14 +1,12 @@
 import { database } from '@/src/data/database/Database';
 import SyncOutboxAction from '@/src/data/models/SyncOutboxAction';
-import SyncConflict from '@/src/data/models/SyncConflict';
 import {
   workplaceSyncStateRepository,
   validateWorkplaceId,
 } from '@/src/data/repositories/WorkplaceSyncStateRepository';
-import type { SyncAuditEventWrite, SyncRecordWrite } from '@/src/domain/sync/actions';
+import type { SyncRecordWrite } from '@/src/domain/sync/actions';
 import { parseSyncActionId, type SyncActionId, type SyncRecordKey } from '@/src/domain/sync/keys';
 import {
-  LOCAL_ONLY_DIVERGENCE_ERROR_CODE,
   parseSyncOutboxActionStatus,
   type SyncOutboxActionRecord,
   type SyncOutboxActionStatus,
@@ -22,7 +20,6 @@ export interface EnqueueSyncOutboxActionInput {
   workplaceId: WorkplaceId;
   actionId?: SyncActionId;
   writes: readonly SyncRecordWrite[];
-  auditEvents: readonly SyncAuditEventWrite[];
   clientEditedAt?: number;
   initialErrorCode?: string;
 }
@@ -58,11 +55,6 @@ export function serializeOutboxActionPayload(input: {
   return JSON.stringify({ writes: input.writes });
 }
 
-function storedAudits(raw: string): SyncAuditEventWrite[] {
-  const parsed: unknown = JSON.parse(raw);
-  return Array.isArray(parsed) ? (parsed as SyncAuditEventWrite[]) : [];
-}
-
 export function readOutboxAction(row: SyncOutboxAction): SyncOutboxActionRecord {
   const payload = storedPayload(row);
   return {
@@ -71,7 +63,6 @@ export function readOutboxAction(row: SyncOutboxAction): SyncOutboxActionRecord 
     sequenceNum: row.sequenceNum,
     status: parseSyncOutboxActionStatus(row.status),
     writes: payload.writes,
-    auditEvents: storedAudits(row.auditEventsJson),
     clientEditedAt: row.clientEditedAt,
     attemptCount: row.attemptCount,
     nextRetryAt: row.nextRetryAt ?? null,
@@ -92,11 +83,6 @@ export function selectEligibleOutboxBatch(
   const batch: SyncOutboxActionRecord[] = [];
   for (const action of actionsToScan) {
     if (action.status === 'applied') continue;
-    if (
-      action.status === 'failed_validation' &&
-      action.lastErrorCode === LOCAL_ONLY_DIVERGENCE_ERROR_CODE
-    )
-      continue;
     if (action.status !== 'pending') break;
     if (!force && action.nextRetryAt !== null && action.nextRetryAt > now) break;
     batch.push(action);
@@ -187,16 +173,17 @@ export class SyncOutboxRepository {
             row.workplaceId = input.workplaceId;
             row.sequenceNum = sequence;
             row.status = 'pending';
-            row.actionPayloadJson = serializeOutboxActionPayload({
-              writes,
-            });
-            row.auditEventsJson = JSON.stringify(input.auditEvents);
+            row.actionPayloadJson = serializeOutboxActionPayload({ writes });
             row.clientEditedAt = input.clientEditedAt ?? Date.now();
             row.attemptCount = 0;
             if (input.initialErrorCode) row.lastErrorCode = input.initialErrorCode;
           }),
         ),
     };
+  }
+
+  async listAllActions(): Promise<SyncOutboxActionRecord[]> {
+    return (await actions().query().fetch()).map(readOutboxAction);
   }
 
   async listActions(
@@ -401,26 +388,8 @@ async function prepareOutboxAcceptanceEffects(
       Q.where('sequence_num', Q.gt(Math.min(...accepted.map(item => item.action.sequenceNum)))),
     )
     .fetch();
-  const replacementConflicts = await database
-    .get<SyncConflict>('sync_conflicts')
-    .query(
-      Q.where('workplace_id', workplaceId),
-      Q.where('replacement_action_id', Q.oneOf(accepted.map(item => item.action.actionId))),
-    )
-    .fetch();
   return () => {
-    const ops: Model[] = replacementConflicts.flatMap(conflict => {
-      const replacement = accepted.find(
-        item => item.action.actionId === conflict.replacementActionId,
-      );
-      return replacement
-        ? [
-            conflict.prepareUpdate(row => {
-              row.replacementAcceptedSeq = replacement.serverSeq;
-            }),
-          ]
-        : [];
-    });
+    const ops: Model[] = [];
     for (const row of dependentRows) {
       if (exclude.has(row.actionId) || row.attemptCount > 0) continue;
       const action = readOutboxAction(row);
