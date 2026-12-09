@@ -17,10 +17,7 @@ import {
 } from '@/src/domain/transaction-intelligence/captureMetadata';
 import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
-import {
-  batchPreparedModels,
-  didAdapterCommit,
-} from '@/src/data/repositories/persistBatch';
+import { batchPreparedModels, didAdapterCommit } from '@/src/data/repositories/persistBatch';
 import {
   capturingPreparedModels,
   createPreparedRecoveryContext,
@@ -45,6 +42,8 @@ import {
 import { formatRecordKey } from '@/src/domain/sync/keys';
 import type { WorkplaceSettingsUpdater } from '@/src/data/repositories/syncedWorkplaceSettings';
 import { preferences } from '@/src/services/preferences';
+import { isWorkplacePublishInFlight } from '@/src/data/repositories/workplacePublishLock';
+import { SyncError } from '@/src/domain/sync/wire';
 
 export { queueModelDestroyPermanently, queueModelMarkAsDeleted, queueModelUpdate };
 
@@ -157,9 +156,8 @@ async function persistSessionOperations(
     expanded = capturingPreparedModels(state.recovery, () => expandPreparedOperations(state));
 
     let loaded: Awaited<ReturnType<typeof loadSyncWriteRows>> | null = null;
-    let outboxContext: Awaited<
-      ReturnType<typeof syncOutboxRepository.preloadEnqueueContext>
-    > = new Map();
+    let outboxContext: Awaited<ReturnType<typeof syncOutboxRepository.preloadEnqueueContext>> =
+      new Map();
     // Capture is intentionally unbound during these awaits so unrelated prepare
     // helpers cannot join this session's snapshot map.
     if (linkedWorkplaceIds.size > 0) {
@@ -175,6 +173,18 @@ async function persistSessionOperations(
           recordKeys: [formatRecordKey('workplace_settings', workplaceId)],
         }));
       const targets = [...syncWriteTargets(preview).targets, ...settingsTargets];
+      const targetWorkplaces = new Set([
+        ...syncWriteTargets(preview).workplaceIds,
+        ...state.workplaceSettingsPatches.keys(),
+      ]);
+      for (const workplaceId of targetWorkplaces) {
+        if (isWorkplacePublishInFlight(workplaceId)) {
+          throw new SyncError(
+            'publish_in_progress',
+            `Workplace "${workplaceId}" cannot be edited while its snapshot is publishing`,
+          );
+        }
+      }
       if (targets.length > 0) {
         [loaded, outboxContext] = await Promise.all([
           loadSyncWriteRows(preview),
@@ -224,8 +234,7 @@ async function persistSessionOperations(
       preferences.workplace.projectSyncedSettings(workplaceId, projected);
     }
   } catch (error) {
-    const committed =
-      adapterCommitted || state.adapterCommitted || didAdapterCommit(error);
+    const committed = adapterCommitted || state.adapterCommitted || didAdapterCommit(error);
     if (committed) {
       state.adapterCommitted = true;
     } else {

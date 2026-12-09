@@ -63,7 +63,6 @@ describe('Person and PersonAccount sync outbox', () => {
     const personKey = formatRecordKey('person', person.id);
     for (const action of actions) {
       expect(action.writes.map(write => write.recordKey)).toEqual([personKey]);
-      expect(action.dependencies).toEqual([]);
       expect(action.auditEvents).toHaveLength(1);
       expect(action.auditEvents[0]?.payload.entityType).toBe('person');
       expect(action.auditEvents[0]?.payload.entityId).toBe(person.id);
@@ -110,7 +109,6 @@ describe('Person and PersonAccount sync outbox', () => {
         expect.stringMatching(/^person_account:/),
       ]),
     );
-    expect(createLinked.dependencies).toEqual([formatRecordKey('account', account.id)]);
     expect(personPayload(createLinked)?.id).toBe(person.id);
     expect(linkPayload(createLinked)[0]).toMatchObject({
       workplaceId: wp,
@@ -144,7 +142,6 @@ describe('Person and PersonAccount sync outbox', () => {
         formatRecordKey('person_account', link?.id ?? ''),
       ]),
     );
-    expect(createLinked.dependencies).toEqual([]);
     expect(personPayload(createLinked)?.id).toBe(person.id);
     expect(link?.accountId).toBe(account.id);
     expect(
@@ -199,10 +196,6 @@ describe('Person and PersonAccount sync outbox', () => {
       linkPayload(action).some(row => row.deletedAt !== null),
     )!;
     expect(unlinkAction.writes[0]?.recordKey).toBe(formatRecordKey('person_account', link.id));
-    expect(unlinkAction.dependencies).toEqual([
-      formatRecordKey('person', person.id),
-      formatRecordKey('account', account.id),
-    ]);
     expect(linkPayload(unlinkAction)[0]?.id).toBe(link.id);
     expect(typeof linkPayload(unlinkAction)[0]?.deletedAt).toBe('number');
     expect(unlinkAction.auditEvents).toHaveLength(1);

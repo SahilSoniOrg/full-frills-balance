@@ -13,7 +13,6 @@ import PersonAccount from '@/src/data/models/PersonAccount';
 import PlannedPayment from '@/src/data/models/PlannedPayment';
 import SettlementAllocation from '@/src/data/models/SettlementAllocation';
 import Transaction from '@/src/data/models/Transaction';
-import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
 import Workplace from '@/src/data/models/Workplace';
 import { applyJournalMetadataProjections } from '@/src/data/repositories/journal/journalMetadataProjections';
 import { toProjectableSyncedSettings } from '@/src/data/repositories/syncedWorkplaceSettings';
@@ -26,7 +25,6 @@ import type {
   SyncAccountPayload,
   SyncBudgetPayload,
   SyncBudgetScopeEmbedded,
-  SyncInboxRecordPayload,
   SyncJournalMetadataEmbedded,
   SyncJournalPayload,
   SyncOpenItemPayload,
@@ -43,13 +41,10 @@ import {
   AccountType,
   AuditAction,
   AuditEntityType,
-  InboxParseStatus,
-  InboxProcessingStatus,
   JournalDisplayType,
   JournalStatus,
   PlannedPaymentInterval,
   PlannedPaymentStatus,
-  TransactionDirection,
   TransactionType,
 } from '@/src/types/enums';
 import type { AccountId, WorkplaceId } from '@/src/types/ids';
@@ -473,45 +468,6 @@ export function prepareSyncedSettlement(
       row.allocationKind = allocation.allocationKind;
       row.amount = allocation.amount;
       row.isActive = allocation.isActive;
-    },
-  );
-}
-
-export function prepareSyncedInboxRecord(
-  existing: TransactionInboxRecord | undefined,
-  workplaceId: WorkplaceId,
-  inbox: SyncInboxRecordPayload,
-): TransactionInboxRecord {
-  return upsertRow(
-    existing,
-    'transaction_inbox_records',
-    inbox.id,
-    workplaceId,
-    { createdAt: inbox.createdAt, updatedAt: inbox.updatedAt },
-    row => {
-      row.parseStatus = inbox.parseStatus as InboxParseStatus;
-      row.parsedAmount = inbox.parsedAmount ?? undefined;
-      row.parsedCurrencyCode = inbox.parsedCurrencyCode ?? undefined;
-      row.parsedMerchant = inbox.parsedMerchant ?? undefined;
-      row.parsedAccountSource = inbox.parsedAccountSource ?? undefined;
-      row.referenceNumber = inbox.referenceNumber ?? undefined;
-      row.direction = inbox.direction as TransactionDirection;
-      row.processingStatus = inbox.processingStatus as InboxProcessingStatus;
-      row.linkedJournalId = inbox.linkedJournalId ?? undefined;
-      row.duplicateJournalId = inbox.duplicateJournalId ?? undefined;
-      row.duplicateConfidence = inbox.duplicateConfidence ?? undefined;
-      row.parseConfidence = inbox.parseConfidence ?? undefined;
-      row.parseReason = inbox.parseReason ?? undefined;
-      row.metadataJson = inbox.metadataJson ?? undefined;
-      row.lastScannedAt = inbox.lastScannedAt;
-      row.processedAt = inbox.processedAt ?? undefined;
-    },
-    row => {
-      row.channel = inbox.channel as TransactionInboxRecord['channel'];
-      row.deviceSourceId = inbox.deviceSourceId;
-      row.inputDate = inbox.inputDate;
-      row.inputFingerprint = inbox.inputFingerprint;
-      row.firstSeenAt = inbox.firstSeenAt;
     },
   );
 }

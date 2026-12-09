@@ -70,7 +70,6 @@ describe('WorkplaceSettingsRepository', () => {
     expect(actions).toHaveLength(1);
 
     expect(actions[0].writes[0]?.recordKey).toBe(formatRecordKey('workplace_settings', WP));
-    expect(actions[0].dependencies).toEqual([]);
     expect(actions[0].auditEvents).toHaveLength(1);
     expect(actions[0].auditEvents[0]?.payload.entityType).toBe('workplace_settings');
     expect(actions[0].auditEvents[0]?.payload.entityId).toBe(WP);
@@ -157,7 +156,6 @@ describe('WorkplaceSettingsRepository', () => {
 
     expect(settingsAction).toBeDefined();
     expect(createdCaptureAccountWrites).toHaveLength(2);
-    expect(settingsAction!.dependencies).toEqual([]);
   });
 
   it('remaps capture roles, category defaults, and matcher suppressions atomically inside account merge', async () => {

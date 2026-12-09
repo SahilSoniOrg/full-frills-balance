@@ -12,40 +12,26 @@ import PersonAccount from '@/src/data/models/PersonAccount';
 import PlannedPayment from '@/src/data/models/PlannedPayment';
 import SettlementAllocation from '@/src/data/models/SettlementAllocation';
 import Transaction from '@/src/data/models/Transaction';
-import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
 import Workplace from '@/src/data/models/Workplace';
 import { parseFundingAccountIds } from '@/src/domain/budget/fundingAccountIds';
 import { encodeSyncAuditEvent, encodeSyncRecordPayload } from '@/src/domain/sync/recordCodec';
 import type { SyncRecordWrite } from '@/src/domain/sync/actions';
-import {
-  formatRecordKey,
-  splitRecordKey,
-  type SyncAuditEventPayload,
-  type SyncRecordKey,
-} from '@/src/domain/sync/keys';
+import type { SyncAuditEventPayload, SyncRecordKey } from '@/src/domain/sync/keys';
 import type {
-  SyncAccountMatcherPayload,
   SyncAccountMetadataEmbedded,
   SyncAccountPayload,
   SyncBudgetPayload,
   SyncBudgetScopeEmbedded,
-  SyncInboxRecordPayload,
   SyncJournalMetadataEmbedded,
   SyncJournalPayload,
-  SyncOpenItemPayload,
-  SyncPersonAccountPayload,
   SyncPlannedPaymentPayload,
-  SyncSettlementAllocationPayload,
   SyncTransactionEmbedded,
   SyncWorkplaceSettingsPayload,
 } from '@/src/domain/sync/records';
-import { hashLegacySmsFingerprint } from '@/src/domain/transaction-intelligence/smsFingerprintHash';
 import type { WorkplaceId } from '@/src/types/ids';
 import type { Model } from '@nozbe/watermelondb';
 import {
-  extractWorkplaceSettingsAccountDependencies,
   serializeSyncWorkplaceSettings,
-  toProjectableSyncedSettings,
   type SyncedWorkplaceSettings,
 } from './syncedWorkplaceSettings';
 
@@ -67,17 +53,6 @@ function requiredEpoch(value: Date | number, label: string): number {
   const ms = epoch(value);
   if (ms == null) throw new Error(`Missing ${label}`);
   return ms;
-}
-
-export function isEmailAuditChanges(raw: string): boolean {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return false;
-    const row = parsed as { after?: { channel?: unknown }; before?: { channel?: unknown } };
-    return row.after?.channel === 'email' || row.before?.channel === 'email';
-  } catch {
-    return false;
-  }
 }
 
 export function serializeSyncAuditEvent(log: AuditLog): SyncAuditEventPayload {
@@ -362,40 +337,6 @@ export function encodeSettlementRecord(allocation: SettlementAllocation) {
   });
 }
 
-export function encodeInboxRecord(record: TransactionInboxRecord): SyncInboxRecordPayload | null {
-  if (record.channel !== 'sms' && record.channel !== 'voice') return null;
-  return encodeSyncRecordPayload('inbox_record', {
-    id: record.id,
-    workplaceId: record.workplaceId,
-    channel: record.channel,
-    deviceSourceId: record.deviceSourceId,
-    inputDate: record.inputDate,
-    inputFingerprint:
-      record.channel === 'sms'
-        ? hashLegacySmsFingerprint(record.inputFingerprint)
-        : record.inputFingerprint,
-    parseStatus: record.parseStatus,
-    parsedAmount: record.parsedAmount ?? null,
-    parsedCurrencyCode: record.parsedCurrencyCode ?? null,
-    parsedMerchant: record.parsedMerchant ?? null,
-    parsedAccountSource: record.parsedAccountSource ?? null,
-    referenceNumber: record.referenceNumber ?? null,
-    direction: record.direction,
-    processingStatus: record.processingStatus,
-    linkedJournalId: record.linkedJournalId ?? null,
-    duplicateJournalId: record.duplicateJournalId ?? null,
-    duplicateConfidence: record.duplicateConfidence ?? null,
-    parseConfidence: record.parseConfidence ?? null,
-    parseReason: record.parseReason ?? null,
-    metadataJson: record.metadataJson ?? null,
-    firstSeenAt: record.firstSeenAt,
-    lastScannedAt: record.lastScannedAt,
-    processedAt: record.processedAt ?? null,
-    createdAt: requiredEpoch(record.createdAt, 'inbox.createdAt'),
-    updatedAt: requiredEpoch(record.updatedAt, 'inbox.updatedAt'),
-  });
-}
-
 export function recordWrite(
   recordKey: SyncRecordKey,
   deleted: boolean,
@@ -403,84 +344,4 @@ export function recordWrite(
   baseRevision: number | null = null,
 ): SyncRecordWrite {
   return { recordKey, baseRevision, deleted, payload } as SyncRecordWrite;
-}
-
-function keyFor(entityType: Parameters<typeof formatRecordKey>[0], id: string | null | undefined) {
-  return id ? [formatRecordKey(entityType, id)] : [];
-}
-
-export function dependencyKeysForWrite(write: SyncRecordWrite): SyncRecordKey[] {
-  const { entityType } = splitRecordKey(write.recordKey);
-  switch (entityType) {
-    case 'workplace':
-    case 'person':
-      return [];
-    case 'workplace_settings':
-      return extractWorkplaceSettingsAccountDependencies(
-        toProjectableSyncedSettings(write.payload as SyncWorkplaceSettingsPayload),
-      );
-    case 'account': {
-      const account = write.payload as SyncAccountPayload;
-      return [
-        ...keyFor('account', account.parentAccountId),
-        ...keyFor('account', account.metadata?.payFromAccountId),
-      ];
-    }
-    case 'account_matcher': {
-      if (write.deleted) return [];
-      return keyFor('account', (write.payload as SyncAccountMatcherPayload).accountId);
-    }
-    case 'budget': {
-      const budget = write.payload as SyncBudgetPayload;
-      return [
-        ...budget.assetAccountIds.flatMap(id => keyFor('account', id)),
-        ...budget.scopes.flatMap(scope => keyFor('account', scope.accountId)),
-      ];
-    }
-    case 'planned_payment': {
-      const plan = write.payload as SyncPlannedPaymentPayload;
-      return [...keyFor('account', plan.fromAccountId), ...keyFor('account', plan.toAccountId)];
-    }
-    case 'journal': {
-      const journal = write.payload as SyncJournalPayload;
-      return [
-        ...keyFor('journal', journal.originalJournalId),
-        ...keyFor('journal', journal.reversingJournalId),
-        ...keyFor('planned_payment', journal.plannedPaymentId),
-        ...journal.transactions.flatMap(transaction => keyFor('account', transaction.accountId)),
-      ];
-    }
-    case 'person_account': {
-      const link = write.payload as SyncPersonAccountPayload;
-      return [...keyFor('person', link.personId), ...keyFor('account', link.accountId)];
-    }
-    case 'open_item': {
-      const item = write.payload as SyncOpenItemPayload;
-      return [
-        ...keyFor('person', item.personId),
-        ...keyFor('journal', item.originatingJournalId),
-        ...keyFor('account', item.accountId),
-      ];
-    }
-    case 'settlement_allocation': {
-      const allocation = write.payload as SyncSettlementAllocationPayload;
-      return [
-        ...keyFor('person', allocation.personId),
-        ...keyFor('open_item', allocation.openItemId),
-        ...keyFor('journal', allocation.settlementJournalId),
-        ...keyFor('account', allocation.accountId),
-      ];
-    }
-    case 'inbox_record': {
-      const inbox = write.payload as SyncInboxRecordPayload;
-      return [
-        ...keyFor('journal', inbox.linkedJournalId),
-        ...keyFor('journal', inbox.duplicateJournalId),
-      ];
-    }
-    default: {
-      const exhaustive: never = entityType;
-      return exhaustive;
-    }
-  }
 }

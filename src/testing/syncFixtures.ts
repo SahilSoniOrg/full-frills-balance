@@ -20,7 +20,7 @@ import {
 } from '@/src/domain/sync/recordCodec';
 import type { SyncOutboxActionRecord } from '@/src/domain/sync/outboxState';
 import type { SyncConflictRecord } from '@/src/data/repositories/SyncConflictRepository';
-import type { SyncWorkplaceSnapshot } from '@/src/domain/sync/workplaceSnapshotIntegrity';
+import type { SyncWorkplaceSnapshot } from '@/src/services/import/validateSyncSnapshot';
 import {
   asAccountId,
   asBudgetId,
@@ -37,13 +37,10 @@ import {
 import {
   AccountSubtype,
   AccountType,
-  InboxParseStatus,
-  InboxProcessingStatus,
   JournalDisplayType,
   JournalStatus,
   PlannedPaymentInterval,
   PlannedPaymentStatus,
-  TransactionDirection,
   TransactionType,
 } from '@/src/types/enums';
 
@@ -320,41 +317,6 @@ export function settlementAllocationPayload(
     createdAt: 100,
     updatedAt: 100,
     deletedAt: null,
-  });
-}
-
-export function inboxRecordPayload(
-  id = 'inbox-1',
-  workplaceId = asWorkplaceId('workplace-1'),
-  linkedJournalId: string | null = 'journal-posted',
-  channel: 'sms' | 'voice' = 'sms',
-) {
-  return encodeSyncRecordPayload('inbox_record', {
-    id,
-    workplaceId,
-    channel,
-    deviceSourceId: 'device-source-1',
-    inputDate: 100,
-    inputFingerprint: 'sha256:abcdef0123456789',
-    parseStatus: InboxParseStatus.PARSED,
-    parsedAmount: 500,
-    parsedCurrencyCode: 'INR',
-    parsedMerchant: 'Coffee Shop',
-    parsedAccountSource: 'HDFC 1234',
-    referenceNumber: 'UTR-12345',
-    direction: TransactionDirection.DEBIT,
-    processingStatus: InboxProcessingStatus.IMPORTED,
-    linkedJournalId: linkedJournalId ? asJournalId(linkedJournalId) : null,
-    duplicateJournalId: null,
-    duplicateConfidence: null,
-    parseConfidence: 0.96,
-    parseReason: 'matched_template',
-    metadataJson: JSON.stringify({ merchantCategory: 'food' }),
-    firstSeenAt: 90,
-    lastScannedAt: 95,
-    processedAt: 100,
-    createdAt: 90,
-    updatedAt: 100,
   });
 }
 
@@ -643,11 +605,6 @@ export function goldenWorkplaceSnapshotFixture(
         'acc-receivable',
       ),
     ),
-    wrap(
-      'inbox_record:inbox-1',
-      inboxRecordPayload('inbox-1', workplaceId, 'journal-posted', 'sms'),
-    ),
-    wrap('inbox_record:inbox-2', inboxRecordPayload('inbox-2', workplaceId, null, 'voice')),
   ];
 
   const auditEvents: SyncAuditEventPayload[] = [

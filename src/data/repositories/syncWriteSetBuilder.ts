@@ -18,28 +18,18 @@ import PersonAccount from '@/src/data/models/PersonAccount';
 import PlannedPayment from '@/src/data/models/PlannedPayment';
 import SettlementAllocation from '@/src/data/models/SettlementAllocation';
 import Transaction from '@/src/data/models/Transaction';
-import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
 import Workplace from '@/src/data/models/Workplace';
 import type { EnqueueSyncOutboxActionInput } from '@/src/data/repositories/SyncOutboxRepository';
 import {
-  dependencyKeysForWrite,
-  encodeAccountMatcherRecord,
-  encodeAccountRecord,
-  encodeBudgetRecord,
-  encodeInboxRecord,
-  encodeJournalRecord,
-  encodeOpenItemRecord,
-  encodePersonAccountRecord,
-  encodePersonRecord,
-  encodePlannedPaymentRecord,
-  encodeSettlementRecord,
-  encodeWorkplaceRecord,
-  encodeWorkplaceSettingsRecord,
-  isEmailAuditChanges,
   isHardDeleted,
   recordWrite,
   serializeSyncAuditEvent,
 } from '@/src/data/repositories/syncAggregateRecords';
+import {
+  getSyncEntityDefinition,
+  readSyncEntityAggregate,
+  type SyncAggregateRows,
+} from '@/src/data/repositories/syncEntityRegistry';
 import {
   parseWorkplaceSettingsRow,
   prepareWorkplaceSettingsAudit,
@@ -88,7 +78,6 @@ interface Overlays {
   personAccounts: Map<string, Change<PersonAccount>>;
   openItems: Map<string, Change<OpenItem>>;
   settlements: Map<string, Change<SettlementAllocation>>;
-  inbox: Map<string, Change<TransactionInboxRecord>>;
   workplaces: Map<string, Change<Workplace>>;
 }
 
@@ -111,7 +100,6 @@ function createOverlays(): Overlays {
     personAccounts: new Map(),
     openItems: new Map(),
     settlements: new Map(),
-    inbox: new Map(),
     workplaces: new Map(),
   };
 }
@@ -162,13 +150,7 @@ export function indexSyncWrites(
 
   for (const model of operations) {
     if (model instanceof AuditLog) {
-      if (
-        model._preparedState === 'create' &&
-        model.source !== 'email' &&
-        !isEmailAuditChanges(model.changes)
-      ) {
-        audits.push(model);
-      }
+      if (model._preparedState === 'create') audits.push(model);
       continue;
     }
     if (model instanceof Workplace) {
@@ -250,16 +232,10 @@ export function indexSyncWrites(
       claim(model.workplaceId, rootKey('person_account', model.id));
       continue;
     }
-    if (model instanceof TransactionInboxRecord) {
-      if (model.channel === 'email') continue;
-      remember(overlays.inbox, model.id, model);
-      claim(model.workplaceId, rootKey('inbox_record', model.id));
-    }
   }
 
   for (const audit of audits) {
-    const entityType =
-      audit.entityType === 'transaction_inbox_record' ? 'inbox_record' : audit.entityType;
+    const entityType = audit.entityType;
     if (!isSyncEntity(entityType)) continue;
     const draft = draftsByWorkplace.get(audit.workplaceId);
     if (draft) draft.audits.push(serializeSyncAuditEvent(audit));
@@ -284,10 +260,7 @@ export async function loadSyncWriteRows(index: SyncWriteIndex): Promise<LoadedRo
   const request = emptySyncLoadRequest();
   for (const key of dirty) addRecordKey(request, key as SyncRecordKey);
   const workplaceIds = [
-    ...new Set([
-      ...idsFor(dirty, 'workplace'),
-      ...idsFor(dirty, 'workplace_settings'),
-    ]),
+    ...new Set([...idsFor(dirty, 'workplace'), ...idsFor(dirty, 'workplace_settings')]),
   ];
   return fetchSyncEntityRows(workplaceIds, request);
 }
@@ -300,19 +273,14 @@ export function encodeSyncWrites(
   return [...draftsByWorkplace.values()].flatMap(draft => {
     const writes: SyncRecordWrite[] = [];
     for (const key of draft.dirty) {
-      const write = buildWrite(key, draft.workplaceId, overlays, loaded);
+      const write = buildWrite(key, overlays, loaded);
       if (write) writes.push(write);
     }
     if (!writes.length && !draft.audits.length) return [];
-    const own = new Set(writes.map(write => write.recordKey));
-    const dependencies = [
-      ...new Set(writes.flatMap(write => dependencyKeysForWrite(write))),
-    ].filter(key => !own.has(key));
     return [
       {
         workplaceId: draft.workplaceId,
         writes,
-        dependencies,
         auditEvents: draft.audits,
       },
     ];
@@ -332,161 +300,76 @@ function idsFor(keys: readonly string[], entityType: SyncRecordEntityType): stri
 
 type LoadedRows = Omit<SyncEntityRows, 'audits'>;
 
-function buildWrite(
-  key: string,
-  workplaceId: WorkplaceId,
-  overlays: Overlays,
-  loaded: LoadedRows,
-): SyncRecordWrite | null {
+function buildWrite(key: string, overlays: Overlays, loaded: LoadedRows): SyncRecordWrite | null {
   const separator = key.indexOf(':');
-  const entityType = key.slice(0, separator);
+  const entityType = key.slice(0, separator) as SyncRecordEntityType;
   const entityId = key.slice(separator + 1);
-  const recordKey = formatRecordKey(entityType as SyncRecordEntityType, entityId);
-  switch (entityType) {
-    case 'workplace': {
-      const workplace = changeOr(overlays.workplaces, entityId, loaded.workplaces);
-      return workplace ? recordWrite(recordKey, false, encodeWorkplaceRecord(workplace)) : null;
-    }
-    case 'workplace_settings': {
-      const row = changeOr(overlays.workplaces, entityId, loaded.workplaces);
-      if (!row) return null;
-      return recordWrite(
-        recordKey,
-        false,
-        encodeWorkplaceSettingsRecord(
-          workplaceId,
-          parseWorkplaceSettingsRow(row, settingsSnapshot(workplaceId)),
-        ),
-      );
-    }
-    case 'account': {
-      const account = changeOr(overlays.accounts, entityId, loaded.accounts);
-      if (!account) return null;
-      const metadata =
-        live(
-          loaded.metadata.filter(row => row.accountId === entityId),
-          new Map(
-            [...overlays.metadata].filter(([, change]) => change.model.accountId === entityId),
-          ),
-        )[0] ?? null;
-      return recordWrite(
-        recordKey,
-        overlays.accounts.get(entityId)?.destroyed === true,
-        overlays.accounts.get(entityId)?.destroyed
-          ? encodeAccountRecord(account, null)
-          : encodeAccountRecord(account, metadata),
-      );
-    }
-    case 'account_matcher': {
-      const matcher = changeOr(overlays.matchers, entityId, loaded.matchers);
-      if (!matcher) return null;
-      const destroyed = overlays.matchers.get(entityId)?.destroyed === true;
-      return recordWrite(
-        recordKey,
-        destroyed,
-        destroyed ? null : encodeAccountMatcherRecord(matcher),
-      );
-    }
-    case 'budget': {
-      const budget = changeOr(overlays.budgets, entityId, loaded.budgets);
-      if (!budget) return null;
-      const scopes = live(
-        loaded.scopes.filter(row => row.budgetId === entityId),
-        new Map([...overlays.scopes].filter(([, change]) => change.model.budgetId === entityId)),
-      );
-      return recordWrite(
-        recordKey,
-        overlays.budgets.get(entityId)?.destroyed === true,
-        encodeBudgetRecord(budget, scopes),
-      );
-    }
-    case 'planned_payment': {
-      const plan = changeOr(overlays.plans, entityId, loaded.plans);
-      if (!plan) return null;
-      return recordWrite(
-        recordKey,
-        overlays.plans.get(entityId)?.destroyed === true,
-        encodePlannedPaymentRecord(plan),
-      );
-    }
-    case 'journal': {
-      const journal = changeOr(overlays.journals, entityId, loaded.journals);
-      if (!journal) return null;
-      const transactions = live(
-        loaded.transactions.filter(row => row.journalId === entityId),
-        new Map(
-          [...overlays.transactions].filter(([, change]) => change.model.journalId === entityId),
-        ),
-      );
-      const metadata =
-        live(
-          loaded.journalMetadata.filter(row => row.journalId === entityId),
-          new Map(
-            [...overlays.journalMetadata].filter(
-              ([, change]) => change.model.journalId === entityId,
-            ),
-          ),
-        )[0] ?? null;
-      return recordWrite(
-        recordKey,
-        overlays.journals.get(entityId)?.destroyed === true,
-        encodeJournalRecord(journal, transactions, metadata),
-      );
-    }
-    case 'person': {
-      const person = changeOr(overlays.people, entityId, loaded.people);
-      if (!person) return null;
-      return recordWrite(
-        recordKey,
-        overlays.people.get(entityId)?.destroyed === true,
-        encodePersonRecord(person),
-      );
-    }
-    case 'person_account': {
-      const link = changeOr(overlays.personAccounts, entityId, loaded.personAccounts);
-      if (!link) return null;
-      return recordWrite(
-        recordKey,
-        overlays.personAccounts.get(entityId)?.destroyed === true,
-        encodePersonAccountRecord(link),
-      );
-    }
-    case 'open_item': {
-      const item = changeOr(overlays.openItems, entityId, loaded.openItems);
-      if (!item) return null;
-      return recordWrite(
-        recordKey,
-        overlays.openItems.get(entityId)?.destroyed === true,
-        encodeOpenItemRecord(item),
-      );
-    }
-    case 'settlement_allocation': {
-      const allocation = changeOr(overlays.settlements, entityId, loaded.settlements);
-      if (!allocation) return null;
-      return recordWrite(
-        recordKey,
-        overlays.settlements.get(entityId)?.destroyed === true,
-        encodeSettlementRecord(allocation),
-      );
-    }
-    case 'inbox_record': {
-      const record = changeOr(overlays.inbox, entityId, loaded.inbox);
-      if (!record) return null;
-      const payload = encodeInboxRecord(record);
-      if (!payload) return null;
-      return recordWrite(recordKey, overlays.inbox.get(entityId)?.destroyed === true, payload);
-    }
-    default:
-      return null;
+  const recordKey = formatRecordKey(entityType, entityId);
+  const tables: Record<string, { rows: readonly Model[]; changes: Map<string, Change<Model>> }> = {
+    workplaces: {
+      rows: loaded.workplaces,
+      changes: overlays.workplaces as Map<string, Change<Model>>,
+    },
+    accounts: { rows: loaded.accounts, changes: overlays.accounts as Map<string, Change<Model>> },
+    account_metadata: {
+      rows: loaded.metadata,
+      changes: overlays.metadata as Map<string, Change<Model>>,
+    },
+    account_matchers: {
+      rows: loaded.matchers,
+      changes: overlays.matchers as Map<string, Change<Model>>,
+    },
+    budgets: { rows: loaded.budgets, changes: overlays.budgets as Map<string, Change<Model>> },
+    budget_scopes: { rows: loaded.scopes, changes: overlays.scopes as Map<string, Change<Model>> },
+    planned_payments: { rows: loaded.plans, changes: overlays.plans as Map<string, Change<Model>> },
+    journals: { rows: loaded.journals, changes: overlays.journals as Map<string, Change<Model>> },
+    transactions: {
+      rows: loaded.transactions,
+      changes: overlays.transactions as Map<string, Change<Model>>,
+    },
+    journal_metadata: {
+      rows: loaded.journalMetadata,
+      changes: overlays.journalMetadata as Map<string, Change<Model>>,
+    },
+    people: { rows: loaded.people, changes: overlays.people as Map<string, Change<Model>> },
+    person_accounts: {
+      rows: loaded.personAccounts,
+      changes: overlays.personAccounts as Map<string, Change<Model>>,
+    },
+    open_items: {
+      rows: loaded.openItems,
+      changes: overlays.openItems as Map<string, Change<Model>>,
+    },
+    settlement_allocations: {
+      rows: loaded.settlements,
+      changes: overlays.settlements as Map<string, Change<Model>>,
+    },
+  };
+  const definition = getSyncEntityDefinition(entityType);
+  const rootTable = tables[definition.table];
+  const rootChange = rootTable.changes.get(entityId);
+  const root = rootChange?.model ?? rootTable.rows.find(row => row.id === entityId) ?? null;
+  if (!root) return null;
+  const children = new Map<string, readonly Model[]>();
+  for (const child of definition.childTables) {
+    const table = tables[child.table];
+    const relatedChanges = new Map(
+      [...table.changes].filter(
+        ([, change]) =>
+          (change.model._raw as Record<string, unknown>)[child.foreignKey] === entityId,
+      ),
+    );
+    const related = live(
+      table.rows.filter(
+        row => (row._raw as Record<string, unknown>)[child.foreignKey] === entityId,
+      ),
+      relatedChanges,
+    );
+    children.set(child.table, entityType === 'account' && rootChange?.destroyed ? [] : related);
   }
-}
-
-function changeOr<T extends Model>(
-  changes: Map<string, Change<T>>,
-  id: string,
-  rows: readonly T[],
-): T | undefined {
-  return changes.get(id)?.model ?? rows.find(row => row.id === id);
+  const rows: SyncAggregateRows = { root, children };
+  const payload = readSyncEntityAggregate(entityType, rows);
+  return recordWrite(recordKey, rootChange?.destroyed ?? isHardDeleted(root), payload);
 }
 
 export function prepareSettingsWrites(

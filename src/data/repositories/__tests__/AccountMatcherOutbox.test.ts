@@ -111,12 +111,10 @@ describe('AccountMatcher sync outbox', () => {
     const actions = await syncOutboxRepository.listActions(wp);
 
     const [, createAction, updateAction, disableAction, enableAction] = actions;
-    const accountKey = formatRecordKey('account', account.id);
     const matcherKey = formatRecordKey('account_matcher', matcher.id);
 
     for (const action of [createAction, updateAction, disableAction, enableAction]) {
       expect(action.writes.map(write => write.recordKey)).toEqual([matcherKey]);
-      expect(action.dependencies).toEqual([accountKey]);
       expect(action.auditEvents).toHaveLength(1);
       expect(auditPayload(action)?.entityType).toBe('account_matcher');
       expect(auditPayload(action)?.entityId).toBe(matcher.id);
@@ -168,7 +166,10 @@ describe('AccountMatcher sync outbox', () => {
     ]);
     expect(forgetAction!.writes[0]).toMatchObject({
       deleted: true,
-      payload: null,
+      payload: {
+        id: matcher.id,
+        workplaceId: wp,
+      },
     });
     expect(forgetAction!.auditEvents.map(event => event.payload.eventType)).toEqual(
       expect.arrayContaining(['account_matcher.forgotten']),
@@ -198,7 +199,6 @@ describe('AccountMatcher sync outbox', () => {
     const matcherActions = actions.filter(action => matcherWrite(action));
 
     const moveAction = matcherActions[1];
-    expect(moveAction.dependencies).toEqual([formatRecordKey('account', target.id)]);
     expect(liveMatcher(moveAction)?.accountId).toBe(target.id);
     expect(moveAction.auditEvents.map(event => event.payload.eventType)).toEqual([
       'account_matcher.moved',
