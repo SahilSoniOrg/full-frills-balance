@@ -55,6 +55,7 @@ jest.mock('@/src/services/sync', () => {
 });
 
 const WORKPLACE_ID = asWorkplaceId('44444444-4444-4444-8444-444444444444');
+const DOWNLOADED_LOCAL_WORKPLACE_ID = asWorkplaceId('55555555-5555-4555-8555-555555555555');
 
 describe('useCloudAccountViewModel download', () => {
   beforeEach(() => {
@@ -66,7 +67,7 @@ describe('useCloudAccountViewModel download', () => {
     jest.mocked(workplaceSnapshotSyncService.downloadCloudWorkplace).mockImplementation(
       () =>
         new Promise(resolve => {
-          releaseDownload = () => resolve({} as never);
+          releaseDownload = () => resolve({ workplaceId: DOWNLOADED_LOCAL_WORKPLACE_ID } as never);
         }),
     );
 
@@ -91,7 +92,9 @@ describe('useCloudAccountViewModel download', () => {
     await waitFor(() => expect(result.current.busyReason).toBeNull());
 
     await waitFor(() => expect(workplaceService.publishActiveWorkplace).toHaveBeenCalledTimes(1));
-    expect(workplaceService.publishActiveWorkplace).toHaveBeenCalledWith(WORKPLACE_ID);
+    expect(workplaceService.publishActiveWorkplace).toHaveBeenCalledWith(
+      DOWNLOADED_LOCAL_WORKPLACE_ID,
+    );
   });
 
   it('does not activate a workplace when the download fails', async () => {

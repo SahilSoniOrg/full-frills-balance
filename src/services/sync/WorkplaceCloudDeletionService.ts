@@ -201,7 +201,12 @@ export class WorkplaceCloudDeletionService {
     options: Pick<CloudDeletionServiceOptions, 'enrollment'> = {},
   ): Promise<RestoreWorkplaceResponse> {
     const enrollment = await this.auth.resolveEnrollment(options.enrollment);
-    const localState = await workplaceSyncStateRepository.findState(workplaceId);
+    const localState =
+      (await workplaceSyncStateRepository.findState(workplaceId)) ??
+      (await workplaceSyncStateRepository.listSyncedStates()).find(
+        state => state.cloudWorkplaceId === workplaceId,
+      ) ??
+      null;
     const cloudWorkplaceId = localState?.cloudWorkplaceId ?? workplaceId;
     const parsed = await invokeWorkplaceRpc(
       this.client,
@@ -218,13 +223,13 @@ export class WorkplaceCloudDeletionService {
     );
     const committedLocalState = localState;
     if (committedLocalState?.cloudWorkplaceId) {
-      await workplaceSyncStateRepository.upsertState(workplaceId, {
+      await workplaceSyncStateRepository.upsertState(committedLocalState.workplaceId, {
         syncPausedReason: null,
         cloudDeletionExpiresAt: null,
         lastSyncError: null,
       });
       if (committedLocalState.syncMode === 'automatic') {
-        await this.worker.syncNow(workplaceId, { enrollment });
+        await this.worker.syncNow(committedLocalState.workplaceId, { enrollment });
       }
     }
 

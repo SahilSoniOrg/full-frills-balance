@@ -342,15 +342,17 @@ export function useCloudAccountViewModel() {
   };
 
   const downloadCloudWorkplace = (workplaceId: WorkplaceId) => {
+    let downloadedLocalWorkplaceId: WorkplaceId | null = null;
     void run(async () => {
-      await workplaceSnapshotSyncService.downloadCloudWorkplace(workplaceId, {
+      const downloaded = await workplaceSnapshotSyncService.downloadCloudWorkplace(workplaceId, {
         enrollment: enrollment ?? undefined,
         activate: false,
       });
+      downloadedLocalWorkplaceId = downloaded.workplaceId;
       return { severity: 'success', message: CLOUD_ACCOUNT_STRINGS.downloadSuccess };
     }).then(succeeded => {
-      if (!succeeded) return;
-      workplaceService.publishActiveWorkplace(workplaceId);
+      if (!succeeded || !downloadedLocalWorkplaceId) return;
+      workplaceService.publishActiveWorkplace(downloadedLocalWorkplaceId);
     });
   };
 

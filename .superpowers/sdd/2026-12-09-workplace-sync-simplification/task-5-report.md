@@ -65,3 +65,25 @@ Tests: `src/services/sync/__tests__/CloudAuthService.test.ts`, `CloudSignOutServ
 ## Remaining concerns
 
 The requested behavior is implemented and the focused gate is green. The strict test-first chronology deviation above is the remaining process concern. The full Jest suite and Phase 7 verification commands were not run, as requested.
+
+## Fix Round 1
+
+Fixed C1 by filtering `workplace_sync_hints` with `cloudWorkplaceId`, while keeping channels and wake-up sync keyed by the local `workplaceId`. Fixed C2 by activating the local ID returned from `downloadCloudWorkplace`. Fixed I3 by resolving restore state by local ID first, then by `cloudWorkplaceId`; restore now clears the local pause and resumes sync with the local ID.
+
+**TDD RED:** Before the production changes, the focused command failed all three new regressions. The Realtime filter used the local ID, download activation received the cloud ID, and restore left the local pause set. The failing output is in `task-5-fix1-tests.log`.
+
+**GREEN:** The final focused run passed 4 suites and 22 tests. `bun run typecheck` passed. The log includes the full output and commands, including intermediate reruns while correcting the restore lookup and TypeScript nullability.
+
+Focused command:
+
+```sh
+bun run test --runInBand \
+  src/services/sync/__tests__/WorkplaceSyncWorker.test.ts \
+  src/services/sync/__tests__/WorkplaceCloudDeletionService.test.ts \
+  src/features/settings/components/__tests__/CloudAccountView.test.tsx \
+  src/features/settings/hooks/__tests__/useCloudAccountViewModel.test.ts
+```
+
+Typecheck command: `bun run typecheck`.
+
+Full output: `.superpowers/sdd/2026-12-09-workplace-sync-simplification/task-5-fix1-tests.log`.

@@ -23,6 +23,7 @@ import { WorkplaceIncrementalSyncService } from '../WorkplaceIncrementalSyncServ
 import { WorkplaceSyncWorker } from '../WorkplaceSyncWorker';
 
 const TEST_WP_ID = asWorkplaceId('55555555-5555-4555-8555-555555555555');
+const TEST_CLOUD_WP_ID = asWorkplaceId('66666666-6666-4666-8666-666666666666');
 const TEST_ENROLLMENT: DeviceEnrollment = {
   userId: '11111111-1111-4111-8111-111111111111' as AuthUserId,
   deviceId: '22222222-2222-4222-8222-222222222222' as DeviceEnrollmentId,
@@ -45,6 +46,7 @@ async function seedSyncedWorkplace(
     syncMode?: 'automatic' | 'off';
     syncPausedReason?: 'deletion_pending' | 'cloud_expired' | null;
     cloudDeletionExpiresAt?: number | null;
+    cloudWorkplaceId?: WorkplaceId;
     withOutboxAction?: boolean;
     withConflict?: boolean;
   } = {},
@@ -66,7 +68,7 @@ async function seedSyncedWorkplace(
     await database.get<WorkplaceSyncState>('workplace_sync_states').create(row => {
       row._raw.id = workplaceId;
       row.workplaceId = workplaceId;
-      row.cloudWorkplaceId = workplaceId;
+      row.cloudWorkplaceId = options.cloudWorkplaceId ?? workplaceId;
       row.syncMode = options.syncMode ?? 'automatic';
       row.lastAcceptedCheckpoint = options.checkpoint ?? 5;
       row.lastSyncedAt = 1796295000000;
@@ -341,6 +343,45 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
     const stateAfter = await workplaceSyncStateRepository.findState(TEST_WP_ID);
     expect(stateAfter?.syncPausedReason).toBeNull();
     expect(stateAfter?.cloudDeletionExpiresAt).toBeNull();
+  });
+
+  it('restores by cloud ID, clears local deletion state, and resumes sync by local ID', async () => {
+    const expiresAt = 1798892000000;
+    await seedSyncedWorkplace(TEST_WP_ID, {
+      syncPausedReason: 'deletion_pending',
+      cloudDeletionExpiresAt: expiresAt,
+      cloudWorkplaceId: TEST_CLOUD_WP_ID,
+    });
+    const client = createMockClient(async name => {
+      if (name === 'restore_workplace') {
+        return {
+          data: {
+            workplaceId: TEST_CLOUD_WP_ID,
+            lifecycleStatus: 'active',
+            restored: true,
+            alreadyActive: false,
+          },
+          error: null,
+        };
+      }
+      return { data: null, error: null };
+    });
+    const worker = { syncNow: jest.fn().mockResolvedValue({}) };
+    const service = new WorkplaceCloudDeletionService(
+      client,
+      new CloudAuthService(client),
+      worker as unknown as WorkplaceSyncWorker,
+    );
+
+    const result = await service.restoreCloudWorkplace(TEST_CLOUD_WP_ID, {
+      enrollment: TEST_ENROLLMENT,
+    });
+
+    expect(result.restored).toBe(true);
+    const state = await workplaceSyncStateRepository.findState(TEST_WP_ID);
+    expect(state?.syncPausedReason).toBeNull();
+    expect(state?.cloudDeletionExpiresAt).toBeNull();
+    expect(worker.syncNow).toHaveBeenCalledWith(TEST_WP_ID, { enrollment: TEST_ENROLLMENT });
   });
 
   it('rejects restore after server-side deadline with deletion_expired SyncError', async () => {
