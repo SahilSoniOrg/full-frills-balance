@@ -156,3 +156,89 @@ it('rejects unbalanced posted journals while allowing cloud People rows past imp
   expect(() => validateSyncSnapshot(valid)).not.toThrow();
   expect(() => validateSyncSnapshot(snapshot(9))).toThrow(/posted journal.*unbalanced/);
 });
+
+it('validates People IDs and foreign keys without applying import-only People policy', () => {
+  const duplicate = snapshot(10);
+  duplicate.records.push(
+    record('person', 'person-a', {
+      id: 'same-person' as never,
+      workplaceId,
+      name: 'Alex',
+      notes: null,
+      icon: null,
+      color: null,
+      defaultCurrencyCode: null,
+      paymentHandle: null,
+      phone: null,
+      email: null,
+      isPinned: null,
+      archivedAt: null,
+      createdAt: 1,
+      updatedAt: 1,
+      deletedAt: null,
+    }),
+    record('person', 'person-b', {
+      id: 'same-person' as never,
+      workplaceId,
+      name: 'Alex',
+      notes: null,
+      icon: null,
+      color: null,
+      defaultCurrencyCode: null,
+      paymentHandle: null,
+      phone: null,
+      email: null,
+      isPinned: null,
+      archivedAt: null,
+      createdAt: 1,
+      updatedAt: 1,
+      deletedAt: null,
+    }),
+  );
+  expect(() => validateSyncSnapshot(duplicate)).toThrow(/duplicate person id/);
+
+  const missingPerson = snapshot(10);
+  missingPerson.records.push(
+    record('person_account', 'person-account-1', {
+      id: 'person-account-1' as never,
+      workplaceId,
+      personId: 'missing-person' as never,
+      accountId: asAccountId('cash'),
+      createdAt: 1,
+      updatedAt: 1,
+      deletedAt: null,
+    }),
+  );
+  expect(() => validateSyncSnapshot(missingPerson)).toThrow(
+    /references a missing person or account/,
+  );
+});
+
+it('accepts a balanced posted journal whose currency differs from its account currencies', () => {
+  const fx = snapshot(10);
+  const journal = fx.records.find(item => item.entityType === 'journal');
+  if (!journal || journal.entityType !== 'journal' || !journal.payload) throw new Error('fixture');
+  journal.payload.currencyCode = 'EUR';
+  expect(() => validateSyncSnapshot(fx)).not.toThrow();
+});
+
+it('accepts a valid reversal pair and rejects an unpaired reversal', () => {
+  const paired = snapshot(10);
+  const original = paired.records.find(item => item.entityType === 'journal');
+  if (!original || original.entityType !== 'journal' || !original.payload)
+    throw new Error('fixture');
+  const reversalPayload = {
+    ...original.payload,
+    id: asJournalId('journal-reversal'),
+    originalJournalId: original.payload.id,
+    reversingJournalId: null,
+    status: JournalStatus.DRAFT,
+    transactions: [],
+  };
+  original.payload.reversingJournalId = reversalPayload.id;
+  paired.records.push(record('journal', 'journal-reversal', reversalPayload));
+  expect(() => validateSyncSnapshot(paired)).not.toThrow();
+
+  original.payload.reversingJournalId = asJournalId('missing-reversal');
+  expect(() => validateSyncSnapshot(paired)).toThrow(/invalid reversal pair/);
+});
