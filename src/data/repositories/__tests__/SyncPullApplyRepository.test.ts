@@ -52,6 +52,7 @@ it('applies pull pages from records and auditEvents and advances revisions and c
   ).resolves.toMatchObject({
     appliedRecordCount: 1,
     appliedAuditCount: 0,
+    conflictCount: 0,
     nextCheckpoint: 8,
   });
   expect(
@@ -82,13 +83,14 @@ it('applies accepted cloud state before resolving a pull conflict as Keep Cloud'
     deleted: false,
     payload: workplaceWrite(workplaceId, 'Cloud').payload,
   });
-  await syncPullApplyRepository.applyPulledPage({
+  const applied = await syncPullApplyRepository.applyPulledPage({
     workplaceId,
     records: [record],
     auditEvents: [],
     checkpoint: 9,
     syncedAt: 100,
   });
+  expect(applied.conflictCount).toBe(1);
   const [conflict] = await syncConflictRepository.listOpenConflicts(workplaceId);
   expect((await workplaceRepository.find(workplaceId))?.name).toBe('Cloud');
   expect(conflict).toBeDefined();
@@ -165,7 +167,7 @@ it('handles several conflicts owned by one multi-write outbox action', async () 
     writes: [workplace, account],
     auditEvents: [],
   });
-  await syncPullApplyRepository.applyPulledPage({
+  const applied = await syncPullApplyRepository.applyPulledPage({
     workplaceId,
     records: [
       decodeSyncRecord({
@@ -187,6 +189,7 @@ it('handles several conflicts owned by one multi-write outbox action', async () 
     checkpoint: 3,
     syncedAt: 100,
   });
+  expect(applied.conflictCount).toBe(2);
   expect(await findSyncAction(workplaceId, action.actionId)).toMatchObject({
     status: 'conflicted',
   });

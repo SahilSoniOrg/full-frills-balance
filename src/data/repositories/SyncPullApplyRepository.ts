@@ -43,6 +43,7 @@ export class SyncPullApplyRepository {
         return {
           appliedRecordCount: 0,
           appliedAuditCount: 0,
+          conflictCount: 0,
           updatedSettings: null as SyncWorkplaceSettingsPayload | null,
           rebuildAccountIds: [],
           nextCheckpoint: state?.lastAcceptedCheckpoint ?? 0,
@@ -92,6 +93,7 @@ export class SyncPullApplyRepository {
         payload: SyncRecord['payload'];
       }[] = [];
       const operations: Model[] = [];
+      let conflictCount = 0;
       for (const record of incomingRecords) {
         revisions[record.recordKey] = record.revision;
         const writer = writersByKey.get(record.recordKey);
@@ -117,6 +119,7 @@ export class SyncPullApplyRepository {
         if (isInFlightPushEcho) continue;
         const id = conflictRowId(workplaceId, writer.action.actionId, record.recordKey);
         conflictedRows.set(writer.row.id, writer.row);
+        conflictCount += 1;
         operations.push(
           prepareOpenConflict({
             workplaceId,
@@ -182,6 +185,7 @@ export class SyncPullApplyRepository {
       return {
         appliedRecordCount: applyRecords.length,
         appliedAuditCount: incomingAudits.length,
+        conflictCount,
         updatedSettings: applied.updatedSettings,
         rebuildAccountIds: applied.rebuilds.map(rebuild => rebuild.accountId),
         nextCheckpoint,
