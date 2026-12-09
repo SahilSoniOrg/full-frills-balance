@@ -25,7 +25,7 @@ import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceS
 import type { SyncAuditEventPayload, SyncRecordKey } from '@/src/domain/sync/keys';
 import type { SyncRecord } from '@/src/domain/sync/recordCodec';
 import type { SyncWorkplaceSettingsPayload } from '@/src/domain/sync/records';
-import type { AccountId, WorkplaceId } from '@/src/types/ids';
+import type { WorkplaceId } from '@/src/types/ids';
 import { Q, type Model } from '@nozbe/watermelondb';
 
 export class SyncPullApplyRepository {
@@ -44,7 +44,7 @@ export class SyncPullApplyRepository {
           appliedRecordCount: 0,
           appliedAuditCount: 0,
           updatedSettings: null as SyncWorkplaceSettingsPayload | null,
-          rebuildAccountIds: [] as AccountId[],
+          rebuildAccountIds: [],
           nextCheckpoint: state?.lastAcceptedCheckpoint ?? 0,
         };
       }

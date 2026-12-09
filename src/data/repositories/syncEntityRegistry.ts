@@ -33,7 +33,6 @@ import {
   settingsSnapshot,
 } from '@/src/data/repositories/workplaceSettingsRow';
 import type { Model } from '@nozbe/watermelondb';
-import type { LoadedSyncRecords } from '@/src/data/repositories/syncEntityStore';
 import {
   prepareSettingsFromPayload,
   prepareSyncedAccount,
@@ -73,7 +72,7 @@ export interface SyncEntityDefinition<K extends SyncRecordEntityType> {
   auditEntityTypes: readonly string[];
   requestKey: SyncRequestKey;
   readAggregate(rows: SyncAggregateRows): SyncRecordPayloadMap[K] | null;
-  writeAggregate(input: SyncAggregateWriteInput<K>): SyncAggregateWriteResult;
+  writeAggregate(input: SyncAggregateWriteInput<SyncRecordEntityType>): SyncAggregateWriteResult;
   decodePayload(raw: unknown, deleted: boolean): SyncRecordPayloadMap[K] | null;
 }
 
@@ -93,6 +92,23 @@ export interface SyncAggregateWriteInput<K extends SyncRecordEntityType> {
   payload: SyncRecordPayloadMap[K] | null;
   deleted: boolean;
   createWorkplaceIfMissing?: boolean;
+}
+
+interface LoadedSyncEntityRows {
+  workplace: Workplace | null;
+  accounts: Map<string, Account>;
+  metadataByAccount: Map<string, AccountMetadata[]>;
+  matchers: Map<string, AccountMatcher>;
+  budgets: Map<string, Budget>;
+  scopesByBudget: Map<string, BudgetScope[]>;
+  plans: Map<string, PlannedPayment>;
+  journals: Map<string, Journal>;
+  transactionsByJournal: Map<string, Transaction[]>;
+  metadataByJournal: Map<string, JournalMetadata[]>;
+  people: Map<string, Person>;
+  personAccounts: Map<string, PersonAccount>;
+  openItems: Map<string, OpenItem>;
+  settlements: Map<string, SettlementAllocation>;
 }
 
 function destroy(ops: Model[], rows: readonly Model[]): void {
@@ -462,14 +478,14 @@ export const syncEntityRegistry = {
 
 export function getSyncEntityDefinition<E extends SyncRecordEntityType>(
   entityType: E,
-): SyncEntityDefinition<E> {
-  return syncEntityRegistry[entityType] as unknown as SyncEntityDefinition<E>;
+): (typeof syncEntityRegistry)[E] {
+  return syncEntityRegistry[entityType];
 }
 
 export function readSyncEntityAggregate<E extends SyncRecordEntityType>(
   entityType: E,
   rows: SyncAggregateRows,
-): SyncRecordPayloadMap[E] | null {
+): SyncRecordPayload | null {
   return getSyncEntityDefinition(entityType).readAggregate(rows);
 }
 
@@ -477,14 +493,13 @@ export function writeSyncEntityAggregate<E extends SyncRecordEntityType>(
   entityType: E,
   input: SyncAggregateWriteInput<SyncRecordEntityType>,
 ): SyncAggregateWriteResult {
-  const definition = getSyncEntityDefinition(entityType) as unknown as SyncEntityDefinition<E>;
-  return definition.writeAggregate(input as unknown as SyncAggregateWriteInput<E>);
+  return getSyncEntityDefinition(entityType).writeAggregate(input);
 }
 
 export function syncAggregateRowsFromLoaded(
   entityType: SyncRecordEntityType,
   entityId: string,
-  loaded: LoadedSyncRecords,
+  loaded: LoadedSyncEntityRows,
 ): SyncAggregateRows {
   const definition = getSyncEntityDefinition(entityType);
   const roots: Record<string, Model | null | undefined> = {
