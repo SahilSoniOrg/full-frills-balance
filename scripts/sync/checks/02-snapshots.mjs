@@ -12,12 +12,10 @@ export async function runSnapshotChecks(ctx) {
     {
       label: 'empty recordKey',
       records: [{ recordKey: '', payload: {} }],
-      auditEvents: [],
     },
     {
       label: 'padded recordKey',
       records: [{ recordKey: ' account:cash ', payload: {} }],
-      auditEvents: [],
     },
     {
       label: 'duplicate recordKey',
@@ -25,29 +23,10 @@ export async function runSnapshotChecks(ctx) {
         { recordKey: 'account:dup', payload: { a: 1 } },
         { recordKey: 'account:dup', payload: { a: 2 } },
       ],
-      auditEvents: [],
     },
     {
       label: 'missing payload field',
       records: [{ recordKey: 'account:no-payload' }],
-      auditEvents: [],
-    },
-    {
-      label: 'invalid audit id',
-      records: [{ recordKey: 'account:valid', payload: {} }],
-      auditEvents: [{ id: '', payload: {} }],
-    },
-    {
-      label: 'mismatched historical user and device attribution',
-      records: [{ recordKey: 'account:valid', payload: {} }],
-      auditEvents: [
-        {
-          id: 'history:bad-pair',
-          actingUserId: user.userId,
-          originDeviceId: otherDevice.deviceId,
-          payload: { event: 'mismatched' },
-        },
-      ],
     },
   ];
   for (const invalidCase of invalidPublishCases) {
@@ -56,7 +35,6 @@ export async function runSnapshotChecks(ctx) {
       p_workplace_id: rejectedId,
       p_origin_device_id: firstDevice.deviceId,
       p_records: invalidCase.records,
-      p_audit_events: invalidCase.auditEvents,
     });
     assert.ok(
       res.status >= 400,
@@ -68,46 +46,34 @@ export async function runSnapshotChecks(ctx) {
       .eq('id', rejectedId)
       .maybeSingle();
     assert.ifError(partialErr);
-    assert.equal(partialRow, null, `Failed publish (${invalidCase.label}) must not leave partial Workplace.`);
+    assert.equal(
+      partialRow,
+      null,
+      `Failed publish (${invalidCase.label}) must not leave partial Workplace.`,
+    );
   }
 
   const workplaceId = ctx.randomUUID();
   const records = [
-    { recordKey: `workplace:${workplaceId}`, payload: { name: 'Snapshot', defaultCurrencyCode: 'INR' } },
+    {
+      recordKey: `workplace:${workplaceId}`,
+      payload: { name: 'Snapshot', defaultCurrencyCode: 'INR' },
+    },
     { recordKey: 'account:cash', payload: { accountType: 'cash', amount: 'opaque-value' } },
     { recordKey: 'account:card', payload: { accountType: 'credit', labels: ['one', 'two'] } },
-  ];
-  const auditEvents = [
-    {
-      id: 'history:a-known',
-      actingUserId: user.userId,
-      originDeviceId: firstDevice.deviceId,
-      payload: { event: 'old edit', occurredAt: 1234 },
-    },
-    {
-      id: 'history:m-tie',
-      actingUserId: user.userId,
-      originDeviceId: secondDevice.deviceId,
-      payload: { event: 'same seq tie-break', occurredAt: 3456 },
-    },
-    {
-      id: 'history:z-unknown',
-      payload: { event: 'imported history', occurredAt: 5678 },
-    },
+    { recordKey: 'audit_log:history-1', payload: { entityType: 'account', action: 'CREATE' } },
   ];
 
   const published = await ctx.publish(user, firstDevice, {
     workplaceId,
     records,
-    auditEvents,
   });
   assert.equal(published.finalized.recordCount, records.length);
-  assert.equal(published.finalized.auditCount, auditEvents.length);
 
   const firstPages = [];
   let afterKey = null;
   let checkpoint = null;
-  for (let pageNumber = 0; pageNumber < 5; pageNumber += 1) {
+  for (let pageNumber = 0; pageNumber < 6; pageNumber += 1) {
     const page = await ctx.rpc(
       user.session,
       'get_workplace_snapshot',
@@ -191,51 +157,6 @@ export async function runSnapshotChecks(ctx) {
   assert.equal(cardRecord.deleted, true);
   assert.equal(cardRecord.revision, 2);
   assert.deepEqual(cardRecord.payload, { summary: 'Card archived' });
-
-  // API-09: multi-page audit read with tie-breaking at the same serverSeq and stale checkpoint checks.
-  const auditPages = [];
-  let afterSeq = 0;
-  let afterId = null;
-  for (let pageNumber = 0; pageNumber < 5; pageNumber += 1) {
-    const page = await ctx.rpc(
-      user.session,
-      'get_workplace_audit_page',
-      {
-        p_workplace_id: workplaceId,
-        p_origin_device_id: secondDevice.deviceId,
-        p_checkpoint: checkpoint,
-        p_after_seq: afterSeq,
-        p_after_id: afterId,
-        p_limit: 1,
-      },
-      secondDevice.deviceId,
-    );
-    assert.equal(page.status, 200, JSON.stringify(page.value));
-    assert.equal(page.value.checkpoint, checkpoint);
-    auditPages.push(...page.value.auditEvents);
-    if (!page.value.hasMore) break;
-    afterSeq = page.value.nextAfterSeq;
-    afterId = page.value.nextAfterId;
-  }
-
-  assert.deepEqual(
-    auditPages.map(event => event.id),
-    ['history:a-known', 'history:m-tie', 'history:z-unknown'],
-  );
-  assert.ok(auditPages.every(event => event.serverSeq === 1));
-  assert.equal(auditPages[0].actingUserId, user.userId);
-  assert.equal(auditPages[0].originDeviceId, firstDevice.deviceId);
-  assert.equal(auditPages[2].actingUserId, null);
-  assert.equal(auditPages[2].originDeviceId, null);
-  assert.deepEqual(auditPages[2].payload, auditEvents[2].payload);
-
-  const badAuditCheckpoint = await ctx.rpc(user.session, 'get_workplace_audit_page', {
-    p_workplace_id: workplaceId,
-    p_origin_device_id: secondDevice.deviceId,
-    p_checkpoint: 999,
-  });
-  assert.ok(badAuditCheckpoint.status >= 400);
-  assert.match(JSON.stringify(badAuditCheckpoint.value), /INVALID_AUDIT_CHECKPOINT/);
 
   return { user, firstDevice, secondDevice, workplaceId, checkpoint };
 }
