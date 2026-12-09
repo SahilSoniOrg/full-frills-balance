@@ -36,7 +36,10 @@ import {
   encodeAccountMatcherRecord,
   serializeSyncAuditEvent,
 } from '@/src/data/repositories/syncAggregateRecords';
-import { isPublishPreservedProposalOutboxRow } from '@/src/data/repositories/SyncConflictRepository';
+import {
+  isPublishPreservedProposalOutboxRow,
+  syncConflictRepository,
+} from '@/src/data/repositories/SyncConflictRepository';
 import {
   readOutboxAction,
   serializeOutboxActionPayload,
@@ -367,6 +370,10 @@ export class WorkplaceSnapshotRepository {
         .get<SyncOutboxAction>('sync_outbox_actions')
         .query(Q.where('workplace_id', workplaceId))
         .fetch();
+      const conflicted = outbox.filter(row => row.status === 'conflicted');
+      const retireConflicts =
+        await syncConflictRepository.prepareDestroyWorkplaceConflicts(workplaceId);
+      const retireProposals = syncConflictRepository.prepareRetireProposalRows(conflicted);
       const prune = outbox.filter(
         row => row.sequenceNum <= maxOutboxSequenceNum && !isPublishPreservedProposalOutboxRow(row),
       );
@@ -389,6 +396,8 @@ export class WorkplaceSnapshotRepository {
         });
       await batchPreparedModels([
         ...prepared.prepareRevisionOps(),
+        ...retireConflicts,
+        ...retireProposals,
         ...prune.map(row => row.prepareDestroyPermanently()),
         ...rebase,
         prepared.prepareStateOp(),

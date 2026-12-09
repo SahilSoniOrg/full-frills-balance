@@ -158,6 +158,19 @@ async function persistSessionOperations(
     let loaded: Awaited<ReturnType<typeof loadSyncWriteRows>> | null = null;
     let outboxContext: Awaited<ReturnType<typeof syncOutboxRepository.preloadEnqueueContext>> =
       new Map();
+    const allTargetsPreview = indexSyncWrites(modelsForSyncPreview(expanded), expanded.emailOnly);
+    const publishTargets = new Set([
+      ...syncWriteTargets(allTargetsPreview).workplaceIds,
+      ...state.workplaceSettingsPatches.keys(),
+    ]);
+    for (const workplaceId of publishTargets) {
+      if (isWorkplacePublishInFlight(workplaceId)) {
+        throw new SyncError(
+          'publish_in_progress',
+          `Workplace "${workplaceId}" cannot be edited while its snapshot is publishing`,
+        );
+      }
+    }
     // Capture is intentionally unbound during these awaits so unrelated prepare
     // helpers cannot join this session's snapshot map.
     if (linkedWorkplaceIds.size > 0) {
@@ -173,18 +186,6 @@ async function persistSessionOperations(
           recordKeys: [formatRecordKey('workplace_settings', workplaceId)],
         }));
       const targets = [...syncWriteTargets(preview).targets, ...settingsTargets];
-      const targetWorkplaces = new Set([
-        ...syncWriteTargets(preview).workplaceIds,
-        ...state.workplaceSettingsPatches.keys(),
-      ]);
-      for (const workplaceId of targetWorkplaces) {
-        if (isWorkplacePublishInFlight(workplaceId)) {
-          throw new SyncError(
-            'publish_in_progress',
-            `Workplace "${workplaceId}" cannot be edited while its snapshot is publishing`,
-          );
-        }
-      }
       if (targets.length > 0) {
         [loaded, outboxContext] = await Promise.all([
           loadSyncWriteRows(preview),

@@ -1,0 +1,6 @@
+
+Test Suites: 5 passed, 5 total
+Tests:       17 passed, 17 total
+Snapshots:   0 total
+Time:        1.578 s, estimated 2 s
+Ran all test suites matching src/data/repositories/__tests__/SyncPullApplyRepository.test.ts|src/data/repositories/__tests__/SyncOutboxRepository.test.ts|src/data/repositories/__tests__/AccountingWriteSession.test.ts|src/data/repositories/__tests__/WorkplaceSyncStateRepository.test.ts|src/services/import/__tests__/validateSyncSnapshot.test.ts.

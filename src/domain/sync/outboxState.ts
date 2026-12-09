@@ -10,10 +10,11 @@ const SYNC_OUTBOX_ACTION_STATUSES = [
   'applied',
 ] as const;
 
+export const LOCAL_ONLY_DIVERGENCE_ERROR_CODE = 'LOCAL_ONLY_DIVERGENCE';
+
 export type SyncOutboxActionStatus = (typeof SYNC_OUTBOX_ACTION_STATUSES)[number];
 export type SyncMode = 'automatic' | 'off';
-export type SyncPausedReason =
-  'auth_required' | 'deletion_pending' | 'cloud_expired' | null;
+export type SyncPausedReason = 'auth_required' | 'deletion_pending' | 'cloud_expired' | null;
 
 export interface WorkplaceSyncStateRecord {
   workplaceId: WorkplaceId;
@@ -47,9 +48,7 @@ export interface SyncOutboxActionRecord {
 }
 
 export function isSyncPausedReason(value: unknown): value is Exclude<SyncPausedReason, null> {
-  return (
-    value === 'auth_required' || value === 'deletion_pending' || value === 'cloud_expired'
-  );
+  return value === 'auth_required' || value === 'deletion_pending' || value === 'cloud_expired';
 }
 
 export function parseSyncPausedReason(value: unknown): SyncPausedReason {

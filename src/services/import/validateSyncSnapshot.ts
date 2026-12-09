@@ -1,6 +1,6 @@
 import { formatFundingAccountIds } from '@/src/domain/budget/fundingAccountIds';
 import { evaluateJournalBalance } from '@/src/domain/accounting/journalBalanceEvaluator';
-import { getCurrencyPrecision } from '@/src/domain/money/currencyPrecision';
+import { getCurrencyPrecision, normalizeCurrencyCode } from '@/src/domain/money/currencyPrecision';
 import { JournalStatus } from '@/src/types/enums';
 import type { BatchImportData } from '@/src/types/importContracts';
 import type { SyncAuditEventPayload } from '@/src/domain/sync/keys';
@@ -125,8 +125,14 @@ function validatePostedBalances(data: BatchImportData): void {
     transactionsByJournal.set(transaction.journalId, rows);
   }
   const precisions = new Map<string, number>();
-  for (const account of data.accounts)
-    precisions.set(account.currencyCode, getCurrencyPrecision(account.currencyCode));
+  const currencies = new Set([
+    ...data.accounts.map(account => account.currencyCode),
+    ...data.journals.map(journal => journal.currencyCode),
+  ]);
+  for (const currencyCode of currencies) {
+    const normalized = normalizeCurrencyCode(currencyCode);
+    if (normalized) precisions.set(normalized, getCurrencyPrecision(normalized));
+  }
   for (const journal of data.journals) {
     if (journal.deletedAt != null || journal.status !== JournalStatus.POSTED) continue;
     const lines = (transactionsByJournal.get(journal.id) ?? [])
@@ -156,6 +162,57 @@ function validatePostedBalances(data: BatchImportData): void {
         `Sync snapshot validation failed: posted journal "${journal.id}" is unbalanced`,
       );
     }
+  }
+}
+
+function validatePeopleReferences(data: BatchImportData): void {
+  const people = data.people ?? [];
+  const personAccounts = data.personAccounts ?? [];
+  const openItems = data.openItems ?? [];
+  const allocations = data.settlementAllocations ?? [];
+  const unique = (label: string, rows: readonly { id: string }[]) => {
+    const ids = new Set<string>();
+    for (const row of rows) {
+      if (ids.has(row.id))
+        throw new Error(`Sync snapshot validation failed: duplicate ${label} id "${row.id}"`);
+      ids.add(row.id);
+    }
+  };
+  unique('person', people);
+  unique('person account', personAccounts);
+  unique('open item', openItems);
+  unique('settlement allocation', allocations);
+
+  const peopleIds = new Set(people.map(row => row.id));
+  const accountIds = new Set(data.accounts.map(row => row.id));
+  const journalIds = new Set(data.journals.map(row => row.id));
+  const itemIds = new Set(openItems.map(row => row.id));
+  for (const row of personAccounts) {
+    if (!peopleIds.has(row.personId) || !accountIds.has(row.accountId))
+      throw new Error(
+        `Sync snapshot validation failed: person account "${row.id}" references a missing person or account`,
+      );
+  }
+  for (const row of openItems) {
+    if (
+      !peopleIds.has(row.personId) ||
+      !accountIds.has(row.accountId) ||
+      !journalIds.has(row.originatingJournalId)
+    )
+      throw new Error(
+        `Sync snapshot validation failed: open item "${row.id}" references a missing person, account, or journal`,
+      );
+  }
+  for (const row of allocations) {
+    if (
+      !peopleIds.has(row.personId) ||
+      !accountIds.has(row.accountId) ||
+      !itemIds.has(row.openItemId) ||
+      !journalIds.has(row.settlementJournalId)
+    )
+      throw new Error(
+        `Sync snapshot validation failed: settlement allocation "${row.id}" references a missing person, open item, account, or journal`,
+      );
   }
 }
 
@@ -220,6 +277,7 @@ export function validateSyncSnapshot(snapshot: SyncWorkplaceSnapshot): void {
     openItems: [],
     settlementAllocations: [],
   });
+  validatePeopleReferences(data);
   validatePostedBalances(data);
   validateReversalPairs(data);
 }

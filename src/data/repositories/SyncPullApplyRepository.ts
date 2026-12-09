@@ -85,6 +85,7 @@ export class SyncPullApplyRepository {
         (await syncConflictRepository.openRows(workplaceId).fetch()).map(row => [row.id, row]),
       );
       const revisions: Record<string, number> = {};
+      const conflictedRows = new Map<string, SyncOutboxAction>();
       const applyRecords: {
         recordKey: SyncRecordKey;
         deleted: boolean;
@@ -102,13 +103,20 @@ export class SyncPullApplyRepository {
           });
           continue;
         }
+        const isInFlightPushEcho =
+          writer.action.status === 'in_flight' &&
+          record.revision === (writer.write.baseRevision ?? 0) + 1 &&
+          writer.write.deleted === record.deleted &&
+          (record.deleted ||
+            JSON.stringify(writer.write.payload) === JSON.stringify(record.payload));
+        applyRecords.push({
+          recordKey: record.recordKey,
+          deleted: record.deleted,
+          payload: record.payload,
+        });
+        if (isInFlightPushEcho) continue;
         const id = conflictRowId(workplaceId, writer.action.actionId, record.recordKey);
-        operations.push(
-          writer.row.prepareUpdate(row => {
-            row.status = 'conflicted';
-            row.nextRetryAt = undefined;
-          }),
-        );
+        conflictedRows.set(writer.row.id, writer.row);
         operations.push(
           prepareOpenConflict({
             workplaceId,
@@ -127,6 +135,13 @@ export class SyncPullApplyRepository {
           }),
         );
       }
+      for (const row of conflictedRows.values())
+        operations.push(
+          row.prepareUpdate(item => {
+            item.status = 'conflicted';
+            item.nextRetryAt = undefined;
+          }),
+        );
 
       const applied = applySyncRecords({ workplaceId, records: applyRecords, loaded });
       const auditOps = prepareMissingAuditLogs(workplaceId, incomingAudits, loaded.auditsById);
