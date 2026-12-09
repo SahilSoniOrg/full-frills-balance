@@ -1,5 +1,5 @@
 import type { SyncRecordEntityType } from '@/src/domain/sync/keys';
-import { decodeSyncPayloadOrNull, type SyncRecordPayload } from '@/src/domain/sync/recordCodec';
+import { decodeSyncPayloadOrNull } from '@/src/domain/sync/recordCodec';
 import type { SyncRecordPayloadMap } from '@/src/domain/sync/records';
 import Account from '@/src/data/models/Account';
 import AccountMatcher from '@/src/data/models/AccountMatcher';
@@ -139,7 +139,9 @@ function childrenOf<T extends Model>(rows: SyncAggregateRows, table: string): re
 const child = (table: string, foreignKey: string) => ({ table, foreignKey });
 
 /** Cloud-synced aggregate inventory. Device-local inbox records are intentionally absent. */
-export const syncEntityRegistry = {
+export const syncEntityRegistry: {
+  [K in SyncRecordEntityType]: SyncEntityDefinition<K>;
+} = {
   workplace: {
     entityType: 'workplace',
     table: 'workplaces',
@@ -474,18 +476,18 @@ export const syncEntityRegistry = {
     },
     decodePayload: (raw, deleted) => decodeSyncPayloadOrNull('settlement_allocation', raw, deleted),
   },
-} satisfies { [K in SyncRecordEntityType]: SyncEntityDefinition<K> };
+};
 
 export function getSyncEntityDefinition<E extends SyncRecordEntityType>(
   entityType: E,
-): (typeof syncEntityRegistry)[E] {
+): SyncEntityDefinition<E> {
   return syncEntityRegistry[entityType];
 }
 
 export function readSyncEntityAggregate<E extends SyncRecordEntityType>(
   entityType: E,
   rows: SyncAggregateRows,
-): SyncRecordPayload | null {
+): SyncRecordPayloadMap[E] | null {
   return getSyncEntityDefinition(entityType).readAggregate(rows);
 }
 
