@@ -17,6 +17,7 @@ import { CloudAuthService } from '../CloudAuthService';
 import { WorkplaceSyncWorker } from '../WorkplaceSyncWorker';
 
 const WP_ID = asWorkplaceId('22222222-2222-4222-8222-222222222222');
+const CLOUD_WP_ID = asWorkplaceId('33333333-3333-4333-8333-333333333333');
 const ACC_ID = asAccountId('acc-1');
 const USER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' as AuthUserId;
 const DEVICE_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' as DeviceEnrollmentId;
@@ -64,6 +65,9 @@ describe('WorkplaceSyncWorker', () => {
   });
 
   it('triggers catch-up on startup, foreground resume, out-of-order Realtime hints, and Sync now', async () => {
+    await workplaceSyncStateRepository.upsertState(WP_ID, {
+      cloudWorkplaceId: CLOUD_WP_ID,
+    });
     let appStateHandler: ((state: AppStateStatus) => void) | undefined;
     jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, handler) => {
       appStateHandler = handler as (state: AppStateStatus) => void;
@@ -110,7 +114,7 @@ describe('WorkplaceSyncWorker', () => {
       'postgres_changes',
       expect.objectContaining({
         table: 'workplace_sync_hints',
-        filter: `workplace_id=eq.${WP_ID}`,
+        filter: `workplace_id=eq.${CLOUD_WP_ID}`,
       }),
       expect.any(Function),
     );
@@ -125,6 +129,7 @@ describe('WorkplaceSyncWorker', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(syncWorkplace).toHaveBeenCalledTimes(2);
+    expect(syncWorkplace).toHaveBeenLastCalledWith(WP_ID, {});
 
     // Realtime channel reconnect triggers a cursor-based catch-up for missed events
     subscribeStatusCallback?.('SUBSCRIBED');

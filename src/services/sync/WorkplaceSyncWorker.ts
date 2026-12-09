@@ -213,7 +213,7 @@ export class WorkplaceSyncWorker {
       state.syncMode === 'automatic' &&
       runRes.skippedReason === null
     ) {
-      this.ensureRealtimeSubscription(workplaceId);
+      this.ensureRealtimeSubscription(workplaceId, state?.cloudWorkplaceId ?? workplaceId);
     }
   }
 
@@ -303,7 +303,7 @@ export class WorkplaceSyncWorker {
     forceRetry = false,
   ): Promise<IncrementalSyncRunResult> {
     if (this.canSubscribeRealtime(state)) {
-      this.ensureRealtimeSubscription(workplaceId);
+      this.ensureRealtimeSubscription(workplaceId, state?.cloudWorkplaceId ?? workplaceId);
     } else {
       this.pauseWorkplace(workplaceId);
     }
@@ -362,7 +362,10 @@ export class WorkplaceSyncWorker {
   }
 
   /** Subscribes to Realtime INSERT hints on workplace_sync_hints for one Workplace. */
-  ensureRealtimeSubscription(workplaceId: WorkplaceId): void {
+  ensureRealtimeSubscription(
+    workplaceId: WorkplaceId,
+    cloudWorkplaceId: string = workplaceId,
+  ): void {
     if (this.channelsByWorkplace.has(workplaceId)) return;
     const client = this.client;
     if (!client) return;
@@ -376,7 +379,7 @@ export class WorkplaceSyncWorker {
           event: '*',
           schema: 'public',
           table: 'workplace_sync_hints',
-          filter: `workplace_id=eq.${workplaceId}`,
+          filter: `workplace_id=eq.${cloudWorkplaceId}`,
         },
         () => {
           // Realtime is strictly a wake-up hint; never apply event payload directly.
