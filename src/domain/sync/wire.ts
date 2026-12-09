@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 export class SyncContractValidationError extends Error {
   constructor(message: string) {
     super(message);
@@ -15,7 +17,6 @@ export type SyncErrorCode =
   | 'already_local'
   | 'deletion_pending'
   | 'deletion_expired'
-  | 'pending_publish_user_mismatch'
   | 'publish_in_progress'
   | 'conflict_not_found'
   | 'conflict_invariant';
@@ -46,98 +47,38 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export function object(value: unknown, label = 'sync response'): Record<string, unknown> {
-  if (!isRecord(value)) throw new SyncContractValidationError(`Expected object for ${label}`);
-  return value;
-}
-
-export const record = object;
-
 export function isUuid(value: unknown): value is string {
   return typeof value === 'string' && UUID_PATTERN.test(value);
 }
 
-export function uuid(value: unknown, label = 'sync UUID'): string {
-  if (!isUuid(value)) throw new SyncContractValidationError(`Invalid ${label}`);
-  return value;
+export const zUuid = z.string().regex(UUID_PATTERN, 'Invalid UUID');
+export const zNonEmptyString = z.string().refine(value => value.trim().length > 0, {
+  message: 'Expected nonempty string',
+});
+export const zFiniteNumber = z.number().refine(Number.isFinite, {
+  message: 'Expected finite number',
+});
+export const zNonNegativeInt = zFiniteNumber.refine(
+  value => Number.isSafeInteger(value) && value >= 0,
+  { message: 'Expected nonnegative safe integer' },
+);
+export const zPositiveInt = zNonNegativeInt.refine(value => value >= 1, {
+  message: 'Expected positive integer',
+});
+export const zTimestamp = zNonNegativeInt;
+
+export function zBrandedId<T extends string>(brand: (value: string) => T) {
+  return zNonEmptyString.transform(brand);
 }
 
-export function string(value: unknown, label = 'sync string'): string {
-  if (typeof value !== 'string')
-    throw new SyncContractValidationError(`Expected string for ${label}`);
-  return value;
-}
-
-export function nonEmptyString(value: unknown, label = 'sync string'): string {
-  const result = string(value, label);
-  if (!result.trim())
-    throw new SyncContractValidationError(`Expected nonempty string for ${label}`);
-  return result;
-}
-
-export function number(value: unknown, label = 'sync number'): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new SyncContractValidationError(`Expected finite number for ${label}`);
+export function parseWithSchema<T>(schema: z.ZodType<T>, value: unknown, label: string): T {
+  const result = schema.safeParse(value);
+  if (!result.success) {
+    const issue = result.error.issues[0];
+    const path = issue?.path?.length ? `.${issue.path.join('.')}` : '';
+    throw new SyncContractValidationError(
+      `Invalid ${label}${path}: ${issue?.message ?? 'validation failed'}`,
+    );
   }
-  return value;
-}
-
-export function integer(value: unknown, label = 'sync integer'): number {
-  const result = number(value, label);
-  if (!Number.isSafeInteger(result) || result < 0) {
-    throw new SyncContractValidationError(`Expected nonnegative safe integer for ${label}`);
-  }
-  return result;
-}
-
-export function positiveInteger(value: unknown, label = 'sync integer'): number {
-  const result = integer(value, label);
-  if (result < 1) throw new SyncContractValidationError(`Expected positive integer for ${label}`);
-  return result;
-}
-
-export function timestamp(value: unknown, label = 'sync timestamp'): number {
-  return integer(value, label);
-}
-
-export function boolean(value: unknown, label = 'sync boolean'): boolean {
-  if (typeof value !== 'boolean')
-    throw new SyncContractValidationError(`Expected boolean for ${label}`);
-  return value;
-}
-
-export function nullable<T>(
-  value: unknown,
-  label: string,
-  parse: (value: unknown, label: string) => T,
-): T | null {
-  return value == null ? null : parse(value, label);
-}
-
-export function requiredNullable<T>(
-  row: Record<string, unknown>,
-  key: string,
-  label: string,
-  parse: (value: unknown, label: string) => T,
-): T | null {
-  if (!(key in row)) throw new SyncContractValidationError(`Missing ${label}`);
-  return nullable(row[key], label, parse);
-}
-
-export function oneOf<const T extends readonly string[]>(
-  value: unknown,
-  label: string,
-  choices: T,
-): T[number] {
-  if (typeof value === 'string' && choices.includes(value)) return value;
-  throw new SyncContractValidationError(`Invalid value for ${label}`);
-}
-
-export function array<T>(
-  value: unknown,
-  label: string,
-  parse: (value: unknown, label: string) => T,
-): T[] {
-  if (!Array.isArray(value)) throw new SyncContractValidationError(`Expected array for ${label}`);
-  return value.map((item, index) => parse(item, `${label}[${index}]`));
+  return result.data;
 }

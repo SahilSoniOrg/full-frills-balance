@@ -1,6 +1,7 @@
+import { z } from 'zod';
 import type { WorkplaceId } from '@/src/types/ids';
-import type { SyncAuditEventWrite, SyncRecordWrite } from './actions';
-import { integer, oneOf, SyncContractValidationError } from './wire';
+import type { SyncRecordWrite } from './actions';
+import { parseWithSchema, SyncContractValidationError, zNonNegativeInt } from './wire';
 
 const SYNC_OUTBOX_ACTION_STATUSES = [
   'pending',
@@ -9,8 +10,6 @@ const SYNC_OUTBOX_ACTION_STATUSES = [
   'failed_validation',
   'applied',
 ] as const;
-
-export const LOCAL_ONLY_DIVERGENCE_ERROR_CODE = 'LOCAL_ONLY_DIVERGENCE';
 
 export type SyncOutboxActionStatus = (typeof SYNC_OUTBOX_ACTION_STATUSES)[number];
 export type SyncMode = 'automatic' | 'off';
@@ -36,7 +35,6 @@ export interface SyncOutboxActionRecord {
   sequenceNum: number;
   status: SyncOutboxActionStatus;
   writes: SyncRecordWrite[];
-  auditEvents: SyncAuditEventWrite[];
   clientEditedAt: number;
   attemptCount: number;
   nextRetryAt: number | null;
@@ -46,6 +44,9 @@ export interface SyncOutboxActionRecord {
   createdAt: number;
   updatedAt: number;
 }
+
+const zOutboxStatus = z.enum(SYNC_OUTBOX_ACTION_STATUSES);
+const zSyncMode = z.enum(['automatic', 'off']);
 
 export function isSyncPausedReason(value: unknown): value is Exclude<SyncPausedReason, null> {
   return value === 'auth_required' || value === 'deletion_pending' || value === 'cloud_expired';
@@ -58,13 +59,48 @@ export function parseSyncPausedReason(value: unknown): SyncPausedReason {
 }
 
 export function parseSyncOutboxActionStatus(value: unknown): SyncOutboxActionStatus {
-  return oneOf(value, 'outbox action status', SYNC_OUTBOX_ACTION_STATUSES);
+  return parseWithSchema(zOutboxStatus, value, 'outbox action status');
 }
 
 export function parseSyncMode(value: unknown): SyncMode {
-  return oneOf(value, 'sync mode', ['automatic', 'off'] as const);
+  return parseWithSchema(zSyncMode, value, 'sync mode');
 }
 
 export function parseSyncCheckpoint(value: unknown): number {
-  return integer(value, 'sync checkpoint');
+  return parseWithSchema(zNonNegativeInt, value, 'sync checkpoint');
+}
+
+interface SyncWorkloadAction {
+  status: string;
+  lastErrorCode?: string | null;
+  lastErrorMessage?: string | null;
+}
+
+/** Shared pending-edit and failed-upload counts for sign-out and cloud deletion. */
+export function summarizeSyncWorkload(actions: readonly SyncWorkloadAction[]): {
+  pendingEditCount: number;
+  signOutPendingEditCount: number;
+  failedUploadCount: number;
+} {
+  let queuedEditCount = 0;
+  let failedValidationCount = 0;
+  let failedUploadCount = 0;
+  for (const action of actions) {
+    if (action.status === 'pending' || action.status === 'in_flight') {
+      queuedEditCount += 1;
+    } else if (action.status === 'failed_validation') {
+      failedValidationCount += 1;
+    }
+    if (
+      action.status === 'failed_validation' ||
+      (action.status === 'pending' && Boolean(action.lastErrorCode || action.lastErrorMessage))
+    ) {
+      failedUploadCount += 1;
+    }
+  }
+  return {
+    pendingEditCount: queuedEditCount + failedValidationCount,
+    signOutPendingEditCount: queuedEditCount,
+    failedUploadCount,
+  };
 }

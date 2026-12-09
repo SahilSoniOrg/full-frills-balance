@@ -3,7 +3,6 @@ import { asAccountId, asWorkplaceId } from '@/src/types/ids';
 import { AccountType } from '@/src/types/enums';
 
 const workplaceId = asWorkplaceId('44444444-4444-4444-8444-444444444444');
-const deviceId = '018f7c20-0001-7000-8000-0000000000aa';
 const userId = '018f7c20-0001-7000-8000-0000000000bb';
 const actionId = '018f7c20-0001-7000-8000-0000000000cc';
 
@@ -27,7 +26,7 @@ const accountPayload = {
   metadata: null,
 };
 
-test('parses flat pull changes response with records, auditEvents, and nullable nextAfterSeq', () => {
+test('parses flat pull changes response with records and nullable nextAfterSeq', () => {
   const parsed = parsePullChangesResponse({
     workplaceId,
     checkpoint: 5,
@@ -41,15 +40,14 @@ test('parses flat pull changes response with records, auditEvents, and nullable 
         deleted: false,
         payload: accountPayload,
       },
-    ],
-    auditEvents: [
       {
-        id: 'audit-1',
+        recordKey: 'audit_log:audit-1',
+        revision: 1,
         serverSeq: 4,
-        actingUserId: userId,
-        originDeviceId: deviceId,
-        serverAcceptedAt: 100,
+        deleted: false,
         payload: {
+          id: 'audit-1',
+          workplaceId,
           entityType: 'account',
           entityId: 'acc-bank',
           action: 'UPDATE',
@@ -68,9 +66,9 @@ test('parses flat pull changes response with records, auditEvents, and nullable 
   expect(parsed.checkpoint).toBe(5);
   expect(parsed.hasMore).toBe(false);
   expect(parsed.nextAfterSeq).toBe(4);
-  expect(parsed.records).toHaveLength(1);
+  expect(parsed.records).toHaveLength(2);
   expect(parsed.records[0]?.entityType).toBe('account');
-  expect(parsed.auditEvents).toHaveLength(1);
+  expect(parsed.records[1]?.entityType).toBe('audit_log');
   expect(parsed).not.toHaveProperty('incarnationId');
   expect(parsed).not.toHaveProperty('entries');
 });
@@ -82,7 +80,6 @@ test('allows null nextAfterSeq when hasMore is false', () => {
     hasMore: false,
     nextAfterSeq: null,
     records: [],
-    auditEvents: [],
   });
   expect(parsed.nextAfterSeq).toBeNull();
 });
