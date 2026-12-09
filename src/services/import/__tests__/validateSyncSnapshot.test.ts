@@ -219,6 +219,10 @@ it('accepts a balanced posted journal whose currency differs from its account cu
   const journal = fx.records.find(item => item.entityType === 'journal');
   if (!journal || journal.entityType !== 'journal' || !journal.payload) throw new Error('fixture');
   journal.payload.currencyCode = 'EUR';
+  journal.payload.transactions = journal.payload.transactions.map(transaction => ({
+    ...transaction,
+    exchangeRate: 1,
+  }));
   expect(() => validateSyncSnapshot(fx)).not.toThrow();
 });
 

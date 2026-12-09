@@ -270,10 +270,12 @@ export function encodeSyncWrites(
   loaded: LoadedRows,
 ): EnqueueSyncOutboxActionInput[] {
   const { draftsByWorkplace, overlays } = index;
+  const loadedIndex = indexLoadedWriteRows(loaded);
+  const overlayChildren = indexOverlayChildren(overlays);
   return [...draftsByWorkplace.values()].flatMap(draft => {
     const writes: SyncRecordWrite[] = [];
     for (const key of draft.dirty) {
-      const write = buildWrite(key, overlays, loaded);
+      const write = buildWrite(key, overlays, loadedIndex, overlayChildren);
       if (write) writes.push(write);
     }
     if (!writes.length && !draft.audits.length) return [];
@@ -300,71 +302,141 @@ function idsFor(keys: readonly string[], entityType: SyncRecordEntityType): stri
 
 type LoadedRows = Omit<SyncEntityRows, 'audits'>;
 
-function buildWrite(key: string, overlays: Overlays, loaded: LoadedRows): SyncRecordWrite | null {
+interface IndexedWriteTable {
+  byId: Map<string, Model>;
+  byForeignKey: Map<string, Model[]>;
+}
+
+type LoadedWriteIndex = Record<string, IndexedWriteTable>;
+type OverlayChildIndex = Record<string, Map<string, Map<string, Change<Model>>>>;
+
+function indexedTable(rows: readonly Model[], foreignKey?: string): IndexedWriteTable {
+  const byId = new Map(rows.map(row => [row.id, row]));
+  const byForeignKey = new Map<string, Model[]>();
+  if (foreignKey) {
+    for (const row of rows) {
+      const value = (row._raw as Record<string, unknown>)[foreignKey];
+      if (typeof value !== 'string') continue;
+      const related = byForeignKey.get(value) ?? [];
+      related.push(row);
+      byForeignKey.set(value, related);
+    }
+  }
+  return { byId, byForeignKey };
+}
+
+function indexLoadedWriteRows(loaded: LoadedRows): LoadedWriteIndex {
+  return {
+    workplaces: indexedTable(loaded.workplaces),
+    accounts: indexedTable(loaded.accounts),
+    account_metadata: indexedTable(loaded.metadata, 'account_id'),
+    account_matchers: indexedTable(loaded.matchers),
+    budgets: indexedTable(loaded.budgets),
+    budget_scopes: indexedTable(loaded.scopes, 'budget_id'),
+    planned_payments: indexedTable(loaded.plans),
+    journals: indexedTable(loaded.journals),
+    transactions: indexedTable(loaded.transactions, 'journal_id'),
+    journal_metadata: indexedTable(loaded.journalMetadata, 'journal_id'),
+    people: indexedTable(loaded.people),
+    person_accounts: indexedTable(loaded.personAccounts),
+    open_items: indexedTable(loaded.openItems),
+    settlement_allocations: indexedTable(loaded.settlements),
+  };
+}
+
+function indexOverlayChildren(overlays: Overlays): OverlayChildIndex {
+  const grouped = (changes: Map<string, Change<Model>>, foreignKey: string) => {
+    const result = new Map<string, Map<string, Change<Model>>>();
+    for (const [id, change] of changes) {
+      const value = (change.model._raw as Record<string, unknown>)[foreignKey];
+      if (typeof value !== 'string') continue;
+      const rows = result.get(value) ?? new Map<string, Change<Model>>();
+      rows.set(id, change);
+      result.set(value, rows);
+    }
+    return result;
+  };
+  return {
+    account_metadata: grouped(overlays.metadata as Map<string, Change<Model>>, 'account_id'),
+    budget_scopes: grouped(overlays.scopes as Map<string, Change<Model>>, 'budget_id'),
+    transactions: grouped(overlays.transactions as Map<string, Change<Model>>, 'journal_id'),
+    journal_metadata: grouped(overlays.journalMetadata as Map<string, Change<Model>>, 'journal_id'),
+  };
+}
+
+function buildWrite(
+  key: string,
+  overlays: Overlays,
+  loaded: LoadedWriteIndex,
+  overlayChildren: OverlayChildIndex,
+): SyncRecordWrite | null {
   const separator = key.indexOf(':');
   const entityType = key.slice(0, separator) as SyncRecordEntityType;
   const entityId = key.slice(separator + 1);
   const recordKey = formatRecordKey(entityType, entityId);
-  const tables: Record<string, { rows: readonly Model[]; changes: Map<string, Change<Model>> }> = {
-    workplaces: {
-      rows: loaded.workplaces,
-      changes: overlays.workplaces as Map<string, Change<Model>>,
-    },
-    accounts: { rows: loaded.accounts, changes: overlays.accounts as Map<string, Change<Model>> },
-    account_metadata: {
-      rows: loaded.metadata,
-      changes: overlays.metadata as Map<string, Change<Model>>,
-    },
-    account_matchers: {
-      rows: loaded.matchers,
-      changes: overlays.matchers as Map<string, Change<Model>>,
-    },
-    budgets: { rows: loaded.budgets, changes: overlays.budgets as Map<string, Change<Model>> },
-    budget_scopes: { rows: loaded.scopes, changes: overlays.scopes as Map<string, Change<Model>> },
-    planned_payments: { rows: loaded.plans, changes: overlays.plans as Map<string, Change<Model>> },
-    journals: { rows: loaded.journals, changes: overlays.journals as Map<string, Change<Model>> },
-    transactions: {
-      rows: loaded.transactions,
-      changes: overlays.transactions as Map<string, Change<Model>>,
-    },
-    journal_metadata: {
-      rows: loaded.journalMetadata,
-      changes: overlays.journalMetadata as Map<string, Change<Model>>,
-    },
-    people: { rows: loaded.people, changes: overlays.people as Map<string, Change<Model>> },
-    person_accounts: {
-      rows: loaded.personAccounts,
-      changes: overlays.personAccounts as Map<string, Change<Model>>,
-    },
-    open_items: {
-      rows: loaded.openItems,
-      changes: overlays.openItems as Map<string, Change<Model>>,
-    },
-    settlement_allocations: {
-      rows: loaded.settlements,
-      changes: overlays.settlements as Map<string, Change<Model>>,
-    },
-  };
+  const tables: Record<string, { table: IndexedWriteTable; changes: Map<string, Change<Model>> }> =
+    {
+      workplaces: {
+        table: loaded.workplaces,
+        changes: overlays.workplaces as Map<string, Change<Model>>,
+      },
+      accounts: {
+        table: loaded.accounts,
+        changes: overlays.accounts as Map<string, Change<Model>>,
+      },
+      account_metadata: {
+        table: loaded.account_metadata,
+        changes: overlays.metadata as Map<string, Change<Model>>,
+      },
+      account_matchers: {
+        table: loaded.account_matchers,
+        changes: overlays.matchers as Map<string, Change<Model>>,
+      },
+      budgets: { table: loaded.budgets, changes: overlays.budgets as Map<string, Change<Model>> },
+      budget_scopes: {
+        table: loaded.budget_scopes,
+        changes: overlays.scopes as Map<string, Change<Model>>,
+      },
+      planned_payments: {
+        table: loaded.planned_payments,
+        changes: overlays.plans as Map<string, Change<Model>>,
+      },
+      journals: {
+        table: loaded.journals,
+        changes: overlays.journals as Map<string, Change<Model>>,
+      },
+      transactions: {
+        table: loaded.transactions,
+        changes: overlays.transactions as Map<string, Change<Model>>,
+      },
+      journal_metadata: {
+        table: loaded.journal_metadata,
+        changes: overlays.journalMetadata as Map<string, Change<Model>>,
+      },
+      people: { table: loaded.people, changes: overlays.people as Map<string, Change<Model>> },
+      person_accounts: {
+        table: loaded.person_accounts,
+        changes: overlays.personAccounts as Map<string, Change<Model>>,
+      },
+      open_items: {
+        table: loaded.open_items,
+        changes: overlays.openItems as Map<string, Change<Model>>,
+      },
+      settlement_allocations: {
+        table: loaded.settlement_allocations,
+        changes: overlays.settlements as Map<string, Change<Model>>,
+      },
+    };
   const definition = getSyncEntityDefinition(entityType);
   const rootTable = tables[definition.table];
   const rootChange = rootTable.changes.get(entityId);
-  const root = rootChange?.model ?? rootTable.rows.find(row => row.id === entityId) ?? null;
+  const root = rootChange?.model ?? rootTable.table.byId.get(entityId) ?? null;
   if (!root) return null;
   const children = new Map<string, readonly Model[]>();
   for (const child of definition.childTables) {
     const table = tables[child.table];
-    const relatedChanges = new Map(
-      [...table.changes].filter(
-        ([, change]) =>
-          (change.model._raw as Record<string, unknown>)[child.foreignKey] === entityId,
-      ),
-    );
-    const related = live(
-      table.rows.filter(
-        row => (row._raw as Record<string, unknown>)[child.foreignKey] === entityId,
-      ),
-      relatedChanges,
-    );
+    const relatedChanges = overlayChildren[child.table]?.get(entityId) ?? new Map();
+    const related = live(table.table.byForeignKey.get(entityId) ?? [], relatedChanges);
     children.set(child.table, entityType === 'account' && rootChange?.destroyed ? [] : related);
   }
   const rows: SyncAggregateRows = { root, children };

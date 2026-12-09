@@ -29,7 +29,10 @@ import {
 } from '@/src/data/repositories/SyncOutboxRepository';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
 import type { SyncConflictProposal, SyncRecordWrite } from '@/src/domain/sync/actions';
-import type { SyncOutboxActionRecord } from '@/src/domain/sync/outboxState';
+import {
+  LOCAL_ONLY_DIVERGENCE_ERROR_CODE,
+  type SyncOutboxActionRecord,
+} from '@/src/domain/sync/outboxState';
 import { isSyncError, SyncError } from '@/src/domain/sync/wire';
 import {
   formatRecordKey,
@@ -51,7 +54,7 @@ export type StoredConflictReason =
   SyncConflictProposal['conflictReason'] | 'planned_occurrence_diverged';
 
 /** A prior-generation proposal is not necessarily present in local books. */
-export const LOCAL_ONLY_DIVERGENCE_ERROR_CODE = 'LOCAL_ONLY_DIVERGENCE';
+export { LOCAL_ONLY_DIVERGENCE_ERROR_CODE };
 
 export const RETIRED_GENERATION_CONFLICT_MESSAGE =
   'An unsent proposal from an earlier cloud generation is not applied to your local books. Recreate it manually or discard it.';

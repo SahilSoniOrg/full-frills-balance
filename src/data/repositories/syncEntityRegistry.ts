@@ -486,32 +486,29 @@ export function syncAggregateRowsFromLoaded(
   entityId: string,
   loaded: LoadedSyncRecords,
 ): SyncAggregateRows {
-  const tables: Record<string, readonly Model[]> = {
-    workplaces: loaded.workplace ? [loaded.workplace] : [],
-    accounts: [...loaded.accounts.values()],
-    account_metadata: [...loaded.metadataByAccount.values()].flat(),
-    account_matchers: [...loaded.matchers.values()],
-    budgets: [...loaded.budgets.values()],
-    budget_scopes: [...loaded.scopesByBudget.values()].flat(),
-    planned_payments: [...loaded.plans.values()],
-    journals: [...loaded.journals.values()],
-    transactions: [...loaded.transactionsByJournal.values()].flat(),
-    journal_metadata: [...loaded.metadataByJournal.values()].flat(),
-    people: [...loaded.people.values()],
-    person_accounts: [...loaded.personAccounts.values()],
-    open_items: [...loaded.openItems.values()],
-    settlement_allocations: [...loaded.settlements.values()],
-  };
   const definition = getSyncEntityDefinition(entityType);
-  const root = (tables[definition.table] ?? []).find(row => row.id === entityId) ?? null;
+  const roots: Record<string, Model | null | undefined> = {
+    workplaces: loaded.workplace?.id === entityId ? loaded.workplace : null,
+    accounts: loaded.accounts.get(entityId),
+    account_matchers: loaded.matchers.get(entityId),
+    budgets: loaded.budgets.get(entityId),
+    planned_payments: loaded.plans.get(entityId),
+    journals: loaded.journals.get(entityId),
+    people: loaded.people.get(entityId),
+    person_accounts: loaded.personAccounts.get(entityId),
+    open_items: loaded.openItems.get(entityId),
+    settlement_allocations: loaded.settlements.get(entityId),
+  };
+  const root = roots[definition.table] ?? null;
+  const related: Record<string, readonly Model[] | undefined> = {
+    account_metadata: loaded.metadataByAccount.get(entityId),
+    budget_scopes: loaded.scopesByBudget.get(entityId),
+    transactions: loaded.transactionsByJournal.get(entityId),
+    journal_metadata: loaded.metadataByJournal.get(entityId),
+  };
   const children = new Map<string, readonly Model[]>();
   for (const child of definition.childTables) {
-    children.set(
-      child.table,
-      (tables[child.table] ?? []).filter(
-        row => (row._raw as Record<string, unknown>)[child.foreignKey] === entityId,
-      ),
-    );
+    children.set(child.table, related[child.table] ?? []);
   }
   return { root, children };
 }

@@ -162,6 +162,23 @@ export class WorkplaceSyncStateRepository {
     });
   }
 
+  async recordPendingPublishError(
+    id: WorkplaceId,
+    errorMessage: string,
+    expected?: { pendingPublishId?: string },
+  ): Promise<boolean> {
+    return database.write(async () => {
+      const row = await this.findRow(id);
+      if (!row || (expected && row.pendingPublishId !== expected.pendingPublishId)) return false;
+      await database.batch(
+        row.prepareUpdate(record => {
+          record.lastSyncError = errorMessage;
+        }),
+      );
+      return true;
+    });
+  }
+
   async getEntityRevisions(
     id: WorkplaceId,
     keys?: readonly string[],
