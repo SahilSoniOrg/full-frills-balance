@@ -5,7 +5,7 @@ import type {
   HistoricalCategoryPattern,
 } from '@/src/services/transaction-intelligence/captureReviewService';
 
-export interface CaptureSuggestionsInput {
+interface CaptureSuggestionsInput {
   defaulted: readonly CaptureReviewItem[];
   categoryCandidates: readonly CaptureReviewItem[];
   historicalCategorySuggestions: readonly HistoricalCategoryPattern[];
@@ -21,7 +21,7 @@ export const CAPTURE_SUGGESTION_SORT_OPTIONS = [
   { id: 'repeats', label: strings.historicalSortRepeats },
 ] as const;
 
-export function sortReviewRows(
+function sortReviewRows(
   left: CaptureReviewItem,
   right: CaptureReviewItem,
   sort: CaptureSuggestionSort,
@@ -41,7 +41,7 @@ export function sortReviewRows(
   );
 }
 
-export function sortHistoricalPatterns(
+function sortHistoricalPatterns(
   left: HistoricalCategoryPattern,
   right: HistoricalCategoryPattern,
   sort: CaptureSuggestionSort,

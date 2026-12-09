@@ -28,7 +28,7 @@ import { Model, Q } from '@nozbe/watermelondb';
 
 const QUERY_CHUNK = 100;
 
-export interface SyncLoadRequest {
+interface SyncLoadRequest {
   workplace: boolean;
   accountIds: string[];
   matcherIds: string[];
@@ -121,10 +121,7 @@ export function addRecordKey(request: SyncLoadRequest, key: SyncRecordKey): void
   else request[requestKey].push(entityId);
 }
 
-export async function fetchByIds<T extends Model>(
-  table: string,
-  ids: readonly string[],
-): Promise<T[]> {
+async function fetchByIds<T extends Model>(table: string, ids: readonly string[]): Promise<T[]> {
   const unique = [...new Set(ids)];
   const rows: T[] = [];
   for (let index = 0; index < unique.length; index += QUERY_CHUNK) {
@@ -138,7 +135,7 @@ export async function fetchByIds<T extends Model>(
   return rows;
 }
 
-export async function fetchByField<T extends Model>(
+async function fetchByField<T extends Model>(
   table: string,
   field: string,
   ids: readonly string[],

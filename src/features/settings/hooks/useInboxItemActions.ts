@@ -5,7 +5,7 @@ import { InboxProcessingStatus } from '@/src/types/enums';
 import type { TransactionInboxItem } from '@/src/types/domainJournal';
 import { alert, showErrorAlert } from '@/src/services/feedback/alerts';
 
-export type InboxItemActionHandlers = {
+type InboxItemActionHandlers = {
   handleDismiss: (item: TransactionInboxItem) => Promise<void>;
   handleUndismiss: (item: TransactionInboxItem) => Promise<void>;
   handleImport: (item: TransactionInboxItem) => void;
@@ -17,7 +17,7 @@ export type InboxItemActionHandlers = {
   onEditReparse: (item: TransactionInboxItem) => void;
 };
 
-export type InboxItemActions = {
+type InboxItemActions = {
   primary: ListRowItem;
   more: ListRowItem[];
   split: ListRowItem | undefined;

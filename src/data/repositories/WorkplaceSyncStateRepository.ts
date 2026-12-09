@@ -14,7 +14,7 @@ import type { WorkplaceId } from '@/src/types/ids';
 import { Model, Q } from '@nozbe/watermelondb';
 import { map, type Observable } from 'rxjs';
 
-export type WorkplaceSyncStatePatch = Partial<{
+type WorkplaceSyncStatePatch = Partial<{
   cloudWorkplaceId: string | null;
   pendingPublishId: string | null;
   syncMode: SyncMode;

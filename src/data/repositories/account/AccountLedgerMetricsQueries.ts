@@ -17,7 +17,7 @@ import { distinctUntilChanged, switchMap } from 'rxjs/operators';
 import { transactionObserveQueries } from '../transaction';
 import { rawSqlExecutor } from '../raw/RawSqlExecutor';
 
-export interface AccountPeriodMetrics {
+interface AccountPeriodMetrics {
   totalIncrease: number;
   totalDecrease: number;
 }

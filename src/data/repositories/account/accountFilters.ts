@@ -2,7 +2,7 @@ import { AccountId, WorkplaceId } from '@/src/types/ids';
 import { AccountType } from '@/src/types/enums';
 import { Q } from '@nozbe/watermelondb';
 
-export interface AccountFilter {
+interface AccountFilter {
   workplaceId: WorkplaceId;
   accountIds?: readonly AccountId[];
   accountType?: AccountType;

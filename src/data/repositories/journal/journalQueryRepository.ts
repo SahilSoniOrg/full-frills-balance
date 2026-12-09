@@ -6,7 +6,7 @@ import { ACTIVE_JOURNAL_STATUSES } from '@/src/domain/journal/journalStatus';
 import { Q } from '@nozbe/watermelondb';
 import { fetchSequentiallyInChunks } from '../fetchSequentiallyInChunks';
 
-export class JournalQueryRepository {
+class JournalQueryRepository {
   private get journals() {
     return database.collections.get<Journal>('journals');
   }

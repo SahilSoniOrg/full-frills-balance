@@ -106,7 +106,7 @@ export function presentSyncConflicts(
   });
 }
 
-export function presentFailedSyncAction(action: SyncOutboxActionRecord): PresentedFailedAction {
+function presentFailedSyncAction(action: SyncOutboxActionRecord): PresentedFailedAction {
   const isLocalOnlyDivergence = isLocalOnlyDivergenceOutboxRow(action);
   return {
     actionId: action.actionId,

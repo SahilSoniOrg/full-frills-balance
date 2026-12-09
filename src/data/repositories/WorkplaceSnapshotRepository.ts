@@ -106,7 +106,7 @@ function publishedRecord(recordKey: SyncRecordKey, payload: SyncRecord['payload'
   } as SyncRecord;
 }
 
-export interface BeginLocalPublishResult {
+interface BeginLocalPublishResult {
   pendingPublishId: string;
   isRetry: boolean;
   snapshot: SyncWorkplaceSnapshot;

@@ -25,7 +25,7 @@ export type SettingsActions = {
  * One settings destination. The same entry feeds settings search and, when it has a `hub`
  * block, a row on the main settings screen (under the entry's `section`).
  */
-export type SettingsEntry = {
+type SettingsEntry = {
   /** Search id; also the rendered focus target unless `focusId` is set. */
   id: string;
   focusId?: string;
@@ -60,7 +60,7 @@ export type SettingsSearchCapabilities = {
   cloudSync: boolean;
 };
 
-export const DEFAULT_SETTINGS_SEARCH_CAPABILITIES: SettingsSearchCapabilities = {
+const DEFAULT_SETTINGS_SEARCH_CAPABILITIES: SettingsSearchCapabilities = {
   smsReviewAlerts: Platform.OS === 'android',
   shortcutSmsControl: false,
   gmailCapture: false,
@@ -98,7 +98,7 @@ const screen = (
 const ANDROID = { platform: 'android' } as const;
 const NATIVE = { platform: 'native' } as const;
 
-export function getSettingsEntries(copyTone?: CopyToneId): SettingsEntry[] {
+function getSettingsEntries(copyTone?: CopyToneId): SettingsEntry[] {
   const catalog = getCopyCatalog(copyTone);
   const s = catalog.ui.settings;
   const captureCopy = catalog.transactionCapture;
@@ -265,7 +265,7 @@ const isOnPlatform = (entry: SettingsEntry) => {
 const isGateOpen = (entry: SettingsEntry, capabilities: SettingsSearchCapabilities) =>
   entry.gate === undefined || capabilities[entry.gate];
 
-export type SettingsHubRow = Pick<SettingsEntry, 'id' | 'action'> &
+type SettingsHubRow = Pick<SettingsEntry, 'id' | 'action'> &
   Required<Pick<SettingsEntry, 'icon' | 'title' | 'description'>> & { testID: string };
 
 /** Main settings screen sections, in entry order, resolved for the active Wording preference. */

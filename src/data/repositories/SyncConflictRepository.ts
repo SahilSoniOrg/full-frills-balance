@@ -49,14 +49,11 @@ import type { WorkplaceId } from '@/src/types/ids';
 import { generator } from '@/src/utils/idGenerator';
 import { Q, type Model } from '@nozbe/watermelondb';
 
-export type SyncConflictStatus = 'open' | 'resolved_cloud' | 'resolved_mine' | 'discarded';
-export type StoredConflictReason =
-  SyncConflictProposal['conflictReason'] | 'planned_occurrence_diverged';
+type SyncConflictStatus = 'open' | 'resolved_cloud' | 'resolved_mine' | 'discarded';
+type StoredConflictReason = SyncConflictProposal['conflictReason'] | 'planned_occurrence_diverged';
 
 /** A prior-generation proposal is not necessarily present in local books. */
-export { LOCAL_ONLY_DIVERGENCE_ERROR_CODE };
-
-export const RETIRED_GENERATION_CONFLICT_MESSAGE =
+const RETIRED_GENERATION_CONFLICT_MESSAGE =
   'An unsent proposal from an earlier cloud generation is not applied to your local books. Recreate it manually or discard it.';
 
 export function isLocalOnlyDivergenceOutboxRow(row: {
@@ -128,7 +125,7 @@ export interface DiscardFailedActionPersistenceResult {
   invalidatedActions: InvalidatedDependentAction[];
 }
 
-export interface KeepMinePersistenceResult {
+interface KeepMinePersistenceResult {
   conflict: SyncConflictRecord;
   alreadyResolved: boolean;
   oldActionId: string;

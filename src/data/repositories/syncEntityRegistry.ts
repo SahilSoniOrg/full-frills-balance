@@ -53,7 +53,7 @@ import {
 } from '@/src/data/repositories/syncRecordWriters';
 import type { WorkplaceId } from '@/src/types/ids';
 
-export type SyncRequestKey =
+type SyncRequestKey =
   | 'workplace'
   | 'accountIds'
   | 'matcherIds'
@@ -65,7 +65,7 @@ export type SyncRequestKey =
   | 'openItemIds'
   | 'settlementIds';
 
-export interface SyncEntityDefinition<K extends SyncRecordEntityType> {
+interface SyncEntityDefinition<K extends SyncRecordEntityType> {
   entityType: K;
   table: string;
   childTables: readonly { table: string; foreignKey: string }[];
@@ -81,12 +81,12 @@ export interface SyncAggregateRows {
   children: ReadonlyMap<string, readonly Model[]>;
 }
 
-export interface SyncAggregateWriteResult {
+interface SyncAggregateWriteResult {
   ops: Model[];
   rebuilds: { accountId: string; fromDate: number }[];
 }
 
-export interface SyncAggregateWriteInput<K extends SyncRecordEntityType> {
+interface SyncAggregateWriteInput<K extends SyncRecordEntityType> {
   workplaceId: WorkplaceId;
   existing: SyncAggregateRows;
   payload: SyncRecordPayloadMap[K] | null;
@@ -527,15 +527,3 @@ export function syncAggregateRowsFromLoaded(
   }
   return { root, children };
 }
-
-/** The entity switch ends here so callers keep the payload type matched to its key. */
-export function decodeSyncEntityPayload<E extends SyncRecordEntityType>(
-  entityType: E,
-  raw: unknown,
-  deleted: boolean,
-): SyncRecordPayloadMap[E] | null {
-  return getSyncEntityDefinition(entityType).decodePayload(raw, deleted) as
-    SyncRecordPayloadMap[E] | null;
-}
-
-export type { SyncRecordPayload };

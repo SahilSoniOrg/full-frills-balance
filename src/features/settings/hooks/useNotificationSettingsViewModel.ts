@@ -6,7 +6,7 @@ import {
 } from '@/src/services/notification/NotificationService';
 import { useCallback, useRef } from 'react';
 
-export interface NotificationSettingsViewModel {
+interface NotificationSettingsViewModel {
   notificationCadence: NotificationCadence;
   notificationHour: number;
   notificationMinute: number;

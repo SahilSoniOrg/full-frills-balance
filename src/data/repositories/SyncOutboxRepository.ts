@@ -121,7 +121,7 @@ export type SyncOutboxBatchTransition =
     }
   | { kind: 'validation_failure'; actionId: string; code?: string; message?: string };
 
-export interface SyncOutboxWorkplaceContext {
+interface SyncOutboxWorkplaceContext {
   maxSequence: number;
   knownRevisions: Readonly<Record<string, number>>;
 }

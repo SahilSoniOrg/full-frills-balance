@@ -21,7 +21,7 @@ import { parseJSONStringArray } from '@/src/utils/serialization';
 import { AppConfig } from '@/src/constants/app-config';
 import { Model, Q } from '@nozbe/watermelondb';
 
-export interface SmsRecognitionReviewUpdate {
+interface SmsRecognitionReviewUpdate {
   deviceInboxId: string;
   recognition: SmsRecognitionSummary;
   suggestedSourceAccountId?: AccountId;

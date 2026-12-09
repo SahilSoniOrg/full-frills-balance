@@ -10,8 +10,7 @@ import {
   type WorkplaceLifecycleStatusResponse,
 } from './contracts';
 
-export type AppliedWorkplaceLifecycle =
-  'deletion_pending' | 'cloud_expired' | 'resumed' | 'unchanged';
+type AppliedWorkplaceLifecycle = 'deletion_pending' | 'cloud_expired' | 'resumed' | 'unchanged';
 
 interface LifecycleStatusInput {
   lifecycleStatus: 'active' | 'deletion_pending' | 'deletion_expired' | 'not_found';

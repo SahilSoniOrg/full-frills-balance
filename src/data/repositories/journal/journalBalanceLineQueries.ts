@@ -30,7 +30,7 @@ export interface JournalBalanceSource {
   lines: JournalBalanceSourceLine[];
 }
 
-export interface JournalBalanceSourcePage {
+interface JournalBalanceSourcePage {
   journals: JournalBalanceSource[];
   /** Captured from fetched IDs before mutable models can be filtered during hydration. */
   nextJournalId: JournalId | null;

@@ -1,9 +1,9 @@
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import type { IncrementalSyncRunResult } from '@/src/services/sync';
 
-export type SyncOutcomeSeverity = 'warning' | 'info' | 'success';
+type SyncOutcomeSeverity = 'warning' | 'info' | 'success';
 
-export interface SyncOutcomeNotice {
+interface SyncOutcomeNotice {
   severity: SyncOutcomeSeverity;
   message: string;
 }

@@ -30,8 +30,7 @@ import { validateWorkplaceId } from '@/src/data/repositories/WorkplaceSyncStateR
 import { asWorkplaceId, type WorkplaceId } from '@/src/types/ids';
 import type { Model } from '@nozbe/watermelondb';
 
-export type { SyncedWorkplaceSettings, WorkplaceSettingsUpdater };
-export { parseWorkplaceSettingsRow };
+export type { WorkplaceSettingsUpdater };
 
 const workplacesCollection = () => database.get<Workplace>('workplaces');
 

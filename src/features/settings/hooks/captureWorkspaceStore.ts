@@ -309,12 +309,3 @@ export async function refreshIfStale(
 
   await refresh(workplaceId, entry.options);
 }
-
-/** Test-only reset between workplaces/cases. */
-export function resetCaptureWorkspaceStoreForTests(): void {
-  for (const entry of entries.values()) {
-    entry.unsubscribeChanges?.();
-    if (entry.changeDebounce) clearTimeout(entry.changeDebounce);
-  }
-  entries.clear();
-}
