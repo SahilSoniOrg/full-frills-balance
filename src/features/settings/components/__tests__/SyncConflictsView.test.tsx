@@ -169,15 +169,13 @@ describe('SyncConflictsView', () => {
       failedActions: [
         {
           actionId: localOnlyActionId,
-          warningTitle: 'Saved locally from an older cloud copy',
-          warningMessage: 'This edit was preserved locally and will not upload automatically.',
-          isLocalOnlyDivergence: true,
+          warningTitle: 'Validation failed',
+          warningMessage: 'This edit could not be applied.',
         },
         {
           actionId: missingDepActionId,
           warningTitle: 'Missing related item',
           warningMessage: 'This change depends on an item that no longer exists.',
-          isLocalOnlyDivergence: false,
         },
       ],
       onDiscardFailedAction,
@@ -185,7 +183,6 @@ describe('SyncConflictsView', () => {
     const screen = render(<SyncConflictsView vm={vm} />);
 
     expect(screen.getByTestId(`sync-failed-action-${localOnlyActionId}`)).toBeTruthy();
-    expect(screen.getByTestId(`sync-failed-action-notice-${localOnlyActionId}`)).toBeTruthy();
     expect(screen.getByTestId(`sync-failed-action-${missingDepActionId}`)).toBeTruthy();
     expect(screen.queryByText('No sync conflicts')).toBeNull();
 

@@ -12,7 +12,7 @@ import { formatRecordKey } from '@/src/domain/sync/keys';
 import type { SyncOutboxActionRecord } from '@/src/domain/sync/outboxState';
 import { linkWorkplaceToCloud } from '@/src/testing/syncFixtures';
 import { resetDatabase } from '@/src/testing/resetDatabase';
-import type { SyncAccountMatcherPayload } from '@/src/domain/sync/records';
+import type { SyncAccountMatcherPayload, SyncAuditLogPayload } from '@/src/domain/sync/records';
 import type { AccountMatcherDefinitionV1 } from '@/src/types/accountMatcher';
 import { AccountType } from '@/src/types/enums';
 import type { WorkplaceId } from '@/src/types/ids';
@@ -25,8 +25,14 @@ function matcherWrite(action: SyncOutboxActionRecord, deleted = false) {
   );
 }
 
+function auditPayloads(action: SyncOutboxActionRecord): SyncAuditLogPayload[] {
+  return action.writes
+    .filter(write => write.recordKey.startsWith('audit_log:') && write.payload)
+    .map(write => write.payload as SyncAuditLogPayload);
+}
+
 function auditPayload(action: SyncOutboxActionRecord) {
-  return action.auditEvents[0]?.payload;
+  return auditPayloads(action)[0];
 }
 
 function liveMatcher(action: SyncOutboxActionRecord): SyncAccountMatcherPayload | undefined {
@@ -114,8 +120,12 @@ describe('AccountMatcher sync outbox', () => {
     const matcherKey = formatRecordKey('account_matcher', matcher.id);
 
     for (const action of [createAction, updateAction, disableAction, enableAction]) {
-      expect(action.writes.map(write => write.recordKey)).toEqual([matcherKey]);
-      expect(action.auditEvents).toHaveLength(1);
+      expect(
+        action.writes
+          .filter(write => !write.recordKey.startsWith('audit_log:'))
+          .map(write => write.recordKey),
+      ).toEqual([matcherKey]);
+      expect(auditPayloads(action)).toHaveLength(1);
       expect(auditPayload(action)?.entityType).toBe('account_matcher');
       expect(auditPayload(action)?.entityId).toBe(matcher.id);
     }
@@ -160,24 +170,27 @@ describe('AccountMatcher sync outbox', () => {
     const forgetAction = actions.find(action => action.writes.some(write => write.deleted));
 
     expect(forgetAction).toBeDefined();
-    expect(forgetAction!.writes.map(write => write.recordKey)).toEqual([
+    expect(
+      forgetAction!.writes
+        .filter(write => !write.recordKey.startsWith('audit_log:'))
+        .map(write => write.recordKey),
+    ).toEqual([
       formatRecordKey('account_matcher', matcher.id),
       formatRecordKey('workplace_settings', wp),
     ]);
-    expect(forgetAction!.writes[0]).toMatchObject({
+    expect(matcherWrite(forgetAction!, true)).toMatchObject({
       deleted: true,
       payload: {
         id: matcher.id,
         workplaceId: wp,
       },
     });
-    expect(forgetAction!.auditEvents.map(event => event.payload.eventType)).toEqual(
+    expect(auditPayloads(forgetAction!).map(event => event.eventType)).toEqual(
       expect.arrayContaining(['account_matcher.forgotten']),
     );
     expect(
-      forgetAction!.auditEvents.find(
-        event => event.payload.eventType === 'account_matcher.forgotten',
-      )?.payload.action,
+      auditPayloads(forgetAction!).find(event => event.eventType === 'account_matcher.forgotten')
+        ?.action,
     ).toBe('DELETE');
   });
 
@@ -200,7 +213,7 @@ describe('AccountMatcher sync outbox', () => {
 
     const moveAction = matcherActions[1];
     expect(liveMatcher(moveAction)?.accountId).toBe(target.id);
-    expect(moveAction.auditEvents.map(event => event.payload.eventType)).toEqual([
+    expect(auditPayloads(moveAction).map(event => event.eventType)).toEqual([
       'account_matcher.moved',
     ]);
   });
@@ -234,7 +247,7 @@ describe('AccountMatcher sync outbox', () => {
     expect(deleteWrite?.recordKey).toBe(formatRecordKey('account_matcher', moving.id));
     expect(liveMatcher(coalesceAction)?.id).toBe(targetMatcher.id);
     expect(liveMatcher(coalesceAction)?.isEnabled).toBe(false);
-    expect(coalesceAction.auditEvents.map(event => event.payload.eventType)).toEqual(
+    expect(auditPayloads(coalesceAction).map(event => event.eventType)).toEqual(
       expect.arrayContaining(['account_matcher.forgotten', 'account_matcher.disabled']),
     );
   });

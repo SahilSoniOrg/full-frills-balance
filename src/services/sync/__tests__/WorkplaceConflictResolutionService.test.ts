@@ -91,7 +91,6 @@ it('applies a newer pull immediately and keep-cloud only closes the conflict', a
         payload: { ...cloud, name: 'Cloud newer' },
       },
     ],
-    auditEvents: [],
   });
   expect((await database.get<Workplace>('workplaces').find(workplaceId)).name).toBe('Cloud newer');
   const service = new WorkplaceConflictResolutionService();
@@ -105,7 +104,6 @@ it('reports applied only after the exact Keep Mine replacement has an acceptance
   const unrelated = await enqueueSyncWrite({
     workplaceId,
     writes: [workplaceWrite(workplaceId, 'Unrelated', 1)],
-    auditEvents: [],
   });
   const incremental = new WorkplaceIncrementalSyncService();
   const apply = (actionId: string) =>

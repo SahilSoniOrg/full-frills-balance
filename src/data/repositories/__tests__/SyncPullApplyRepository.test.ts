@@ -45,13 +45,11 @@ it('applies pull pages from records and auditEvents and advances revisions and c
     syncPullApplyRepository.applyPulledPage({
       workplaceId,
       records: [record],
-      auditEvents: [],
       checkpoint: 8,
       syncedAt: 100,
     }),
   ).resolves.toMatchObject({
     appliedRecordCount: 1,
-    appliedAuditCount: 0,
     conflictCount: 0,
     nextCheckpoint: 8,
   });
@@ -75,7 +73,7 @@ it('applies accepted cloud state before resolving a pull conflict as Keep Cloud'
   });
   await linkWorkplaceToCloud(workplaceId);
   const write = workplaceWrite(workplaceId, 'Mine', 1);
-  const action = await enqueueSyncWrite({ workplaceId, writes: [write], auditEvents: [] });
+  const action = await enqueueSyncWrite({ workplaceId, writes: [write] });
   const record = decodeSyncRecord({
     recordKey: write.recordKey,
     revision: 2,
@@ -86,7 +84,6 @@ it('applies accepted cloud state before resolving a pull conflict as Keep Cloud'
   const applied = await syncPullApplyRepository.applyPulledPage({
     workplaceId,
     records: [record],
-    auditEvents: [],
     checkpoint: 9,
     syncedAt: 100,
   });
@@ -108,7 +105,7 @@ it('records acceptance of a Keep Mine replacement action', async () => {
   });
   await linkWorkplaceToCloud(workplaceId);
   const write = workplaceWrite(workplaceId, 'Mine', 1);
-  await enqueueSyncWrite({ workplaceId, writes: [write], auditEvents: [] });
+  await enqueueSyncWrite({ workplaceId, writes: [write] });
   await syncPullApplyRepository.applyPulledPage({
     workplaceId,
     records: [
@@ -120,7 +117,6 @@ it('records acceptance of a Keep Mine replacement action', async () => {
         payload: workplaceWrite(workplaceId, 'Cloud').payload,
       }),
     ],
-    auditEvents: [],
     checkpoint: 2,
     syncedAt: 100,
   });
@@ -138,7 +134,7 @@ it('records acceptance of a Keep Mine replacement action', async () => {
   ]);
   expect(
     await syncConflictRepository.findByConflictId(workplaceId, conflict!.conflictId),
-  ).toMatchObject({ replacementAcceptedSeq: 3 });
+  ).toMatchObject({ status: 'resolved_mine', replacementActionId: replacementId });
 });
 
 it('handles several conflicts owned by one multi-write outbox action', async () => {
@@ -165,7 +161,6 @@ it('handles several conflicts owned by one multi-write outbox action', async () 
   const action = await enqueueSyncWrite({
     workplaceId,
     writes: [workplace, account],
-    auditEvents: [],
   });
   const applied = await syncPullApplyRepository.applyPulledPage({
     workplaceId,
@@ -185,7 +180,6 @@ it('handles several conflicts owned by one multi-write outbox action', async () 
         payload: account.payload,
       }),
     ],
-    auditEvents: [],
     checkpoint: 3,
     syncedAt: 100,
   });
@@ -204,7 +198,7 @@ it('does not convert an in-flight action into a conflict when its pushed record 
   });
   await linkWorkplaceToCloud(workplaceId);
   const write = workplaceWrite(workplaceId, 'Pushed');
-  const action = await enqueueSyncWrite({ workplaceId, writes: [write], auditEvents: [] });
+  const action = await enqueueSyncWrite({ workplaceId, writes: [write] });
   await syncOutboxRepository.markBatchInFlight(workplaceId, [action.actionId]);
   await syncPullApplyRepository.applyPulledPage({
     workplaceId,
@@ -217,7 +211,6 @@ it('does not convert an in-flight action into a conflict when its pushed record 
         payload: write.payload,
       }),
     ],
-    auditEvents: [],
     checkpoint: 2,
     syncedAt: 100,
   });
@@ -242,7 +235,7 @@ it('prunes an accepted outbox action after its server sequence is pulled', async
   });
   await linkWorkplaceToCloud(workplaceId);
   const write = workplaceWrite(workplaceId, 'Pushed');
-  const action = await enqueueSyncWrite({ workplaceId, writes: [write], auditEvents: [] });
+  const action = await enqueueSyncWrite({ workplaceId, writes: [write] });
   await syncOutboxRepository.markBatchInFlight(workplaceId, [action.actionId]);
   await syncOutboxRepository.applyBatchTransitions(workplaceId, [
     {
@@ -263,14 +256,13 @@ it('prunes an accepted outbox action after its server sequence is pulled', async
         payload: write.payload,
       }),
     ],
-    auditEvents: [],
     checkpoint: 2,
     syncedAt: 100,
   });
   expect(await findSyncAction(workplaceId, action.actionId)).toBeNull();
 });
 
-it('retires stale generation conflicts when a new snapshot is published', async () => {
+it('commits published workplace state cleanly after republishing', async () => {
   await workplaceRepository.create({
     id: workplaceId,
     name: 'Local',
@@ -279,7 +271,7 @@ it('retires stale generation conflicts when a new snapshot is published', async 
   });
   await linkWorkplaceToCloud(workplaceId);
   const write = workplaceWrite(workplaceId, 'Mine', 1);
-  const action = await enqueueSyncWrite({ workplaceId, writes: [write], auditEvents: [] });
+  const action = await enqueueSyncWrite({ workplaceId, writes: [write] });
   await syncPullApplyRepository.applyPulledPage({
     workplaceId,
     records: [
@@ -291,7 +283,6 @@ it('retires stale generation conflicts when a new snapshot is published', async 
         payload: workplaceWrite(workplaceId, 'Cloud').payload,
       }),
     ],
-    auditEvents: [],
     checkpoint: 2,
     syncedAt: 100,
   });
@@ -300,6 +291,7 @@ it('retires stale generation conflicts when a new snapshot is published', async 
   await expect(
     workplaceSnapshotRepository.commitPublishedWorkplaceState(workplaceId, {
       pendingPublishId: publish.pendingPublishId,
+      recordKeys: publish.snapshot.records.map(r => r.recordKey),
       checkpoint: 3,
       serverAcceptedAt: 200,
     }),

@@ -156,7 +156,6 @@ describe('WorkplaceSyncWorker', () => {
     await enqueueSyncWrite({
       workplaceId: WP_ID,
       writes: [workplaceWrite(WP_ID, 'Edited while active')],
-      auditEvents: [],
     });
     jest.advanceTimersByTime(300);
     await Promise.resolve();
@@ -255,7 +254,6 @@ describe('WorkplaceSyncWorker', () => {
           updatedAt: NOW,
         }),
       ],
-      auditEvents: [],
       clientEditedAt: NOW,
     });
 

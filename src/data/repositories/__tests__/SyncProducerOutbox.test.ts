@@ -53,7 +53,9 @@ describe('Sync producer outbox & atomic rollback (DATA-01, DATA-03, DATA-09)', (
       ),
     );
     expect(childCreateAction).toBeDefined();
-    expect(childCreateAction!.auditEvents.length).toBeGreaterThanOrEqual(1);
+    expect(
+      childCreateAction!.writes.filter(w => w.recordKey.startsWith('audit_log:')).length,
+    ).toBeGreaterThanOrEqual(1);
 
     const childUpdateAction = actions.find(a =>
       a.writes.some(

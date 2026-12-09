@@ -12,7 +12,11 @@ import {
   updatePerson,
 } from '@/src/services/people';
 import { formatRecordKey } from '@/src/domain/sync/keys';
-import type { SyncPersonAccountPayload, SyncPersonPayload } from '@/src/domain/sync/records';
+import type {
+  SyncAuditLogPayload,
+  SyncPersonAccountPayload,
+  SyncPersonPayload,
+} from '@/src/domain/sync/records';
 import type { SyncOutboxActionRecord } from '@/src/domain/sync/outboxState';
 import { linkWorkplaceToCloud } from '@/src/testing/syncFixtures';
 import { resetDatabase } from '@/src/testing/resetDatabase';
@@ -34,6 +38,12 @@ function linkPayload(action: SyncOutboxActionRecord) {
   return action.writes
     .filter(write => write.recordKey.startsWith('person_account:'))
     .map(write => write.payload as SyncPersonAccountPayload);
+}
+
+function auditPayloads(action: SyncOutboxActionRecord): SyncAuditLogPayload[] {
+  return action.writes
+    .filter(write => write.recordKey.startsWith('audit_log:') && write.payload)
+    .map(write => write.payload as SyncAuditLogPayload);
 }
 
 describe('Person and PersonAccount sync outbox', () => {
@@ -62,10 +72,15 @@ describe('Person and PersonAccount sync outbox', () => {
 
     const personKey = formatRecordKey('person', person.id);
     for (const action of actions) {
-      expect(action.writes.map(write => write.recordKey)).toEqual([personKey]);
-      expect(action.auditEvents).toHaveLength(1);
-      expect(action.auditEvents[0]?.payload.entityType).toBe('person');
-      expect(action.auditEvents[0]?.payload.entityId).toBe(person.id);
+      expect(
+        action.writes
+          .filter(write => !write.recordKey.startsWith('audit_log:'))
+          .map(write => write.recordKey),
+      ).toEqual([personKey]);
+      const audits = auditPayloads(action);
+      expect(audits).toHaveLength(1);
+      expect(audits[0]?.entityType).toBe('person');
+      expect(audits[0]?.entityId).toBe(person.id);
     }
 
     expect(personPayload(actions[0]!)).toEqual({
@@ -117,13 +132,10 @@ describe('Person and PersonAccount sync outbox', () => {
       deletedAt: null,
     });
     expect(createLinked.writes.some(write => write.recordKey.startsWith('account:'))).toBe(false);
-    expect(createLinked.auditEvents).toHaveLength(2);
-    expect(createLinked.auditEvents.every(event => event.payload.entityType === 'person')).toBe(
-      true,
-    );
-    expect(
-      createLinked.auditEvents.some(event => event.payload.changes.includes('linkedAccountId')),
-    ).toBe(true);
+    const createLinkedAudits = auditPayloads(createLinked);
+    expect(createLinkedAudits).toHaveLength(2);
+    expect(createLinkedAudits.every(event => event.entityType === 'person')).toBe(true);
+    expect(createLinkedAudits.some(event => event.changes.includes('linkedAccountId'))).toBe(true);
   });
 
   it('enqueues a single person.create_linked with the new account in createPersonWithReceivable', async () => {
@@ -135,7 +147,13 @@ describe('Person and PersonAccount sync outbox', () => {
     const actions = await syncOutboxRepository.listActions(wp);
     const createLinked = actions[0]!;
     const link = linkPayload(createLinked)[0];
-    expect(new Set(createLinked.writes.map(write => write.recordKey))).toEqual(
+    expect(
+      new Set(
+        createLinked.writes
+          .filter(write => !write.recordKey.startsWith('audit_log:'))
+          .map(write => write.recordKey),
+      ),
+    ).toEqual(
       new Set([
         formatRecordKey('person', person.id),
         formatRecordKey('account', account.id),
@@ -148,15 +166,10 @@ describe('Person and PersonAccount sync outbox', () => {
       createLinked.writes.find(write => write.recordKey === formatRecordKey('account', account.id))
         ?.payload,
     ).toMatchObject({ id: account.id, workplaceId: wp, name: account.name, deletedAt: null });
-    expect(createLinked.auditEvents.some(event => event.payload.entityType === 'person')).toBe(
-      true,
-    );
-    expect(createLinked.auditEvents.some(event => event.payload.entityType === 'account')).toBe(
-      true,
-    );
-    expect(
-      createLinked.auditEvents.some(event => event.payload.changes.includes('linkedAccountId')),
-    ).toBe(true);
+    const audits = auditPayloads(createLinked);
+    expect(audits.some(event => event.entityType === 'person')).toBe(true);
+    expect(audits.some(event => event.entityType === 'account')).toBe(true);
+    expect(audits.some(event => event.changes.includes('linkedAccountId'))).toBe(true);
   });
 
   it('enqueues account.upsert then person_account.link in ensurePersonAccount only when creating', async () => {
@@ -168,7 +181,7 @@ describe('Person and PersonAccount sync outbox', () => {
     const actions = await syncOutboxRepository.listActions(wp);
     expect(actions).toHaveLength(2);
     expect(
-      actions[1]?.auditEvents.some(event => event.payload.changes.includes('linkedAccountId')),
+      auditPayloads(actions[1]!).some(event => event.changes.includes('linkedAccountId')),
     ).toBe(true);
   });
 
@@ -189,18 +202,20 @@ describe('Person and PersonAccount sync outbox', () => {
     const linkAction = actions.find(action =>
       linkPayload(action).some(row => row.deletedAt === null),
     )!;
-    expect(linkAction.auditEvents).toHaveLength(1);
-    expect(linkAction.auditEvents[0]?.payload.changes).toContain('linkedAccountId');
+    const linkAudits = auditPayloads(linkAction);
+    expect(linkAudits).toHaveLength(1);
+    expect(linkAudits[0]?.changes).toContain('linkedAccountId');
 
     const unlinkAction = actions.find(action =>
       linkPayload(action).some(row => row.deletedAt !== null),
     )!;
-    expect(unlinkAction.writes[0]?.recordKey).toBe(formatRecordKey('person_account', link.id));
+    expect(unlinkAction.writes.some(write => write.recordKey === formatRecordKey('person_account', link.id))).toBe(true);
     expect(linkPayload(unlinkAction)[0]?.id).toBe(link.id);
     expect(typeof linkPayload(unlinkAction)[0]?.deletedAt).toBe('number');
-    expect(unlinkAction.auditEvents).toHaveLength(1);
-    expect(unlinkAction.auditEvents[0]?.payload.entityType).toBe('person');
-    expect(unlinkAction.auditEvents[0]?.payload.changes).toContain(account.id);
+    const unlinkAudits = auditPayloads(unlinkAction);
+    expect(unlinkAudits).toHaveLength(1);
+    expect(unlinkAudits[0]?.entityType).toBe('person');
+    expect(unlinkAudits[0]?.changes).toContain(account.id);
   });
 
   it('bundles person profile and unlink writes with both audit logs when both occur in one session', async () => {
@@ -227,14 +242,9 @@ describe('Person and PersonAccount sync outbox', () => {
 
     expect(combinedAction).toBeDefined();
     expect(linkPayload(combinedAction).some(row => row.deletedAt !== null)).toBe(true);
-    expect(combinedAction.auditEvents).toHaveLength(2);
-    expect(
-      combinedAction.auditEvents.some(
-        event => !event.payload.changes.includes('unlinkedAccountId'),
-      ),
-    ).toBe(true);
-    expect(
-      combinedAction.auditEvents.some(event => event.payload.changes.includes('unlinkedAccountId')),
-    ).toBe(true);
+    const combinedAudits = auditPayloads(combinedAction);
+    expect(combinedAudits).toHaveLength(2);
+    expect(combinedAudits.some(event => !event.changes.includes('unlinkedAccountId'))).toBe(true);
+    expect(combinedAudits.some(event => event.changes.includes('unlinkedAccountId'))).toBe(true);
   });
 });
