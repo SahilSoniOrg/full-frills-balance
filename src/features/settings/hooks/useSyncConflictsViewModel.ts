@@ -43,10 +43,7 @@ function formatConflictError(cause: unknown, fallback: string): string {
   return cause instanceof Error && cause.message ? cause.message : fallback;
 }
 
-function noticeForMineOutcome(
-  outcome: 'applied' | 'queued' | 'reconflicted',
-  invalidatedCount: number,
-): SyncConflictsNotice {
+function noticeForMineOutcome(outcome: 'applied' | 'queued' | 'reconflicted'): SyncConflictsNotice {
   if (outcome === 'reconflicted') {
     return { tone: 'warning', message: SYNC_CONFLICTS_STRINGS.keepMineReconflicted };
   }
@@ -55,7 +52,7 @@ function noticeForMineOutcome(
       ? SYNC_CONFLICTS_STRINGS.keepMineApplied
       : SYNC_CONFLICTS_STRINGS.keepMineQueued;
   return {
-    tone: invalidatedCount > 0 ? 'warning' : 'info',
+    tone: 'info',
     message: base,
   };
 }
@@ -144,16 +141,14 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
             });
 
       void request
-        .then(async result => {
-          const invalidatedCount =
-            'invalidatedActions' in result ? result.invalidatedActions.length : 0;
+        .then(result => {
           if (choice === 'cloud') {
             setNotice({
-              tone: invalidatedCount > 0 ? 'warning' : 'info',
+              tone: 'info',
               message: SYNC_CONFLICTS_STRINGS.keepCloudSuccess,
             });
           } else if ('outcome' in result) {
-            setNotice(noticeForMineOutcome(result.outcome, invalidatedCount));
+            setNotice(noticeForMineOutcome(result.outcome));
           }
           setRefreshVersion(version => version + 1);
         })
@@ -195,7 +190,7 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
           .discardMyConflicts(workplaceId)
           .then(res => {
             setNotice({
-              tone: res.invalidatedActions.length > 0 ? 'warning' : 'info',
+              tone: 'info',
               message: SYNC_CONFLICTS_STRINGS.discardMyConflictsSuccess(
                 res.discardedConflictIds.length,
               ),
@@ -235,17 +230,12 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
           setNotice(null);
           void workplaceConflictResolutionService
             .discardFailedValidationAction(workplaceId, actionId)
-            .then(res => {
-              const invalidatedCount = res.invalidatedActions.length;
+            .then(() => {
               setNotice({
-                tone: invalidatedCount > 0 ? 'warning' : 'info',
+                tone: 'info',
                 message: proposal
-                  ? invalidatedCount > 0
-                    ? SYNC_CONFLICTS_STRINGS.discardPreservedProposalInvalidated(invalidatedCount)
-                    : SYNC_CONFLICTS_STRINGS.discardPreservedProposalSuccess
-                  : invalidatedCount > 0
-                    ? SYNC_CONFLICTS_STRINGS.discardFailedActionInvalidated(invalidatedCount)
-                    : SYNC_CONFLICTS_STRINGS.discardFailedActionSuccess,
+                  ? SYNC_CONFLICTS_STRINGS.discardPreservedProposalSuccess
+                  : SYNC_CONFLICTS_STRINGS.discardFailedActionSuccess,
               });
               setRefreshVersion(version => version + 1);
             })
