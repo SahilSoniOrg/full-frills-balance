@@ -11,10 +11,6 @@ const rpcSignatures = [
     'p_workplace_id uuid, p_origin_device_id uuid, p_after_key text default null, p_limit integer default 500',
   ],
   [
-    'get_workplace_audit_page',
-    'p_workplace_id uuid, p_origin_device_id uuid, p_checkpoint bigint, p_after_seq bigint default 0, p_after_id text default null, p_limit integer default 500',
-  ],
-  [
     'push_workplace_actions',
     'p_workplace_id uuid, p_origin_device_id uuid, p_actions jsonb',
   ],
@@ -31,7 +27,6 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
     p_workplace_id: workplaceId,
     p_origin_device_id: ownerDevice.deviceId,
     p_records: [],
-    p_audit_events: [],
   });
   assert.equal(publishedRetry.status, 200, JSON.stringify(publishedRetry.value));
   assert.equal(publishedRetry.value.alreadyPublished, true);
@@ -43,7 +38,6 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
     p_workplace_id: workplaceId,
     p_origin_device_id: secondDevice.deviceId,
     p_records: [{ recordKey: 'account:ignored', payload: { amount: 999 } }],
-    p_audit_events: [],
   });
   assert.equal(secondDeviceRetry.status, 200, JSON.stringify(secondDeviceRetry.value));
   assert.equal(secondDeviceRetry.value.alreadyPublished, true);
@@ -63,15 +57,11 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
     p_workplace_id: workplaceId,
     p_origin_device_id: otherDevice.deviceId,
     p_records: [],
-    p_audit_events: [],
   });
   assert.equal(otherPublish.status, 403);
   assert.match(JSON.stringify(otherPublish.value), /WORKPLACE_ACCESS_DENIED/);
 
-  for (const resource of [
-    'workplace_records',
-    'workplace_audit_events',
-  ]) {
+  for (const resource of ['workplace_records']) {
     const response = await ctx.table(
       owner.session,
       `${resource}?workplace_id=eq.${workplaceId}`,
@@ -251,7 +241,7 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
   }
 
   assert.match(migration, /create table public\.workplace_records\s*\(/i);
-  assert.match(migration, /create table public\.workplace_audit_events\s*\(/i);
+  assert.doesNotMatch(migration, /workplace_audit_events|get_workplace_audit_page/i);
   assert.doesNotMatch(migration, /workplace_sync_events|workplace_conflict_receipts|rejected_dependency|incarnation/i);
   assert.match(migration, /alter table public\.workplace_records enable row level security/i);
   assert.match(

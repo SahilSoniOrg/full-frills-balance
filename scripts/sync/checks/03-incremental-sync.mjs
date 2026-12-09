@@ -5,7 +5,7 @@ export async function runIncrementalSyncChecks(ctx) {
   const device = await ctx.enroll(user);
   const workplaceId = ctx.randomUUID();
 
-  const published = await ctx.publish(user, device, {
+  await ctx.publish(user, device, {
     workplaceId,
     records: [{ recordKey: `workplace:${workplaceId}`, payload: { name: 'Incremental' } }],
   });
@@ -20,8 +20,13 @@ export async function runIncrementalSyncChecks(ctx) {
         deleted: false,
         payload: { accountType: 'cash', customField: { retained: true } },
       },
+      {
+        recordKey: 'audit_log:edit-cash',
+        baseRevision: null,
+        deleted: false,
+        payload: { note: 'first accepted edit' },
+      },
     ],
-    auditEvents: [{ id: 'edit:cash', payload: { note: 'first accepted edit' } }],
   };
 
   const firstPush = await ctx.push(user, device, workplaceId, [firstAction]);
@@ -29,8 +34,10 @@ export async function runIncrementalSyncChecks(ctx) {
   assert.equal(firstPush.value.results[0].status, 'applied');
   assert.equal(firstPush.value.results[0].serverSeq, 2);
   assert.equal(firstPush.value.results[0].actingUserId, user.userId);
-  assert.deepEqual(firstPush.value.results[0].newRevisions, { 'account:cash': 1 });
-  assert.deepEqual(firstPush.value.results[0].acceptedAuditIds, ['edit:cash']);
+  assert.deepEqual(firstPush.value.results[0].newRevisions, {
+    'account:cash': 1,
+    'audit_log:edit-cash': 1,
+  });
 
   const retry = await ctx.push(user, device, workplaceId, [firstAction]);
   assert.equal(retry.status, 200, JSON.stringify(retry.value));
@@ -49,9 +56,7 @@ export async function runIncrementalSyncChecks(ctx) {
       },
     ],
   };
-  const reusedPush = await ctx.push(user, device, workplaceId, [
-    reusedWithDifferentPayload,
-  ]);
+  const reusedPush = await ctx.push(user, device, workplaceId, [reusedWithDifferentPayload]);
   assert.equal(reusedPush.status, 200, JSON.stringify(reusedPush.value));
   assert.equal(reusedPush.value.results[0].status, 'duplicate_idempotent');
   assert.equal(reusedPush.value.results[0].serverSeq, 2);
@@ -65,11 +70,11 @@ export async function runIncrementalSyncChecks(ctx) {
   assert.equal(cashRow.revision, 1);
   assert.deepEqual(cashRow.payload, { accountType: 'cash', customField: { retained: true } });
 
-  // API-13: invalid envelopes, duplicate keys, invalid base revisions, bad audits,
+  // API-13: invalid envelopes, duplicate keys, invalid base revisions,
   // and mixed valid+invalid batch must fail atomically without changing checkpoint or records.
   const invalidPushCases = [
     { label: 'empty actions', actions: [] },
-    { label: 'missing writes and auditEvents', actions: [{ actionId: ctx.randomUUID(), clientEditedAt: 1 }] },
+    { label: 'missing writes', actions: [{ actionId: ctx.randomUUID(), clientEditedAt: 1 }] },
     {
       label: 'duplicate recordKey in writes',
       actions: [
@@ -94,23 +99,14 @@ export async function runIncrementalSyncChecks(ctx) {
       ],
     },
     {
-      label: 'malformed audit event',
-      actions: [
-        {
-          actionId: ctx.randomUUID(),
-          clientEditedAt: 1,
-          writes: [{ recordKey: 'account:aud', baseRevision: null, deleted: false, payload: {} }],
-          auditEvents: [{ id: '', payload: {} }],
-        },
-      ],
-    },
-    {
       label: 'valid action followed by malformed action in same batch',
       actions: [
         {
           actionId: ctx.randomUUID(),
           clientEditedAt: 1,
-          writes: [{ recordKey: 'account:should-rollback', baseRevision: null, deleted: false, payload: {} }],
+          writes: [
+            { recordKey: 'account:should-rollback', baseRevision: null, deleted: false, payload: {} },
+          ],
         },
         { actionId: ctx.randomUUID(), clientEditedAt: 'not-a-number', writes: [] },
       ],
@@ -163,12 +159,12 @@ export async function runIncrementalSyncChecks(ctx) {
   assert.equal(firstPage.value.checkpoint, 3);
   assert.equal('latestSeq' in firstPage.value, false);
   assert.equal(firstPage.value.hasMore, true);
-  assert.equal(firstPage.value.records.length, 1);
+  assert.equal(firstPage.value.records.length, 2);
   assert.equal(firstPage.value.records[0].serverSeq, 2);
   assert.equal(firstPage.value.records[0].recordKey, 'account:cash');
   assert.equal(firstPage.value.records[0].actingUserId, user.userId);
   assert.equal(firstPage.value.records[0].originDeviceId, device.deviceId);
-  assert.deepEqual(firstPage.value.auditEvents.map(event => event.id), ['edit:cash']);
+  assert.equal(firstPage.value.records[1].recordKey, 'audit_log:edit-cash');
 
   // API-14: repeating a page returns identical deterministic results.
   const repeatedFirstPage = await ctx.rpc(
@@ -191,7 +187,7 @@ export async function runIncrementalSyncChecks(ctx) {
     {
       p_workplace_id: workplaceId,
       p_origin_device_id: device.deviceId,
-      p_after_seq: firstPage.value.records[0].serverSeq,
+      p_after_seq: firstPage.value.nextAfterSeq,
       p_limit: 1,
     },
     device.deviceId,
@@ -202,7 +198,7 @@ export async function runIncrementalSyncChecks(ctx) {
   assert.equal(secondPage.value.records[0].serverSeq, 3);
   assert.equal(secondPage.value.records[0].recordKey, 'account:card');
 
-  // API-14: pulling at or past the final sequence returns empty record and audit pages.
+  // API-14: pulling at or past the final sequence returns empty records.
   const pastFinal = await ctx.rpc(
     user.session,
     'pull_workplace_changes',
@@ -218,7 +214,6 @@ export async function runIncrementalSyncChecks(ctx) {
   assert.equal(pastFinal.value.checkpoint, 3);
   assert.equal(pastFinal.value.hasMore, false);
   assert.deepEqual(pastFinal.value.records, []);
-  assert.deepEqual(pastFinal.value.auditEvents, []);
 
   const snapshot = await ctx.rpc(
     user.session,
@@ -234,7 +229,7 @@ export async function runIncrementalSyncChecks(ctx) {
   assert.equal(snapshot.value.checkpoint, 3);
   assert.deepEqual(
     snapshot.value.records.map(record => record.recordKey),
-    ['account:card', 'account:cash', `workplace:${workplaceId}`],
+    ['account:card', 'account:cash', 'audit_log:edit-cash', `workplace:${workplaceId}`],
   );
 
   const { data: hints, error: hintsError } = await ctx.admin

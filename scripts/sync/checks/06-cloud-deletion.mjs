@@ -15,8 +15,8 @@ export async function runCloudDeletionChecks(ctx) {
         payload: { name: 'Restore me', icon: 'folder', defaultCurrencyCode: 'CAD' },
       },
       { recordKey: 'account:cash', payload: { amount: 10 } },
+      { recordKey: 'audit_log:restore', payload: { change: 'seed' } },
     ],
-    auditEvents: [{ id: 'audit:restore', payload: { change: 'seed' } }],
   });
   const request = async workplaceId =>
     ctx.rpc(
@@ -128,7 +128,6 @@ export async function runCloudDeletionChecks(ctx) {
     p_workplace_id: restorableId,
     p_origin_device_id: device.deviceId,
     p_records: [],
-    p_audit_events: [],
   });
   assert.notEqual(blockedRepublish.status, 200);
   assert.match(JSON.stringify(blockedRepublish.value), /WORKPLACE_DELETION_PENDING/);
@@ -171,8 +170,10 @@ export async function runCloudDeletionChecks(ctx) {
   const purgeId = ctx.randomUUID();
   await ctx.publish(user, device, {
     workplaceId: purgeId,
-    records: [{ recordKey: 'account:purge', payload: { amount: 1 } }],
-    auditEvents: [{ id: 'audit:purge', payload: { change: 'purged with workplace' } }],
+    records: [
+      { recordKey: 'account:purge', payload: { amount: 1 } },
+      { recordKey: 'audit_log:purge', payload: { change: 'purged with workplace' } },
+    ],
   });
   const seedPush = await ctx.push(user, device, purgeId, [
     {
@@ -291,7 +292,6 @@ export async function runCloudDeletionChecks(ctx) {
 
   for (const tableName of [
     'workplace_records',
-    'workplace_audit_events',
     'workplace_memberships',
     'workplace_sync_hints',
   ]) {

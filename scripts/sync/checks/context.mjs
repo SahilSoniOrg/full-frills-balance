@@ -96,14 +96,26 @@ export function createVerifyContext() {
     {
       workplaceId = randomUUID(),
       records = [],
-      auditEvents = [],
+      workplaceMetadata,
     } = {},
   ) {
+    const wpRecord = records.find(r => r.recordKey === `workplace:${workplaceId}`);
+    const metadata =
+      workplaceMetadata ??
+      (wpRecord?.payload
+        ? {
+            ...(wpRecord.payload.name ? { name: wpRecord.payload.name } : {}),
+            ...(wpRecord.payload.icon ? { icon: wpRecord.payload.icon } : {}),
+            ...(wpRecord.payload.defaultCurrencyCode
+              ? { defaultCurrencyCode: wpRecord.payload.defaultCurrencyCode }
+              : {}),
+          }
+        : {});
     const finalized = await rpc(user.session, 'publish_workplace', {
       p_workplace_id: workplaceId,
       p_origin_device_id: device.deviceId,
       p_records: records,
-      p_audit_events: auditEvents,
+      p_workplace_metadata: metadata,
     });
     assert.equal(finalized.status, 200, JSON.stringify(finalized.value));
     return {
