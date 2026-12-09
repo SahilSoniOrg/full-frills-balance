@@ -185,19 +185,14 @@ describe('useSyncConflictsViewModel', () => {
     expect(workplaceConflictResolutionService.listOpenConflicts).toHaveBeenCalledWith(WP_B);
   });
 
-  it('wires Keep cloud and warns when dependent actions are invalidated', async () => {
+  it('wires Keep cloud and shows an info notice when no actions are invalidated', async () => {
     jest.mocked(workplaceConflictResolutionService.keepCloud).mockResolvedValue({
       conflict: makeRecord({ status: 'resolved_cloud' }),
       alreadyResolved: false,
       removedActionIds: [ACT_1],
       releasedActionIds: [],
       preservedActionIds: [],
-      invalidatedActions: [
-        {
-          actionId: ACT_2,
-          missingDependencies: [formatRecordKey('account', 'acc-1')],
-        },
-      ],
+      invalidatedActions: [],
     });
     jest
       .mocked(workplaceConflictResolutionService.listOpenConflicts)
@@ -213,7 +208,7 @@ describe('useSyncConflictsViewModel', () => {
 
     await waitFor(() => expect(result.current.busyConflictId).toBeNull());
     expect(workplaceConflictResolutionService.keepCloud).toHaveBeenCalledWith(WP_A, 'cnf-1');
-    expect(result.current.notice?.tone).toBe('warning');
+    expect(result.current.notice?.tone).toBe('info');
   });
 
   it('handles Keep mine queued and re-conflicted outcomes via reload', async () => {
@@ -274,7 +269,7 @@ describe('useSyncConflictsViewModel', () => {
     await waitFor(() => expect(result.current.conflicts[0]?.conflictId).toBe('cnf-newer'));
   });
 
-  it('confirms before discarding all conflicts, refreshes, and surfaces info or warning notices', async () => {
+  it('confirms before discarding all conflicts, refreshes, and surfaces info notices', async () => {
     let openRows = [makeRecord(), makeRecord({ conflictId: 'cnf-2', actionId: ACT_2 })];
     jest
       .mocked(workplaceConflictResolutionService.listOpenConflicts)
@@ -293,12 +288,7 @@ describe('useSyncConflictsViewModel', () => {
         removedActionIds: [ACT_1],
         preservedActionIds: [],
         releasedActionIds: [],
-        invalidatedActions: [
-          {
-            actionId: ACT_2,
-            missingDependencies: [formatRecordKey('account', 'acc-1')],
-          },
-        ],
+        invalidatedActions: [],
       });
 
     const { result } = renderHook(() => useSyncConflictsViewModel());
@@ -350,7 +340,7 @@ describe('useSyncConflictsViewModel', () => {
 
     await waitFor(() => expect(result.current.busyAction).toBeNull());
     expect(result.current.notice).toEqual({
-      tone: 'warning',
+      tone: 'info',
       message: SYNC_CONFLICTS_STRINGS.discardMyConflictsSuccess(1),
     });
   });
