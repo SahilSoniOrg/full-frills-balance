@@ -22,10 +22,6 @@ import {
   type DeviceEnrollment,
 } from './contracts';
 import { clearDeviceEnrollment } from './deviceEnrollmentStore';
-import {
-  INCARNATION_MISMATCH_SYNC_ERROR,
-  pauseForIncarnationIdentity,
-} from './incarnationPause';
 import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
 import {
   applyWorkplaceLifecycleStatus,
@@ -54,7 +50,6 @@ export interface IncrementalSyncRunResult {
     | 'auth_required'
     | 'deletion_pending'
     | 'cloud_expired'
-    | 'incarnation_mismatch'
     | null;
   pushedConflictCount: number;
   pulledEntryCount: number;
@@ -141,11 +136,7 @@ export class WorkplaceIncrementalSyncService {
     while (this.queuedFollowUpByWorkplace.has(workplaceId)) {
       const nextOptions = this.queuedFollowUpByWorkplace.get(workplaceId)!;
       this.queuedFollowUpByWorkplace.delete(workplaceId);
-      if (
-        result.skippedReason === 'deletion_pending' ||
-        result.skippedReason === 'cloud_expired' ||
-        result.skippedReason === 'incarnation_mismatch'
-      ) {
+      if (result.skippedReason === 'deletion_pending' || result.skippedReason === 'cloud_expired') {
         break;
       }
       result = await this.executeSinglePass(workplaceId, nextOptions);
@@ -178,9 +169,6 @@ export class WorkplaceIncrementalSyncService {
     if (syncState.syncPausedReason === 'cloud_expired') {
       return emptyResult('cloud_expired', syncState.lastAcceptedCheckpoint);
     }
-    if (syncState.syncPausedReason === 'incarnation_mismatch') {
-      return emptyResult('incarnation_mismatch', syncState.lastAcceptedCheckpoint);
-    }
 
     let enrollment: DeviceEnrollment;
     try {
@@ -205,11 +193,6 @@ export class WorkplaceIncrementalSyncService {
     const result = emptyResult(null, syncState.lastAcceptedCheckpoint);
 
     const activeState = syncState;
-    if (!activeState.cloudIncarnationId) {
-      await pauseForIncarnationIdentity(workplaceId, INCARNATION_MISMATCH_SYNC_ERROR);
-      result.skippedReason = 'incarnation_mismatch';
-      return result;
-    }
 
     // When paused for pending cloud deletion, refresh server status on reconnect/sync
     // before attempting any push or pull.
@@ -224,30 +207,19 @@ export class WorkplaceIncrementalSyncService {
         return result;
       }
     }
-    let pushErrorMessage: string | null = null;
+    const cloudWorkplaceId = activeState.cloudWorkplaceId as WorkplaceId;
+    const pushed = await this.drainOutbox(
+      workplaceId,
+      enrollment,
+      cloudWorkplaceId,
+      options,
+      nowMs,
+      result,
+    );
+    if (pushed.paused) return result;
+    const pushErrorMessage = pushed.errorMessage;
 
-    let retryHeldAfterPull = true;
-    await syncOutboxRepository.revalidateQueuedDependencies(workplaceId);
-    while (true) {
-      const priorPullCount = result.pulledEntryCount;
-      const pushed = await this.drainOutbox(
-        workplaceId,
-        enrollment,
-        activeState.cloudIncarnationId!,
-        options,
-        nowMs,
-        result,
-      );
-      if (pushed.paused) return result;
-      pushErrorMessage = pushed.errorMessage;
-
-      if (await this.pullChanges(workplaceId, enrollment, nowMs, result)) return result;
-      if (pushed.errorMessage || result.pulledEntryCount === priorPullCount) break;
-
-      const released = retryHeldAfterPull ? await this.releaseUnblockedHeldActions(workplaceId) : 0;
-      retryHeldAfterPull = false;
-      if (!released) break;
-    }
+    if (await this.pullChanges(workplaceId, enrollment, nowMs, result)) return result;
 
     if (pushErrorMessage) {
       await workplaceSyncStateRepository.upsertState(workplaceId, {
@@ -261,7 +233,6 @@ export class WorkplaceIncrementalSyncService {
   private async applyLifecycleToResult(
     workplaceId: WorkplaceId,
     status: {
-      incarnationId?: import('@/src/domain/sync/keys').CloudIncarnationId | null;
       lifecycleStatus: 'active' | 'deletion_pending' | 'deletion_expired' | 'not_found';
       deletionRequestedAt?: number | null;
       deletionExpiresAt?: number | null;
@@ -281,10 +252,6 @@ export class WorkplaceIncrementalSyncService {
     if (applied === 'cloud_expired') {
       result.skippedReason = 'cloud_expired';
       result.deletionExpiresAt = status.deletionExpiresAt ?? cachedExpiresAt ?? null;
-      return true;
-    }
-    if (applied === 'incarnation_mismatch') {
-      result.skippedReason = 'incarnation_mismatch';
       return true;
     }
     return false;
@@ -388,11 +355,6 @@ export class WorkplaceIncrementalSyncService {
       result.skippedReason = 'auth_required';
       return { paused: true, error: err };
     }
-    if (isSyncError(err, 'incarnation_mismatch')) {
-      await pauseForIncarnationIdentity(workplaceId, INCARNATION_MISMATCH_SYNC_ERROR);
-      result.skippedReason = 'incarnation_mismatch';
-      return { paused: true, error: err };
-    }
     if (await this.handleDeletionOrAccessError(workplaceId, enrollment, err, result)) {
       return { paused: true, error: err };
     }
@@ -402,7 +364,7 @@ export class WorkplaceIncrementalSyncService {
   private async drainOutbox(
     workplaceId: WorkplaceId,
     enrollment: DeviceEnrollment,
-    incarnationId: string,
+    cloudWorkplaceId: WorkplaceId,
     options: IncrementalSyncOptions,
     nowMs: number,
     result: IncrementalSyncRunResult,
@@ -430,9 +392,8 @@ export class WorkplaceIncrementalSyncService {
       const envelopes: SyncPushAction[] = claimed.map(envelopeFor);
 
       const rpcRes = await this.client.rpc('push_workplace_actions', {
-        p_workplace_id: workplaceId,
+        p_workplace_id: cloudWorkplaceId,
         p_origin_device_id: enrollment.deviceId,
-        p_expected_incarnation_id: incarnationId,
         p_actions: envelopes,
       });
 
@@ -444,9 +405,8 @@ export class WorkplaceIncrementalSyncService {
           let isolatedMadeProgress = false;
           for (const action of claimed) {
             const isolated = await this.client.rpc('push_workplace_actions', {
-              p_workplace_id: workplaceId,
+              p_workplace_id: cloudWorkplaceId,
               p_origin_device_id: enrollment.deviceId,
-              p_expected_incarnation_id: incarnationId,
               p_actions: [envelopeFor(action)],
             });
             if (isolated.error) {
@@ -460,8 +420,7 @@ export class WorkplaceIncrementalSyncService {
               if (handled.paused) {
                 const isDeletionPause =
                   result.skippedReason === 'deletion_pending' ||
-                  result.skippedReason === 'cloud_expired' ||
-                  result.skippedReason === 'incarnation_mismatch';
+                  result.skippedReason === 'cloud_expired';
                 return {
                   paused: true,
                   errorMessage: isDeletionPause ? null : handled.error.message,
@@ -489,7 +448,7 @@ export class WorkplaceIncrementalSyncService {
             }
 
             const parsed = parsePushActionsResponse(isolated.data);
-            if (parsed.workplaceId !== workplaceId) {
+            if (parsed.workplaceId !== cloudWorkplaceId) {
               throw new SyncContractValidationError('Push response workplaceId mismatch');
             }
             isolatedMadeProgress =
@@ -523,9 +482,7 @@ export class WorkplaceIncrementalSyncService {
         );
         if (handled.paused) {
           const isDeletionPause =
-            result.skippedReason === 'deletion_pending' ||
-              result.skippedReason === 'cloud_expired' ||
-              result.skippedReason === 'incarnation_mismatch'
+            result.skippedReason === 'deletion_pending' || result.skippedReason === 'cloud_expired';
           return { paused: true, errorMessage: isDeletionPause ? null : handled.error.message };
         }
         await syncOutboxRepository.applyBatchTransitions(
@@ -545,7 +502,7 @@ export class WorkplaceIncrementalSyncService {
       }
 
       const parsed = parsePushActionsResponse(rpcRes.data);
-      if (parsed.workplaceId !== workplaceId) {
+      if (parsed.workplaceId !== cloudWorkplaceId) {
         throw new SyncContractValidationError('Push response workplaceId mismatch');
       }
       const transitions: SyncOutboxBatchTransition[] = [];
@@ -601,13 +558,6 @@ export class WorkplaceIncrementalSyncService {
           action,
         );
         if (recorded.userConflict) result.pushedConflictCount += outcome.conflicts.length;
-      } else {
-        transitions.push({
-          kind: 'held',
-          actionId: action.actionId,
-          code: outcome.errorCode,
-          message: outcome.errorMessage,
-        });
       }
     }
     return madeProgress;
@@ -628,17 +578,12 @@ export class WorkplaceIncrementalSyncService {
       | Awaited<ReturnType<typeof syncPullApplyRepository.applyPulledPage>>['updatedSettings']
       | undefined;
 
-    if (!state?.cloudIncarnationId) {
-      await pauseForIncarnationIdentity(workplaceId, INCARNATION_MISMATCH_SYNC_ERROR);
-      result.skippedReason = 'incarnation_mismatch';
-      return true;
-    }
+    if (!state?.cloudWorkplaceId) return true;
 
     while (true) {
       const rpcRes = await this.client.rpc('pull_workplace_changes', {
-        p_workplace_id: workplaceId,
+        p_workplace_id: state.cloudWorkplaceId,
         p_origin_device_id: enrollment.deviceId,
-        p_expected_incarnation_id: state.cloudIncarnationId,
         p_after_seq: afterSeq,
         p_limit: pageSize,
       });
@@ -659,36 +604,23 @@ export class WorkplaceIncrementalSyncService {
 
       const parsed = parsePullChangesResponse(rpcRes.data);
 
-      if (parsed.workplaceId !== workplaceId) {
+      if (parsed.workplaceId !== state.cloudWorkplaceId) {
         throw new SyncContractValidationError('Pull response workplaceId mismatch');
       }
-      if (parsed.incarnationId !== state.cloudIncarnationId) {
-        await pauseForIncarnationIdentity(workplaceId, INCARNATION_MISMATCH_SYNC_ERROR);
-        result.skippedReason = 'incarnation_mismatch';
-        return true;
-      }
 
-      const pageCheckpoint = parsed.hasMore
-        ? (parsed.entries.at(-1)?.serverSeq ?? afterSeq)
-        : parsed.checkpoint;
+      const pageCheckpoint = parsed.hasMore ? (parsed.nextAfterSeq ?? afterSeq) : parsed.checkpoint;
       const applied = await syncPullApplyRepository.applyPulledPage({
         workplaceId,
-        entries: parsed.entries,
+        records: parsed.records,
+        auditEvents: parsed.auditEvents,
         checkpoint: pageCheckpoint,
         syncedAt: nowMs,
-        expectedIncarnationId: state.cloudIncarnationId,
       });
-      if (applied.staleIncarnation) {
-        await pauseForIncarnationIdentity(workplaceId, INCARNATION_MISMATCH_SYNC_ERROR);
-        result.skippedReason = 'incarnation_mismatch';
-        return true;
-      }
 
-      result.pulledEntryCount += applied.appliedEntryCount;
-      result.pullConflictCount += applied.createdConflictCount;
+      result.pulledEntryCount += applied.appliedRecordCount + applied.appliedAuditCount;
       result.checkpoint = applied.nextCheckpoint;
 
-      if (applied.appliedEntryCount > 0) {
+      if (applied.appliedRecordCount > 0 || applied.appliedAuditCount > 0) {
         anyEntriesApplied = true;
       }
       if (applied.updatedSettings) {
@@ -698,8 +630,8 @@ export class WorkplaceIncrementalSyncService {
         needsRebuildFlush = true;
       }
 
-      if (!parsed.hasMore || parsed.entries.length === 0) break;
-      const lastSeq = parsed.entries.at(-1)?.serverSeq ?? afterSeq;
+      if (!parsed.hasMore || parsed.nextAfterSeq === null) break;
+      const lastSeq = parsed.nextAfterSeq;
       if (lastSeq <= afterSeq) break;
       afterSeq = lastSeq;
     }
@@ -713,12 +645,6 @@ export class WorkplaceIncrementalSyncService {
 
     return false;
   }
-
-  private async releaseUnblockedHeldActions(workplaceId: WorkplaceId): Promise<number> {
-    return syncOutboxRepository.revalidateQueuedDependencies(workplaceId);
-  }
-
-
 }
 
 function envelopeFor(action: SyncOutboxActionRecord): SyncPushAction {
@@ -726,7 +652,6 @@ function envelopeFor(action: SyncOutboxActionRecord): SyncPushAction {
     actionId: parseSyncActionId(action.actionId),
     clientEditedAt: action.clientEditedAt,
     writes: action.writes,
-    dependencies: action.dependencies,
     auditEvents: action.auditEvents,
   };
 }

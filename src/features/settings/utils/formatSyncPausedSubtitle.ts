@@ -22,14 +22,14 @@ export function formatSyncPausedSubtitle(input: SyncPausedSubtitleInput): string
     parts.push(CLOUD_ACCOUNT_STRINGS.syncOffStatusLabel);
   } else if (input.syncPausedReason === 'auth_required') {
     parts.push(CLOUD_ACCOUNT_STRINGS.authRequiredToSync);
-  } else if (input.syncPausedReason === 'incarnation_mismatch') {
-    parts.push(CLOUD_ACCOUNT_STRINGS.cloudIncarnationMismatchStatusLabel);
   } else if (!input.prefix) {
     parts.push(CLOUD_ACCOUNT_STRINGS.synced);
   }
 
   if (input.lastSyncedAt !== null) {
-    parts.push(CLOUD_ACCOUNT_STRINGS.lastSyncedLabel(new Date(input.lastSyncedAt).toLocaleString()));
+    parts.push(
+      CLOUD_ACCOUNT_STRINGS.lastSyncedLabel(new Date(input.lastSyncedAt).toLocaleString()),
+    );
   } else {
     parts.push(CLOUD_ACCOUNT_STRINGS.neverSyncedLabel);
   }

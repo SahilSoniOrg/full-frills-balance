@@ -1,11 +1,9 @@
 import type { WorkplaceId } from '@/src/types/ids';
 import {
   parseAuthUserId,
-  parseCloudIncarnationId,
   parseDeviceEnrollmentId,
   parseWorkplaceId,
   type AuthUserId,
-  type CloudIncarnationId,
   type DeviceEnrollmentId,
   SyncAuditEventPayload,
 } from '@/src/domain/sync/keys';
@@ -15,7 +13,6 @@ import {
   type SyncConflictProposal,
   type SyncConflictReason,
   type SyncPullChangesResponse,
-  type SyncPullEntry,
   type SyncPushActionResult,
 } from '@/src/domain/sync/actions';
 import { decodeSyncAuditEvent, decodeSyncRecord } from '@/src/domain/sync/recordCodec';
@@ -46,13 +43,11 @@ export {
 };
 export type {
   AuthUserId,
-  CloudIncarnationId,
   DeviceEnrollmentId,
   SyncConflictProposal,
   SyncConflictReason,
   SyncErrorCode,
   SyncPullChangesResponse,
-  SyncPullEntry,
   SyncPushActionResult,
 };
 
@@ -75,7 +70,6 @@ export interface DeviceEnrollment {
 
 export interface OwnedWorkplace {
   workplaceId: WorkplaceId;
-  incarnationId: CloudIncarnationId;
   name: string;
   icon: string;
   defaultCurrencyCode: string;
@@ -108,7 +102,6 @@ export interface CloudWorkplacesResponse {
 
 export interface RequestWorkplaceDeletionResponse {
   workplaceId: WorkplaceId;
-  incarnationId: CloudIncarnationId;
   lifecycleStatus: 'deletion_pending';
   deletionRequestedAt: number;
   deletionExpiresAt: number;
@@ -117,7 +110,6 @@ export interface RequestWorkplaceDeletionResponse {
 
 export interface RestoreWorkplaceResponse {
   workplaceId: WorkplaceId;
-  incarnationId: CloudIncarnationId;
   lifecycleStatus: 'active';
   restored: boolean;
   alreadyActive: boolean;
@@ -125,7 +117,6 @@ export interface RestoreWorkplaceResponse {
 
 export interface WorkplaceLifecycleStatusResponse {
   workplaceId: WorkplaceId;
-  incarnationId: CloudIncarnationId | null;
   lifecycleStatus: CloudWorkplaceLifecycleStatus;
   deletionRequestedAt: number | null;
   deletionExpiresAt: number | null;
@@ -134,7 +125,6 @@ export interface WorkplaceLifecycleStatusResponse {
 
 export interface PublishWorkplaceResponse {
   workplaceId: WorkplaceId;
-  incarnationId: CloudIncarnationId;
   ownerUserId: AuthUserId;
   publishedByDeviceId: DeviceEnrollmentId;
   serverAcceptedAt: number;
@@ -146,7 +136,6 @@ export interface PublishWorkplaceResponse {
 
 export interface GetWorkplaceSnapshotResponse {
   workplaceId: WorkplaceId;
-  incarnationId: CloudIncarnationId;
   checkpoint: number;
   records: SyncRecord[];
   hasMore: boolean;
@@ -155,7 +144,6 @@ export interface GetWorkplaceSnapshotResponse {
 
 export interface GetWorkplaceAuditPageResponse {
   workplaceId: WorkplaceId;
-  incarnationId: CloudIncarnationId;
   checkpoint: number;
   auditEvents: SyncAuditEventPayload[];
   hasMore: boolean;
@@ -184,9 +172,6 @@ export function classifySyncRpcError(error: { message: string }): Error {
   }
   if (message.includes('WORKPLACE_ACCESS_DENIED')) {
     return new SyncError('access_denied', message);
-  }
-  if (message.includes('WORKPLACE_INCARNATION_MISMATCH')) {
-    return new SyncError('incarnation_mismatch', message);
   }
   if (message.includes('DEVICE_NOT_ENROLLED')) {
     return new SyncError('device_not_enrolled', message);
@@ -226,7 +211,6 @@ function parseOwnedWorkplace(value: unknown): OwnedWorkplace {
   const row = object(value, 'owned workplace');
   return {
     workplaceId: parseWorkplaceId(row.workplaceId),
-    incarnationId: parseCloudIncarnationId(row.incarnationId),
     name: nonEmptyString(row.name, 'name'),
     icon: nonEmptyString(row.icon, 'icon'),
     defaultCurrencyCode: nonEmptyString(row.defaultCurrencyCode, 'defaultCurrencyCode'),
@@ -279,7 +263,6 @@ export function parsePublishWorkplaceResponse(value: unknown): PublishWorkplaceR
   const row = object(value, 'publish_workplace response');
   return {
     workplaceId: parseWorkplaceId(row.workplaceId),
-    incarnationId: parseCloudIncarnationId(row.incarnationId),
     ownerUserId: parseAuthUserId(row.ownerUserId),
     publishedByDeviceId: parseDeviceEnrollmentId(row.publishedByDeviceId),
     serverAcceptedAt: timestamp(row.serverAcceptedAt, 'serverAcceptedAt'),
@@ -312,7 +295,6 @@ export function parseGetWorkplaceSnapshotResponse(value: unknown): GetWorkplaceS
   }
   return {
     workplaceId: parseWorkplaceId(row.workplaceId),
-    incarnationId: parseCloudIncarnationId(row.incarnationId),
     checkpoint: positiveInteger(row.checkpoint, 'checkpoint'),
     records,
     hasMore,
@@ -363,7 +345,6 @@ export function parseGetWorkplaceAuditPageResponse(value: unknown): GetWorkplace
   }
   return {
     workplaceId: parseWorkplaceId(row.workplaceId),
-    incarnationId: parseCloudIncarnationId(row.incarnationId),
     checkpoint,
     auditEvents,
     hasMore,
@@ -383,7 +364,6 @@ export function parseRequestWorkplaceDeletionResponse(
   }
   return {
     workplaceId: parseWorkplaceId(row.workplaceId),
-    incarnationId: parseCloudIncarnationId(row.incarnationId),
     lifecycleStatus: oneOf(row.lifecycleStatus, 'lifecycleStatus', ['deletion_pending'] as const),
     deletionRequestedAt,
     deletionExpiresAt,
@@ -395,7 +375,6 @@ export function parseRestoreWorkplaceResponse(value: unknown): RestoreWorkplaceR
   const row = object(value, 'restore_workplace response');
   return {
     workplaceId: parseWorkplaceId(row.workplaceId),
-    incarnationId: parseCloudIncarnationId(row.incarnationId),
     lifecycleStatus: oneOf(row.lifecycleStatus, 'lifecycleStatus', ['active'] as const),
     restored: boolean(row.restored, 'restored'),
     alreadyActive: boolean(row.alreadyActive, 'alreadyActive'),
@@ -408,8 +387,6 @@ export function parseWorkplaceLifecycleStatusResponse(
   const row = object(value, 'get_workplace_lifecycle_status response');
   return {
     workplaceId: parseWorkplaceId(row.workplaceId),
-    incarnationId:
-      row.incarnationId === null ? null : parseCloudIncarnationId(row.incarnationId),
     lifecycleStatus: oneOf(row.lifecycleStatus, 'lifecycleStatus', [
       'active',
       'deletion_pending',

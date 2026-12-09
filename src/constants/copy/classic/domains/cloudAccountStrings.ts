@@ -44,13 +44,7 @@ export const CLOUD_ACCOUNT_STRINGS = {
   deletionPendingBannerNoDate:
     'Cloud deletion is pending. Sync is paused and your local copy and queued edits are preserved on this device until permanent deletion.',
   cloudExpiredStatusLabel: 'Cloud copy expired · Local-only',
-  cloudIncarnationMismatchStatusLabel: 'Cloud copy changed · Sync paused',
-  cloudIncarnationMismatchBanner:
-    'This device cannot safely match the cloud data generation. Sync is paused. Your local Workplace and queued edits stay on this device. Export a backup, keep this copy as local-only, or remove it from this device and download the current cloud Workplace.',
-  keepLocalOnlyAfterGenerationPause: 'Keep as local-only',
-  keepLocalOnlyAfterGenerationPauseSuccess:
-    'Cloud sync link cleared. This Workplace stays on this device as local-only with your edits preserved.',
-  exportBackupForGenerationPause: 'Export backup',
+  publishing: 'Publishing…',
   cloudExpiredBanner:
     'The cloud copy expired after the 30-day retention period and was permanently deleted. Your local Workplace is preserved on this device as local-only and will not auto-publish, merge, or erase.',
   pendingDeletionsHeader: 'Pending cloud deletions',

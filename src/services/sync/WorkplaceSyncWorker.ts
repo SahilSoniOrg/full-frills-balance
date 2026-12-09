@@ -193,8 +193,7 @@ export class WorkplaceSyncWorker {
       state?.cloudWorkplaceId &&
       state.syncMode === 'automatic' &&
       state.syncPausedReason !== 'deletion_pending' &&
-      state.syncPausedReason !== 'cloud_expired' &&
-      state.syncPausedReason !== 'incarnation_mismatch',
+      state.syncPausedReason !== 'cloud_expired',
     );
   }
 
@@ -207,11 +206,7 @@ export class WorkplaceSyncWorker {
     } | null,
     runRes: IncrementalSyncRunResult,
   ): void {
-    if (
-      runRes.skippedReason === 'deletion_pending' ||
-      runRes.skippedReason === 'cloud_expired' ||
-      runRes.skippedReason === 'incarnation_mismatch'
-    ) {
+    if (runRes.skippedReason === 'deletion_pending' || runRes.skippedReason === 'cloud_expired') {
       this.pauseWorkplace(workplaceId);
     } else if (
       state?.cloudWorkplaceId &&
@@ -273,11 +268,7 @@ export class WorkplaceSyncWorker {
       const results: IncrementalSyncRunResult[] = [];
       for (const state of states) {
         if (this.stopping) break;
-        if (
-          state.syncMode !== 'automatic' ||
-          state.syncPausedReason === 'cloud_expired' ||
-          state.syncPausedReason === 'incarnation_mismatch'
-        ) {
+        if (state.syncMode !== 'automatic' || state.syncPausedReason === 'cloud_expired') {
           this.pauseWorkplace(state.workplaceId);
           continue;
         }

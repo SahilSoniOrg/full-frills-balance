@@ -9,10 +9,7 @@ import {
 } from '@/src/components/core';
 import { NoticeBanner } from '@/src/components/shared/NoticeBanner';
 import { WorkplaceEditorModal } from '@/src/components/workplace/WorkplaceEditorModal';
-import {
-  IncarnationMismatchRecoveryActions,
-  WorkplaceSyncStatusBanners,
-} from '@/src/features/settings/components/WorkplaceSyncStatusBanners';
+import { WorkplaceSyncStatusBanners } from '@/src/features/settings/components/WorkplaceSyncStatusBanners';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { SYNC_CONFLICTS_STRINGS } from '@/src/constants/copy/domains/syncConflictsStrings';
 import { formatSyncPausedSubtitle } from '@/src/features/settings/utils/formatSyncPausedSubtitle';
@@ -57,14 +54,9 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
   const openConflictCount = vm.openConflictCount ?? 0;
   const isDeletionPending = vm.syncPausedReason === 'deletion_pending';
   const isCloudExpired = vm.syncPausedReason === 'cloud_expired';
-  const isIncarnationMismatch = vm.syncPausedReason === 'incarnation_mismatch';
-  const showSyncSection =
-    Boolean(vm.isWorkplaceSynced) || isCloudExpired || isIncarnationMismatch || openConflictCount > 0;
+  const showSyncSection = Boolean(vm.isWorkplaceSynced) || isCloudExpired || openConflictCount > 0;
   const canRetrySync =
-    Boolean(vm.isWorkplaceSynced) &&
-    vm.syncMode === 'automatic' &&
-    !vm.isSyncing &&
-    !isIncarnationMismatch;
+    Boolean(vm.isWorkplaceSynced) && vm.syncMode === 'automatic' && !vm.isSyncing;
   const busyDeleting = vm.deletingWorkplaceId !== null;
 
   return (
@@ -87,13 +79,12 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
         </ListGroup>
         {showSyncSection && (
           <ListGroup variant="plain" header={SYNC_CONFLICTS_STRINGS.settingsSectionHeader}>
-            {(isCloudExpired || isDeletionPending || isIncarnationMismatch) && (
+            {(isCloudExpired || isDeletionPending) && (
               <WorkplaceSyncStatusBanners
                 syncPausedReason={vm.syncPausedReason}
                 cloudDeletionExpiresAt={vm.cloudDeletionExpiresAt}
                 expiredTestID="workplace-cloud-expired-banner"
                 deletionTestID="workplace-deletion-pending-card"
-                incarnationMismatchTestID="workplace-incarnation-mismatch-banner"
                 deletionAction={
                   isDeletionPending ? (
                     <AppButton
@@ -104,17 +95,6 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
                     >
                       {CLOUD_ACCOUNT_STRINGS.restoreCloudWorkplace}
                     </AppButton>
-                  ) : undefined
-                }
-                incarnationRecoveryActions={
-                  isIncarnationMismatch ? (
-                    <IncarnationMismatchRecoveryActions
-                      disabled={busyDeleting || vm.isKeepingLocalOnly}
-                      onExportBackup={vm.onExportBackupForGenerationPause}
-                      onKeepLocalOnly={() => void vm.onKeepLocalOnlyAfterGenerationPause()}
-                      exportTestID="workplace-incarnation-export-backup"
-                      keepLocalTestID="workplace-incarnation-keep-local"
-                    />
                   ) : undefined
                 }
               />
@@ -142,11 +122,7 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
                 </ListRow>
                 <ListRow
                   focusId="workplace-sync-status"
-                  icon={
-                    vm.lastSyncError || isDeletionPending || isIncarnationMismatch
-                      ? Icon.Alert
-                      : Icon.Check
-                  }
+                  icon={vm.lastSyncError || isDeletionPending ? Icon.Alert : Icon.Check}
                   title={CLOUD_ACCOUNT_STRINGS.syncStatusTitle}
                   subtitle={formatSyncStatusSubtitle(vm)}
                   trailing={
@@ -166,7 +142,7 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
                   disabled
                   testID="workplace-sync-status-row"
                 >
-                  {vm.lastSyncError && !isIncarnationMismatch && (
+                  {vm.lastSyncError && (
                     <NoticeBanner
                       tone="warning"
                       message={CLOUD_ACCOUNT_STRINGS.syncErrorPrefix(vm.lastSyncError)}

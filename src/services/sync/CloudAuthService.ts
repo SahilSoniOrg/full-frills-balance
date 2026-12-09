@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import type { SupabaseClient, AuthChangeEvent, Session } from '@supabase/supabase-js';
+import type { SupabaseClient, Session } from '@supabase/supabase-js';
 import {
   cacheDeviceEnrollment,
   clearCloudSyncIdentity,
@@ -54,9 +54,6 @@ export class CloudAuthService {
     const { data, error } = await this.client.auth.getSession();
     if (error) throwSyncRpcError(error);
     return data.session;
-  }
-  onAuthStateChange(callback: (event: AuthChangeEvent, session: Session | null) => void) {
-    return this.client.auth.onAuthStateChange(callback);
   }
   private async requireSession(): Promise<void> {
     if (!(await this.getSession()))

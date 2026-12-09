@@ -411,6 +411,7 @@ export class WorkplaceSnapshotRepository {
   async commitDownloadedWorkplaceSnapshot(
     snapshot: SyncWorkplaceSnapshot,
     params: {
+      cloudWorkplaceId: string;
       checkpoint: number;
       serverAcceptedAt: number;
     },
@@ -477,7 +478,7 @@ export class WorkplaceSnapshotRepository {
         revisions,
         params.checkpoint,
         {
-          cloudWorkplaceId: workplaceId,
+          cloudWorkplaceId: params.cloudWorkplaceId,
           syncMode: 'automatic',
           lastAcceptedCheckpoint: params.checkpoint,
           lastSyncedAt: params.serverAcceptedAt,

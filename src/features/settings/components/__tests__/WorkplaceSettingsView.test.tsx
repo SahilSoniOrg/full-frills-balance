@@ -30,12 +30,9 @@ type SyncControls = Pick<
   | 'openConflictCount'
   | 'isSyncing'
   | 'isRestoringCloud'
-  | 'isKeepingLocalOnly'
   | 'onChangeSyncMode'
   | 'onRetrySync'
   | 'onRestoreCloudWorkplace'
-  | 'onExportBackupForGenerationPause'
-  | 'onKeepLocalOnlyAfterGenerationPause'
   | 'onReviewSyncConflicts'
 >;
 
@@ -226,32 +223,5 @@ describe('WorkplaceSettingsView', () => {
       />,
     );
     expect(expiredView.getByTestId('workplace-cloud-expired-banner')).toBeTruthy();
-  });
-
-  it('shows incarnation mismatch recovery actions without enabling retry sync', () => {
-    const onExportBackupForGenerationPause = jest.fn();
-    const onKeepLocalOnlyAfterGenerationPause = jest.fn().mockResolvedValue(undefined);
-    const view = render(
-      <WorkplaceSettingsView
-        vm={{
-          ...mockVm,
-          ...makeSync({
-            isWorkplaceSynced: true,
-            syncMode: 'automatic',
-            syncPausedReason: 'incarnation_mismatch',
-            lastSyncError: 'Cloud data identity is unknown on this device.',
-            onExportBackupForGenerationPause,
-            onKeepLocalOnlyAfterGenerationPause,
-          }),
-        }}
-      />,
-    );
-
-    expect(view.getByTestId('workplace-incarnation-mismatch-banner')).toBeTruthy();
-    expect(view.getByTestId('workplace-sync-retry-button')).toBeDisabled();
-    fireEvent.press(view.getByTestId('workplace-incarnation-export-backup'));
-    expect(onExportBackupForGenerationPause).toHaveBeenCalledTimes(1);
-    fireEvent.press(view.getByTestId('workplace-incarnation-keep-local'));
-    expect(onKeepLocalOnlyAfterGenerationPause).toHaveBeenCalledTimes(1);
   });
 });
