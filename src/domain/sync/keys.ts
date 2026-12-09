@@ -24,7 +24,6 @@ export const SYNC_RECORD_ENTITY_TYPES = [
   'person_account',
   'open_item',
   'settlement_allocation',
-  'inbox_record',
 ] as const;
 
 export type SyncRecordEntityType = (typeof SYNC_RECORD_ENTITY_TYPES)[number];
@@ -33,7 +32,6 @@ export type SyncRecordKey<E extends SyncRecordEntityType = SyncRecordEntityType>
   SyncRecordKeyBase & { readonly __syncRecordEntityType?: E };
 export type SyncActionId = Brand<string, 'SyncActionId'>;
 export type AuthUserId = Brand<string, 'AuthUserId'>;
-export type CloudIncarnationId = Brand<string, 'CloudIncarnationId'>;
 export type DeviceEnrollmentId = Brand<string, 'DeviceEnrollmentId'>;
 
 const recordEntityTypes = new Set<string>(SYNC_RECORD_ENTITY_TYPES);
@@ -110,17 +108,6 @@ export function parseAuthUserId(value: unknown): AuthUserId {
 }
 
 function isAuthUserId(value: unknown): value is AuthUserId {
-  return typeof value === 'string' && isUuid(value);
-}
-
-export function parseCloudIncarnationId(value: unknown): CloudIncarnationId {
-  if (!isCloudIncarnationId(value)) {
-    throw new SyncContractValidationError('Invalid cloud incarnation id');
-  }
-  return value;
-}
-
-function isCloudIncarnationId(value: unknown): value is CloudIncarnationId {
   return typeof value === 'string' && isUuid(value);
 }
 

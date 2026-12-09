@@ -8,13 +8,16 @@ import {
   type SyncRecordKey,
 } from './keys';
 import {
-  SYNC_AUDIT_DETAILS_CODEC,
-  SYNC_RECORD_PAYLOAD_CODECS,
+  decodeSyncAuditDetails,
+  scrubEncodedAuditDetails,
+  scrubEncodedJournalPayload,
+  SYNC_RECORD_PAYLOAD_DECODERS,
+  type SyncJournalPayload,
   type SyncRecordPayloadMap,
 } from './records';
 import { boolean, object, positiveInteger, SyncContractValidationError } from './wire';
 
-export type SyncRecordFor<E extends SyncRecordEntityType> = {
+type SyncRecordFor<E extends SyncRecordEntityType> = {
   entityType: E;
   recordKey: SyncRecordKey<E>;
   revision: number;
@@ -33,10 +36,11 @@ export function decodeSyncRecordPayload<E extends SyncRecordEntityType>(
   entityType: E,
   value: unknown,
 ): SyncRecordPayloadMap[E] {
-  const payloadCodec = SYNC_RECORD_PAYLOAD_CODECS[
-    entityType
-  ] as (typeof SYNC_RECORD_PAYLOAD_CODECS)[E];
-  return payloadCodec.decode(value, `${entityType} payload`) as SyncRecordPayloadMap[E];
+  const decode = SYNC_RECORD_PAYLOAD_DECODERS[entityType] as (
+    value: unknown,
+    label: string,
+  ) => SyncRecordPayloadMap[E];
+  return decode(value, `${entityType} payload`);
 }
 
 export function decodeSyncPayloadOrNull<E extends SyncRecordEntityType>(
@@ -50,14 +54,19 @@ export function decodeSyncPayloadOrNull<E extends SyncRecordEntityType>(
   return value == null ? null : decodeSyncRecordPayload(entityType, value);
 }
 
+/**
+ * Encode for push: trust TypeScript-shaped local models; apply privacy scrubbing only.
+ * Accepts `unknown` pragmatically so out-of-domain callers with loosely typed payloads still compile.
+ */
 export function encodeSyncRecordPayload<E extends SyncRecordEntityType>(
   entityType: E,
   value: unknown,
 ): SyncRecordPayloadMap[E] {
-  const payloadCodec = SYNC_RECORD_PAYLOAD_CODECS[
-    entityType
-  ] as (typeof SYNC_RECORD_PAYLOAD_CODECS)[E];
-  return payloadCodec.encode(value, `${entityType} payload`) as SyncRecordPayloadMap[E];
+  const payload = value as SyncRecordPayloadMap[E];
+  if (entityType === 'journal') {
+    return scrubEncodedJournalPayload(payload as SyncJournalPayload) as SyncRecordPayloadMap[E];
+  }
+  return payload;
 }
 
 function assertKeyMatchesPayload<E extends SyncRecordEntityType>(
@@ -102,14 +111,15 @@ export function decodeSyncAuditEvent(value: unknown): SyncAuditEventPayload {
   const event = parseSyncAuditEvent(value);
   return {
     ...event,
-    payload: SYNC_AUDIT_DETAILS_CODEC.decode(event.payload, 'audit event payload'),
+    payload: decodeSyncAuditDetails(event.payload, 'audit event payload'),
   };
 }
 
+/** Encode for push: parse structure once, scrub private audit changes, no field-table revalidation. */
 export function encodeSyncAuditEvent(value: unknown): SyncAuditEventPayload {
   const event = parseSyncAuditEvent(value);
   return {
     ...event,
-    payload: SYNC_AUDIT_DETAILS_CODEC.encode(event.payload, 'audit event payload'),
+    payload: scrubEncodedAuditDetails(event.payload),
   };
 }
