@@ -401,9 +401,15 @@ begin
     on m.workplace_id = w.id
    and m.user_id = v_user_id
    and m.role = 'owner'
-  left join public.workplace_records r
-    on r.workplace_id = w.id
-   and r.record_key = 'workplace:' || w.id::text;
+  left join lateral (
+    select r.payload
+    from public.workplace_records r
+    where r.workplace_id = w.id
+      and r.record_key like 'workplace:%'
+      and r.deleted = false
+    order by r.record_key asc
+    limit 1
+  ) r on true;
   return jsonb_build_object('workplaces', v_workplaces);
 end
 $$;
@@ -656,7 +662,6 @@ declare
   v_records jsonb := coalesce(p_records, '[]'::jsonb);
   v_audit_events jsonb := coalesce(p_audit_events, '[]'::jsonb);
   v_record jsonb;
-  v_audit jsonb;
   v_record_key text;
   v_now_ms bigint := (extract(epoch from clock_timestamp()) * 1000)::bigint;
   v_record_count integer := 0;

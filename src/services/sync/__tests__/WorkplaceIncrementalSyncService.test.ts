@@ -4,6 +4,7 @@ import Workplace from '@/src/data/models/Workplace';
 import Budget from '@/src/data/models/Budget';
 import BudgetScope from '@/src/data/models/BudgetScope';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
+import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import { formatRecordKey } from '@/src/domain/sync/keys';
 import { encodeSyncRecordPayload } from '@/src/domain/sync/recordCodec';
 import { AccountType } from '@/src/types/enums';
@@ -353,4 +354,34 @@ it('catches up cleanly after a no-op pull followed by a later accepted change (S
   const second = await service.syncWorkplace(workplaceId, { enrollment });
   expect(second.checkpoint).toBe(2);
   expect((await database.get<Workplace>('workplaces').find(workplaceId)).name).toBe('Later Remote');
+});
+
+it('increments pullConflictCount when a pulled record conflicts with a local outbox write', async () => {
+  const localWrite = workplaceWrite(workplaceId, 'Local Mine', 1);
+  const action = await enqueueSyncWrite({ workplaceId, writes: [localWrite], auditEvents: [] });
+  await syncOutboxRepository.applyBatchTransitions(workplaceId, [
+    { kind: 'retryable_failure', actionId: action.actionId, nextRetryAt: 9_999_999_999_999 },
+  ]);
+
+  const remote = encodeSyncRecordPayload('workplace', {
+    id: workplaceId,
+    name: 'Cloud Theirs',
+    icon: 'briefcase',
+    defaultCurrencyCode: 'INR',
+    createdAt: 1,
+    updatedAt: 200,
+  });
+  const rpc = jest
+    .fn()
+    .mockResolvedValueOnce(
+      pull(2, false, [entry('318f7c20-0001-7000-8000-000000000009', 2, key, 2, remote)]),
+    );
+  const service = new WorkplaceIncrementalSyncService({
+    rpc,
+    auth: { getSession: async () => ({ data: { session: {} }, error: null }) },
+  } as unknown as SupabaseClient);
+
+  const result = await service.syncWorkplace(workplaceId, { enrollment, nowMs: 1_000 });
+  expect(result.pullConflictCount).toBe(1);
+  expect(result.pulledEntryCount).toBe(1);
 });

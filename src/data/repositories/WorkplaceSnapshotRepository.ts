@@ -40,10 +40,6 @@ import {
   isPublishPreservedProposalOutboxRow,
   syncConflictRepository,
 } from '@/src/data/repositories/SyncConflictRepository';
-import {
-  readOutboxAction,
-  serializeOutboxActionPayload,
-} from '@/src/data/repositories/SyncOutboxRepository';
 import { emptyLoadedSyncRecords, groupBy } from '@/src/data/repositories/syncEntityStore';
 import {
   parseWorkplaceSettingsRow,
@@ -347,9 +343,8 @@ export class WorkplaceSnapshotRepository {
   ): Promise<boolean> {
     const committed = await database.write(async () => {
       if (!(await this.existsLocally(workplaceId))) return false;
-      const { snapshot, maxOutboxSequenceNum } = await this.readSnapshotData(workplaceId);
+      const { snapshot } = await this.readSnapshotData(workplaceId);
       const recordKeys = snapshot.records.map(record => record.recordKey);
-      const published = new Set<string>(recordKeys);
       const revisions = Object.fromEntries(recordKeys.map(key => [key, 1]));
       const prepared = await workplaceSyncStateRepository.prepareCommitPublishedState(
         workplaceId,
@@ -374,32 +369,12 @@ export class WorkplaceSnapshotRepository {
       const retireConflicts =
         await syncConflictRepository.prepareDestroyWorkplaceConflicts(workplaceId);
       const retireProposals = syncConflictRepository.prepareRetireProposalRows(conflicted);
-      const prune = outbox.filter(
-        row => row.sequenceNum <= maxOutboxSequenceNum && !isPublishPreservedProposalOutboxRow(row),
-      );
-      const rebaseStatuses = new Set(['pending', 'failed_validation']);
-      const rebase = outbox
-        .filter(
-          row =>
-            row.sequenceNum > maxOutboxSequenceNum &&
-            rebaseStatuses.has(row.status) &&
-            row.status !== 'conflicted',
-        )
-        .map(row => {
-          const action = readOutboxAction(row);
-          const writes = action.writes.map(write =>
-            published.has(write.recordKey) ? { ...write, baseRevision: 1 } : write,
-          );
-          return row.prepareUpdate(record => {
-            record.actionPayloadJson = serializeOutboxActionPayload({ writes });
-          });
-        });
+      const prune = outbox.filter(row => !isPublishPreservedProposalOutboxRow(row));
       await batchPreparedModels([
         ...prepared.prepareRevisionOps(),
         ...retireConflicts,
         ...retireProposals,
         ...prune.map(row => row.prepareDestroyPermanently()),
-        ...rebase,
         prepared.prepareStateOp(),
       ]);
       return true;

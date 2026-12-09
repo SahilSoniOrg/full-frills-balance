@@ -618,6 +618,7 @@ export class WorkplaceIncrementalSyncService {
       });
 
       result.pulledEntryCount += applied.appliedRecordCount + applied.appliedAuditCount;
+      result.pullConflictCount += applied.conflictCount;
       result.checkpoint = applied.nextCheckpoint;
 
       if (applied.appliedRecordCount > 0 || applied.appliedAuditCount > 0) {
