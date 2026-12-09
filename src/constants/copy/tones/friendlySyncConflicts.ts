@@ -27,15 +27,6 @@ export const FRIENDLY_SYNC_CONFLICTS_STRINGS = {
     'This removes the unsent upload. Your data on this device stays unchanged, and the cloud keeps its last accepted version.',
   discardFailedActionSuccess:
     'The upload was removed. Your data on this device remains unchanged and the cloud keeps its last accepted version.',
-  preservedProposalTitle: 'Unsent proposal from an earlier cloud copy',
-  preservedProposalDetail:
-    'This proposal may not be in your data on this device. Recreate the edit manually if you still need it, or discard the proposal.',
-  discardPreservedProposal: 'Discard proposal',
-  discardPreservedProposalConfirmTitle: 'Discard this saved proposal?',
-  discardPreservedProposalConfirmMessage:
-    'This permanently removes the saved proposal from this device. Your data on this device stays as it is. This cannot be undone.',
-  discardPreservedProposalSuccess:
-    'Discarded the saved proposal. Your data on this device is unchanged.',
   cloudDeletedBadge: 'Deleted in cloud',
   cloudDeletedNote:
     'Another device deleted this record in the cloud. Keeping your version will reinstate it if valid.',
@@ -46,8 +37,7 @@ export const FRIENDLY_SYNC_CONFLICTS_STRINGS = {
   keepMineUnavailableNote:
     'This scheduled posting already has a different posting in the cloud. Keep the cloud version, or discard your local edit.',
   keepCloudSuccess: 'Kept the accepted cloud version.',
-  keepMineApplied: 'Kept your version and synced it to the cloud.',
-  keepMineQueued: 'Kept your version. It is queued to sync when online.',
+  keepMineQueued: 'Kept your version. It will sync to the cloud automatically.',
   keepMineReconflicted: 'The cloud version changed again. Review the updated proposal below.',
   discardMyConflicts: 'Discard my conflicts',
   discardMyConflictsConfirmTitle: 'Discard all local conflicts?',

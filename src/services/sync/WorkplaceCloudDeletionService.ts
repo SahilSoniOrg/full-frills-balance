@@ -1,13 +1,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { database } from '@/src/data/database/Database';
-import SyncConflict from '@/src/data/models/SyncConflict';
-import SyncOutboxAction from '@/src/data/models/SyncOutboxAction';
+import { syncConflictRepository } from '@/src/data/repositories/SyncConflictRepository';
+import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
+import { summarizeSyncWorkload, type SyncPausedReason } from '@/src/domain/sync/outboxState';
 import { workplaceService } from '@/src/services/WorkplaceService';
 import type { WorkplaceId } from '@/src/types/ids';
-import { Q } from '@nozbe/watermelondb';
-import { CloudAuthService } from './CloudAuthService';
+import { CloudAuthService, cloudAuthService } from './CloudAuthService';
 import {
+  classifySyncRpcError,
   CLOUD_WORKPLACE_DELETION_RETENTION_MS,
   isSyncError,
   parseRequestWorkplaceDeletionResponse,
@@ -17,8 +17,7 @@ import {
   type RequestWorkplaceDeletionResponse,
   type RestoreWorkplaceResponse,
 } from './contracts';
-import type { SyncPausedReason } from '@/src/domain/sync/outboxState';
-import { invokeWorkplaceRpc, resolveSyncClientAndAuth, summarizeSyncWorkload } from './syncClient';
+import { getSupabaseClient } from './supabaseClient';
 import { WorkplaceSyncWorker, workplaceSyncWorker } from './WorkplaceSyncWorker';
 
 export interface WorkplaceRemovalImpact {
@@ -62,24 +61,21 @@ function isNonRetryableError(error: unknown): boolean {
  * requests cloud deletion).
  */
 export class WorkplaceCloudDeletionService {
-  private readonly connection: ReturnType<typeof resolveSyncClientAndAuth>;
+  private readonly auth: CloudAuthService;
   private readonly worker: WorkplaceSyncWorker;
 
   constructor(
-    providedClient?: SupabaseClient,
+    private readonly providedClient?: SupabaseClient,
     providedAuth?: CloudAuthService,
     providedWorker?: WorkplaceSyncWorker,
   ) {
-    this.connection = resolveSyncClientAndAuth(providedClient, providedAuth);
+    this.auth =
+      providedAuth ?? (providedClient ? new CloudAuthService(providedClient) : cloudAuthService);
     this.worker = providedWorker ?? workplaceSyncWorker;
   }
 
   private get client(): SupabaseClient {
-    return this.connection.client;
-  }
-
-  private get auth(): CloudAuthService {
-    return this.connection.auth;
+    return this.providedClient ?? getSupabaseClient();
   }
 
   /** Inspects pending local edits, open conflicts, and the 30-day deadline before deletion. */
@@ -89,18 +85,11 @@ export class WorkplaceCloudDeletionService {
   ): Promise<WorkplaceRemovalImpact> {
     const [syncState, outboxActions, conflictCount] = await Promise.all([
       workplaceSyncStateRepository.findState(workplaceId),
-      database
-        .get<SyncOutboxAction>('sync_outbox_actions')
-        .query(Q.where('workplace_id', workplaceId))
-        .fetch(),
-      database
-        .get<SyncConflict>('sync_conflicts')
-        .query(Q.where('workplace_id', workplaceId), Q.where('status', 'open'))
-        .fetchCount(),
+      syncOutboxRepository.listActions(workplaceId),
+      syncConflictRepository.countOpenConflicts(workplaceId),
     ]);
 
     const pendingEditCount = summarizeSyncWorkload(outboxActions).pendingEditCount;
-
     const isSynced = Boolean(syncState?.cloudWorkplaceId);
     const cloudDeletionExpiresAt = syncState?.cloudDeletionExpiresAt ?? null;
     const estimatedDeletionExpiresAt =
@@ -145,20 +134,18 @@ export class WorkplaceCloudDeletionService {
     const cloudWorkplaceId = localState?.cloudWorkplaceId ?? workplaceId;
 
     const invokeRequest = async (): Promise<RequestWorkplaceDeletionResponse> => {
-      const response = await invokeWorkplaceRpc(
-        this.client,
-        'request_workplace_deletion',
-        {
-          p_workplace_id: cloudWorkplaceId,
-          p_origin_device_id: enrollment.deviceId,
-        },
-        parseRequestWorkplaceDeletionResponse,
-        {
-          workplaceId: cloudWorkplaceId as WorkplaceId,
-          mismatch: 'Server returned mismatched workplaceId on delete',
-        },
-      );
-      return response;
+      const { data, error } = await this.client.rpc('request_workplace_deletion', {
+        p_workplace_id: cloudWorkplaceId,
+        p_origin_device_id: enrollment.deviceId,
+      });
+      if (error) throw classifySyncRpcError(error);
+      const parsed = parseRequestWorkplaceDeletionResponse(data);
+      if (parsed.workplaceId !== cloudWorkplaceId) {
+        throw new SyncContractValidationError(
+          'Server returned mismatched workplaceId on delete',
+        );
+      }
+      return parsed;
     };
 
     try {
@@ -208,28 +195,24 @@ export class WorkplaceCloudDeletionService {
       ) ??
       null;
     const cloudWorkplaceId = localState?.cloudWorkplaceId ?? workplaceId;
-    const parsed = await invokeWorkplaceRpc(
-      this.client,
-      'restore_workplace',
-      {
-        p_workplace_id: cloudWorkplaceId,
-        p_origin_device_id: enrollment.deviceId,
-      },
-      parseRestoreWorkplaceResponse,
-      {
-        workplaceId: cloudWorkplaceId as WorkplaceId,
-        mismatch: 'Server returned mismatched workplaceId on restore',
-      },
-    );
-    const committedLocalState = localState;
-    if (committedLocalState?.cloudWorkplaceId) {
-      await workplaceSyncStateRepository.upsertState(committedLocalState.workplaceId, {
+    const { data, error } = await this.client.rpc('restore_workplace', {
+      p_workplace_id: cloudWorkplaceId,
+      p_origin_device_id: enrollment.deviceId,
+    });
+    if (error) throw classifySyncRpcError(error);
+    const parsed = parseRestoreWorkplaceResponse(data);
+    if (parsed.workplaceId !== cloudWorkplaceId) {
+      throw new SyncContractValidationError('Server returned mismatched workplaceId on restore');
+    }
+
+    if (localState?.cloudWorkplaceId) {
+      await workplaceSyncStateRepository.upsertState(localState.workplaceId, {
         syncPausedReason: null,
         cloudDeletionExpiresAt: null,
         lastSyncError: null,
       });
-      if (committedLocalState.syncMode === 'automatic') {
-        await this.worker.syncNow(committedLocalState.workplaceId, { enrollment });
+      if (localState.syncMode === 'automatic') {
+        await this.worker.syncNow(localState.workplaceId, { enrollment });
       }
     }
 

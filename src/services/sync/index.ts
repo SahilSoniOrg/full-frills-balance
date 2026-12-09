@@ -1,3 +1,7 @@
+import { workplaceSnapshotRepository } from '@/src/data/repositories/WorkplaceSnapshotRepository';
+import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
+import type { WorkplaceId } from '@/src/types/ids';
+
 export { cloudAuthService } from './CloudAuthService';
 export { cloudSignOutService, type SignOutWorkSummary } from './CloudSignOutService';
 export type {
@@ -23,11 +27,17 @@ export {
   workplaceConflictResolutionService,
   type SyncConflictRecord,
 } from './WorkplaceConflictResolutionService';
-export { isLocalOnlyDivergenceOutboxRow } from '@/src/data/repositories/SyncConflictRepository';
 export type { IncrementalSyncRunResult } from './WorkplaceIncrementalSyncService';
 export {
   workplaceSnapshotSyncService,
   type LocalWorkplaceSummary,
 } from './WorkplaceSnapshotSyncService';
 export { workplaceSyncWorker } from './WorkplaceSyncWorker';
-export { listLocalWorkplacesWithSyncState, observeWorkplaceSyncState } from './syncClient';
+
+export function observeWorkplaceSyncState(workplaceId: WorkplaceId) {
+  return workplaceSyncStateRepository.observeState(workplaceId);
+}
+
+export function listLocalWorkplacesWithSyncState() {
+  return workplaceSnapshotRepository.listLocalWorkplacesWithSyncState();
+}

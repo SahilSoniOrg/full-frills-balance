@@ -1,21 +1,20 @@
 import {
   syncConflictRepository,
   type DiscardConflictsPersistenceResult,
-  type DiscardFailedActionPersistenceResult,
   type KeepCloudPersistenceResult,
   type SyncConflictRecord,
   type SyncConflictRepository,
 } from '@/src/data/repositories/SyncConflictRepository';
 import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
-import type { WorkplaceId } from '@/src/types/ids';
 import {
   workplaceSyncStateRepository,
   type WorkplaceSyncStateRepository,
 } from '@/src/data/repositories/WorkplaceSyncStateRepository';
-import { map, type Observable } from 'rxjs';
 import type { SyncRecordKey } from '@/src/domain/sync/keys';
 import type { SyncRecordPayload } from '@/src/domain/sync/recordCodec';
 import type { SyncWorkplaceSettingsPayload } from '@/src/domain/sync/records';
+import type { WorkplaceId } from '@/src/types/ids';
+import { map, type Observable } from 'rxjs';
 import {
   workplaceIncrementalSyncService,
   type IncrementalSyncRunResult,
@@ -24,7 +23,6 @@ import {
 import { applySyncWorkplaceLocalEffects } from './syncWorkplaceLocalEffects';
 
 export type { SyncConflictRecord };
-type KeepCloudResolutionResult = KeepCloudPersistenceResult;
 
 interface KeepMineResolutionOptions {
   nowMs?: number;
@@ -32,7 +30,7 @@ interface KeepMineResolutionOptions {
   syncImmediately?: boolean;
 }
 
-type KeepMineResolutionOutcome = 'queued' | 'applied' | 'reconflicted';
+export type KeepMineResolutionOutcome = 'queued' | 'reconflicted';
 
 interface KeepMineResolutionResult {
   outcome: KeepMineResolutionOutcome;
@@ -44,8 +42,6 @@ interface KeepMineResolutionResult {
   newerConflict: SyncConflictRecord | null;
   syncResult: IncrementalSyncRunResult | null;
 }
-
-type DiscardConflictsResolutionResult = DiscardConflictsPersistenceResult;
 
 /**
  * UI-independent domain service for resolving Workplace sync conflicts.
@@ -73,10 +69,7 @@ export class WorkplaceConflictResolutionService {
     return syncOutboxRepository.observeFailedValidationActions(workplaceId);
   }
 
-  discardFailedValidationAction(
-    workplaceId: WorkplaceId,
-    actionId: string,
-  ): Promise<DiscardFailedActionPersistenceResult> {
+  discardFailedValidationAction(workplaceId: WorkplaceId, actionId: string): Promise<void> {
     return this.conflicts.discardFailedValidationAction(workplaceId, actionId);
   }
 
@@ -84,26 +77,10 @@ export class WorkplaceConflictResolutionService {
     return this.conflicts.observeOpenConflictCount(workplaceId);
   }
 
-  /**
-   * **Keep cloud:** Closes the conflict, discards its conflicted local proposal,
-   * keeps the newest accepted cloud state (never overwriting a newer cloud revision
-   * with an older `acceptedState`), while the FIFO outbox remains paused at this action.
-   */
-  async keepCloud(
-    workplaceId: WorkplaceId,
-    conflictId: string,
-  ): Promise<KeepCloudResolutionResult> {
+  keepCloud(workplaceId: WorkplaceId, conflictId: string): Promise<KeepCloudPersistenceResult> {
     return this.conflicts.applyKeepCloud(workplaceId, conflictId);
   }
 
-  /**
-   * **Keep mine:** Creates a brand-new `actionId` rebased against `conflict.acceptedRevision`,
-   * closes the conflict, removes the old conflicted action, applies local state + any required
-   * reinstatement audit event, then resumes the FIFO outbox from the resolved action.
-   *
-   * When `syncImmediately` (or `syncOptions`) is provided, reuses the normal push/pull path.
-   * If the cloud revision changed again, preserves the proposal and returns the newer conflict.
-   */
   async keepMine(
     workplaceId: WorkplaceId,
     conflictId: string,
@@ -129,14 +106,11 @@ export class WorkplaceConflictResolutionService {
       syncResult: extra?.syncResult ?? null,
     });
 
-    if (res.alreadyResolved && res.conflict.replacementAcceptedSeq !== null)
-      return result('applied');
     if (res.alreadyResolved && !res.newActionId) return result('queued');
 
     if (!res.alreadyResolved) {
-      const recordKey = res.conflict.recordKey;
       applySyncWorkplaceLocalEffects(workplaceId, {
-        updatedSettings: isSettingsKey(recordKey)
+        updatedSettings: isSettingsKey(res.conflict.recordKey)
           ? settingsPayload(res.conflict.proposed?.payload)
           : null,
         flushRebuilds: true,
@@ -151,28 +125,17 @@ export class WorkplaceConflictResolutionService {
     try {
       syncResult = await this.incrementalSync.syncWorkplace(workplaceId, { forceRetry: true });
     } catch {
-      // Local keep-mine persistence already succeeded; treat sync-phase failures as queued.
       return result('queued');
     }
 
     const newerConflict = await this.conflicts.findOpenByActionId(workplaceId, res.newActionId);
     if (newerConflict) return result('reconflicted', { newerConflict, syncResult });
 
-    const persisted = await this.conflicts.findByConflictId(workplaceId, conflictId);
-    const accepted =
-      persisted?.replacementActionId === res.newActionId &&
-      persisted.replacementAcceptedSeq !== null;
-    return result(accepted ? 'applied' : 'queued', { syncResult });
+    return result('queued', { syncResult });
   }
 
-  /**
-   * **Discard my conflicts:** Atomically closes all open conflicts, removes ONLY their
-   * conflicted proposal actions, preserves unrelated conflict-free outbox actions, and
-   * resumes the FIFO queue after applying the user's conflict decision.
-   */
-  async discardMyConflicts(workplaceId: WorkplaceId): Promise<DiscardConflictsResolutionResult> {
-    const res = await this.conflicts.applyDiscardAllConflicts(workplaceId);
-    return res;
+  discardMyConflicts(workplaceId: WorkplaceId): Promise<DiscardConflictsPersistenceResult> {
+    return this.conflicts.applyDiscardAllConflicts(workplaceId);
   }
 }
 
@@ -184,7 +147,7 @@ function settingsPayload(
   payload: SyncRecordPayload | null | undefined,
 ): SyncWorkplaceSettingsPayload | null {
   if (!payload || !('workplaceId' in payload)) return null;
-  return payload as import('@/src/domain/sync/records').SyncWorkplaceSettingsPayload;
+  return payload as SyncWorkplaceSettingsPayload;
 }
 
 export const workplaceConflictResolutionService = new WorkplaceConflictResolutionService();

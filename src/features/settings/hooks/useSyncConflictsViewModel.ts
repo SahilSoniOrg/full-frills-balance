@@ -43,18 +43,11 @@ function formatConflictError(cause: unknown, fallback: string): string {
   return cause instanceof Error && cause.message ? cause.message : fallback;
 }
 
-function noticeForMineOutcome(outcome: 'applied' | 'queued' | 'reconflicted'): SyncConflictsNotice {
+function noticeForMineOutcome(outcome: 'queued' | 'reconflicted'): SyncConflictsNotice {
   if (outcome === 'reconflicted') {
     return { tone: 'warning', message: SYNC_CONFLICTS_STRINGS.keepMineReconflicted };
   }
-  const base =
-    outcome === 'applied'
-      ? SYNC_CONFLICTS_STRINGS.keepMineApplied
-      : SYNC_CONFLICTS_STRINGS.keepMineQueued;
-  return {
-    tone: 'info',
-    message: base,
-  };
+  return { tone: 'info', message: SYNC_CONFLICTS_STRINGS.keepMineQueued };
 }
 
 export function useSyncConflictsViewModel(): SyncConflictsViewModel {
@@ -211,17 +204,10 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
     (actionId: string) => {
       const target = failedActions.find(action => action.actionId === actionId);
       if (busyAction !== null || !target) return;
-      const proposal = target.isLocalOnlyDivergence;
       confirm.show({
-        title: proposal
-          ? SYNC_CONFLICTS_STRINGS.discardPreservedProposalConfirmTitle
-          : SYNC_CONFLICTS_STRINGS.discardFailedActionConfirmTitle,
-        message: proposal
-          ? SYNC_CONFLICTS_STRINGS.discardPreservedProposalConfirmMessage
-          : SYNC_CONFLICTS_STRINGS.discardFailedActionConfirmMessage,
-        confirmText: proposal
-          ? SYNC_CONFLICTS_STRINGS.discardPreservedProposal
-          : SYNC_CONFLICTS_STRINGS.discardFailedAction,
+        title: SYNC_CONFLICTS_STRINGS.discardFailedActionConfirmTitle,
+        message: SYNC_CONFLICTS_STRINGS.discardFailedActionConfirmMessage,
+        confirmText: SYNC_CONFLICTS_STRINGS.discardFailedAction,
         destructive: true,
         onConfirm: () => {
           setBusyConflictId(actionId);
@@ -233,9 +219,7 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
             .then(() => {
               setNotice({
                 tone: 'info',
-                message: proposal
-                  ? SYNC_CONFLICTS_STRINGS.discardPreservedProposalSuccess
-                  : SYNC_CONFLICTS_STRINGS.discardFailedActionSuccess,
+                message: SYNC_CONFLICTS_STRINGS.discardFailedActionSuccess,
               });
               setRefreshVersion(version => version + 1);
             })

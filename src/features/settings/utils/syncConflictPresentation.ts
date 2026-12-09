@@ -6,7 +6,8 @@ import {
 } from '@/src/domain/sync/conflictTypes';
 import { splitRecordKey } from '@/src/domain/sync/keys';
 import type { SyncOutboxActionRecord } from '@/src/domain/sync/outboxState';
-import { isLocalOnlyDivergenceOutboxRow, type SyncConflictRecord } from '@/src/services/sync';
+import type { SyncConflictRecord } from '@/src/services/sync';
+
 export interface PresentedSyncConflict {
   conflictId: string;
   entityType: SyncConflictEntityType;
@@ -25,7 +26,6 @@ export interface PresentedSyncConflict {
 
 export interface PresentedFailedAction {
   actionId: string;
-  isLocalOnlyDivergence: boolean;
   warningTitle: string;
   warningMessage: string;
 }
@@ -46,9 +46,6 @@ function title(payload: Record<string, unknown> | null): string | undefined {
   if (typeof payload.name === 'string' && payload.name.trim()) return payload.name.trim();
   if (typeof payload.description === 'string' && payload.description.trim())
     return payload.description.trim();
-  if (typeof payload.parsedMerchant === 'string' && payload.parsedMerchant.trim()) {
-    return payload.parsedMerchant.trim();
-  }
   if (typeof payload.conditionsKey === 'string' && payload.conditionsKey.trim()) {
     return payload.conditionsKey.trim();
   }
@@ -71,10 +68,7 @@ function presentSyncConflict(conflict: SyncConflictRecord): PresentedSyncConflic
   const accepted = readAcceptedPayload(conflict.acceptedPayloadJson);
   const entityLabel = SYNC_CONFLICTS_STRINGS.entityLabels[entityType];
   const shortId = entityId.length <= 12 ? entityId : `${entityId.slice(0, 8)}…`;
-  const recordTitle =
-    entityType === 'workplace_settings'
-      ? entityLabel
-      : title(local ?? null) || title(accepted) || `${entityLabel} ${shortId}`;
+  const recordTitle = title(local ?? null) || title(accepted) || `${entityLabel} ${shortId}`;
   const proposedDeleted = conflict.proposed?.deleted === true || isDeletedPayload(local ?? null);
   return {
     conflictId: conflict.conflictId,
@@ -107,16 +101,11 @@ export function presentSyncConflicts(
 }
 
 function presentFailedSyncAction(action: SyncOutboxActionRecord): PresentedFailedAction {
-  const isLocalOnlyDivergence = isLocalOnlyDivergenceOutboxRow(action);
   return {
     actionId: action.actionId,
-    isLocalOnlyDivergence,
-    warningTitle: isLocalOnlyDivergence
-      ? SYNC_CONFLICTS_STRINGS.preservedProposalTitle
-      : SYNC_CONFLICTS_STRINGS.failedActionSavedNote,
-    warningMessage: isLocalOnlyDivergence
-      ? SYNC_CONFLICTS_STRINGS.preservedProposalDetail
-      : action.lastErrorMessage || action.lastErrorCode || SYNC_CONFLICTS_STRINGS.resolveError,
+    warningTitle: SYNC_CONFLICTS_STRINGS.failedActionSavedNote,
+    warningMessage:
+      action.lastErrorMessage || action.lastErrorCode || SYNC_CONFLICTS_STRINGS.resolveError,
   };
 }
 

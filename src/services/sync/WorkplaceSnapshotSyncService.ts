@@ -6,19 +6,23 @@ import {
 } from '@/src/data/repositories/WorkplaceSnapshotRepository';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
 import { beginWorkplacePublish } from '@/src/data/repositories/workplacePublishLock';
+import type { SyncRecordKey } from '@/src/domain/sync/keys';
+import type { SyncRecord } from '@/src/domain/sync/recordCodec';
 import { currencyInitService } from '@/src/services/currency-init-service';
 import { rebuildAllAccountBalancesAfterImport } from '@/src/services/import/importAccountBalanceRebuild';
+import {
+  validateSyncSnapshot,
+  type SyncWorkplaceSnapshot,
+} from '@/src/services/import/validateSyncSnapshot';
 import { preferences } from '@/src/services/preferences';
-import { applySyncWorkplaceLocalEffects } from './syncWorkplaceLocalEffects';
 import type { WorkplaceId } from '@/src/types/ids';
-import { CloudAuthService } from './CloudAuthService';
-import { resolveSyncClientAndAuth } from './syncClient';
+import { CloudAuthService, cloudAuthService } from './CloudAuthService';
 import {
   classifySyncRpcError,
   isSyncError,
-  parseGetWorkplaceAuditPageResponse,
   parseGetWorkplaceSnapshotResponse,
   parsePublishWorkplaceResponse,
+  parsePullChangesResponse,
   SyncContractValidationError,
   SyncError,
   throwSyncRpcError,
@@ -30,12 +34,8 @@ import {
   hasAcceptedPlaintextUploadDisclosure,
   recordPlaintextUploadDisclosureAccepted,
 } from './deviceEnrollmentStore';
-import {
-  validateSyncSnapshot,
-  type SyncWorkplaceSnapshot,
-} from '@/src/services/import/validateSyncSnapshot';
-import type { SyncRecord } from '@/src/domain/sync/recordCodec';
-import type { SyncAuditEventPayload } from '@/src/domain/sync/keys';
+import { getSupabaseClient } from './supabaseClient';
+import { applySyncWorkplaceLocalEffects } from './syncWorkplaceLocalEffects';
 
 const DOWNLOAD_PAGE_SIZE = 500;
 const publishingWorkplaces = new Map<WorkplaceId, Promise<PublishWorkplaceResult>>();
@@ -45,7 +45,6 @@ interface PublishWorkplaceResult {
   currentCheckpoint: number;
   serverAcceptedAt: number;
   recordCount: number;
-  auditCount: number;
   alreadyPublished: boolean;
 }
 
@@ -67,18 +66,18 @@ interface DownloadCloudWorkplaceResult {
 }
 
 export class WorkplaceSnapshotSyncService {
-  private readonly connection: ReturnType<typeof resolveSyncClientAndAuth>;
+  private readonly auth: CloudAuthService;
 
-  constructor(providedClient?: SupabaseClient, providedAuth?: CloudAuthService) {
-    this.connection = resolveSyncClientAndAuth(providedClient, providedAuth);
+  constructor(
+    private readonly providedClient?: SupabaseClient,
+    providedAuth?: CloudAuthService,
+  ) {
+    this.auth =
+      providedAuth ?? (providedClient ? new CloudAuthService(providedClient) : cloudAuthService);
   }
 
   private get client(): SupabaseClient {
-    return this.connection.client;
-  }
-
-  private get auth(): CloudAuthService {
-    return this.connection.auth;
+    return this.providedClient ?? getSupabaseClient();
   }
 
   publishLocalWorkplace(
@@ -110,12 +109,23 @@ export class WorkplaceSnapshotSyncService {
     const enrollment = await this.auth.resolveEnrollment(options.enrollment);
     const pending = await workplaceSnapshotRepository.beginLocalPublishSnapshot(workplaceId);
     const cloudWorkplaceId = pending.pendingPublishId as WorkplaceId;
+    const workplaceRecord = pending.snapshot.records.find(
+      record => record.entityType === 'workplace' && !record.deleted && record.payload,
+    );
+    const workplaceMetadata =
+      workplaceRecord?.entityType === 'workplace' && workplaceRecord.payload
+        ? {
+            name: workplaceRecord.payload.name,
+            icon: workplaceRecord.payload.icon,
+            defaultCurrencyCode: workplaceRecord.payload.defaultCurrencyCode,
+          }
+        : {};
 
     const publishRes = await this.client.rpc('publish_workplace', {
       p_workplace_id: cloudWorkplaceId,
       p_origin_device_id: enrollment.deviceId,
       p_records: pending.snapshot.records,
-      p_audit_events: pending.snapshot.auditEvents,
+      p_workplace_metadata: workplaceMetadata,
     });
     if (publishRes.error) {
       const error = classifySyncRpcError(publishRes.error);
@@ -155,8 +165,7 @@ export class WorkplaceSnapshotSyncService {
         if (
           published.currentCheckpoint !== 1 ||
           published.publishedByDeviceId !== enrollment.deviceId ||
-          published.recordCount !== pending.snapshot.records.length ||
-          published.auditCount !== pending.snapshot.auditEvents.length
+          published.recordCount !== pending.snapshot.records.length
         ) {
           throw new SyncContractValidationError('Server returned mismatched publish response');
         }
@@ -183,6 +192,7 @@ export class WorkplaceSnapshotSyncService {
 
     const committed = await workplaceSnapshotRepository.commitPublishedWorkplaceState(workplaceId, {
       pendingPublishId: pending.pendingPublishId,
+      recordKeys: pending.snapshot.records.map(record => record.recordKey),
       checkpoint: 1,
       serverAcceptedAt: published.serverAcceptedAt,
     });
@@ -204,7 +214,7 @@ export class WorkplaceSnapshotSyncService {
         `Workplace "${workplaceId}" already exists on this device`,
       );
     }
-    const snapshot = await this.downloadStableSnapshot(workplaceId, enrollment.deviceId);
+    const snapshot = await this.downloadSnapshotWithCatchUp(workplaceId, enrollment.deviceId);
     validateSyncSnapshot(snapshot.snapshot);
     const settings = snapshot.snapshot.records.find(
       record => record.entityType === 'workplace_settings',
@@ -240,7 +250,11 @@ export class WorkplaceSnapshotSyncService {
     };
   }
 
-  private async downloadStableSnapshot(
+  /**
+   * Single-pass snapshot scan followed by a trailing `pull_workplace_changes` catch-up
+   * from `startCheckpoint` whenever concurrent writes advanced the checkpoint mid-download.
+   */
+  private async downloadSnapshotWithCatchUp(
     workplaceId: WorkplaceId,
     deviceId: string,
   ): Promise<{
@@ -248,70 +262,50 @@ export class WorkplaceSnapshotSyncService {
     checkpoint: number;
     cloudWorkplaceId: WorkplaceId;
   }> {
-    for (let attempt = 0; attempt < 8; attempt += 1) {
-      try {
-        return await this.downloadSnapshotAtCheckpoint(workplaceId, deviceId);
-      } catch (error) {
-        if (
-          !(error instanceof SyncContractValidationError) ||
-          !error.message.includes('SNAPSHOT_CHECKPOINT_CHANGED')
-        ) {
-          throw error;
-        }
-      }
-    }
-    throw new SyncContractValidationError('Snapshot checkpoint kept advancing during download');
-  }
-
-  private async downloadSnapshotAtCheckpoint(
-    workplaceId: WorkplaceId,
-    deviceId: string,
-  ): Promise<{
-    snapshot: SyncWorkplaceSnapshot;
-    checkpoint: number;
-    cloudWorkplaceId: WorkplaceId;
-  }> {
+    const recordsByKey = new Map<SyncRecordKey, SyncRecord>();
     const first = await this.snapshotPage(workplaceId, deviceId, null);
-    const records: SyncRecord[] = [...first.records];
-    let cursor = first.nextAfterKey;
-    while (first.hasMore || cursor) {
-      if (!cursor) break;
+    for (const record of first.records) recordsByKey.set(record.recordKey, record);
+
+    const startCheckpoint = first.checkpoint;
+    let latestCheckpoint = first.checkpoint;
+    let cursor = first.hasMore ? first.nextAfterKey : null;
+    while (cursor) {
       const page = await this.snapshotPage(workplaceId, deviceId, cursor);
-      if (page.checkpoint !== first.checkpoint) {
-        throw new SyncContractValidationError('SNAPSHOT_CHECKPOINT_CHANGED');
-      }
-      records.push(...page.records);
+      latestCheckpoint = Math.max(latestCheckpoint, page.checkpoint);
+      for (const record of page.records) recordsByKey.set(record.recordKey, record);
       if (!page.hasMore) break;
       cursor = page.nextAfterKey;
     }
-    const auditEvents: SyncAuditEventPayload[] = [];
-    let afterSeq = 0;
-    let afterId: string | null = null;
-    while (true) {
-      const pageRes = await this.client.rpc('get_workplace_audit_page', {
-        p_workplace_id: workplaceId,
-        p_origin_device_id: deviceId,
-        p_checkpoint: first.checkpoint,
-        p_after_seq: afterSeq,
-        p_after_id: afterId,
-        p_limit: DOWNLOAD_PAGE_SIZE,
-      });
-      if (pageRes.error) throwSyncRpcError(pageRes.error);
-      const page = parseGetWorkplaceAuditPageResponse(pageRes.data);
-      if (page.workplaceId !== workplaceId || page.checkpoint !== first.checkpoint) {
-        throw new SyncContractValidationError('SNAPSHOT_CHECKPOINT_CHANGED');
+
+    if (latestCheckpoint > startCheckpoint) {
+      let afterSeq = startCheckpoint;
+      while (true) {
+        const pullRes = await this.client.rpc('pull_workplace_changes', {
+          p_workplace_id: workplaceId,
+          p_origin_device_id: deviceId,
+          p_after_seq: afterSeq,
+          p_limit: DOWNLOAD_PAGE_SIZE,
+        });
+        if (pullRes.error) throwSyncRpcError(pullRes.error);
+        const page = parsePullChangesResponse(pullRes.data);
+        if (page.workplaceId !== workplaceId) {
+          throw new SyncContractValidationError('Pull catch-up workplaceId mismatch');
+        }
+        for (const record of page.records) {
+          const existing = recordsByKey.get(record.recordKey);
+          if (!existing || record.serverSeq >= existing.serverSeq) {
+            recordsByKey.set(record.recordKey, record);
+          }
+        }
+        latestCheckpoint = Math.max(latestCheckpoint, page.checkpoint);
+        if (!page.hasMore || page.nextAfterSeq === null || page.nextAfterSeq <= afterSeq) break;
+        afterSeq = page.nextAfterSeq;
       }
-      auditEvents.push(...page.auditEvents);
-      if (!page.hasMore) break;
-      if (page.nextAfterSeq === null || page.nextAfterId === null) {
-        throw new SyncContractValidationError('Audit page is missing its cursor');
-      }
-      afterSeq = page.nextAfterSeq;
-      afterId = page.nextAfterId;
     }
+
     return {
-      snapshot: { records, auditEvents },
-      checkpoint: first.checkpoint,
+      snapshot: { records: [...recordsByKey.values()] },
+      checkpoint: latestCheckpoint,
       cloudWorkplaceId: first.workplaceId,
     };
   }
