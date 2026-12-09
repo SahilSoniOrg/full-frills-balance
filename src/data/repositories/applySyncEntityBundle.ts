@@ -2,43 +2,20 @@ import type { BalanceRebuildRequest } from '@/src/data/repositories/BalanceRebui
 import type AuditLog from '@/src/data/models/AuditLog';
 import {
   prepareSettingsFromPayload,
-  prepareSyncedAccount,
-  prepareSyncedAccountMatcher,
-  prepareSyncedAccountMetadata,
   prepareSyncedAuditLog,
-  prepareSyncedBudget,
-  prepareSyncedBudgetScope,
-  prepareSyncedInboxRecord,
-  prepareSyncedJournal,
-  prepareSyncedJournalMetadata,
-  prepareSyncedOpenItem,
-  prepareSyncedPerson,
-  prepareSyncedPersonAccount,
-  prepareSyncedPlannedPayment,
-  prepareSyncedSettlement,
-  prepareSyncedTransaction,
   prepareSyncedWorkplaceCreate,
   prepareSyncedWorkplaceUpdate,
 } from '@/src/data/repositories/syncRecordWriters';
+import {
+  syncAggregateRowsFromLoaded,
+  writeSyncEntityAggregate,
+} from '@/src/data/repositories/syncEntityRegistry';
 import { toProjectableSyncedSettings } from '@/src/data/repositories/syncedWorkplaceSettings';
 import type { LoadedSyncRecords } from '@/src/data/repositories/syncEntityStore';
 import type { SyncAuditEventPayload, SyncRecordKey } from '@/src/domain/sync/keys';
 import { splitRecordKey } from '@/src/domain/sync/keys';
 import type { SyncRecordPayload } from '@/src/domain/sync/recordCodec';
-import type {
-  SyncAccountPayload,
-  SyncAccountMatcherPayload,
-  SyncBudgetPayload,
-  SyncInboxRecordPayload,
-  SyncJournalPayload,
-  SyncOpenItemPayload,
-  SyncPersonAccountPayload,
-  SyncPersonPayload,
-  SyncPlannedPaymentPayload,
-  SyncSettlementAllocationPayload,
-  SyncWorkplacePayload,
-  SyncWorkplaceSettingsPayload,
-} from '@/src/domain/sync/records';
+import type { SyncWorkplacePayload, SyncWorkplaceSettingsPayload } from '@/src/domain/sync/records';
 import type { AccountId, WorkplaceId } from '@/src/types/ids';
 import type { Model } from '@nozbe/watermelondb';
 
@@ -52,15 +29,6 @@ export interface ApplySyncRecordsResult {
   ops: Model[];
   updatedSettings: SyncWorkplaceSettingsPayload | null;
   rebuilds: BalanceRebuildRequest[];
-}
-
-function destroy(ops: Model[], rows: readonly Model[] | undefined): void {
-  for (const row of rows ?? []) ops.push(row.prepareDestroyPermanently());
-}
-
-function track(rebuilds: Map<string, number>, accountId: string, date: number): void {
-  const current = rebuilds.get(accountId);
-  rebuilds.set(accountId, current === undefined ? date : Math.min(current, date));
 }
 
 export function applySyncRecords(params: {
@@ -138,229 +106,21 @@ export function applySyncRecords(params: {
     if (seen.has(record.recordKey)) continue;
     seen.add(record.recordKey);
     const { entityType, entityId } = splitRecordKey(record.recordKey);
-    switch (entityType) {
-      case 'workplace':
-      case 'workplace_settings':
-        break;
-      case 'account': {
-        const existingMeta = params.loaded.metadataByAccount.get(entityId) ?? [];
-        if (record.deleted) {
-          const account = params.loaded.accounts.get(entityId);
-          if (account) destroy(ops, [account]);
-          destroy(ops, existingMeta);
-          break;
-        }
-        const payload = record.payload as SyncAccountPayload;
-        ops.push(
-          prepareSyncedAccount(params.loaded.accounts.get(entityId), params.workplaceId, payload),
-        );
-        if (!payload.metadata) destroy(ops, existingMeta);
-        else {
-          destroy(
-            ops,
-            existingMeta.filter(row => row.id !== payload.metadata?.id),
-          );
-          ops.push(
-            prepareSyncedAccountMetadata(
-              existingMeta.find(row => row.id === payload.metadata?.id),
-              params.workplaceId,
-              payload.id,
-              payload.metadata,
-            ),
-          );
-        }
-        break;
-      }
-      case 'account_matcher': {
-        const existing = params.loaded.matchers.get(entityId);
-        if (record.deleted) {
-          if (existing) destroy(ops, [existing]);
-          break;
-        }
-        ops.push(
-          prepareSyncedAccountMatcher(
-            existing,
-            params.workplaceId,
-            record.payload as SyncAccountMatcherPayload,
-          ),
-        );
-        break;
-      }
-      case 'budget': {
-        const existingScopes = params.loaded.scopesByBudget.get(entityId) ?? [];
-        if (record.deleted) {
-          const budget = params.loaded.budgets.get(entityId);
-          if (budget) destroy(ops, [budget]);
-          destroy(ops, existingScopes);
-          break;
-        }
-        const payload = record.payload as SyncBudgetPayload;
-        ops.push(
-          prepareSyncedBudget(params.loaded.budgets.get(entityId), params.workplaceId, payload),
-        );
-        const incoming = new Set(payload.scopes.map(scope => scope.id));
-        destroy(
-          ops,
-          existingScopes.filter(scope => !incoming.has(scope.id)),
-        );
-        for (const scope of payload.scopes) {
-          ops.push(
-            prepareSyncedBudgetScope(
-              existingScopes.find(row => row.id === scope.id),
-              params.workplaceId,
-              payload.id,
-              scope,
-            ),
-          );
-        }
-        break;
-      }
-      case 'planned_payment': {
-        if (record.deleted) {
-          const plan = params.loaded.plans.get(entityId);
-          if (plan) destroy(ops, [plan]);
-          break;
-        }
-        ops.push(
-          prepareSyncedPlannedPayment(
-            params.loaded.plans.get(entityId),
-            params.workplaceId,
-            record.payload as SyncPlannedPaymentPayload,
-          ),
-        );
-        break;
-      }
-      case 'journal': {
-        const existingTransactions = params.loaded.transactionsByJournal.get(entityId) ?? [];
-        const existingMetadata = params.loaded.metadataByJournal.get(entityId) ?? [];
-        for (const transaction of existingTransactions) {
-          track(rebuilds, transaction.accountId, transaction.transactionDate);
-        }
-        if (record.deleted) {
-          const journal = params.loaded.journals.get(entityId);
-          if (journal) destroy(ops, [journal]);
-          destroy(ops, existingTransactions);
-          destroy(ops, existingMetadata);
-          break;
-        }
-        const payload = record.payload as SyncJournalPayload;
-        for (const transaction of payload.transactions) {
-          track(rebuilds, transaction.accountId, transaction.transactionDate);
-        }
-        ops.push(
-          prepareSyncedJournal(params.loaded.journals.get(entityId), params.workplaceId, payload),
-        );
-        const incoming = new Set(payload.transactions.map(transaction => transaction.id));
-        destroy(
-          ops,
-          existingTransactions.filter(transaction => !incoming.has(transaction.id)),
-        );
-        for (const transaction of payload.transactions) {
-          ops.push(
-            prepareSyncedTransaction(
-              existingTransactions.find(row => row.id === transaction.id),
-              params.workplaceId,
-              payload.id,
-              transaction,
-            ),
-          );
-        }
-        if (!payload.metadata) destroy(ops, existingMetadata);
-        else {
-          destroy(
-            ops,
-            existingMetadata.filter(row => row.id !== payload.metadata?.id),
-          );
-          ops.push(
-            prepareSyncedJournalMetadata(
-              existingMetadata.find(row => row.id === payload.metadata?.id),
-              params.workplaceId,
-              payload.id,
-              payload.metadata,
-            ),
-          );
-        }
-        break;
-      }
-      case 'person': {
-        if (record.deleted) {
-          const person = params.loaded.people.get(entityId);
-          if (person) destroy(ops, [person]);
-          break;
-        }
-        ops.push(
-          prepareSyncedPerson(
-            params.loaded.people.get(entityId),
-            params.workplaceId,
-            record.payload as SyncPersonPayload,
-          ),
-        );
-        break;
-      }
-      case 'person_account': {
-        if (record.deleted) {
-          const link = params.loaded.personAccounts.get(entityId);
-          if (link) destroy(ops, [link]);
-          break;
-        }
-        ops.push(
-          prepareSyncedPersonAccount(
-            params.loaded.personAccounts.get(entityId),
-            params.workplaceId,
-            record.payload as SyncPersonAccountPayload,
-          ),
-        );
-        break;
-      }
-      case 'open_item': {
-        if (record.deleted) {
-          const item = params.loaded.openItems.get(entityId);
-          if (item) destroy(ops, [item]);
-          break;
-        }
-        ops.push(
-          prepareSyncedOpenItem(
-            params.loaded.openItems.get(entityId),
-            params.workplaceId,
-            record.payload as SyncOpenItemPayload,
-          ),
-        );
-        break;
-      }
-      case 'settlement_allocation': {
-        if (record.deleted) {
-          const allocation = params.loaded.settlements.get(entityId);
-          if (allocation) destroy(ops, [allocation]);
-          break;
-        }
-        ops.push(
-          prepareSyncedSettlement(
-            params.loaded.settlements.get(entityId),
-            params.workplaceId,
-            record.payload as SyncSettlementAllocationPayload,
-          ),
-        );
-        break;
-      }
-      case 'inbox_record': {
-        if (record.deleted) {
-          const inbox = params.loaded.inbox.get(entityId);
-          if (inbox) destroy(ops, [inbox]);
-          break;
-        }
-        ops.push(
-          prepareSyncedInboxRecord(
-            params.loaded.inbox.get(entityId),
-            params.workplaceId,
-            record.payload as SyncInboxRecordPayload,
-          ),
-        );
-        break;
-      }
-      default: {
-        const exhaustive: never = entityType;
-        throw new Error(`Unsupported sync record ${exhaustive}`);
-      }
+    if (entityType === 'workplace' || entityType === 'workplace_settings') continue;
+    const result = writeSyncEntityAggregate(entityType, {
+      workplaceId: params.workplaceId,
+      existing: syncAggregateRowsFromLoaded(entityType, entityId, params.loaded),
+      payload: record.payload,
+      deleted: record.deleted,
+      createWorkplaceIfMissing: params.createWorkplaceIfMissing,
+    });
+    ops.push(...result.ops);
+    for (const rebuild of result.rebuilds) {
+      const current = rebuilds.get(rebuild.accountId);
+      rebuilds.set(
+        rebuild.accountId,
+        current === undefined ? rebuild.fromDate : Math.min(current, rebuild.fromDate),
+      );
     }
   }
 
@@ -395,10 +155,7 @@ export function prepareMissingAuditLogs(
     // Null may mean unknown or deleted; only non-null server values fill gaps.
     const actingUserId = existing.actingUserId ?? audit.actingUserId ?? null;
     const originDeviceId = existing.originDeviceId ?? audit.originDeviceId ?? null;
-    if (
-      actingUserId !== existing.actingUserId ||
-      originDeviceId !== existing.originDeviceId
-    ) {
+    if (actingUserId !== existing.actingUserId || originDeviceId !== existing.originDeviceId) {
       operations.push(
         existing.prepareUpdate(row => {
           row.actingUserId = actingUserId;

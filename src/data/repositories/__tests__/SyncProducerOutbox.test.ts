@@ -41,7 +41,6 @@ describe('Sync producer outbox & atomic rollback (DATA-01, DATA-03, DATA-09)', (
     await updateAccount(wp, child.id, { name: 'Organic Groceries' });
 
     const actions = await syncOutboxRepository.listActions(wp);
-    const parentKey = formatRecordKey('account', parent.id);
     const childKey = formatRecordKey('account', child.id);
 
     const childCreateAction = actions.find(a =>
@@ -54,7 +53,6 @@ describe('Sync producer outbox & atomic rollback (DATA-01, DATA-03, DATA-09)', (
       ),
     );
     expect(childCreateAction).toBeDefined();
-    expect(childCreateAction!.dependencies).toContain(parentKey);
     expect(childCreateAction!.auditEvents.length).toBeGreaterThanOrEqual(1);
 
     const childUpdateAction = actions.find(a =>

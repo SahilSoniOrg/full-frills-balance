@@ -14,7 +14,6 @@ import PlannedPayment from '@/src/data/models/PlannedPayment';
 import SettlementAllocation from '@/src/data/models/SettlementAllocation';
 import SyncOutboxAction from '@/src/data/models/SyncOutboxAction';
 import Transaction from '@/src/data/models/Transaction';
-import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
 import Workplace from '@/src/data/models/Workplace';
 import WorkplaceSyncState from '@/src/data/models/WorkplaceSyncState';
 import {
@@ -26,7 +25,6 @@ import { batchPreparedModels } from '@/src/data/repositories/persistBatch';
 import {
   encodeAccountRecord,
   encodeBudgetRecord,
-  encodeInboxRecord,
   encodeJournalRecord,
   encodeOpenItemRecord,
   encodePersonAccountRecord,
@@ -36,14 +34,9 @@ import {
   encodeWorkplaceRecord,
   encodeWorkplaceSettingsRecord,
   encodeAccountMatcherRecord,
-  isEmailAuditChanges,
   serializeSyncAuditEvent,
 } from '@/src/data/repositories/syncAggregateRecords';
-import {
-  isLocalOnlyDivergenceOutboxRow,
-  isPublishPreservedProposalOutboxRow,
-  syncConflictRepository,
-} from '@/src/data/repositories/SyncConflictRepository';
+import { isPublishPreservedProposalOutboxRow } from '@/src/data/repositories/SyncConflictRepository';
 import {
   readOutboxAction,
   serializeOutboxActionPayload,
@@ -54,21 +47,9 @@ import {
   settingsSnapshot,
 } from '@/src/data/repositories/workplaceSettingsRow';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
-import {
-  formatRecordKey,
-  parseCloudIncarnationId,
-  splitRecordKey,
-  type AuthUserId,
-  type CloudIncarnationId,
-  type DeviceEnrollmentId,
-  type SyncRecordKey,
-} from '@/src/domain/sync/keys';
-import { type PendingPublishSnapshot } from '@/src/domain/sync/pendingPublish';
+import { formatRecordKey, splitRecordKey, type SyncRecordKey } from '@/src/domain/sync/keys';
 import type { SyncRecord } from '@/src/domain/sync/recordCodec';
-import {
-  validateSyncSnapshotIntegrity,
-  type SyncWorkplaceSnapshot,
-} from '@/src/domain/sync/workplaceSnapshotIntegrity';
+import type { SyncWorkplaceSnapshot } from '@/src/services/import/validateSyncSnapshot';
 import {
   isSyncPausedReason,
   type SyncMode,
@@ -93,8 +74,6 @@ const SYNCED_AUDIT_ENTITY_TYPES = new Set<string>([
   'person_account',
   'open_item',
   'settlement_allocation',
-  'transaction_inbox_record',
-  'inbox_record',
 ]);
 
 export interface LocalWorkplaceSummary {
@@ -103,7 +82,6 @@ export interface LocalWorkplaceSummary {
   icon: string;
   defaultCurrencyCode: string;
   cloudWorkplaceId: string | null;
-  cloudIncarnationId?: string | null;
   hasPendingPublish?: boolean;
   syncMode: SyncMode;
   lastAcceptedCheckpoint: number;
@@ -126,8 +104,10 @@ function publishedRecord(recordKey: SyncRecordKey, payload: SyncRecord['payload'
 }
 
 export interface BeginLocalPublishResult {
-  pending: PendingPublishSnapshot;
+  pendingPublishId: string;
   isRetry: boolean;
+  snapshot: SyncWorkplaceSnapshot;
+  maxOutboxSequenceNum: number;
 }
 
 export class WorkplaceSnapshotRepository {
@@ -146,8 +126,7 @@ export class WorkplaceSnapshotRepository {
         icon: wp.icon || 'briefcase',
         defaultCurrencyCode: wp.defaultCurrencyCode,
         cloudWorkplaceId: state?.cloudWorkplaceId ?? null,
-        cloudIncarnationId: state?.cloudIncarnationId ?? null,
-        hasPendingPublish: Boolean(state?.pendingPublishJson),
+        hasPendingPublish: Boolean(state?.pendingPublishId),
         syncMode: state?.syncMode === 'automatic' ? 'automatic' : 'off',
         lastAcceptedCheckpoint: state?.lastAcceptedCheckpoint ?? 0,
         lastSyncedAt: state?.lastSyncedAt ?? null,
@@ -166,116 +145,53 @@ export class WorkplaceSnapshotRepository {
     return rows.length > 0;
   }
 
-  async readLocalWorkplaceSnapshot(workplaceId: WorkplaceId): Promise<{
-    snapshot: SyncWorkplaceSnapshot;
-    maxOutboxSequenceNum: number;
-  }> {
-    return database.read(() => this.readSnapshotData(workplaceId));
-  }
-
-  async beginLocalPublishSnapshot(
-    workplaceId: WorkplaceId,
-    options: { userId: AuthUserId; deviceId: DeviceEnrollmentId },
-  ): Promise<BeginLocalPublishResult> {
+  async beginLocalPublishSnapshot(workplaceId: WorkplaceId): Promise<BeginLocalPublishResult> {
     return database.write(async () => {
       if (!(await this.existsLocally(workplaceId))) {
         throw new Error(`Local Workplace not found: ${workplaceId}`);
       }
       const existingState = await workplaceSyncStateRepository.findState(workplaceId);
       if (existingState?.cloudWorkplaceId) {
-        if (existingState.hasPendingPublish) {
-          const prepareClear =
-            await workplaceSyncStateRepository.prepareClearStalePendingPublish(workplaceId);
-          if (prepareClear) await batchPreparedModels(prepareClear());
-        }
         throw new SyncError(
           'already_published',
           `Workplace "${workplaceId}" is already published to cloud sync`,
         );
       }
 
-      const existingPending =
-        await workplaceSyncStateRepository.findPendingPublishSnapshot(workplaceId);
-      if (existingPending) {
-        if (existingPending.userId !== options.userId) {
-          throw new SyncError(
-            'pending_publish_user_mismatch',
-            `Workplace "${workplaceId}" has an interrupted publish belonging to another account`,
-          );
-        }
-        // The request identity belongs to the frozen snapshot. A newly enrolled device may
-        // retry it, but must not rewrite who created that idempotent publish operation.
-        return { pending: existingPending, isRetry: true };
-      }
-
       const { snapshot, maxOutboxSequenceNum } = await this.readSnapshotData(workplaceId);
-      validateSyncSnapshotIntegrity(snapshot);
-
-      const records = [...snapshot.records]
-        .sort((left, right) => left.recordKey.localeCompare(right.recordKey))
-        .map(record => {
-          if (!record.payload) {
-            throw new Error(`Missing publish payload for ${record.recordKey}`);
-          }
-          return {
-            recordKey: record.recordKey,
-            payload: Object.fromEntries(Object.entries(record.payload)),
-          };
-        });
-      // Preserve nullable audit attribution through the frozen publish snapshot.
-      const auditEvents = [...snapshot.auditEvents]
-        .sort((left, right) => left.id.localeCompare(right.id))
-        .map(event => ({
-          id: event.id,
-          payload: Object.fromEntries(Object.entries(event.payload)),
-          actingUserId: event.actingUserId ?? null,
-          originDeviceId: event.originDeviceId ?? null,
-        }));
-
-      const priorEntityRevisions =
-        await workplaceSyncStateRepository.getEntityRevisions(workplaceId);
-      const pending: PendingPublishSnapshot = {
-        workplaceId,
-        incarnationId: parseCloudIncarnationId(generator()),
-        userId: options.userId,
-        deviceId: options.deviceId,
-        maxIncludedOutboxSeq: maxOutboxSequenceNum,
-        records,
-        auditEvents,
-        priorEntityRevisions,
-      };
-
+      const isRetry = existingState?.hasPendingPublish ?? false;
+      const pendingPublishId = isRetry ? await this.findPendingPublishId(workplaceId) : generator();
       const prepared = await workplaceSyncStateRepository.prepareBeginPendingPublish(
         workplaceId,
-        pending,
+        pendingPublishId,
       );
-      await batchPreparedModels([
-        ...prepared.prepareRevisionOps(),
-        prepared.prepareStateOp(),
-      ]);
-      return { pending, isRetry: false };
+      await batchPreparedModels([...prepared.prepareRevisionOps(), prepared.prepareStateOp()]);
+      return { pendingPublishId, isRetry, snapshot, maxOutboxSequenceNum };
     });
   }
 
+  private async findPendingPublishId(workplaceId: WorkplaceId): Promise<string> {
+    const row = (
+      await database
+        .get<WorkplaceSyncState>('workplace_sync_states')
+        .query(Q.where('workplace_id', workplaceId))
+        .fetch()
+    )[0];
+    if (!row?.pendingPublishId) throw new Error('Pending publish id disappeared');
+    return row.pendingPublishId;
+  }
+
   /**
-   * Clears the frozen pending publish intent and restores entity revisions captured at
-   * begin. Post-freeze local edits, conflicted, and failed outbox rows remain so abort
-   * cannot erase divergence.
+   * Clears the lightweight pending publish identity after an interrupted request.
    */
-  async abortPendingPublish(
-    workplaceId: WorkplaceId,
-    options?: { userId?: AuthUserId; incarnationId?: CloudIncarnationId },
-  ): Promise<void> {
+  async abortPendingPublish(workplaceId: WorkplaceId, pendingPublishId: string): Promise<void> {
     await database.write(async () => {
       const prepared = await workplaceSyncStateRepository.prepareAbortPendingPublishState(
         workplaceId,
-        options,
+        pendingPublishId,
       );
       if (!prepared) return;
-      await batchPreparedModels([
-        ...prepared.prepareRevisionOps(),
-        prepared.prepareStateOp(),
-      ]);
+      await batchPreparedModels([prepared.prepareStateOp()]);
     });
   }
 
@@ -308,7 +224,6 @@ export class WorkplaceSnapshotRepository {
       personAccounts,
       openItems,
       settlements,
-      inbox,
       audits,
     ] = await Promise.all([
       database.get<Account>('accounts').query(where).fetch(),
@@ -324,7 +239,6 @@ export class WorkplaceSnapshotRepository {
       database.get<PersonAccount>('person_accounts').query(where).fetch(),
       database.get<OpenItem>('open_items').query(where).fetch(),
       database.get<SettlementAllocation>('settlement_allocations').query(where).fetch(),
-      database.get<TransactionInboxRecord>('transaction_inbox_records').query(where).fetch(),
       database.get<AuditLog>('audit_logs').query(where).fetch(),
     ]);
     const metadataByAccount = groupBy(metadata, row => row.accountId);
@@ -414,17 +328,8 @@ export class WorkplaceSnapshotRepository {
         ),
       );
     }
-    for (const record of inbox) {
-      const payload = encodeInboxRecord(record);
-      if (payload)
-        records.push(publishedRecord(formatRecordKey('inbox_record', record.id), payload));
-    }
     const auditEvents = audits
-      .filter(
-        row =>
-          SYNCED_AUDIT_ENTITY_TYPES.has(String(row.entityType).toLowerCase()) &&
-          !isEmailAuditChanges(row.changes),
-      )
+      .filter(row => SYNCED_AUDIT_ENTITY_TYPES.has(String(row.entityType).toLowerCase()))
       .map(row => serializeSyncAuditEvent(row));
     return { snapshot: { records, auditEvents }, maxOutboxSequenceNum };
   }
@@ -432,29 +337,25 @@ export class WorkplaceSnapshotRepository {
   async commitPublishedWorkplaceState(
     workplaceId: WorkplaceId,
     params: {
-      cloudWorkplaceId: string;
-      incarnationId: CloudIncarnationId;
-      userId: AuthUserId;
+      pendingPublishId: string;
       checkpoint: number;
       serverAcceptedAt: number;
-      recordKeys: readonly SyncRecordKey[];
-      maxIncludedOutboxSeq: number;
     },
   ): Promise<boolean> {
-    const published = new Set<string>(params.recordKeys);
-    const revisions = Object.fromEntries(params.recordKeys.map(key => [key, 1]));
     const committed = await database.write(async () => {
       if (!(await this.existsLocally(workplaceId))) return false;
+      const { snapshot, maxOutboxSequenceNum } = await this.readSnapshotData(workplaceId);
+      const recordKeys = snapshot.records.map(record => record.recordKey);
+      const published = new Set<string>(recordKeys);
+      const revisions = Object.fromEntries(recordKeys.map(key => [key, 1]));
       const prepared = await workplaceSyncStateRepository.prepareCommitPublishedState(
         workplaceId,
+        { pendingPublishId: params.pendingPublishId },
         revisions,
         params.checkpoint,
-        { userId: params.userId, incarnationId: params.incarnationId },
+        params.checkpoint,
         {
-          cloudWorkplaceId: params.cloudWorkplaceId,
-          cloudIncarnationId: params.incarnationId,
           syncMode: 'automatic',
-          lastAcceptedCheckpoint: params.checkpoint,
           lastSyncedAt: params.serverAcceptedAt,
           lastSyncError: null,
           syncPausedReason: null,
@@ -466,25 +367,16 @@ export class WorkplaceSnapshotRepository {
         .get<SyncOutboxAction>('sync_outbox_actions')
         .query(Q.where('workplace_id', workplaceId))
         .fetch();
-      // Conflicted proposals are not represented in the snapshot. Keep them as
-      // unsent proposals until the user explicitly discards them.
-      const destroyConflicts =
-        await syncConflictRepository.prepareDestroyWorkplaceConflicts(workplaceId);
       const prune = outbox.filter(
-        row =>
-          row.sequenceNum <= params.maxIncludedOutboxSeq &&
-          !isPublishPreservedProposalOutboxRow(row),
+        row => row.sequenceNum <= maxOutboxSequenceNum && !isPublishPreservedProposalOutboxRow(row),
       );
-      const retire = syncConflictRepository.prepareRetireProposalRows(
-        outbox.filter(row => row.status === 'conflicted'),
-      );
-      const rebaseStatuses = new Set(['pending', 'held', 'failed_validation']);
+      const rebaseStatuses = new Set(['pending', 'failed_validation']);
       const rebase = outbox
         .filter(
           row =>
-            row.sequenceNum > params.maxIncludedOutboxSeq &&
+            row.sequenceNum > maxOutboxSequenceNum &&
             rebaseStatuses.has(row.status) &&
-            !isLocalOnlyDivergenceOutboxRow(row),
+            row.status !== 'conflicted',
         )
         .map(row => {
           const action = readOutboxAction(row);
@@ -492,17 +384,12 @@ export class WorkplaceSnapshotRepository {
             published.has(write.recordKey) ? { ...write, baseRevision: 1 } : write,
           );
           return row.prepareUpdate(record => {
-            record.actionPayloadJson = serializeOutboxActionPayload({
-              writes,
-              dependencies: action.dependencies,
-            });
+            record.actionPayloadJson = serializeOutboxActionPayload({ writes });
           });
         });
       await batchPreparedModels([
         ...prepared.prepareRevisionOps(),
-        ...destroyConflicts,
         ...prune.map(row => row.prepareDestroyPermanently()),
-        ...retire,
         ...rebase,
         prepared.prepareStateOp(),
       ]);
@@ -515,7 +402,6 @@ export class WorkplaceSnapshotRepository {
   async commitDownloadedWorkplaceSnapshot(
     snapshot: SyncWorkplaceSnapshot,
     params: {
-      incarnationId: CloudIncarnationId;
       checkpoint: number;
       serverAcceptedAt: number;
     },
@@ -583,7 +469,6 @@ export class WorkplaceSnapshotRepository {
         params.checkpoint,
         {
           cloudWorkplaceId: workplaceId,
-          cloudIncarnationId: params.incarnationId,
           syncMode: 'automatic',
           lastAcceptedCheckpoint: params.checkpoint,
           lastSyncedAt: params.serverAcceptedAt,

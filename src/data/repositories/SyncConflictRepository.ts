@@ -18,7 +18,6 @@ import {
 import {
   addRecordKey,
   emptySyncLoadRequest,
-  isLoadedRecordActive,
   loadSyncRecords,
 } from '@/src/data/repositories/syncEntityStore';
 import {
@@ -433,9 +432,6 @@ export class SyncConflictRepository {
                   {
                     workplaceId,
                     writes: resubmit,
-                    dependencies: action.dependencies.filter(
-                      key => !resubmit.some(write => write.recordKey === key),
-                    ),
                     auditEvents: action.auditEvents,
                     initialErrorCode: 'occurrence_converged',
                   },
@@ -454,10 +450,7 @@ export class SyncConflictRepository {
           outbox.prepareUpdate(row => {
             row.status = 'conflicted';
             row.lastErrorCode = userConflicts[0]?.proposal.conflictReason;
-            row.actionPayloadJson = serializeOutboxActionPayload({
-              writes: remaining,
-              dependencies: action.dependencies,
-            });
+            row.actionPayloadJson = serializeOutboxActionPayload({ writes: remaining });
           }),
         );
         for (const decision of userConflicts) {
@@ -482,24 +475,6 @@ export class SyncConflictRepository {
             }),
           );
         }
-        const conflictKeys = new Set(userConflicts.map(decision => decision.proposal.recordKey));
-        const dependents = await syncOutboxActions()
-          .query(
-            Q.where('workplace_id', workplaceId),
-            Q.where('status', 'pending'),
-            Q.where('sequence_num', Q.gt(action.sequenceNum)),
-          )
-          .fetch();
-        for (const row of dependents) {
-          const dependent = readOutboxAction(row);
-          if (dependent.dependencies.some(key => conflictKeys.has(key))) {
-            ops.push(
-              row.prepareUpdate(item => {
-                item.status = 'held';
-              }),
-            );
-          }
-        }
         if (resubmit.length) {
           const context = await syncOutboxRepository.preloadEnqueueContext([
             { workplaceId, recordKeys: resubmit.map(write => write.recordKey) },
@@ -511,10 +486,6 @@ export class SyncConflictRepository {
                   {
                     workplaceId,
                     writes: resubmit,
-                    dependencies: action.dependencies.filter(
-                      key =>
-                        !resubmit.some(write => write.recordKey === key) && !conflictKeys.has(key),
-                    ),
                     auditEvents: [],
                     initialErrorCode: 'occurrence_converged',
                   },
@@ -598,11 +569,6 @@ export class SyncConflictRepository {
             workplaceId,
             actionId: replacementId,
             writes,
-            dependencies: old
-              ? readOutboxAction(old).dependencies.filter(
-                  key => !writes.some(write => write.recordKey === key),
-                )
-              : [],
             auditEvents: old ? readOutboxAction(old).auditEvents : [],
             clientEditedAt: options?.nowMs ?? Date.now(),
           },
@@ -610,38 +576,9 @@ export class SyncConflictRepository {
         context,
       );
       const prepareRebuilds = await balanceRebuildIntentRepository.prepareUpserts(applied.rebuilds);
-      const recoverableRows = await syncOutboxActions()
-        .query(
-          Q.where('workplace_id', workplaceId),
-          Q.where('status', 'failed_validation'),
-          Q.where('last_error_code', 'MISSING_DEPENDENCY'),
-        )
-        .fetch();
-      const recoverableState = new Map(writes.map(write => [write.recordKey, !write.deleted]));
-      const recoverableDependencies = [
-        ...new Set(recoverableRows.flatMap(item => readOutboxAction(item).dependencies)),
-      ];
-      const recoverableRequest = emptySyncLoadRequest();
-      for (const key of recoverableDependencies) addRecordKey(recoverableRequest, key);
-      const recoverableLoaded = await loadSyncRecords(workplaceId, recoverableRequest);
-      const recoveredOps = recoverableRows.flatMap(item => {
-        const action = readOutboxAction(item);
-        const allDependenciesActive = action.dependencies.every(
-          key => recoverableState.get(key) ?? isLoadedRecordActive(recoverableLoaded, key),
-        );
-        if (!allDependenciesActive) return [];
-        return [
-          item.prepareUpdate(row => {
-            row.status = 'pending';
-            row.lastErrorCode = undefined;
-            row.lastErrorMessage = undefined;
-          }),
-        ];
-      });
       await batchPreparedModels([
         ...applied.ops,
         ...prepareRebuilds(),
-        ...recoveredOps,
         ...(old ? [old.prepareDestroyPermanently()] : []),
         ...replacement.operations(),
         row.prepareUpdate(item => {
@@ -735,20 +672,8 @@ export class SyncConflictRepository {
         .fetch();
       if (!target) return { preservedActionIds: [], releasedActionIds: [], invalidatedActions: [] };
 
-      const actions = await syncOutboxActions()
-        .query(
-          Q.where('workplace_id', workplaceId),
-          Q.where('status', Q.oneOf(unappliedStatuses)),
-          Q.sortBy('sequence_num', Q.asc),
-        )
-        .fetch();
-      const survivors = actions.filter(row => row.actionId !== target.actionId);
-      const { ops, releasedActionIds, invalidatedActions } = await prepareDependencyRevalidationOps(
-        workplaceId,
-        survivors,
-      );
-      await batchPreparedModels([target.prepareDestroyPermanently(), ...ops]);
-      return { preservedActionIds: [], releasedActionIds, invalidatedActions };
+      await batchPreparedModels([target.prepareDestroyPermanently()]);
+      return { preservedActionIds: [], releasedActionIds: [], invalidatedActions: [] };
     });
   }
 
@@ -779,49 +704,9 @@ export class SyncConflictRepository {
         Q.sortBy('sequence_num', Q.asc),
       )
       .fetch();
-    const survivors = actions.filter(row => !removed.has(row.actionId));
-    const dependencyKeys = [
-      ...new Set(survivors.flatMap(row => readOutboxAction(row).dependencies)),
-    ];
-    const request = emptySyncLoadRequest();
-    for (const key of dependencyKeys) addRecordKey(request, key);
-    const loaded = await loadSyncRecords(workplaceId, request);
-    const releasedActionIds: string[] = [];
-    const invalidatedActions: InvalidatedDependentAction[] = [];
     const ops: Model[] = [];
     for (const row of actions) {
-      if (removed.has(row.actionId)) {
-        ops.push(row.prepareDestroyPermanently());
-        continue;
-      }
-      const action = readOutboxAction(row);
-      const missing = action.dependencies.filter(key => !isLoadedRecordActive(loaded, key));
-      if (missing.length) {
-        invalidatedActions.push({ actionId: action.actionId, missingDependencies: missing });
-        ops.push(
-          row.prepareUpdate(item => {
-            item.status = 'failed_validation';
-            item.lastErrorCode = 'MISSING_DEPENDENCY';
-            item.lastErrorMessage = missing.join(', ');
-          }),
-        );
-      } else if (row.status === 'held') {
-        releasedActionIds.push(action.actionId);
-        ops.push(
-          row.prepareUpdate(item => {
-            item.status = 'pending';
-          }),
-        );
-      } else if (row.status === 'failed_validation' && row.lastErrorCode === 'MISSING_DEPENDENCY') {
-        releasedActionIds.push(action.actionId);
-        ops.push(
-          row.prepareUpdate(item => {
-            item.status = 'pending';
-            item.lastErrorCode = undefined;
-            item.lastErrorMessage = undefined;
-          }),
-        );
-      }
+      if (removed.has(row.actionId)) ops.push(row.prepareDestroyPermanently());
     }
     for (const row of closing)
       ops.push(
@@ -833,9 +718,11 @@ export class SyncConflictRepository {
     return {
       discardedConflictIds: closing.map(row => row.id),
       removedActionIds: [...removed],
-      releasedActionIds,
-      invalidatedActions,
-      preservedActionIds: survivors.map(row => row.actionId),
+      releasedActionIds: [],
+      invalidatedActions: [],
+      preservedActionIds: actions
+        .filter(row => !removed.has(row.actionId))
+        .map(row => row.actionId),
     };
   }
 }
@@ -846,80 +733,6 @@ function acceptedInput(proposal: SyncConflictProposal): SyncRecordApplyInput {
     deleted: proposal.acceptedDeleted,
     payload: (proposal.acceptedPayload ?? {}) as SyncRecordPayload,
   };
-}
-
-async function prepareDependencyRevalidationOps(
-  workplaceId: WorkplaceId,
-  survivors: SyncOutboxAction[],
-): Promise<{
-  ops: Model[];
-  releasedActionIds: string[];
-  invalidatedActions: InvalidatedDependentAction[];
-}> {
-  const dependencyKeys = [...new Set(survivors.flatMap(row => readOutboxAction(row).dependencies))];
-  const request = emptySyncLoadRequest();
-  for (const key of dependencyKeys) addRecordKey(request, key);
-  const loaded = await loadSyncRecords(workplaceId, request);
-  const acceptedRevisions = await workplaceSyncStateRepository.getEntityRevisions(
-    workplaceId,
-    dependencyKeys,
-  );
-  const releasedActionIds: string[] = [];
-  const invalidatedActions: InvalidatedDependentAction[] = [];
-  const ops: Model[] = [];
-
-  for (const row of survivors) {
-    const action = readOutboxAction(row);
-    const waitingForWriter = action.dependencies.some(key =>
-      survivors.some(writer => {
-        const candidate = readOutboxAction(writer);
-        return (
-          candidate.sequenceNum < action.sequenceNum &&
-          ['pending', 'in_flight', 'held'].includes(candidate.status) &&
-          candidate.writes.some(write => write.recordKey === key)
-        );
-      }),
-    );
-    const missing = action.dependencies.filter(
-      key => !(acceptedRevisions[key] > 0 && isLoadedRecordActive(loaded, key)),
-    );
-    if (waitingForWriter) {
-      if (row.status === 'pending') {
-        ops.push(
-          row.prepareUpdate(item => {
-            item.status = 'held';
-          }),
-        );
-      }
-      continue;
-    }
-    if (missing.length) {
-      if (row.status === 'pending' || row.status === 'held') {
-        invalidatedActions.push({ actionId: action.actionId, missingDependencies: missing });
-        ops.push(
-          row.prepareUpdate(item => {
-            item.status = 'failed_validation';
-            item.lastErrorCode = 'MISSING_DEPENDENCY';
-            item.lastErrorMessage = missing.join(', ');
-          }),
-        );
-      }
-    } else if (
-      row.status === 'held' ||
-      (row.status === 'failed_validation' && row.lastErrorCode === 'MISSING_DEPENDENCY')
-    ) {
-      releasedActionIds.push(action.actionId);
-      ops.push(
-        row.prepareUpdate(item => {
-          item.status = 'pending';
-          item.lastErrorCode = undefined;
-          item.lastErrorMessage = undefined;
-        }),
-      );
-    }
-  }
-
-  return { ops, releasedActionIds, invalidatedActions };
 }
 
 export const syncConflictRepository = new SyncConflictRepository();

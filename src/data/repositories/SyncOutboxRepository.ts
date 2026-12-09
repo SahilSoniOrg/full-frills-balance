@@ -1,4 +1,3 @@
-import SyncConflict from '@/src/data/models/SyncConflict';
 import { database } from '@/src/data/database/Database';
 import SyncOutboxAction from '@/src/data/models/SyncOutboxAction';
 import {
@@ -13,12 +12,6 @@ import {
   type SyncOutboxActionStatus,
 } from '@/src/domain/sync/outboxState';
 import type { WorkplaceId } from '@/src/types/ids';
-import {
-  addRecordKey,
-  emptySyncLoadRequest,
-  isLoadedRecordActive,
-  loadSyncRecords,
-} from '@/src/data/repositories/syncEntityStore';
 import { generator } from '@/src/utils/idGenerator';
 import { Model, Q } from '@nozbe/watermelondb';
 import { map } from 'rxjs';
@@ -27,7 +20,6 @@ export interface EnqueueSyncOutboxActionInput {
   workplaceId: WorkplaceId;
   actionId?: SyncActionId;
   writes: readonly SyncRecordWrite[];
-  dependencies: readonly SyncRecordKey[];
   auditEvents: readonly SyncAuditEventWrite[];
   clientEditedAt?: number;
   initialErrorCode?: string;
@@ -35,7 +27,7 @@ export interface EnqueueSyncOutboxActionInput {
 
 export const syncOutboxActions = () => database.get<SyncOutboxAction>('sync_outbox_actions');
 const actions = syncOutboxActions;
-const pendingStatuses: SyncOutboxActionStatus[] = ['pending', 'in_flight', 'held'];
+const pendingStatuses: SyncOutboxActionStatus[] = ['pending', 'in_flight'];
 export const unappliedStatuses: SyncOutboxActionStatus[] = [
   ...pendingStatuses,
   'conflicted',
@@ -48,7 +40,6 @@ function outboxRowId(workplaceId: string, actionId: string): string {
 
 interface StoredActionPayload {
   writes: SyncRecordWrite[];
-  dependencies: SyncRecordKey[];
 }
 
 function storedPayload(row: SyncOutboxAction): StoredActionPayload {
@@ -56,18 +47,13 @@ function storedPayload(row: SyncOutboxAction): StoredActionPayload {
     Record<string, unknown>;
   return {
     writes: Array.isArray(parsed.writes) ? parsed.writes : [],
-    dependencies: Array.isArray(parsed.dependencies) ? parsed.dependencies : [],
   };
 }
 
 export function serializeOutboxActionPayload(input: {
   writes: readonly SyncRecordWrite[];
-  dependencies: readonly SyncRecordKey[];
 }): string {
-  return JSON.stringify({
-    writes: input.writes,
-    dependencies: input.dependencies,
-  });
+  return JSON.stringify({ writes: input.writes });
 }
 
 function storedAudits(raw: string): SyncAuditEventWrite[] {
@@ -83,7 +69,6 @@ export function readOutboxAction(row: SyncOutboxAction): SyncOutboxActionRecord 
     sequenceNum: row.sequenceNum,
     status: parseSyncOutboxActionStatus(row.status),
     writes: payload.writes,
-    dependencies: payload.dependencies,
     auditEvents: storedAudits(row.auditEventsJson),
     clientEditedAt: row.clientEditedAt,
     attemptCount: row.attemptCount,
@@ -96,54 +81,19 @@ export function readOutboxAction(row: SyncOutboxAction): SyncOutboxActionRecord 
   };
 }
 
-function writtenKeys(action: SyncOutboxActionRecord): SyncRecordKey[] {
-  return action.writes.map(write => write.recordKey);
-}
-
-function baseRevision(action: SyncOutboxActionRecord, key: SyncRecordKey): number | null {
-  return action.writes.find(write => write.recordKey === key)?.baseRevision ?? null;
-}
-
 export function selectEligibleOutboxBatch(
   actionsToScan: readonly SyncOutboxActionRecord[],
   now: number,
   force: boolean,
   limit: number,
 ): SyncOutboxActionRecord[] {
-  const earliestWriter = new Map<SyncRecordKey, SyncOutboxActionRecord>();
-  const failedCreateKeys = new Set<SyncRecordKey>();
-  for (const action of actionsToScan) {
-    if (action.status === 'failed_validation') {
-      for (const key of writtenKeys(action)) {
-        if (baseRevision(action, key) == null) failedCreateKeys.add(key);
-      }
-      continue;
-    }
-    for (const key of writtenKeys(action)) {
-      if (!earliestWriter.has(key)) earliestWriter.set(key, action);
-    }
-  }
   const batch: SyncOutboxActionRecord[] = [];
   for (const action of actionsToScan) {
-    if (
-      action.status !== 'pending' ||
-      (!force && action.nextRetryAt !== null && action.nextRetryAt > now)
-    ) {
-      continue;
-    }
-    if (writtenKeys(action).some(key => earliestWriter.get(key) !== action)) continue;
-    if (
-      action.dependencies.some(key => {
-        const writer = earliestWriter.get(key);
-        if (!writer) return failedCreateKeys.has(key);
-        if (writer === action) return false;
-        return writer.sequenceNum < action.sequenceNum || baseRevision(writer, key) == null;
-      })
-    ) {
-      continue;
-    }
+    if (action.status === 'applied') continue;
+    if (action.status !== 'pending') break;
+    if (!force && action.nextRetryAt !== null && action.nextRetryAt > now) break;
     batch.push(action);
-    if (batch.length === limit) break;
+    if (batch.length >= limit) break;
   }
   return batch;
 }
@@ -162,7 +112,6 @@ export type SyncOutboxBatchTransition =
       message?: string;
       nextRetryAt?: number | null;
     }
-  | { kind: 'held'; actionId: string; code?: string; message?: string }
   | { kind: 'validation_failure'; actionId: string; code?: string; message?: string };
 
 export interface SyncOutboxWorkplaceContext {
@@ -233,7 +182,6 @@ export class SyncOutboxRepository {
             row.status = 'pending';
             row.actionPayloadJson = serializeOutboxActionPayload({
               writes,
-              dependencies: input.dependencies,
             });
             row.auditEventsJson = JSON.stringify(input.auditEvents);
             row.clientEditedAt = input.clientEditedAt ?? Date.now();
@@ -278,7 +226,7 @@ export class SyncOutboxRepository {
       await actions()
         .query(
           Q.where('workplace_id', workplaceId),
-          Q.where('status', Q.oneOf(['pending', 'held', 'failed_validation'])),
+          Q.where('status', Q.oneOf(['pending', 'failed_validation'])),
           Q.where('next_retry_at', Q.notEq(null)),
           Q.where('next_retry_at', Q.gt(nowMs)),
           Q.sortBy('next_retry_at', Q.asc),
@@ -287,12 +235,6 @@ export class SyncOutboxRepository {
         .fetch()
     )[0];
     return row?.nextRetryAt ?? null;
-  }
-
-  countPendingActions(id: WorkplaceId) {
-    return actions()
-      .query(Q.where('workplace_id', id), Q.where('status', Q.oneOf(pendingStatuses)))
-      .fetchCount();
   }
 
   async markBatchInFlight(
@@ -357,113 +299,6 @@ export class SyncOutboxRepository {
     return this.moveMany(id, 'in_flight', 'pending', ids);
   }
 
-  releaseHeld(id: WorkplaceId, ids?: readonly string[]) {
-    return this.moveMany(id, 'held', 'pending', ids);
-  }
-
-  /** Reconcile queued prerequisites against accepted cloud revisions and queued writers. */
-  async revalidateQueuedDependencies(id: WorkplaceId): Promise<number> {
-    validateWorkplaceId(id);
-    return database.write(async () => {
-      const rows = await actions()
-        .query(
-          Q.where('workplace_id', id),
-          Q.where('status', Q.oneOf(['pending', 'in_flight', 'held', 'failed_validation'])),
-          Q.sortBy('sequence_num', Q.asc),
-        )
-        .fetch();
-      const candidates = rows.filter(row => row.status !== 'in_flight');
-      const keys = [...new Set(candidates.flatMap(row => readOutboxAction(row).dependencies))];
-      if (!keys.length) return 0;
-      const request = emptySyncLoadRequest();
-      for (const key of keys) addRecordKey(request, key);
-      const [revisions, loaded] = await Promise.all([
-        workplaceSyncStateRepository.getEntityRevisions(id, keys),
-        loadSyncRecords(id, request),
-      ]);
-      const pendingWritersByKey = new Map<SyncRecordKey, SyncOutboxActionRecord[]>();
-      for (const row of rows) {
-        const action = readOutboxAction(row);
-        for (const write of action.writes) {
-          const writers = pendingWritersByKey.get(write.recordKey) ?? [];
-          writers.push(action);
-          pendingWritersByKey.set(write.recordKey, writers);
-        }
-      }
-
-      const operations: Model[] = [];
-      for (const row of candidates) {
-        const action = readOutboxAction(row);
-        let waitingForWriter = false;
-        const missing: SyncRecordKey[] = [];
-        for (const key of action.dependencies) {
-          const earlierWriter = pendingWritersByKey
-            .get(key)
-            ?.some(
-              writer =>
-                writer.sequenceNum < action.sequenceNum &&
-                ['pending', 'in_flight', 'held'].includes(writer.status),
-            );
-          if (earlierWriter) {
-            waitingForWriter = true;
-          } else if (!(revisions[key] > 0 && isLoadedRecordActive(loaded, key))) {
-            missing.push(key);
-          }
-        }
-
-        if (waitingForWriter) {
-          if (row.status === 'pending') {
-            operations.push(
-              row.prepareUpdate(item => {
-                item.status = 'held';
-              }),
-            );
-          }
-          continue;
-        }
-        if (missing.length) {
-          if (row.status === 'pending' || row.status === 'held') {
-            operations.push(
-              row.prepareUpdate(item => {
-                item.status = 'failed_validation';
-                item.lastErrorCode = 'MISSING_DEPENDENCY';
-                item.lastErrorMessage = missing.join(', ');
-              }),
-            );
-          }
-          continue;
-        }
-        if (
-          row.status === 'held' ||
-          (row.status === 'failed_validation' && row.lastErrorCode === 'MISSING_DEPENDENCY')
-        ) {
-          operations.push(
-            row.prepareUpdate(item => {
-              item.status = 'pending';
-              item.lastErrorCode = undefined;
-              item.lastErrorMessage = undefined;
-            }),
-          );
-        }
-      }
-      if (operations.length) await database.batch(operations);
-      return operations.length;
-    });
-  }
-
-  async discardActions(id: WorkplaceId, ids: readonly string[]): Promise<number> {
-    if (!ids.length) return 0;
-    validateWorkplaceId(id);
-    return database.write(async () => {
-      const rows = await actions()
-        .query(Q.where('id', Q.oneOf(ids.map(actionId => outboxRowId(id, actionId)))))
-        .fetch();
-      if (!rows.length) return 0;
-      await database.batch(rows.map(row => row.prepareDestroyPermanently()));
-      return rows.length;
-    });
-  }
-
   async applyBatchTransitions(
     id: WorkplaceId,
     transitions: readonly SyncOutboxBatchTransition[],
@@ -522,11 +357,7 @@ export class SyncOutboxRepository {
               item.lastErrorMessage = undefined;
             } else {
               item.status =
-                transition.kind === 'held'
-                  ? 'held'
-                  : transition.kind === 'validation_failure'
-                    ? 'failed_validation'
-                    : 'pending';
+                transition.kind === 'validation_failure' ? 'failed_validation' : 'pending';
               item.nextRetryAt =
                 transition.kind === 'retryable_failure'
                   ? (transition.nextRetryAt ?? undefined)
@@ -553,27 +384,16 @@ interface AcceptedOutboxWrite {
 async function prepareOutboxAcceptanceEffects(
   workplaceId: WorkplaceId,
   accepted: readonly AcceptedOutboxWrite[],
-  excludeActionIds: readonly string[] = [],
 ): Promise<() => Model[]> {
   if (!accepted.length) return () => [];
-  const acceptedIds = accepted.map(item => item.action.actionId);
-  const exclude = new Set<string>([...acceptedIds, ...excludeActionIds]);
-  const [dependentRows, receiptRows] = await Promise.all([
-    actions()
-      .query(
-        Q.where('workplace_id', workplaceId),
-        Q.where('status', Q.oneOf(pendingStatuses)),
-        Q.where('sequence_num', Q.gt(Math.min(...accepted.map(item => item.action.sequenceNum)))),
-      )
-      .fetch(),
-    database
-      .get<SyncConflict>('sync_conflicts')
-      .query(
-        Q.where('workplace_id', workplaceId),
-        Q.where('replacement_action_id', Q.oneOf(acceptedIds)),
-      )
-      .fetch(),
-  ]);
+  const exclude = new Set(accepted.map(item => item.action.actionId));
+  const dependentRows = await actions()
+    .query(
+      Q.where('workplace_id', workplaceId),
+      Q.where('status', 'pending'),
+      Q.where('sequence_num', Q.gt(Math.min(...accepted.map(item => item.action.sequenceNum)))),
+    )
+    .fetch();
   return () => {
     const ops: Model[] = [];
     for (const row of dependentRows) {
@@ -601,20 +421,7 @@ async function prepareOutboxAcceptanceEffects(
       if (changed) {
         ops.push(
           row.prepareUpdate(item => {
-            item.actionPayloadJson = serializeOutboxActionPayload({
-              writes,
-              dependencies: action.dependencies,
-            });
-          }),
-        );
-      }
-    }
-    for (const row of receiptRows) {
-      const previous = accepted.find(item => item.action.actionId === row.replacementActionId);
-      if (previous && !row.replacementAcceptedSeq) {
-        ops.push(
-          row.prepareUpdate(item => {
-            item.replacementAcceptedSeq = previous.serverSeq;
+            item.actionPayloadJson = serializeOutboxActionPayload({ writes });
           }),
         );
       }

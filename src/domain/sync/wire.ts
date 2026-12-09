@@ -16,6 +16,7 @@ export type SyncErrorCode =
   | 'deletion_pending'
   | 'deletion_expired'
   | 'pending_publish_user_mismatch'
+  | 'publish_in_progress'
   | 'conflict_not_found'
   | 'conflict_invariant';
 

@@ -14,7 +14,6 @@ const key = formatRecordKey('workplace', workplaceId);
 const input = {
   workplaceId,
   writes: [workplaceWrite(workplaceId)],
-  dependencies: [],
   auditEvents: [],
 };
 
@@ -78,26 +77,27 @@ it('keeps retry state and advances later edits only when the earlier edit was ac
       action => action.actionId,
     ),
   ).toEqual([later.actionId]);
-  expect(await syncOutboxRepository.discardActions(workplaceId, [later.actionId])).toBe(1);
-  expect(await syncOutboxRepository.listActions(workplaceId, { statuses: ['pending'] })).toEqual(
-    [],
-  );
+  expect(
+    await syncOutboxRepository.listActions(workplaceId, { statuses: ['pending'] }),
+  ).toHaveLength(1);
 });
 
-it('does not allow failed_validation actions to deadlock subsequent pending edits on the same aggregate', async () => {
-  const failedUpdate = await enqueueSyncWrite({
-    ...input,
-    writes: [workplaceWrite(workplaceId, 'Books', 1)],
-  });
-  await syncOutboxRepository.applyBatchTransitions(workplaceId, [
-    { kind: 'validation_failure', actionId: failedUpdate.actionId, code: 'BAD', message: 'bad' },
-  ]);
-  const validFollowUp = await enqueueSyncWrite({
-    ...input,
-    writes: [workplaceWrite(workplaceId, 'Books', 1)],
-  });
+it('stops the workplace queue at the first conflicted sequence until it is resolved', async () => {
+  const first = await enqueueSyncWrite(input);
+  const later = await enqueueSyncWrite(input);
   const all = await syncOutboxRepository.listActions(workplaceId, { statuses: unappliedStatuses });
+
+  expect(
+    selectEligibleOutboxBatch(
+      all.map(action =>
+        action.actionId === first.actionId ? { ...action, status: 'conflicted' as const } : action,
+      ),
+      Date.now(),
+      false,
+      10,
+    ).map(action => action.actionId),
+  ).toEqual([]);
   expect(
     selectEligibleOutboxBatch(all, Date.now(), false, 10).map(action => action.actionId),
-  ).toEqual([validFollowUp.actionId]);
+  ).toEqual([first.actionId, later.actionId]);
 });

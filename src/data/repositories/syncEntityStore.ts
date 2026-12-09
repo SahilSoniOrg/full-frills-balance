@@ -13,10 +13,16 @@ import PersonAccount from '@/src/data/models/PersonAccount';
 import PlannedPayment from '@/src/data/models/PlannedPayment';
 import SettlementAllocation from '@/src/data/models/SettlementAllocation';
 import Transaction from '@/src/data/models/Transaction';
-import TransactionInboxRecord from '@/src/data/models/TransactionInboxRecord';
 import Workplace from '@/src/data/models/Workplace';
-import { isRowSoftDeleted } from '@/src/data/repositories/syncAggregateRecords';
-import { splitRecordKey, type SyncRecordKey } from '@/src/domain/sync/keys';
+import {
+  getSyncEntityDefinition,
+  syncEntityRegistry,
+} from '@/src/data/repositories/syncEntityRegistry';
+import {
+  SYNC_RECORD_ENTITY_TYPES,
+  splitRecordKey,
+  type SyncRecordKey,
+} from '@/src/domain/sync/keys';
 import type { WorkplaceId } from '@/src/types/ids';
 import { Model, Q } from '@nozbe/watermelondb';
 
@@ -33,7 +39,6 @@ export interface SyncLoadRequest {
   personAccountIds: string[];
   openItemIds: string[];
   settlementIds: string[];
-  inboxIds: string[];
   auditIds: string[];
 }
 
@@ -52,7 +57,6 @@ export interface LoadedSyncRecords {
   personAccounts: Map<string, PersonAccount>;
   openItems: Map<string, OpenItem>;
   settlements: Map<string, SettlementAllocation>;
-  inbox: Map<string, TransactionInboxRecord>;
   auditsById: Map<string, AuditLog>;
 }
 
@@ -71,7 +75,6 @@ export interface SyncEntityRows {
   personAccounts: PersonAccount[];
   openItems: OpenItem[];
   settlements: SettlementAllocation[];
-  inbox: TransactionInboxRecord[];
   audits: AuditLog[];
 }
 
@@ -87,7 +90,6 @@ export function emptySyncLoadRequest(): SyncLoadRequest {
     personAccountIds: [],
     openItemIds: [],
     settlementIds: [],
-    inboxIds: [],
     auditIds: [],
   };
 }
@@ -108,53 +110,15 @@ export function emptyLoadedSyncRecords(): LoadedSyncRecords {
     personAccounts: new Map(),
     openItems: new Map(),
     settlements: new Map(),
-    inbox: new Map(),
     auditsById: new Map(),
   };
 }
 
 export function addRecordKey(request: SyncLoadRequest, key: SyncRecordKey): void {
   const { entityType, entityId } = splitRecordKey(key);
-  switch (entityType) {
-    case 'workplace':
-    case 'workplace_settings':
-      request.workplace = true;
-      break;
-    case 'account':
-      request.accountIds.push(entityId);
-      break;
-    case 'account_matcher':
-      request.matcherIds.push(entityId);
-      break;
-    case 'budget':
-      request.budgetIds.push(entityId);
-      break;
-    case 'planned_payment':
-      request.planIds.push(entityId);
-      break;
-    case 'journal':
-      request.journalIds.push(entityId);
-      break;
-    case 'person':
-      request.personIds.push(entityId);
-      break;
-    case 'person_account':
-      request.personAccountIds.push(entityId);
-      break;
-    case 'open_item':
-      request.openItemIds.push(entityId);
-      break;
-    case 'settlement_allocation':
-      request.settlementIds.push(entityId);
-      break;
-    case 'inbox_record':
-      request.inboxIds.push(entityId);
-      break;
-    default: {
-      const exhaustive: never = entityType;
-      throw new Error(`Unsupported sync record ${exhaustive}`);
-    }
-  }
+  const requestKey = getSyncEntityDefinition(entityType).requestKey;
+  if (requestKey === 'workplace') request.workplace = true;
+  else request[requestKey].push(entityId);
 }
 
 export async function fetchByIds<T extends Model>(
@@ -223,7 +187,6 @@ export async function loadSyncRecords(
   for (const row of rows.personAccounts) loaded.personAccounts.set(row.id, row);
   for (const row of rows.openItems) loaded.openItems.set(row.id, row);
   for (const row of rows.settlements) loaded.settlements.set(row.id, row);
-  for (const row of rows.inbox) loaded.inbox.set(row.id, row);
   for (const row of rows.audits) loaded.auditsById.set(row.id, row);
   return loaded;
 }
@@ -233,41 +196,57 @@ export async function fetchSyncEntityRows(
   workplaceIds: readonly string[],
   request: SyncLoadRequest,
 ): Promise<SyncEntityRows> {
-  const [
-    workplace,
-    accounts,
-    metadata,
-    matchers,
-    budgets,
-    scopes,
-    plans,
-    journals,
-    transactions,
-    journalMetadata,
-    people,
-    personAccounts,
-    openItems,
-    settlements,
-    inbox,
-    audits,
-  ] = await Promise.all([
-    request.workplace ? fetchByIds<Workplace>('workplaces', workplaceIds) : Promise.resolve([]),
-    fetchByIds<Account>('accounts', request.accountIds),
-    fetchByField<AccountMetadata>('account_metadata', 'account_id', request.accountIds),
-    fetchByIds<AccountMatcher>('account_matchers', request.matcherIds),
-    fetchByIds<Budget>('budgets', request.budgetIds),
-    fetchByField<BudgetScope>('budget_scopes', 'budget_id', request.budgetIds),
-    fetchByIds<PlannedPayment>('planned_payments', request.planIds),
-    fetchByIds<Journal>('journals', request.journalIds),
-    fetchByField<Transaction>('transactions', 'journal_id', request.journalIds),
-    fetchByField<JournalMetadata>('journal_metadata', 'journal_id', request.journalIds),
-    fetchByIds<Person>('people', request.personIds),
-    fetchByIds<PersonAccount>('person_accounts', request.personAccountIds),
-    fetchByIds<OpenItem>('open_items', request.openItemIds),
-    fetchByIds<SettlementAllocation>('settlement_allocations', request.settlementIds),
-    fetchByIds<TransactionInboxRecord>('transaction_inbox_records', request.inboxIds),
-    fetchByIds<AuditLog>('audit_logs', request.auditIds),
-  ]);
+  const rootIdsByTable = new Map<string, Set<string>>();
+  const children = new Map<string, { foreignKey: string; ids: Set<string> }>();
+  for (const entityType of SYNC_RECORD_ENTITY_TYPES) {
+    const definition = syncEntityRegistry[entityType];
+    const ids =
+      definition.requestKey === 'workplace'
+        ? request.workplace
+          ? workplaceIds
+          : []
+        : request[definition.requestKey];
+    const rootIds = rootIdsByTable.get(definition.table) ?? new Set<string>();
+    for (const id of ids) rootIds.add(id);
+    rootIdsByTable.set(definition.table, rootIds);
+    for (const child of definition.childTables) {
+      const existing = children.get(child.table) ?? {
+        foreignKey: child.foreignKey,
+        ids: new Set<string>(),
+      };
+      for (const id of ids) existing.ids.add(id);
+      children.set(child.table, existing);
+    }
+  }
+  const tableNames = new Set([...rootIdsByTable.keys(), ...children.keys()]);
+  const tableRows = new Map<string, Model[]>();
+  await Promise.all(
+    [...tableNames].map(async table => {
+      const ids = rootIdsByTable.get(table);
+      const child = children.get(table);
+      const rows = ids
+        ? await fetchByIds<Model>(table, [...ids])
+        : child
+          ? await fetchByField<Model>(table, child.foreignKey, [...child.ids])
+          : [];
+      tableRows.set(table, rows);
+    }),
+  );
+  const [audits] = await Promise.all([fetchByIds<AuditLog>('audit_logs', request.auditIds)]);
+  const workplace = (tableRows.get('workplaces') ?? []) as Workplace[];
+  const accounts = (tableRows.get('accounts') ?? []) as Account[];
+  const metadata = (tableRows.get('account_metadata') ?? []) as AccountMetadata[];
+  const matchers = (tableRows.get('account_matchers') ?? []) as AccountMatcher[];
+  const budgets = (tableRows.get('budgets') ?? []) as Budget[];
+  const scopes = (tableRows.get('budget_scopes') ?? []) as BudgetScope[];
+  const plans = (tableRows.get('planned_payments') ?? []) as PlannedPayment[];
+  const journals = (tableRows.get('journals') ?? []) as Journal[];
+  const transactions = (tableRows.get('transactions') ?? []) as Transaction[];
+  const journalMetadata = (tableRows.get('journal_metadata') ?? []) as JournalMetadata[];
+  const people = (tableRows.get('people') ?? []) as Person[];
+  const personAccounts = (tableRows.get('person_accounts') ?? []) as PersonAccount[];
+  const openItems = (tableRows.get('open_items') ?? []) as OpenItem[];
+  const settlements = (tableRows.get('settlement_allocations') ?? []) as SettlementAllocation[];
   return {
     workplaces: workplace,
     accounts,
@@ -283,40 +262,6 @@ export async function fetchSyncEntityRows(
     personAccounts,
     openItems,
     settlements,
-    inbox,
     audits,
   };
-}
-
-export function isLoadedRecordActive(loaded: LoadedSyncRecords, key: SyncRecordKey): boolean {
-  const { entityType, entityId } = splitRecordKey(key);
-  switch (entityType) {
-    case 'workplace':
-    case 'workplace_settings':
-      return loaded.workplace?.id === entityId;
-    case 'account':
-      return !isRowSoftDeleted(loaded.accounts.get(entityId));
-    case 'account_matcher':
-      return loaded.matchers.has(entityId);
-    case 'budget':
-      return loaded.budgets.has(entityId);
-    case 'planned_payment':
-      return !isRowSoftDeleted(loaded.plans.get(entityId));
-    case 'journal':
-      return !isRowSoftDeleted(loaded.journals.get(entityId));
-    case 'person':
-      return !isRowSoftDeleted(loaded.people.get(entityId));
-    case 'person_account':
-      return !isRowSoftDeleted(loaded.personAccounts.get(entityId));
-    case 'open_item':
-      return !isRowSoftDeleted(loaded.openItems.get(entityId));
-    case 'settlement_allocation':
-      return !isRowSoftDeleted(loaded.settlements.get(entityId));
-    case 'inbox_record':
-      return loaded.inbox.has(entityId);
-    default: {
-      const exhaustive: never = entityType;
-      return exhaustive;
-    }
-  }
 }
