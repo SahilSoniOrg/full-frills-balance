@@ -8,7 +8,6 @@ import {
   parseRequestWorkplaceDeletionResponse,
   parseRestoreWorkplaceResponse,
   parseSupabaseConfig,
-  parseWorkplaceLifecycleStatusResponse,
 } from '../contracts';
 
 const userId = '11111111-1111-4111-8111-111111111111';
@@ -31,9 +30,8 @@ const auditPayload = {
   entityId: workplaceId,
   action: 'UPDATE',
   changes: JSON.stringify({
-    before: { rawSmsBody: 'private', emailBody: 'private', name: 'Old' },
+    before: { name: 'Old' },
     after: { name: 'Personal' },
-    importSource: 'email',
   }),
   timestamp: publishedAt,
   createdAt: publishedAt,
@@ -49,27 +47,13 @@ test('parses auth and device enrollment RPCs without assuming an installation ke
       deviceId,
       installationKey: 'installation-key-v1',
       platform: 'ios',
-      enrolledAt: '2026-12-01T00:00:00Z',
-      isNew: false,
     }),
   ).toEqual({
     userId,
     deviceId,
     installationKey: 'installation-key-v1',
     platform: 'ios',
-    enrolledAt: '2026-12-01T00:00:00Z',
-    isNew: false,
   });
-  expect(() =>
-    parseDeviceEnrollmentResponse({
-      userId,
-      deviceId: userId,
-      installationKey: 'key',
-      platform: 'ios',
-      enrolledAt: '2026-12-01T00:00:00Z',
-      isNew: false,
-    }),
-  ).toThrow();
 });
 
 test('parses owned workplace and Supabase configuration responses', () => {
@@ -82,8 +66,6 @@ test('parses owned workplace and Supabase configuration responses', () => {
           icon: 'briefcase',
           defaultCurrencyCode: 'INR',
           updatedAt: 2,
-          currentCheckpoint: 1,
-          publishedAt,
           lifecycleStatus: 'active',
           additiveServerField: true,
         },
@@ -95,8 +77,6 @@ test('parses owned workplace and Supabase configuration responses', () => {
     icon: 'briefcase',
     defaultCurrencyCode: 'INR',
     updatedAt: 2,
-    currentCheckpoint: 1,
-    publishedAt,
     lifecycleStatus: 'active',
   });
   expect(parseCloudWorkplacesResponse({ workplaces: [] }).workplaces).toEqual([]);
@@ -116,7 +96,6 @@ test('matches publish_workplace RPC result fields', () => {
       serverAcceptedAt: publishedAt,
       currentCheckpoint: 1,
       recordCount: 3,
-      auditCount: 2,
       alreadyPublished: false,
     }),
   ).toMatchObject({ currentCheckpoint: 1, alreadyPublished: false });
@@ -128,7 +107,6 @@ test('matches publish_workplace RPC result fields', () => {
       serverAcceptedAt: publishedAt,
       currentCheckpoint: 4,
       recordCount: 3,
-      auditCount: 2,
       alreadyPublished: true,
     }).currentCheckpoint,
   ).toBe(4);
@@ -189,10 +167,6 @@ test('parses push and pull action wire shapes from the SQL contract', () => {
     conflictReason: 'revision_mismatch',
     proposedBaseRevision: 1,
     acceptedRevision: 2,
-    acceptedSeq: 2,
-    acceptedAt: publishedAt,
-    acceptedByDeviceId: deviceId,
-    observedAtSeq: 2,
     acceptedDeleted: false,
     acceptedPayload: workplacePayload,
   };
@@ -200,10 +174,7 @@ test('parses push and pull action wire shapes from the SQL contract', () => {
     actionId,
     status: 'applied',
     serverSeq: 2,
-    serverAcceptedAt: publishedAt,
-    actingUserId: userId,
     newRevisions: { [`workplace:${workplaceId}`]: 2 },
-    acceptedAuditIds: ['audit-1'],
   };
   expect(parsePushActionsResponse({ workplaceId, results: [applied] }).results[0]).toMatchObject({
     status: 'applied',
@@ -282,7 +253,6 @@ test('parses push and pull action wire shapes from the SQL contract', () => {
       checkpoint: 2,
       hasMore: true,
       records: [],
-      auditEvents: [],
       nextAfterSeq: null,
     }),
   ).toThrow();
@@ -293,11 +263,9 @@ test('parses workplace lifecycle responses', () => {
     parseRequestWorkplaceDeletionResponse({
       workplaceId,
       lifecycleStatus: 'deletion_pending',
-      deletionRequestedAt: 10,
       deletionExpiresAt: 20,
-      alreadyPending: false,
-    }).alreadyPending,
-  ).toBe(false);
+    }).deletionExpiresAt,
+  ).toBe(20);
   expect(
     parseCloudWorkplacesResponse({
       workplaces: [
@@ -307,10 +275,7 @@ test('parses workplace lifecycle responses', () => {
           icon: 'briefcase',
           defaultCurrencyCode: 'INR',
           updatedAt: 20,
-          currentCheckpoint: 1,
-          publishedAt,
           lifecycleStatus: 'deletion_pending',
-          deletionRequestedAt: 10,
           deletionExpiresAt: 30,
           canRestore: true,
         },
@@ -321,17 +286,6 @@ test('parses workplace lifecycle responses', () => {
     parseRestoreWorkplaceResponse({
       workplaceId,
       lifecycleStatus: 'active',
-      restored: true,
-      alreadyActive: false,
-    }).restored,
-  ).toBe(true);
-  expect(
-    parseWorkplaceLifecycleStatusResponse({
-      workplaceId,
-      lifecycleStatus: 'not_found',
-      deletionRequestedAt: null,
-      deletionExpiresAt: null,
-      canRestore: false,
     }).lifecycleStatus,
-  ).toBe('not_found');
+  ).toBe('active');
 });

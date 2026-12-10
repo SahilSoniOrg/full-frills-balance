@@ -30,7 +30,6 @@ export const FRIENDLY_SYNC_CONFLICTS_STRINGS = {
   cloudDeletedBadge: 'Deleted in cloud',
   cloudDeletedNote:
     'Another device deleted this record in the cloud. Keeping your version will reinstate it if valid.',
-  cloudDeletedNoReinstateNote: 'Another device deleted this record in the cloud.',
   keepCloud: 'Keep cloud',
   keepMine: 'Keep mine',
   keepMineUnavailable: 'Keep mine unavailable',

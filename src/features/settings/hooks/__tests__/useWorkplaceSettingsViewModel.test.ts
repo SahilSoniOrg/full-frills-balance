@@ -44,17 +44,13 @@ jest.mock('@/src/services/sync', () => ({
       cloudDeletion: {
         workplaceId: 'home',
         lifecycleStatus: 'deletion_pending',
-        deletionRequestedAt: 1796300000000,
         deletionExpiresAt: 1798892000000,
-        alreadyPending: false,
       },
       localDeletion: { status: 'committed', warnings: [] },
     }),
     restoreCloudWorkplace: jest.fn().mockResolvedValue({
       workplaceId: 'home',
       lifecycleStatus: 'active',
-      restored: true,
-      alreadyActive: false,
     }),
   },
   workplaceConflictResolutionService: {

@@ -73,7 +73,6 @@ jest.mock('@/src/services/feedback/alerts', () => ({
 }));
 
 jest.mock('@/src/services/sync', () => ({
-  ...jest.requireActual('@/src/domain/sync/conflictTypes'),
   ...jest.requireActual('@/src/domain/sync/wire'),
   workplaceConflictResolutionService: {
     observeIsWorkplaceSynced: jest.fn(),

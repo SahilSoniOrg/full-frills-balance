@@ -29,8 +29,6 @@ const TEST_ENROLLMENT: DeviceEnrollment = {
   deviceId: '22222222-2222-4222-8222-222222222222' as DeviceEnrollmentId,
   installationKey: '33333333-3333-4333-8333-333333333333',
   platform: 'ios',
-  enrolledAt: '2026-12-04T00:00:00.000Z',
-  isNew: false,
 };
 
 async function clearDb() {
@@ -85,9 +83,9 @@ async function seedSyncedWorkplace(
         row.status = 'open';
         row.conflictReason = 'revision_mismatch';
         row.acceptedRevision = 2;
-        row.acceptedSeq = 5;
         row.acceptedDeleted = false;
         row.acceptedPayloadJson = '{}';
+        row.proposedDeleted = false;
         row.proposedPayloadJson = '{}';
       });
     }
@@ -98,7 +96,6 @@ async function seedSyncedWorkplace(
       workplaceId,
       actionId: parseSyncActionId('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'),
       writes: [workplaceWrite(workplaceId, 'Cloud Books Edited Offline', 1)],
-      clientEditedAt: 1796296000000,
     });
   }
 }
@@ -201,9 +198,7 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
           data: {
             workplaceId: TEST_WP_ID,
             lifecycleStatus: 'deletion_pending',
-            deletionRequestedAt: requestedAt,
             deletionExpiresAt: expiresAt,
-            alreadyPending: true,
           },
           error: null,
         };
@@ -224,7 +219,6 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
     });
     expect(outcome.cloudDeletion.lifecycleStatus).toBe('deletion_pending');
     expect(outcome.cloudDeletion.deletionExpiresAt).toBe(expiresAt);
-    expect(outcome.cloudDeletion.alreadyPending).toBe(true);
     expect(deleteLocalAfterConfirm).toHaveBeenCalledWith(TEST_WP_ID);
   });
 
@@ -281,19 +275,13 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
 
     const client = createMockClient(async name => {
       rpcCalls.push(name);
-      if (name === 'get_workplace_lifecycle_status') {
-        return {
-          data: {
-            workplaceId: TEST_WP_ID,
-            lifecycleStatus: serverStatus,
-            deletionRequestedAt: serverStatus === 'deletion_pending' ? 1796300000000 : null,
-            deletionExpiresAt: serverStatus === 'deletion_pending' ? expiresAt : null,
-            canRestore: serverStatus === 'deletion_pending',
-          },
-          error: null,
-        };
-      }
       if (name === 'pull_workplace_changes') {
+        if (serverStatus === 'deletion_pending') {
+          return {
+            data: null,
+            error: { message: `WORKPLACE_DELETION_PENDING:${expiresAt}` },
+          };
+        }
         return {
           data: {
             workplaceId: TEST_WP_ID,
@@ -312,8 +300,6 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
           data: {
             workplaceId: TEST_WP_ID,
             lifecycleStatus: 'active',
-            restored: true,
-            alreadyActive: false,
           },
           error: null,
         };
@@ -325,10 +311,10 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
     const incSync = new WorkplaceIncrementalSyncService(client, auth);
     const worker = new WorkplaceSyncWorker(client, incSync);
 
-    // 1. Reconnect while still pending -> refreshes status and does NOT push or pull
+    // 1. Reconnect while still pending -> pull returns WORKPLACE_DELETION_PENDING
     const stillPending = await worker.catchUpAll('reconnect', { enrollment: TEST_ENROLLMENT });
     expect(stillPending[0].skippedReason).toBe('deletion_pending');
-    expect(rpcCalls).toEqual(['get_workplace_lifecycle_status']);
+    expect(rpcCalls).toEqual(['pull_workplace_changes']);
 
     // 2. Owner restores -> clears deletion_pending and resumes catch-up pull
     rpcCalls.length = 0;
@@ -336,7 +322,7 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
     const restoreRes = await deletionService.restoreCloudWorkplace(TEST_WP_ID, {
       enrollment: TEST_ENROLLMENT,
     });
-    expect(restoreRes.restored).toBe(true);
+    expect(restoreRes.lifecycleStatus).toBe('active');
     expect(rpcCalls).toEqual(['restore_workplace', 'pull_workplace_changes']);
 
     const stateAfter = await workplaceSyncStateRepository.findState(TEST_WP_ID);
@@ -357,8 +343,6 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
           data: {
             workplaceId: TEST_CLOUD_WP_ID,
             lifecycleStatus: 'active',
-            restored: true,
-            alreadyActive: false,
           },
           error: null,
         };
@@ -376,7 +360,7 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
       enrollment: TEST_ENROLLMENT,
     });
 
-    expect(result.restored).toBe(true);
+    expect(result.lifecycleStatus).toBe('active');
     const state = await workplaceSyncStateRepository.findState(TEST_WP_ID);
     expect(state?.syncPausedReason).toBeNull();
     expect(state?.cloudDeletionExpiresAt).toBeNull();
@@ -410,18 +394,6 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
       rpcCalls.push(name);
       if (name === 'push_workplace_actions' || name === 'pull_workplace_changes') {
         return { data: null, error: { message: 'WORKPLACE_ACCESS_DENIED' } };
-      }
-      if (name === 'get_workplace_lifecycle_status') {
-        return {
-          data: {
-            workplaceId: TEST_WP_ID,
-            lifecycleStatus: 'not_found',
-            deletionRequestedAt: null,
-            deletionExpiresAt: null,
-            canRestore: false,
-          },
-          error: null,
-        };
       }
       return { data: null, error: null };
     });

@@ -23,10 +23,11 @@ import {
   workplaceCloudDeletionService,
   workplaceSnapshotSyncService,
   workplaceSyncWorker,
+  type ActiveCloudWorkplace,
   type DeviceEnrollment,
   type LocalWorkplaceSummary,
-  type OwnedWorkplace,
   type PendingDeletionWorkplace,
+  type SignOutWorkSummary,
   type SyncErrorCode,
 } from '@/src/services/sync';
 
@@ -55,7 +56,7 @@ function formatCloudAccountError(cause: unknown): string {
 async function loadCloudSnapshot(configured: boolean): Promise<{
   session: Session | null;
   enrollment: DeviceEnrollment | null;
-  workplaces: OwnedWorkplace[];
+  workplaces: ActiveCloudWorkplace[];
   pendingDeletionWorkplaces: PendingDeletionWorkplace[];
   localWorkplaces: LocalWorkplaceSummary[];
 }> {
@@ -83,12 +84,11 @@ async function loadCloudSnapshot(configured: boolean): Promise<{
     cloudAuthService.listCloudWorkplaces(enrollment),
     listLocalWorkplacesWithSyncState(),
   ]);
-  const workplaces: OwnedWorkplace[] = [];
+  const workplaces: ActiveCloudWorkplace[] = [];
   const pendingDeletionWorkplaces: PendingDeletionWorkplace[] = [];
   for (const workplace of cloudWorkplaces) {
     if (workplace.lifecycleStatus === 'active') {
-      const { lifecycleStatus, ...ownedWorkplace } = workplace;
-      workplaces.push(ownedWorkplace);
+      workplaces.push(workplace);
     } else {
       pendingDeletionWorkplaces.push(workplace);
     }
@@ -115,7 +115,7 @@ export function useCloudAccountViewModel() {
   const [password, setPassword] = useState('');
   const [session, setSession] = useState<Session | null>(null);
   const [enrollment, setEnrollment] = useState<DeviceEnrollment | null>(null);
-  const [workplaces, setWorkplaces] = useState<OwnedWorkplace[]>([]);
+  const [workplaces, setWorkplaces] = useState<ActiveCloudWorkplace[]>([]);
   const [pendingDeletionWorkplaces, setPendingDeletionWorkplaces] = useState<
     PendingDeletionWorkplace[]
   >([]);
@@ -127,7 +127,7 @@ export function useCloudAccountViewModel() {
     (snapshot: {
       session: Session | null;
       enrollment: DeviceEnrollment | null;
-      workplaces: OwnedWorkplace[];
+      workplaces: ActiveCloudWorkplace[];
       pendingDeletionWorkplaces: PendingDeletionWorkplace[];
       localWorkplaces: LocalWorkplaceSummary[];
     }) => {
@@ -222,63 +222,53 @@ export function useCloudAccountViewModel() {
     }
   }, [appRestart, clearSnapshot]);
 
-  const syncBeforeSignOut = useCallback(
-    async function syncBeforeSignOut() {
-      if (signOutLock.current) return;
-      signOutLock.current = true;
-      setError(null);
-      setBusyReason('signOut');
-      try {
-        const result = await cloudSignOutService.syncBeforeSignOut({
-          enrollment: enrollment ?? undefined,
-        });
-        await refreshSnapshot();
-        const hasRemainingIssues =
-          result.failedWorkplaceCount > 0 ||
-          result.summary.pendingEditCount > 0 ||
-          result.summary.pendingPublishCount > 0 ||
-          result.summary.conflictCount > 0 ||
-          result.summary.failedUploadCount > 0;
-        const warning = hasRemainingIssues
-          ? result.errors[0]
-            ? `${CLOUD_ACCOUNT_STRINGS.signOutSyncIncompleteWarning} (${result.errors[0]})`
-            : CLOUD_ACCOUNT_STRINGS.signOutSyncIncompleteWarning
-          : null;
-        if (!warning) toast.success(CLOUD_ACCOUNT_STRINGS.signOutSyncCleanNotice);
-        showSignOutResetConfirm({
-          summary: result.summary,
-          warning,
-          onExport: openExportBackup,
-          onSyncBefore: () => {
-            void syncBeforeSignOut();
-          },
-          onConfirm: () => {
-            void confirmSignOut();
-          },
-        });
-      } catch (cause) {
-        const warning = formatCloudAccountError(cause);
-        try {
-          showSignOutResetConfirm({
-            summary: await cloudSignOutService.inspectPreSignOutState(),
-            warning,
-            onExport: openExportBackup,
-            onSyncBefore: () => {
-              void syncBeforeSignOut();
-            },
-            onConfirm: () => {
-              void confirmSignOut();
-            },
-          });
-        } catch {
-          setError(warning);
-        }
-      } finally {
-        signOutLock.current = false;
-        setBusyReason(current => (current === 'signOut' ? null : current));
-      }
+  const openSignOutConfirm = useCallback(
+    function openSignOutConfirm(summary: SignOutWorkSummary, warning: string | null) {
+      showSignOutResetConfirm({
+        summary,
+        warning,
+        onExport: openExportBackup,
+        onSyncBefore: () => {
+          void (async () => {
+            if (signOutLock.current) return;
+            signOutLock.current = true;
+            setError(null);
+            setBusyReason('signOut');
+            try {
+              const result = await cloudSignOutService.syncBeforeSignOut();
+              await refreshSnapshot();
+              const hasRemainingIssues =
+                result.failedWorkplaceCount > 0 ||
+                result.summary.pendingEditCount > 0 ||
+                result.summary.pendingPublishCount > 0 ||
+                result.summary.conflictCount > 0 ||
+                result.summary.failedUploadCount > 0;
+              const nextWarning = hasRemainingIssues
+                ? result.errors[0]
+                  ? `${CLOUD_ACCOUNT_STRINGS.signOutSyncIncompleteWarning} (${result.errors[0]})`
+                  : CLOUD_ACCOUNT_STRINGS.signOutSyncIncompleteWarning
+                : null;
+              if (!nextWarning) toast.success(CLOUD_ACCOUNT_STRINGS.signOutSyncCleanNotice);
+              openSignOutConfirm(result.summary, nextWarning);
+            } catch (cause) {
+              const nextWarning = formatCloudAccountError(cause);
+              try {
+                openSignOutConfirm(await cloudSignOutService.inspectPreSignOutState(), nextWarning);
+              } catch {
+                setError(nextWarning);
+              }
+            } finally {
+              signOutLock.current = false;
+              setBusyReason(current => (current === 'signOut' ? null : current));
+            }
+          })();
+        },
+        onConfirm: () => {
+          void confirmSignOut();
+        },
+      });
     },
-    [confirmSignOut, enrollment, openExportBackup, refreshSnapshot],
+    [confirmSignOut, openExportBackup, refreshSnapshot],
   );
 
   const requestSignOut = useCallback(async () => {
@@ -288,24 +278,14 @@ export function useCloudAccountViewModel() {
     setBusyReason('signOut');
     try {
       const summary = await cloudSignOutService.inspectPreSignOutState();
-      showSignOutResetConfirm({
-        summary,
-        warning: null,
-        onExport: openExportBackup,
-        onSyncBefore: () => {
-          void syncBeforeSignOut();
-        },
-        onConfirm: () => {
-          void confirmSignOut();
-        },
-      });
+      openSignOutConfirm(summary, null);
     } catch (cause) {
       setError(formatCloudAccountError(cause));
     } finally {
       signOutLock.current = false;
       setBusyReason(current => (current === 'signOut' ? null : current));
     }
-  }, [confirmSignOut, openExportBackup, syncBeforeSignOut]);
+  }, [openSignOutConfirm]);
 
   const retry = () => run(async () => {});
   const signIn = () =>
@@ -333,7 +313,6 @@ export function useCloudAccountViewModel() {
         void run(async () => {
           await workplaceSnapshotSyncService.publishLocalWorkplace(workplaceId, {
             disclosureAccepted: true,
-            enrollment: enrollment ?? undefined,
           });
           return { severity: 'success', message: CLOUD_ACCOUNT_STRINGS.publishSuccess };
         }, 'publish');
@@ -345,7 +324,6 @@ export function useCloudAccountViewModel() {
     let downloadedLocalWorkplaceId: WorkplaceId | null = null;
     void run(async () => {
       const downloaded = await workplaceSnapshotSyncService.downloadCloudWorkplace(workplaceId, {
-        enrollment: enrollment ?? undefined,
         activate: false,
       });
       downloadedLocalWorkplaceId = downloaded.workplaceId;
@@ -358,18 +336,14 @@ export function useCloudAccountViewModel() {
 
   const restoreCloudWorkplace = (workplaceId: WorkplaceId) => {
     void run(async () => {
-      await workplaceCloudDeletionService.restoreCloudWorkplace(workplaceId, {
-        enrollment: enrollment ?? undefined,
-      });
+      await workplaceCloudDeletionService.restoreCloudWorkplace(workplaceId);
       return { severity: 'success', message: CLOUD_ACCOUNT_STRINGS.restoreCloudSuccess };
     });
   };
 
   const syncWorkplaceNow = (workplaceId: WorkplaceId) => {
     void run(async () => {
-      const result = await workplaceSyncWorker.syncNow(workplaceId, {
-        enrollment: enrollment ?? undefined,
-      });
+      const result = await workplaceSyncWorker.syncNow(workplaceId);
       return syncOutcomeNotice(result, CLOUD_ACCOUNT_STRINGS.syncSuccess);
     });
   };
