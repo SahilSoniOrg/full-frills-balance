@@ -57,7 +57,10 @@ export function SettingsView({ actions }: { actions: SettingsActions }) {
     () => createSettingsSearchCatalog(actions, searchCapabilities, copyTone),
     [actions, searchCapabilities, copyTone],
   );
-  const hubSections = useMemo(() => getSettingsHubSections(copyTone), [copyTone]);
+  const hubSections = useMemo(
+    () => getSettingsHubSections(copyTone, searchCapabilities),
+    [copyTone, searchCapabilities],
+  );
 
   return (
     <SettingsLayout

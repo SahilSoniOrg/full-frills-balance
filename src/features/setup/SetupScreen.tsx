@@ -1,5 +1,6 @@
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { confirm, toast } from '@/src/services/feedback/alerts';
+import { isSupabaseConfigured } from '@/src/services/sync';
 import { AppButton, AppText, LoadingView } from '@/src/components/core';
 import { Spacing } from '@/src/constants/design-tokens';
 import { ONBOARDING_STRINGS as copy } from '@/src/constants/copy/domains/onboardingStrings';
@@ -334,6 +335,7 @@ function SetupJourneyScreen({
               startFirstRunRestoreFromDeviceName(name);
               onSwitchJourney('first_run_restore');
             }}
+            onCloudRestore={isSupabaseConfigured() ? AppNavigation.toCloudAccount : undefined}
             onPrivacyNotice={AppNavigation.toPrivacyNotice}
           />
         );

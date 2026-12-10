@@ -55,8 +55,9 @@ export function PersonalizationSettingsView({ vm }: PersonalizationSettingsViewP
         {isSupabaseConfigured() && (
           <ListRow
             focusId="cloud-account"
-            icon={Icon.User}
+            icon={Icon.Refresh}
             title={CLOUD_ACCOUNT_STRINGS.title}
+            subtitle={CLOUD_ACCOUNT_STRINGS.searchDescription}
             onPress={AppNavigation.toCloudAccount}
             testID="profile-cloud-account"
           />

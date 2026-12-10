@@ -1,9 +1,13 @@
+import { AppButton, Icon } from '@/src/components/core';
+import { NoticeBanner } from '@/src/components/shared/NoticeBanner';
 import { ScreenSectionHeader } from '@/src/components/shared/ScreenSectionHeader';
 import { JournalEntryListView } from '@/src/components/journal/JournalEntryListView';
 import type { JournalEntryListRef } from '@/src/components/journal/JournalEntryListView';
 import { ScreenWithChrome } from '@/src/components/layout';
 import type { TabScreenChrome } from '@/src/components/layout/screenChrome';
 import { Layout, Spacing } from '@/src/constants';
+import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
+import { useOptionalWorkplace } from '@/src/contexts/WorkplaceContext';
 import { Box } from '@/src/design-system';
 import { DashboardViewModel } from '@/src/features/dashboard/hooks/useDashboardViewModel';
 import type {
@@ -14,6 +18,9 @@ import type { AccountFields } from '@/src/types/plainDtos';
 import { useDashboardFeatureActions } from '@/src/features/dashboard/hooks/useDashboardFeatureActions';
 import { mapSafeToSpendViewModel } from '@/src/features/dashboard/mappers/SafeToSpendMapper';
 import { useCopyTone } from '@/src/hooks/useCopyTone';
+import { useWorkplaceSyncStatus } from '@/src/hooks/useSyncStatus';
+import { AppNavigation } from '@/src/navigation/AppNavigation';
+import { workplaceSyncWorker } from '@/src/services/sync';
 import React, { useCallback, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { PlannedPaymentsSection } from '@/src/features/dashboard/components/PlannedPaymentsSection';
@@ -65,6 +72,8 @@ export function DashboardScreenView({
   chrome: TabScreenChrome;
 }) {
   const { copyTone } = useCopyTone();
+  const activeWorkplaceId = useOptionalWorkplace()?.workplaceId;
+  const syncStatus = useWorkplaceSyncStatus(activeWorkplaceId);
   const fullSafeToSpendData =
     safeToSpendDetailsReady && safeToSpendData && !('snapshotKind' in safeToSpendData)
       ? safeToSpendData
@@ -218,6 +227,113 @@ export function DashboardScreenView({
           style={styles.feed}
           ListHeaderComponent={
             <View style={{ zIndex: 10 }}>
+              {syncStatus?.health === 'conflicted' ? (
+                <Box marginBottom="md">
+                  <NoticeBanner
+                    tone="warning"
+                    icon={Icon.Alert}
+                    title={CLOUD_ACCOUNT_STRINGS.dashboardConflictsTitle(
+                      syncStatus.totalIssueCount,
+                    )}
+                    message={CLOUD_ACCOUNT_STRINGS.dashboardConflictsBody}
+                    action={
+                      <AppButton
+                        variant="secondary"
+                        size="sm"
+                        onPress={() => AppNavigation.toSyncConflicts()}
+                      >
+                        {CLOUD_ACCOUNT_STRINGS.dashboardReviewAction}
+                      </AppButton>
+                    }
+                    testID="dashboard-sync-conflicts-banner"
+                  />
+                </Box>
+              ) : syncStatus?.health === 'auth_required' ? (
+                <Box marginBottom="md">
+                  <NoticeBanner
+                    tone="warning"
+                    icon={Icon.Alert}
+                    title={CLOUD_ACCOUNT_STRINGS.dashboardAuthTitle}
+                    message={CLOUD_ACCOUNT_STRINGS.dashboardAuthBody}
+                    action={
+                      <AppButton
+                        variant="secondary"
+                        size="sm"
+                        onPress={() => AppNavigation.toCloudAccount()}
+                      >
+                        {CLOUD_ACCOUNT_STRINGS.dashboardSignInAction}
+                      </AppButton>
+                    }
+                    testID="dashboard-sync-auth-banner"
+                  />
+                </Box>
+              ) : syncStatus?.health === 'error' ? (
+                <Box marginBottom="md">
+                  <NoticeBanner
+                    tone="warning"
+                    icon={Icon.Alert}
+                    title={CLOUD_ACCOUNT_STRINGS.dashboardErrorTitle}
+                    message={syncStatus.lastSyncError ?? CLOUD_ACCOUNT_STRINGS.error}
+                    action={
+                      activeWorkplaceId ? (
+                        <AppButton
+                          variant="secondary"
+                          size="sm"
+                          loading={syncStatus.isSyncing}
+                          onPress={() => void workplaceSyncWorker.syncNow(activeWorkplaceId)}
+                        >
+                          {CLOUD_ACCOUNT_STRINGS.dashboardRetryAction}
+                        </AppButton>
+                      ) : undefined
+                    }
+                    testID="dashboard-sync-error-banner"
+                  />
+                </Box>
+              ) : syncStatus?.health === 'deletion_pending' ? (
+                <Box marginBottom="md">
+                  <NoticeBanner
+                    tone="warning"
+                    icon={Icon.Alert}
+                    title={CLOUD_ACCOUNT_STRINGS.deletionPendingStatusLabel}
+                    message={
+                      syncStatus.cloudDeletionExpiresAt
+                        ? CLOUD_ACCOUNT_STRINGS.deletionPendingBanner(
+                            new Date(syncStatus.cloudDeletionExpiresAt).toLocaleDateString(),
+                          )
+                        : CLOUD_ACCOUNT_STRINGS.deletionPendingBannerNoDate
+                    }
+                    action={
+                      <AppButton
+                        variant="secondary"
+                        size="sm"
+                        onPress={() => AppNavigation.toWorkplaceManagement()}
+                      >
+                        {CLOUD_ACCOUNT_STRINGS.dashboardReviewAction}
+                      </AppButton>
+                    }
+                    testID="dashboard-sync-deletion-pending-banner"
+                  />
+                </Box>
+              ) : syncStatus?.health === 'cloud_expired' ? (
+                <Box marginBottom="md">
+                  <NoticeBanner
+                    tone="warning"
+                    icon={Icon.Alert}
+                    title={CLOUD_ACCOUNT_STRINGS.cloudExpiredStatusLabel}
+                    message={CLOUD_ACCOUNT_STRINGS.cloudExpiredBanner}
+                    action={
+                      <AppButton
+                        variant="secondary"
+                        size="sm"
+                        onPress={() => AppNavigation.toWorkplaceManagement()}
+                      >
+                        {CLOUD_ACCOUNT_STRINGS.dashboardReviewAction}
+                      </AppButton>
+                    }
+                    testID="dashboard-sync-expired-banner"
+                  />
+                </Box>
+              ) : null}
               <View style={{ zIndex: 10 }}>
                 <SafeToSpendCard
                   projection={safeToSpendData?.projection ?? EMPTY_PROJECTION}

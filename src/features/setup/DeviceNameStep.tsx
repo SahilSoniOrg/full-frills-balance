@@ -2,6 +2,7 @@ import { KeyboardAwareScrollView } from '@/src/design-system/KeyboardAwareScroll
 import { AppButton, AppInput, AppText } from '@/src/components/core';
 import { Spacing } from '@/src/constants';
 import { CenteredHeading } from '@/src/components/shared/CenteredHeading';
+import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { ONBOARDING_STRINGS as copy } from '@/src/constants/copy/domains/onboardingStrings';
 import { Keyboard, StyleSheet } from 'react-native';
 import { Box, Stack } from '@/src/design-system';
@@ -15,6 +16,7 @@ interface DeviceNameStepProps {
   setName: (name: string) => void;
   onContinue: () => void;
   onRestore: () => void;
+  onCloudRestore?: () => void;
   onPrivacyNotice: () => void;
   onAcknowledgePrivacyPolicy: () => void;
   isPrivacyPolicyAcknowledged: boolean;
@@ -26,16 +28,17 @@ export function DeviceNameStep({
   setName,
   onContinue,
   onRestore,
+  onCloudRestore,
   onPrivacyNotice,
   onAcknowledgePrivacyPolicy,
   isPrivacyPolicyAcknowledged,
   isCompleting,
 }: DeviceNameStepProps) {
   const [isPrivacyPromptVisible, setPrivacyPromptVisible] = useState(false);
-  const [pendingAction, setPendingAction] = useState<'continue' | 'restore' | null>(null);
+  const [pendingAction, setPendingAction] = useState<'continue' | 'restore' | 'cloud_restore' | null>(null);
   const afterPrivacyDismiss = useAfterDismiss();
 
-  const runAction = (action: 'continue' | 'restore') => {
+  const runAction = (action: 'continue' | 'restore' | 'cloud_restore') => {
     if (action === 'continue' && !name.trim()) return;
     Keyboard.dismiss();
     if (!isPrivacyPolicyAcknowledged) {
@@ -45,6 +48,7 @@ export function DeviceNameStep({
       return;
     }
     if (action === 'restore') onRestore();
+    else if (action === 'cloud_restore') onCloudRestore?.();
     else onContinue();
   };
 
@@ -53,6 +57,7 @@ export function DeviceNameStep({
     const action = pendingAction;
     setPendingAction(null);
     if (action === 'restore') afterPrivacyDismiss.run(onRestore);
+    else if (action === 'cloud_restore' && onCloudRestore) afterPrivacyDismiss.run(onCloudRestore);
     else if (action === 'continue') afterPrivacyDismiss.run(onContinue);
     setPrivacyPromptVisible(false);
   };
@@ -109,6 +114,18 @@ export function DeviceNameStep({
                   <AppText variant="caption" color="secondary">
                     {copy.welcome.restorePrompt}
                   </AppText>
+                  {onCloudRestore ? (
+                    <AppButton
+                      variant="secondary"
+                      size="md"
+                      onPress={() => runAction('cloud_restore')}
+                      disabled={isCompleting}
+                      accessibilityLabel={CLOUD_ACCOUNT_STRINGS.setupCloudRestoreTitle}
+                      testID="onboarding-cloud-restore-button"
+                    >
+                      {CLOUD_ACCOUNT_STRINGS.setupCloudRestoreTitle}
+                    </AppButton>
+                  ) : null}
                   <AppButton
                     variant="ghost"
                     size="md"
