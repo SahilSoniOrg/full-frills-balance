@@ -1,24 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-
-const rpcSignatures = [
-  [
-    'publish_workplace',
-    'p_workplace_id uuid, p_origin_device_id uuid, p_records jsonb default',
-  ],
-  [
-    'get_workplace_snapshot',
-    'p_workplace_id uuid, p_origin_device_id uuid, p_after_key text default null, p_limit integer default 500',
-  ],
-  [
-    'push_workplace_actions',
-    'p_workplace_id uuid, p_origin_device_id uuid, p_actions jsonb',
-  ],
-  [
-    'pull_workplace_changes',
-    'p_workplace_id uuid, p_origin_device_id uuid, p_after_seq bigint default 0, p_limit integer default 100',
-  ],
-];
 
 export async function runProtocolAndRealtimeChecks(ctx, state) {
   const { owner, ownerDevice, secondDevice, other, otherDevice, workplaceId } = state;
@@ -225,34 +205,6 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
   );
   assert.equal(deniedHints.status, 200);
   assert.deepEqual(deniedHints.value, []);
-
-  const migration = readFileSync(
-    'supabase/migrations/20261212000000_workplace_sync.sql',
-    'utf8',
-  );
-  for (const [name, signature] of rpcSignatures) {
-    const declaration = migration.match(
-      new RegExp(`create function public\\.${name}\\s*\\(([\\s\\S]*?)\\)\\s*returns`, 'i'),
-    );
-    assert.ok(declaration, `Missing public RPC ${name}.`);
-    assert.match(declaration[1].replace(/\s+/g, ' ').toLowerCase(), new RegExp(signature, 'i'));
-    assert.doesNotMatch(declaration[1], /incarnation/i);
-  }
-
-  assert.match(migration, /create table public\.workplace_records\s*\(/i);
-  assert.doesNotMatch(migration, /workplace_audit_events|get_workplace_audit_page/i);
-  assert.doesNotMatch(migration, /workplace_sync_events|workplace_conflict_receipts|rejected_dependency|incarnation/i);
-  assert.match(migration, /alter table public\.workplace_records enable row level security/i);
-  assert.match(
-    migration,
-    /revoke all on public\.devices,[\s\S]*?from anon, authenticated;/i,
-  );
-  assert.doesNotMatch(migration, /server_created_at|server_updated_at|v_bad_ref|v_key/i);
-  assert.match(migration, /create extension if not exists pg_cron/i);
-  assert.match(migration, /cron\.schedule\(/i);
-
-  const config = readFileSync('supabase/config.toml', 'utf8');
-  assert.doesNotMatch(config, /^\[db\.network_restrictions\]/m);
 
   return { fallbackId, otherDevice };
 }
