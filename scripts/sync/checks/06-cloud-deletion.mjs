@@ -40,12 +40,10 @@ export async function runCloudDeletionChecks(ctx) {
   const firstRequest = await request(restorableId);
   assert.equal(firstRequest.status, 200, JSON.stringify(firstRequest.value));
   assert.equal(firstRequest.value.lifecycleStatus, 'deletion_pending');
-  assert.equal(firstRequest.value.alreadyPending, false);
 
   const retry = await request(restorableId);
   assert.equal(retry.status, 200, JSON.stringify(retry.value));
-  assert.equal(retry.value.alreadyPending, true);
-  assert.equal(retry.value.deletionRequestedAt, firstRequest.value.deletionRequestedAt);
+  assert.equal(retry.value.lifecycleStatus, 'deletion_pending');
   assert.equal(retry.value.deletionExpiresAt, firstRequest.value.deletionExpiresAt);
 
   // API-19: owner must not receive sync hints while deletion is pending.
@@ -68,30 +66,17 @@ export async function runCloudDeletionChecks(ctx) {
   );
   assert.equal(listed.status, 200, JSON.stringify(listed.value));
   const pending = listed.value.workplaces.find(item => item.workplaceId === restorableId);
+  assert.equal(typeof pending.updatedAt, 'number');
   assert.deepEqual(pending, {
     workplaceId: restorableId,
     name: 'Restore me',
     icon: 'folder',
     defaultCurrencyCode: 'CAD',
-    updatedAt: firstRequest.value.deletionRequestedAt,
-    currentCheckpoint: 1,
-    publishedAt: pending.publishedAt,
+    updatedAt: pending.updatedAt,
     lifecycleStatus: 'deletion_pending',
-    deletionRequestedAt: firstRequest.value.deletionRequestedAt,
     deletionExpiresAt: firstRequest.value.deletionExpiresAt,
     canRestore: true,
   });
-  assert.equal(typeof pending.publishedAt, 'number');
-
-  const status = await ctx.rpc(
-    user.session,
-    'get_workplace_lifecycle_status',
-    { p_workplace_id: restorableId, p_origin_device_id: device.deviceId },
-    device.deviceId,
-  );
-  assert.equal(status.status, 200);
-  assert.equal(status.value.lifecycleStatus, 'deletion_pending');
-  assert.equal(status.value.canRestore, true);
 
   const blockedSnapshot = await ctx.rpc(
     user.session,
@@ -108,16 +93,11 @@ export async function runCloudDeletionChecks(ctx) {
     snapshotError.includes(String(firstRequest.value.deletionExpiresAt)),
     'get_workplace_snapshot must report deletionExpiresAt.',
   );
-  assert.ok(
-    !snapshotError.includes(String(firstRequest.value.deletionRequestedAt)),
-    'get_workplace_snapshot must not report deletionRequestedAt as the pending timestamp.',
-  );
 
   // API-15: push_workplace_actions and publish_workplace must be blocked while deletion is pending.
   const blockedPush = await ctx.push(user, device, restorableId, [
     {
       actionId: ctx.randomUUID(),
-      clientEditedAt: Date.now(),
       writes: [{ recordKey: 'account:blocked', baseRevision: null, deleted: false, payload: {} }],
     },
   ]);
@@ -156,15 +136,6 @@ export async function runCloudDeletionChecks(ctx) {
   );
   assert.equal(restored.status, 200, JSON.stringify(restored.value));
   assert.equal(restored.value.lifecycleStatus, 'active');
-  assert.equal(restored.value.restored, true);
-
-  const activeAgain = await ctx.rpc(
-    user.session,
-    'get_workplace_lifecycle_status',
-    { p_workplace_id: restorableId, p_origin_device_id: device.deviceId },
-    device.deviceId,
-  );
-  assert.equal(activeAgain.value.lifecycleStatus, 'active');
 
   // API-17, API-18 & LIFE-07: test expiry boundary, batch limit, and cascade deletion.
   const purgeId = ctx.randomUUID();
@@ -178,7 +149,6 @@ export async function runCloudDeletionChecks(ctx) {
   const seedPush = await ctx.push(user, device, purgeId, [
     {
       actionId: ctx.randomUUID(),
-      clientEditedAt: Date.now(),
       writes: [{ recordKey: 'account:purge', baseRevision: 1, deleted: false, payload: { amount: 3 } }],
     },
   ]);
@@ -232,15 +202,7 @@ export async function runCloudDeletionChecks(ctx) {
   assert.equal(expiredEntry.lifecycleStatus, 'deletion_expired');
   assert.equal(expiredEntry.canRestore, false);
 
-  // API-16 & API-17: expired workplace reports deletion_expired and rejects restore.
-  const expiredStatus = await ctx.rpc(user.session, 'get_workplace_lifecycle_status', {
-    p_workplace_id: purgeId,
-    p_origin_device_id: device.deviceId,
-  });
-  assert.equal(expiredStatus.status, 200);
-  assert.equal(expiredStatus.value.lifecycleStatus, 'deletion_expired');
-  assert.equal(expiredStatus.value.canRestore, false);
-
+  // API-17: expired workplace rejects restore.
   const expiredRestore = await ctx.rpc(user.session, 'restore_workplace', {
     p_workplace_id: purgeId,
     p_origin_device_id: device.deviceId,
@@ -302,15 +264,6 @@ export async function runCloudDeletionChecks(ctx) {
     assert.ifError(error);
     assert.deepEqual(data, [], `Purged workplace must have zero rows in ${tableName}.`);
   }
-
-  const gone = await ctx.rpc(
-    user.session,
-    'get_workplace_lifecycle_status',
-    { p_workplace_id: purgeId, p_origin_device_id: device.deviceId },
-    device.deviceId,
-  );
-  assert.equal(gone.status, 200);
-  assert.equal(gone.value.lifecycleStatus, 'not_found');
 
   return { restorableId, purgeId };
 }

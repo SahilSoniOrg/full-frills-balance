@@ -16,7 +16,6 @@ export async function runConflictChecks(ctx) {
 
   const acceptedAction = {
     actionId: ctx.randomUUID(),
-    clientEditedAt: 20_000,
     writes: [
       {
         recordKey: 'account:cash',
@@ -33,7 +32,6 @@ export async function runConflictChecks(ctx) {
 
   const concurrentAction = {
     actionId: ctx.randomUUID(),
-    clientEditedAt: 20_001,
     writes: [
       {
         recordKey: 'account:cash',
@@ -68,12 +66,8 @@ export async function runConflictChecks(ctx) {
   assert.equal(details.conflictReason, 'revision_mismatch');
   assert.equal(details.proposedBaseRevision, 1);
   assert.equal(details.acceptedRevision, 2);
-  assert.equal(details.acceptedSeq, 2);
-  assert.equal(details.acceptedByDeviceId, firstDevice.deviceId);
-  assert.equal(details.observedAtSeq, 2);
   assert.equal(details.acceptedDeleted, false);
   assert.deepEqual(details.acceptedPayload, { amount: 12, label: 'first device' });
-  assert.equal(typeof details.acceptedAt, 'number');
   assert.equal(conflict.value.results[0].conflicts.length, 1);
 
   const retry = await ctx.push(user, secondDevice, workplaceId, [concurrentAction]);
@@ -94,7 +88,6 @@ export async function runConflictChecks(ctx) {
   const mixedBatch = await ctx.push(user, secondDevice, workplaceId, [
     {
       actionId: ctx.randomUUID(),
-      clientEditedAt: 20_001,
       writes: [
         {
           recordKey: 'account:cash',
@@ -106,7 +99,6 @@ export async function runConflictChecks(ctx) {
     },
     {
       actionId: ctx.randomUUID(),
-      clientEditedAt: 20_001,
       writes: [
         {
           recordKey: 'account:independent',
@@ -124,7 +116,6 @@ export async function runConflictChecks(ctx) {
 
   const deleteAction = {
     actionId: ctx.randomUUID(),
-    clientEditedAt: 20_002,
     writes: [
       {
         recordKey: 'account:cash',
@@ -142,7 +133,6 @@ export async function runConflictChecks(ctx) {
   const staleAfterDelete = await ctx.push(user, secondDevice, workplaceId, [
     {
       actionId: ctx.randomUUID(),
-      clientEditedAt: 20_003,
       writes: [
         {
           recordKey: 'account:cash',

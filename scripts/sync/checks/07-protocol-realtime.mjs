@@ -156,7 +156,6 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
       const pushForHint = await ctx.push(owner, ownerDevice, workplaceId, [
         {
           actionId: ctx.randomUUID(),
-          clientEditedAt: Date.now(),
           writes: [
             {
               recordKey: `account:realtime-hint-${attempt}`,
