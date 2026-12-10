@@ -59,8 +59,6 @@ const ENROLLMENT: DeviceEnrollment = {
   deviceId: DEVICE_ID,
   installationKey: '12121212-1212-4121-8121-121212121212',
   platform: 'ios',
-  enrolledAt: '2026-12-04T00:00:00Z',
-  isNew: false,
 };
 
 async function seedMixedWorkplaces() {
@@ -160,13 +158,11 @@ describe('CloudSignOutService (PR 9a)', () => {
       workplaceId: WP_SYNCED_PUB,
       actionId: ACTION_1,
       writes: [accountWrite(makeAccountUpsertPayload(WP_SYNCED_PUB).account, 1)],
-      clientEditedAt: NOW,
     });
     await enqueueSyncWrite({
       workplaceId: WP_SYNCED_PUB,
       actionId: ACTION_2,
       writes: [accountWrite(makeAccountUpsertPayload(WP_SYNCED_PUB).account, 1)],
-      clientEditedAt: NOW + 1,
     });
     await syncOutboxRepository.applyBatchTransitions(WP_SYNCED_PUB, [
       {
@@ -187,9 +183,9 @@ describe('CloudSignOutService (PR 9a)', () => {
           row.status = 'open';
           row.conflictReason = 'revision_mismatch';
           row.acceptedRevision = 2;
-          row.acceptedSeq = 6;
           row.acceptedDeleted = false;
           row.acceptedPayloadJson = '{}';
+          row.proposedDeleted = false;
           row.proposedPayloadJson = '{}';
         }),
       );
@@ -220,7 +216,6 @@ describe('CloudSignOutService (PR 9a)', () => {
       workplaceId: WP_SYNCED_PUB,
       actionId: ACTION_1,
       writes: [accountWrite(makeAccountUpsertPayload(WP_SYNCED_PUB).account, 1)],
-      clientEditedAt: NOW,
     });
 
     let pushMode: 'fail' | 'conflict' | 'success' = 'fail';
@@ -237,29 +232,12 @@ describe('CloudSignOutService (PR 9a)', () => {
                 {
                   actionId: ACTION_1,
                   status: 'conflict',
-                  conflict: {
-                    recordKey: formatRecordKey('account', ACC_SYNCED),
-                    conflictReason: 'revision_mismatch',
-                    proposedBaseRevision: 1,
-                    acceptedRevision: 2,
-                    acceptedSeq: 2,
-                    acceptedAt: NOW,
-                    acceptedByDeviceId: DEVICE_ID,
-                    observedAtSeq: 2,
-                    acceptedDeleted: false,
-                    acceptedPayload: accountWrite(makeAccountUpsertPayload(WP_SYNCED_PUB).account)
-                      .payload,
-                  },
                   conflicts: [
                     {
                       recordKey: formatRecordKey('account', ACC_SYNCED),
                       conflictReason: 'revision_mismatch',
                       proposedBaseRevision: 1,
                       acceptedRevision: 2,
-                      acceptedSeq: 2,
-                      acceptedAt: NOW,
-                      acceptedByDeviceId: DEVICE_ID,
-                      observedAtSeq: 2,
                       acceptedDeleted: false,
                       acceptedPayload: accountWrite(makeAccountUpsertPayload(WP_SYNCED_PUB).account)
                         .payload,
@@ -279,8 +257,6 @@ describe('CloudSignOutService (PR 9a)', () => {
                 actionId: ACTION_1,
                 status: 'applied',
                 serverSeq: 6,
-                serverAcceptedAt: NOW,
-                actingUserId: USER_ID,
                 newRevisions: { [formatRecordKey('account', ACC_SYNCED)]: 2 },
                 acceptedAuditIds: [],
                 occurrenceResolutions: [],
@@ -361,7 +337,6 @@ describe('CloudSignOutService (PR 9a)', () => {
       workplaceId: WP_SYNCED_PUB,
       actionId: ACTION_1,
       writes: [accountWrite(makeAccountUpsertPayload(WP_SYNCED_PUB).account, 1)],
-      clientEditedAt: NOW,
     });
     pushMode = 'success';
     const successResult = await signOutService.syncBeforeSignOut({

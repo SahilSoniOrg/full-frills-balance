@@ -81,35 +81,24 @@ export function throwSyncRpcError(error: { message: string }): never {
   throw classifySyncRpcError(error);
 }
 
-const zDeviceEnrollment = z
-  .object({
-    userId: zAuthUserId,
-    deviceId: zDeviceEnrollmentId,
-    installationKey: zNonEmptyString,
-    platform: z.enum(['ios', 'android', 'web', 'unknown']),
-    enrolledAt: z.string().refine(value => Number.isFinite(Date.parse(value)), {
-      message: 'Invalid enrollment date',
-    }),
-    isNew: z.boolean(),
-  })
-  .refine(row => (row.userId as string) !== (row.deviceId as string), {
-    message: 'Device and user IDs must differ',
-  });
+const zDeviceEnrollment = z.object({
+  userId: zAuthUserId,
+  deviceId: zDeviceEnrollmentId,
+  installationKey: zNonEmptyString,
+  platform: z.enum(['ios', 'android', 'web', 'unknown']),
+});
 
-const zOwnedWorkplaceBase = z.object({
+const zCloudWorkplaceBase = z.object({
   workplaceId: zWorkplaceId,
   name: zNonEmptyString,
   icon: zNonEmptyString,
   defaultCurrencyCode: zNonEmptyString,
   updatedAt: zTimestamp,
-  currentCheckpoint: zPositiveInt,
-  publishedAt: zTimestamp,
 });
 
-const zActiveCloudWorkplace = zOwnedWorkplaceBase.extend({ lifecycleStatus: z.literal('active') });
+const zActiveCloudWorkplace = zCloudWorkplaceBase.extend({ lifecycleStatus: z.literal('active') });
 
-const zPendingDeletionWorkplaceBase = zOwnedWorkplaceBase.extend({
-  deletionRequestedAt: zTimestamp,
+const zPendingDeletionWorkplaceBase = zCloudWorkplaceBase.extend({
   deletionExpiresAt: zTimestamp,
   canRestore: z.boolean(),
 });
@@ -142,42 +131,24 @@ const zGetWorkplaceSnapshotResponse = z.object({
   nextAfterKey: z.string().nullable(),
 });
 
-const zRequestWorkplaceDeletionResponse = z
-  .object({
-    workplaceId: zWorkplaceId,
-    lifecycleStatus: z.literal('deletion_pending'),
-    deletionRequestedAt: zTimestamp,
-    deletionExpiresAt: zTimestamp,
-    alreadyPending: z.boolean(),
-  })
-  .refine(row => row.deletionExpiresAt > row.deletionRequestedAt, {
-    message: 'deletionExpiresAt must exceed deletionRequestedAt',
-  });
+const zRequestWorkplaceDeletionResponse = z.object({
+  workplaceId: zWorkplaceId,
+  lifecycleStatus: z.literal('deletion_pending'),
+  deletionExpiresAt: zTimestamp,
+});
 
 const zRestoreWorkplaceResponse = z.object({
   workplaceId: zWorkplaceId,
   lifecycleStatus: z.literal('active'),
-  restored: z.boolean(),
-  alreadyActive: z.boolean(),
-});
-
-const zWorkplaceLifecycleStatusResponse = z.object({
-  workplaceId: zWorkplaceId,
-  lifecycleStatus: z.enum(['active', 'deletion_pending', 'deletion_expired', 'not_found']),
-  deletionRequestedAt: zTimestamp.nullable(),
-  deletionExpiresAt: zTimestamp.nullable(),
-  canRestore: z.boolean(),
 });
 
 export type DeviceEnrollment = z.infer<typeof zDeviceEnrollment>;
-export type OwnedWorkplace = z.infer<typeof zOwnedWorkplaceBase>;
 export type ActiveCloudWorkplace = z.infer<typeof zActiveCloudWorkplace>;
 export type CloudWorkplace = z.infer<typeof zCloudWorkplace>;
 export type PendingDeletionWorkplace = Exclude<CloudWorkplace, ActiveCloudWorkplace>;
 export type CloudWorkplacesResponse = z.infer<typeof zCloudWorkplacesResponse>;
 export type RequestWorkplaceDeletionResponse = z.infer<typeof zRequestWorkplaceDeletionResponse>;
 export type RestoreWorkplaceResponse = z.infer<typeof zRestoreWorkplaceResponse>;
-export type WorkplaceLifecycleStatusResponse = z.infer<typeof zWorkplaceLifecycleStatusResponse>;
 type PublishWorkplaceResponse = z.infer<typeof zPublishWorkplaceResponse>;
 
 export function parseDeviceEnrollmentResponse(value: unknown): DeviceEnrollment {
@@ -225,7 +196,9 @@ export function parseGetWorkplaceSnapshotResponse(value: unknown): GetWorkplaceS
   const lastRecordKey = records.at(-1)?.recordKey ?? null;
   if (
     (parsed.hasMore &&
-      (parsed.nextAfterKey === null || lastRecordKey === null || parsed.nextAfterKey !== lastRecordKey)) ||
+      (parsed.nextAfterKey === null ||
+        lastRecordKey === null ||
+        parsed.nextAfterKey !== lastRecordKey)) ||
     (!parsed.hasMore && parsed.nextAfterKey !== null)
   ) {
     throw new SyncContractValidationError('Snapshot page has an invalid cursor');
@@ -251,14 +224,4 @@ export function parseRequestWorkplaceDeletionResponse(
 
 export function parseRestoreWorkplaceResponse(value: unknown): RestoreWorkplaceResponse {
   return parseWithSchema(zRestoreWorkplaceResponse, value, 'restore_workplace response');
-}
-
-export function parseWorkplaceLifecycleStatusResponse(
-  value: unknown,
-): WorkplaceLifecycleStatusResponse {
-  return parseWithSchema(
-    zWorkplaceLifecycleStatusResponse,
-    value,
-    'get_workplace_lifecycle_status response',
-  );
 }

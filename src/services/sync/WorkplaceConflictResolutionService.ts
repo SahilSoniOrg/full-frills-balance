@@ -25,7 +25,6 @@ import { applySyncWorkplaceLocalEffects } from './syncWorkplaceLocalEffects';
 export type { SyncConflictRecord };
 
 interface KeepMineResolutionOptions {
-  nowMs?: number;
   /** Immediately runs the normal push/pull path after enqueueing the reviewed proposal. */
   syncImmediately?: boolean;
 }
@@ -86,9 +85,7 @@ export class WorkplaceConflictResolutionService {
     conflictId: string,
     options: KeepMineResolutionOptions = {},
   ): Promise<KeepMineResolutionResult> {
-    const res = await this.conflicts.applyKeepMine(workplaceId, conflictId, {
-      nowMs: options.nowMs,
-    });
+    const res = await this.conflicts.applyKeepMine(workplaceId, conflictId);
     const result = (
       outcome: KeepMineResolutionOutcome,
       extra?: {

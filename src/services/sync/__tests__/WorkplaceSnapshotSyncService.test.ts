@@ -53,7 +53,6 @@ import {
 import { clearPlaintextUploadDisclosureAccepted } from '../deviceEnrollmentStore';
 import { WorkplaceSnapshotSyncService } from '../WorkplaceSnapshotSyncService';
 
-
 jest.mock('@/src/services/import/importAccountBalanceRebuild', () => ({
   rebuildAllAccountBalancesAfterImport: jest.fn().mockResolvedValue(undefined),
 }));
@@ -78,8 +77,6 @@ const ENROLLMENT_A: DeviceEnrollment = {
   deviceId: DEVICE_A,
   installationKey: '12121212-1212-4121-8121-121212121212',
   platform: 'ios',
-  enrolledAt: '2026-12-01T00:00:00Z',
-  isNew: false,
 };
 
 async function seedLocalWorkplace(workplaceId: WorkplaceId = WP_ID) {
@@ -642,7 +639,6 @@ it('republishes an expired workplace resetting stale checkpoint, revisions, conf
     const prepareStaleRevs = await workplaceSyncStateRepository.prepareEntityRevisionUpserts(
       WP_ID,
       { [wpKey]: 5, [staleDeletedKey]: 9 },
-      7,
     );
     await database.batch(
       ...prepareStaleRevs(),
@@ -654,8 +650,8 @@ it('republishes an expired workplace resetting stale checkpoint, revisions, conf
         row.status = 'unresolved';
         row.conflictReason = 'stale_revision';
         row.acceptedRevision = 5;
-        row.acceptedSeq = 7;
         row.acceptedDeleted = false;
+        row.proposedDeleted = false;
       }),
     );
   });

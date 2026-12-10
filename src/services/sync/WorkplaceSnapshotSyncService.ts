@@ -109,23 +109,11 @@ export class WorkplaceSnapshotSyncService {
     const enrollment = await this.auth.resolveEnrollment(options.enrollment);
     const pending = await workplaceSnapshotRepository.beginLocalPublishSnapshot(workplaceId);
     const cloudWorkplaceId = pending.pendingPublishId as WorkplaceId;
-    const workplaceRecord = pending.snapshot.records.find(
-      record => record.entityType === 'workplace' && !record.deleted && record.payload,
-    );
-    const workplaceMetadata =
-      workplaceRecord?.entityType === 'workplace' && workplaceRecord.payload
-        ? {
-            name: workplaceRecord.payload.name,
-            icon: workplaceRecord.payload.icon,
-            defaultCurrencyCode: workplaceRecord.payload.defaultCurrencyCode,
-          }
-        : {};
 
     const publishRes = await this.client.rpc('publish_workplace', {
       p_workplace_id: cloudWorkplaceId,
       p_origin_device_id: enrollment.deviceId,
       p_records: pending.snapshot.records,
-      p_workplace_metadata: workplaceMetadata,
     });
     if (publishRes.error) {
       const error = classifySyncRpcError(publishRes.error);

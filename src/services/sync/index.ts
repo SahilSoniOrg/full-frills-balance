@@ -5,10 +5,10 @@ import type { WorkplaceId } from '@/src/types/ids';
 export { cloudAuthService } from './CloudAuthService';
 export { cloudSignOutService, type SignOutWorkSummary } from './CloudSignOutService';
 export type {
+  ActiveCloudWorkplace,
   AuthUserId,
   DeviceEnrollment,
   DeviceEnrollmentId,
-  OwnedWorkplace,
   PendingDeletionWorkplace,
   SyncErrorCode,
 } from './contracts';

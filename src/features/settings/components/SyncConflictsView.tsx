@@ -98,11 +98,7 @@ function SyncConflictCard({
             tone="warning"
             icon={Icon.Delete}
             title={strings.cloudDeletedBadge}
-            message={
-              conflict.supportsDeletionReinstatement
-                ? strings.cloudDeletedNote
-                : strings.cloudDeletedNoReinstateNote
-            }
+            message={strings.cloudDeletedNote}
             testID={`sync-conflict-cloud-deleted-notice-${conflict.conflictId}`}
           />
         )}

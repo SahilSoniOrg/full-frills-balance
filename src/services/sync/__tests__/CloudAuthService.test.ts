@@ -15,7 +15,6 @@ const rpc = jest.fn(
     if (method === 'enroll_device') {
       const key = String(args?.p_installation_key);
       let deviceId = enrollmentByKey.get(key);
-      const isNew = !deviceId;
       if (!deviceId) {
         deviceId = deviceIds[enrollmentByKey.size];
         enrollmentByKey.set(key, deviceId);
@@ -26,8 +25,6 @@ const rpc = jest.fn(
           deviceId,
           installationKey: key,
           platform: args?.p_platform,
-          enrolledAt: '2026-12-01T00:00:00Z',
-          isNew,
         },
         error: null,
       };
@@ -42,8 +39,6 @@ const rpc = jest.fn(
               icon: 'briefcase',
               defaultCurrencyCode: 'INR',
               updatedAt: 1796295000000,
-              currentCheckpoint: 1,
-              publishedAt: 1796295000000,
               lifecycleStatus: 'active',
             },
             {
@@ -52,10 +47,7 @@ const rpc = jest.fn(
               icon: 'briefcase',
               defaultCurrencyCode: 'INR',
               updatedAt: 1796294000000,
-              currentCheckpoint: 2,
-              publishedAt: 1796294000000,
               lifecycleStatus: 'deletion_pending',
-              deletionRequestedAt: 1796295000000,
               deletionExpiresAt: 1798887000000,
               canRestore: true,
             },
@@ -87,8 +79,6 @@ beforeEach(() => {
 test('enrollment retries preserve the device id; a different installation receives a different device', async () => {
   const first = await service.enrollCurrentDevice();
   const retry = await service.enrollCurrentDevice();
-  expect(first.isNew).toBe(true);
-  expect(retry.isNew).toBe(false);
   expect(retry.deviceId).toBe(first.deviceId);
   expect(retry.installationKey).toBe(first.installationKey);
 

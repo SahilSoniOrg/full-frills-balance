@@ -29,8 +29,6 @@ const enrollment: DeviceEnrollment = {
   deviceId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' as DeviceEnrollmentId,
   installationKey: '12121212-1212-4121-8121-121212121212',
   platform: 'ios',
-  enrolledAt: '2026-12-01T00:00:00Z',
-  isNew: false,
 };
 const key = formatRecordKey('workplace', workplaceId);
 
@@ -84,7 +82,6 @@ function entry(
     serverAcceptedAt: 110,
     originDeviceId: enrollment.deviceId,
     actingUserId: enrollment.userId,
-    clientEditedAt: 100,
     writes: [{ recordKey, revision, deleted, payload }],
     auditEvents: [],
   };
@@ -127,8 +124,6 @@ it('retries the same action ID after a lost push response, then prunes by the pu
             actionId: action.actionId,
             status: 'duplicate_idempotent',
             serverSeq: 2,
-            serverAcceptedAt: 110,
-            actingUserId: enrollment.userId,
             newRevisions: { [key]: 2 },
             acceptedAuditIds: [],
           },
@@ -151,9 +146,7 @@ it('retries the same action ID after a lost push response, then prunes by the pu
     p_actions: [
       {
         actionId: action.actionId,
-        clientEditedAt: action.clientEditedAt,
         writes: action.writes,
-        auditEvents: [],
       },
     ],
   };
@@ -281,8 +274,6 @@ it('pushes more than 25 queued actions across multiple batches without skipping 
               actionId: a.actionId,
               status: 'applied',
               serverSeq: seq,
-              serverAcceptedAt: 200 + idx,
-              actingUserId: enrollment.userId,
               newRevisions: { [recordKey]: 1 },
               acceptedAuditIds: [],
             };

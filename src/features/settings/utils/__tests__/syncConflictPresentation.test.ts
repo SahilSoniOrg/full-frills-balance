@@ -49,7 +49,6 @@ it('presents open_item conflicts so they are never hidden from review', () => {
   expect(presented).toMatchObject({
     entityType: 'open_item',
     entityLabel: 'Open balance item',
-    supportsDeletionReinstatement: true,
     supportsKeepMine: true,
   });
 });

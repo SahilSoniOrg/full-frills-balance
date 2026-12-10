@@ -1,8 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { syncConflictRepository } from '@/src/data/repositories/SyncConflictRepository';
 import type { SyncPushAction, SyncPushActionResult } from '@/src/domain/sync/actions';
-import { isRecordKeyFor, parseSyncActionId } from '@/src/domain/sync/keys';
-import type { SyncWorkplacePayload } from '@/src/domain/sync/records';
+import { parseSyncActionId } from '@/src/domain/sync/keys';
 import {
   selectEligibleOutboxBatch,
   syncOutboxRepository,
@@ -24,10 +23,6 @@ import {
 } from './contracts';
 import { clearDeviceEnrollment } from './deviceEnrollmentStore';
 import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
-import {
-  applyWorkplaceLifecycleStatus,
-  fetchWorkplaceLifecycleStatus,
-} from './workplaceLifecycleStatus';
 import { applySyncWorkplaceLocalEffects } from './syncWorkplaceLocalEffects';
 
 const DEFAULT_PUSH_BATCH_SIZE = 25;
@@ -195,18 +190,6 @@ export class WorkplaceIncrementalSyncService {
       return result;
     }
 
-    // When paused for pending cloud deletion, refresh server status on reconnect/sync
-    // before attempting any push or pull.
-    if (syncState.syncPausedReason === 'deletion_pending') {
-      const stillPaused = await this.refreshLifecycleStatusBeforeSync(
-        workplaceId,
-        enrollment,
-        syncState.cloudDeletionExpiresAt,
-        result,
-      );
-      if (stillPaused) return result;
-    }
-
     const cloudWorkplaceId = syncState.cloudWorkplaceId as WorkplaceId;
     const pushed = await this.drainOutbox(
       workplaceId,
@@ -255,88 +238,35 @@ export class WorkplaceIncrementalSyncService {
     result.skippedReason = 'auth_required';
   }
 
-  private async applyLifecycleToResult(
-    workplaceId: WorkplaceId,
-    status: {
-      lifecycleStatus: 'active' | 'deletion_pending' | 'deletion_expired' | 'not_found';
-      deletionRequestedAt?: number | null;
-      deletionExpiresAt?: number | null;
-    },
-    result: IncrementalSyncRunResult,
-    cachedExpiresAt?: number | null,
-  ): Promise<boolean> {
-    const applied = await applyWorkplaceLifecycleStatus(workplaceId, status, {
-      cachedExpiresAt,
-      requeueInFlight: true,
-    });
-    if (applied === 'deletion_pending' || applied === 'cloud_expired') {
-      result.skippedReason = applied;
-      result.deletionExpiresAt = status.deletionExpiresAt ?? cachedExpiresAt ?? null;
-      return true;
-    }
-    return false;
-  }
-
-  private async refreshLifecycleStatusBeforeSync(
-    workplaceId: WorkplaceId,
-    enrollment: DeviceEnrollment,
-    cachedExpiresAt: number | null,
-    result: IncrementalSyncRunResult,
-  ): Promise<boolean> {
-    let status;
-    try {
-      status = await fetchWorkplaceLifecycleStatus(this.client, workplaceId, enrollment.deviceId);
-    } catch (error) {
-      if (isSyncError(error, 'auth_required', 'device_not_enrolled', 'access_denied')) {
-        await this.pauseForAuthRequired(workplaceId, error.message, result);
-        return true;
-      }
-      // Still offline or server unreachable: keep pending-deletion pause intact.
-      result.skippedReason = 'deletion_pending';
-      result.deletionExpiresAt = cachedExpiresAt;
-      return true;
-    }
-    return this.applyLifecycleToResult(workplaceId, status, result, cachedExpiresAt);
-  }
-
   private async handleDeletionOrAccessError(
     workplaceId: WorkplaceId,
-    enrollment: DeviceEnrollment,
+    _enrollment: DeviceEnrollment,
     err: Error,
     result: IncrementalSyncRunResult,
   ): Promise<boolean> {
-    if (isSyncError(err, 'deletion_pending', 'deletion_expired')) {
-      return this.applyLifecycleToResult(
-        workplaceId,
-        {
-          lifecycleStatus:
-            err.code === 'deletion_pending' ? 'deletion_pending' : 'deletion_expired',
-          deletionExpiresAt: err.deletionExpiresAt,
-        },
-        result,
-      );
+    if (isSyncError(err, 'deletion_pending')) {
+      await syncOutboxRepository.requeueInFlight(workplaceId);
+      await workplaceSyncStateRepository.upsertState(workplaceId, {
+        syncPausedReason: 'deletion_pending',
+        ...(err.deletionExpiresAt != null ? { cloudDeletionExpiresAt: err.deletionExpiresAt } : {}),
+        lastSyncError: null,
+      });
+      result.skippedReason = 'deletion_pending';
+      result.deletionExpiresAt = err.deletionExpiresAt ?? null;
+      return true;
     }
-    if (isSyncError(err, 'access_denied')) {
-      // Verify whether the cloud Workplace was permanently purged after the 30-day window.
-      // Foreign-account access must pause without unlinking Account A's local Workplace.
-      try {
-        const status = await fetchWorkplaceLifecycleStatus(
-          this.client,
-          workplaceId,
-          enrollment.deviceId,
-        );
-        if (status.lifecycleStatus !== 'active') {
-          return this.applyLifecycleToResult(workplaceId, status, result);
-        }
-      } catch (lifecycleError) {
-        if (isSyncError(lifecycleError, 'access_denied')) {
-          await this.pauseForAuthRequired(workplaceId, lifecycleError.message, result, {
-            requeueInFlight: true,
-          });
-          return true;
-        }
-        // Fall through to standard error handling if status refresh fails for other reasons.
-      }
+    if (isSyncError(err, 'deletion_expired', 'access_denied')) {
+      await syncOutboxRepository.requeueInFlight(workplaceId);
+      await workplaceSyncStateRepository.upsertState(workplaceId, {
+        cloudWorkplaceId: null,
+        syncMode: 'off',
+        syncPausedReason: 'cloud_expired',
+        ...(err.deletionExpiresAt != null ? { cloudDeletionExpiresAt: err.deletionExpiresAt } : {}),
+        lastSyncError: null,
+      });
+      result.skippedReason = 'cloud_expired';
+      result.deletionExpiresAt = err.deletionExpiresAt ?? null;
+      return true;
     }
     return false;
   }
@@ -385,13 +315,9 @@ export class WorkplaceIncrementalSyncService {
       ) {
         return { status: 'validation_error' };
       }
-      const handled = await this.handleSyncRpcError(
-        workplaceId,
-        enrollment,
-        rpcRes.error,
-        result,
-        { requeueInFlightOnAuth: true },
-      );
+      const handled = await this.handleSyncRpcError(workplaceId, enrollment, rpcRes.error, result, {
+        requeueInFlightOnAuth: true,
+      });
       if (handled.paused) {
         return {
           status: 'paused',
@@ -651,23 +577,9 @@ export class WorkplaceIncrementalSyncService {
 }
 
 function envelopeFor(action: SyncOutboxActionRecord): SyncPushAction {
-  const workplaceWrite = action.writes.find(
-    write => isRecordKeyFor(write.recordKey, 'workplace') && !write.deleted && write.payload,
-  );
-  const workplacePayload = workplaceWrite?.payload as SyncWorkplacePayload | undefined;
   return {
     actionId: parseSyncActionId(action.actionId),
-    clientEditedAt: action.clientEditedAt,
     writes: action.writes,
-    ...(workplacePayload
-      ? {
-          workplaceMetadata: {
-            name: workplacePayload.name,
-            icon: workplacePayload.icon,
-            defaultCurrencyCode: workplacePayload.defaultCurrencyCode,
-          },
-        }
-      : {}),
   };
 }
 

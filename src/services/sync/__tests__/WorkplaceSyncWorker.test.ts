@@ -27,8 +27,6 @@ const ENROLLMENT: DeviceEnrollment = {
   deviceId: DEVICE_ID,
   installationKey: '12121212-1212-4121-8121-121212121212',
   platform: 'ios',
-  enrolledAt: '2026-12-04T00:00:00Z',
-  isNew: false,
 };
 
 function makeRunResult(): IncrementalSyncRunResult {
@@ -185,8 +183,6 @@ describe('WorkplaceSyncWorker', () => {
                 actionId: ACTION_1,
                 status: 'applied',
                 serverSeq: 2,
-                serverAcceptedAt: NOW,
-                actingUserId: USER_ID,
                 newRevisions: { [formatRecordKey('account', ACC_ID)]: 1 },
                 acceptedAuditIds: [],
                 occurrenceResolutions: [],
@@ -254,7 +250,6 @@ describe('WorkplaceSyncWorker', () => {
           updatedAt: NOW,
         }),
       ],
-      clientEditedAt: NOW,
     });
 
     // Neither catchUpAll nor syncNow transfers while Off

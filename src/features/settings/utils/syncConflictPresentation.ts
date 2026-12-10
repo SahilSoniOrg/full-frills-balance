@@ -1,12 +1,18 @@
 import { SYNC_CONFLICTS_STRINGS } from '@/src/constants/copy/domains/syncConflictsStrings';
-import {
-  isConflictEligibleEntityType,
-  SYNC_CONFLICT_ENTITY_CAPABILITIES,
-  type SyncConflictEntityType,
-} from '@/src/domain/sync/conflictTypes';
-import { splitRecordKey } from '@/src/domain/sync/keys';
+import { splitRecordKey, type SyncRecordEntityType } from '@/src/domain/sync/keys';
 import type { SyncOutboxActionRecord } from '@/src/domain/sync/outboxState';
 import type { SyncConflictRecord } from '@/src/services/sync';
+
+const NON_CONFLICT_ENTITY_TYPES = new Set<SyncRecordEntityType>([
+  'workplace',
+  'workplace_settings',
+  'audit_log',
+]);
+
+type SyncConflictEntityType = Exclude<
+  SyncRecordEntityType,
+  'workplace' | 'workplace_settings' | 'audit_log'
+>;
 
 export interface PresentedSyncConflict {
   conflictId: string;
@@ -17,7 +23,6 @@ export interface PresentedSyncConflict {
   reasonBadge: string;
   reasonDetail: string;
   isCloudDeleted: boolean;
-  supportsDeletionReinstatement: boolean;
   supportsKeepMine: boolean;
   acceptedRevision: number;
   proposedBaseRevision: number | null;
@@ -58,7 +63,8 @@ function isDeletedPayload(payload: Record<string, unknown> | null): boolean {
 
 function presentSyncConflict(conflict: SyncConflictRecord): PresentedSyncConflict | null {
   const { entityType, entityId } = splitRecordKey(conflict.recordKey);
-  if (!isConflictEligibleEntityType(entityType)) return null;
+  if (NON_CONFLICT_ENTITY_TYPES.has(entityType)) return null;
+  const conflictEntityType = entityType as SyncConflictEntityType;
   const reasonCopy =
     SYNC_CONFLICTS_STRINGS.reasonLabels[
       conflict.conflictReason as keyof typeof SYNC_CONFLICTS_STRINGS.reasonLabels
@@ -66,20 +72,19 @@ function presentSyncConflict(conflict: SyncConflictRecord): PresentedSyncConflic
   if (!reasonCopy) return null;
   const local = conflict.proposed?.payload as Record<string, unknown> | null | undefined;
   const accepted = readAcceptedPayload(conflict.acceptedPayloadJson);
-  const entityLabel = SYNC_CONFLICTS_STRINGS.entityLabels[entityType];
+  const entityLabel = SYNC_CONFLICTS_STRINGS.entityLabels[conflictEntityType];
   const shortId = entityId.length <= 12 ? entityId : `${entityId.slice(0, 8)}…`;
   const recordTitle = title(local ?? null) || title(accepted) || `${entityLabel} ${shortId}`;
   const proposedDeleted = conflict.proposed?.deleted === true || isDeletedPayload(local ?? null);
   return {
     conflictId: conflict.conflictId,
-    entityType,
+    entityType: conflictEntityType,
     entityLabel,
     recordTitle,
     conflictReason: conflict.conflictReason,
     reasonBadge: reasonCopy.badge,
     reasonDetail: reasonCopy.detail,
     isCloudDeleted: conflict.acceptedDeleted || isDeletedPayload(accepted),
-    supportsDeletionReinstatement: SYNC_CONFLICT_ENTITY_CAPABILITIES[entityType],
     supportsKeepMine: conflict.conflictReason !== 'planned_occurrence_diverged',
     acceptedRevision: conflict.acceptedRevision,
     proposedBaseRevision: conflict.proposedBaseRevision,
