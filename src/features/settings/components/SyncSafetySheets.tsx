@@ -5,7 +5,7 @@ import { NoticeBanner } from '@/src/components/shared/NoticeBanner';
 import { CLOUD_ACCOUNT_STRINGS as strings } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { Box, Stack } from '@/src/design-system';
 import type { SignOutWorkSummary, WorkplaceRemovalImpact } from '@/src/services/sync';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 interface PublishDisclosureSheetProps {
   visible: boolean;
@@ -92,10 +92,11 @@ export function SignOutReviewSheet({
   onClose,
 }: SignOutReviewSheetProps) {
   const [confirmText, setConfirmText] = useState('');
-
-  useEffect(() => {
+  const [prevVisible, setPrevVisible] = useState(visible);
+  if (visible !== prevVisible) {
+    setPrevVisible(visible);
     if (!visible) setConfirmText('');
-  }, [visible]);
+  }
 
   const hasUnsyncedRisk = Boolean(
     summary &&
@@ -274,10 +275,11 @@ export function CloudDeletionSheet({
   onClose,
 }: CloudDeletionSheetProps) {
   const [confirmText, setConfirmText] = useState('');
-
-  useEffect(() => {
+  const [prevVisible, setPrevVisible] = useState(visible);
+  if (visible !== prevVisible) {
+    setPrevVisible(visible);
     if (!visible) setConfirmText('');
-  }, [visible]);
+  }
 
   const deadline = impact
     ? new Date(impact.estimatedDeletionExpiresAt).toLocaleDateString()
