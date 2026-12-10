@@ -30,8 +30,24 @@ export function syncOutcomeNotice(
     return { severity: 'warning', message: CLOUD_ACCOUNT_STRINGS.cloudExpiredStatusLabel };
   }
   const conflicts = conflictCount(result);
+  const validationFailures = result.pushedValidationFailureCount;
+  if (conflicts > 0 && validationFailures > 0) {
+    return {
+      severity: 'warning',
+      message: CLOUD_ACCOUNT_STRINGS.syncConflictsAndValidationNotice(
+        conflicts,
+        validationFailures,
+      ),
+    };
+  }
   if (conflicts > 0) {
     return { severity: 'warning', message: CLOUD_ACCOUNT_STRINGS.syncConflictsNotice(conflicts) };
+  }
+  if (validationFailures > 0) {
+    return {
+      severity: 'warning',
+      message: CLOUD_ACCOUNT_STRINGS.syncValidationNotice(validationFailures),
+    };
   }
   return { severity: 'success', message: successMessage };
 }

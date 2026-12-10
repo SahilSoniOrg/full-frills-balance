@@ -8,8 +8,13 @@ export const SYNC_CONFLICTS_STRINGS = {
 
   scopeSummary: (workplaceName: string, count: number) =>
     count === 1
-      ? `1 open conflict in ${workplaceName}`
-      : `${count} open conflicts in ${workplaceName}`,
+      ? `1 sync issue in ${workplaceName}`
+      : `${count} sync issues in ${workplaceName}`,
+
+  blockedEditsNotice: (count: number) =>
+    count === 1
+      ? '1 newer local edit is waiting on a conflicted record. Other records continue syncing.'
+      : `${count} newer local edits are waiting on conflicted records. Other records continue syncing.`,
 
   notSyncedTitle: 'Sync is not enabled here',
   notSyncedSubtitle: (workplaceName: string) =>
@@ -25,6 +30,7 @@ export const SYNC_CONFLICTS_STRINGS = {
   retry: 'Try again',
   failedActionsTitle: 'Unsent edits',
   failedActionSavedNote: 'This local change remains on this device and has not reached the cloud.',
+  failedActionMoreRecords: (count: number) => `+${count} more`,
   discardFailedAction: 'Keep edits on this device',
   discardFailedActionConfirmTitle: 'Keep these edits on this device?',
   discardFailedActionConfirmMessage:
@@ -35,6 +41,9 @@ export const SYNC_CONFLICTS_STRINGS = {
   cloudDeletedBadge: 'Deleted in cloud',
   cloudDeletedNote:
     'Another device deleted this record in the cloud. Keeping your version will reinstate it if valid.',
+  cloudVersionLabel: 'Cloud version',
+  localVersionLabel: 'Your version',
+  noFieldDiffsNote: 'Both versions modified this record differently.',
   keepCloud: 'Keep cloud',
   keepMine: 'Keep mine',
   keepMineUnavailable: 'Keep mine unavailable',
@@ -54,13 +63,37 @@ export const SYNC_CONFLICTS_STRINGS = {
       ? 'Discarded 1 local conflict and kept the cloud version.'
       : `Discarded ${count} local conflicts and kept the cloud versions.`,
 
-  actionDelete: 'Delete',
-  actionCreate: 'Create',
-  actionEdit: 'Edit',
+  actionDelete: 'Deleted',
+  actionCreate: 'Created',
+  actionEdit: 'Edited',
 
-  revisionLabel: (revision: number) => `Cloud rev ${revision}`,
+  revisionLabel: (revision: number) => `Cloud v${revision}`,
   baseRevisionLabel: (revision: number | null) =>
-    revision !== null ? `Based on rev ${revision}` : 'New local edit',
+    revision !== null ? `Edited from v${revision}` : 'New local edit',
+
+  valueDeleted: 'Deleted',
+  valueEmpty: '—',
+  valueYes: 'Yes',
+  valueNo: 'No',
+
+  fieldLabels: {
+    name: 'Name',
+    description: 'Description',
+    amount: 'Amount',
+    date: 'Date',
+    status: 'Status',
+    type: 'Type',
+    currency: 'Currency',
+    notes: 'Notes',
+    email: 'Email',
+    archived: 'Archived',
+    schedule: 'Schedule',
+    nextOccurrence: 'Next date',
+    limit: 'Budget limit',
+    entries: 'Entries',
+    state: 'State',
+    category: 'Category',
+  },
 
   entityLabels: {
     workplace: 'Space details',
