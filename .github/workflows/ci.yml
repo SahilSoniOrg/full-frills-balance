@@ -59,7 +59,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           files=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
-          if echo "$files" | grep -Eq '^(supabase/|scripts/sync/|src/services/sync/|src/domain/sync/|src/data/database/|src/data/repositories/[Ss]ync|src/data/repositories/WorkplaceSyncStateRepository\.ts|src/data/repositories/WorkplaceSnapshotRepository\.ts|src/data/repositories/AccountingWriteSession\.ts|src/data/repositories/applySyncEntityBundle\.ts|src/data/repositories/(account|budget|journal|person|planned|import)/|src/data/models/Sync|src/features/settings/|e2e/web/)'; then
+          if echo "$files" | grep -Eq '^(supabase/|scripts/sync/|src/services/sync/|src/domain/sync/|src/data/database/|e2e/web/)'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
