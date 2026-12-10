@@ -1,3 +1,4 @@
+import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 import type { SupabaseClient, Session } from '@supabase/supabase-js';
 import {
@@ -10,11 +11,28 @@ import {
 import { getSupabaseClient } from './supabaseClient';
 import {
   parseDeviceEnrollmentResponse,
+  parseEnrolledDevicesResponse,
+  parseRevokeDeviceResponse,
   parseCloudWorkplacesResponse,
   SyncError,
   throwSyncRpcError,
   type DeviceEnrollment,
+  type DeviceEnrollmentId,
+  type EnrolledDevice,
 } from './contracts';
+
+function resolveCurrentDeviceName(): string {
+  const candidates = [Device.deviceName, Device.modelName];
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim().length > 0) {
+      return candidate.trim().slice(0, 120);
+    }
+  }
+  if (Platform.OS === 'web') return 'Web browser';
+  if (Platform.OS === 'ios') return 'iOS device';
+  if (Platform.OS === 'android') return 'Android device';
+  return 'Device';
+}
 
 export class CloudAuthService {
   constructor(private readonly providedClient?: SupabaseClient) {}
@@ -33,6 +51,10 @@ export class CloudAuthService {
     if (error) throwSyncRpcError(error);
     return data;
   }
+  async requestPasswordReset(email: string): Promise<void> {
+    const { error } = await this.client.auth.resetPasswordForEmail(email.trim());
+    if (error) throwSyncRpcError(error);
+  }
   async signOut(): Promise<void> {
     try {
       const { error } = await this.client.auth.signOut();
@@ -45,7 +67,7 @@ export class CloudAuthService {
     try {
       await this.client.auth.signOut({ scope: 'local' });
     } catch {
-      // Best-effort local session cleanup; Factory Reset also clears storage.
+      // Best-effort local session cleanup.
     } finally {
       clearCloudSyncIdentity();
     }
@@ -79,9 +101,11 @@ export class CloudAuthService {
         ? Platform.OS
         : 'unknown';
     const installationKey = getInstallationKey();
+    const deviceName = resolveCurrentDeviceName();
     const { data, error } = await this.client.rpc('enroll_device', {
       p_installation_key: installationKey,
       p_platform: platform,
+      p_device_name: deviceName,
     });
     if (error) throwSyncRpcError(error);
     const enrollment = parseDeviceEnrollmentResponse(data);
@@ -97,6 +121,26 @@ export class CloudAuthService {
     });
     if (error) throwSyncRpcError(error);
     return parseCloudWorkplacesResponse(data);
+  }
+  async listEnrolledDevices(providedEnrollment?: DeviceEnrollment): Promise<EnrolledDevice[]> {
+    const enrollment = await this.resolveEnrollment(providedEnrollment);
+    const { data, error } = await this.client.rpc('list_enrolled_devices', {
+      p_origin_device_id: enrollment.deviceId,
+    });
+    if (error) throwSyncRpcError(error);
+    return parseEnrolledDevicesResponse(data).devices;
+  }
+  async revokeDevice(
+    targetDeviceId: DeviceEnrollmentId,
+    providedEnrollment?: DeviceEnrollment,
+  ): Promise<DeviceEnrollmentId> {
+    const enrollment = await this.resolveEnrollment(providedEnrollment);
+    const { data, error } = await this.client.rpc('revoke_device', {
+      p_origin_device_id: enrollment.deviceId,
+      p_target_device_id: targetDeviceId,
+    });
+    if (error) throwSyncRpcError(error);
+    return parseRevokeDeviceResponse(data).revokedDeviceId;
   }
 }
 export const cloudAuthService = new CloudAuthService();

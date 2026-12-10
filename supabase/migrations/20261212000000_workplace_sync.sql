@@ -10,6 +10,7 @@ create table public.devices (
   user_id uuid not null references auth.users(id) on delete cascade,
   installation_key text not null,
   platform text not null check (platform in ('ios', 'android', 'web', 'unknown')),
+  device_name text not null default '',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (user_id, installation_key),
@@ -19,7 +20,7 @@ create table public.devices (
 create table public.workplaces (
   id uuid primary key,
   owner_user_id uuid not null references auth.users(id) on delete cascade,
-  published_by_device_id uuid not null,
+  published_by_device_id uuid,
   published_at_ms bigint not null,
   current_checkpoint bigint not null check (current_checkpoint >= 1),
   name text not null default 'Workplace',
@@ -28,10 +29,10 @@ create table public.workplaces (
   deletion_requested_at_ms bigint,
   deletion_expires_at_ms bigint,
   updated_at_ms bigint not null,
-  -- Defer the owner/device relation so auth.users cascades can remove both rows together.
+  -- Allow revoking a device without blocking on historical published_by_device_id attribution.
   foreign key (owner_user_id, published_by_device_id)
     references public.devices(user_id, id)
-    on delete no action
+    on delete set null
     deferrable initially deferred,
   check (
     (deletion_requested_at_ms is null and deletion_expires_at_ms is null)
@@ -91,6 +92,19 @@ create table sync_internal.applied_actions (
 
 create index idx_applied_actions_created_at
   on sync_internal.applied_actions (created_at asc);
+
+create table sync_internal.publish_staging_records (
+  workplace_id uuid not null,
+  owner_user_id uuid not null references auth.users(id) on delete cascade,
+  origin_device_id uuid not null,
+  record_key text not null,
+  payload jsonb,
+  created_at timestamptz not null default now(),
+  primary key (workplace_id, owner_user_id, record_key)
+);
+
+create index idx_publish_staging_created_at
+  on sync_internal.publish_staging_records (created_at asc);
 
 create table public.workplace_sync_hints (
   workplace_id uuid primary key references public.workplaces(id) on delete cascade,
@@ -203,6 +217,10 @@ begin
   where created_at < now() - p_max_age;
 
   get diagnostics v_deleted = row_count;
+
+  delete from sync_internal.publish_staging_records
+  where created_at < now() - interval '24 hours';
+
   return v_deleted;
 end
 $$;
@@ -247,7 +265,11 @@ create policy owned_active_read on public.workplace_sync_hints
   for select to authenticated
   using (public.sync_policy_owned_active_hint(workplace_id));
 
-create function public.enroll_device(p_installation_key text, p_platform text)
+create function public.enroll_device(
+  p_installation_key text,
+  p_platform text,
+  p_device_name text default null
+)
 returns jsonb
 language plpgsql
 security definer
@@ -256,6 +278,7 @@ as $$
 declare
   v_user_id uuid;
   v_device public.devices%rowtype;
+  v_device_name text := left(coalesce(btrim(p_device_name), ''), 120);
 begin
   if p_installation_key is null
      or length(p_installation_key) < 1
@@ -272,18 +295,100 @@ begin
     raise exception using errcode = '42501', message = 'UNAUTHENTICATED';
   end if;
 
-  insert into public.devices (user_id, installation_key, platform)
-  values (v_user_id, p_installation_key, p_platform)
+  insert into public.devices (user_id, installation_key, platform, device_name)
+  values (v_user_id, p_installation_key, p_platform, v_device_name)
   on conflict (user_id, installation_key) do update
   set platform = excluded.platform,
+      device_name = case
+        when excluded.device_name <> '' then excluded.device_name
+        else public.devices.device_name
+      end,
       updated_at = now()
   returning * into v_device;
 
   return jsonb_build_object(
+    'protocolVersion', 1,
     'userId', v_user_id,
     'deviceId', v_device.id,
     'installationKey', v_device.installation_key,
-    'platform', v_device.platform
+    'platform', v_device.platform,
+    'deviceName', v_device.device_name
+  );
+end
+$$;
+
+create function public.list_enrolled_devices(p_origin_device_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_user_id uuid;
+  v_devices jsonb;
+begin
+  v_user_id := sync_internal.require_enrolled_device(p_origin_device_id);
+
+  select coalesce(
+    jsonb_agg(
+      jsonb_build_object(
+        'deviceId', d.id,
+        'platform', d.platform,
+        'deviceName', d.device_name,
+        'createdAt', (extract(epoch from d.created_at) * 1000)::bigint,
+        'updatedAt', (extract(epoch from d.updated_at) * 1000)::bigint,
+        'isCurrentDevice', d.id = p_origin_device_id
+      )
+      order by (d.id = p_origin_device_id) desc, d.updated_at desc, d.id asc
+    ),
+    '[]'::jsonb
+  )
+  into v_devices
+  from public.devices d
+  where d.user_id = v_user_id;
+
+  return jsonb_build_object(
+    'protocolVersion', 1,
+    'devices', v_devices
+  );
+end
+$$;
+
+create function public.revoke_device(
+  p_origin_device_id uuid,
+  p_target_device_id uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_user_id uuid;
+  v_deleted_id uuid;
+begin
+  v_user_id := sync_internal.require_enrolled_device(p_origin_device_id);
+
+  if p_target_device_id is null then
+    raise exception using errcode = '22023', message = 'INVALID_DEVICE_ID';
+  end if;
+
+  if p_target_device_id = p_origin_device_id then
+    raise exception using errcode = '22023', message = 'CANNOT_REVOKE_CURRENT_DEVICE';
+  end if;
+
+  delete from public.devices
+  where id = p_target_device_id
+    and user_id = v_user_id
+  returning id into v_deleted_id;
+
+  if v_deleted_id is null then
+    raise exception using errcode = '42501', message = 'DEVICE_NOT_ENROLLED';
+  end if;
+
+  return jsonb_build_object(
+    'protocolVersion', 1,
+    'revokedDeviceId', v_deleted_id
   );
 end
 $$;
@@ -333,7 +438,7 @@ begin
    and m.user_id = v_user_id
    and m.role = 'owner';
 
-  return jsonb_build_object('workplaces', v_workplaces);
+  return jsonb_build_object('protocolVersion', 1, 'workplaces', v_workplaces);
 end
 $$;
 
@@ -499,6 +604,113 @@ begin
 end
 $$;
 
+create function public.stage_workplace_publish_chunk(
+  p_workplace_id uuid,
+  p_origin_device_id uuid,
+  p_records jsonb default '[]'::jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_user_id uuid;
+  v_records jsonb := coalesce(p_records, '[]'::jsonb);
+  v_invalid_record boolean := false;
+  v_invalid_key boolean := false;
+  v_has_duplicates boolean := false;
+  v_staged_count integer := 0;
+begin
+  v_user_id := sync_internal.require_enrolled_device(p_origin_device_id);
+
+  if p_workplace_id is null
+     or jsonb_typeof(v_records) <> 'array'
+     or jsonb_array_length(v_records) > 500 then
+    raise exception using errcode = '22023', message = 'INVALID_PUBLISH_REQUEST';
+  end if;
+
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtext('workplace_publish:' || p_workplace_id::text)
+  );
+
+  if exists (select 1 from public.workplaces where id = p_workplace_id) then
+    if not sync_internal.is_workplace_owner(v_user_id, p_workplace_id) then
+      raise exception using errcode = '42501', message = 'WORKPLACE_ACCESS_DENIED';
+    end if;
+    return jsonb_build_object(
+      'protocolVersion', 1,
+      'workplaceId', p_workplace_id,
+      'stagedCount', 0
+    );
+  end if;
+
+  with parsed as (
+    select
+      rec,
+      case
+        when jsonb_typeof(rec) = 'object'
+             and rec ? 'recordKey'
+             and jsonb_typeof(rec -> 'recordKey') = 'string'
+             and rec ? 'payload'
+          then rec ->> 'recordKey'
+        else null
+      end as record_key
+    from jsonb_array_elements(v_records) as rec
+  )
+  select
+    coalesce(bool_or(record_key is null), false),
+    coalesce(bool_or(
+      record_key is not null and (
+        length(record_key) < 1
+        or length(record_key) > 512
+        or record_key <> btrim(record_key)
+        or record_key ~ '[[:cntrl:]]'
+      )
+    ), false),
+    count(*) <> count(distinct record_key)
+  into v_invalid_record, v_invalid_key, v_has_duplicates
+  from parsed;
+
+  if v_invalid_record then
+    raise exception using errcode = '22023', message = 'INVALID_PUBLISH_RECORD';
+  end if;
+  if v_invalid_key then
+    raise exception using errcode = '22023', message = 'INVALID_RECORD_KEY';
+  end if;
+  if v_has_duplicates then
+    raise exception using errcode = '22023', message = 'DUPLICATE_PUBLISH_RECORD_KEY';
+  end if;
+
+  insert into sync_internal.publish_staging_records (
+    workplace_id,
+    owner_user_id,
+    origin_device_id,
+    record_key,
+    payload
+  )
+  select
+    p_workplace_id,
+    v_user_id,
+    p_origin_device_id,
+    rec ->> 'recordKey',
+    rec -> 'payload'
+  from jsonb_array_elements(v_records) as rec
+  on conflict (workplace_id, owner_user_id, record_key) do update
+  set payload = excluded.payload,
+      origin_device_id = excluded.origin_device_id,
+      created_at = now();
+
+  v_staged_count := jsonb_array_length(v_records);
+
+  return jsonb_build_object(
+    'protocolVersion', 1,
+    'workplaceId', p_workplace_id,
+    'stagedCount', v_staged_count
+  );
+end
+$$;
+
 create function public.publish_workplace(
   p_workplace_id uuid,
   p_origin_device_id uuid,
@@ -553,11 +765,16 @@ begin
       delete from public.workplaces
       where id = p_workplace_id;
     else
+      delete from sync_internal.publish_staging_records
+      where workplace_id = p_workplace_id
+        and owner_user_id = v_user_id;
+
       select count(*) into v_record_count
       from public.workplace_records
       where workplace_id = p_workplace_id;
 
       return jsonb_build_object(
+        'protocolVersion', 1,
         'workplaceId', p_workplace_id,
         'ownerUserId', v_existing.owner_user_id,
         'publishedByDeviceId', v_existing.published_by_device_id,
@@ -592,9 +809,8 @@ begin
         or record_key ~ '[[:cntrl:]]'
       )
     ), false),
-    count(*) <> count(distinct record_key),
-    (select rec -> 'payload' from parsed where record_key like 'workplace:%' and jsonb_typeof(rec -> 'payload') = 'object' limit 1)
-  into v_invalid_record, v_invalid_key, v_has_duplicates, v_workplace_payload
+    count(*) <> count(distinct record_key)
+  into v_invalid_record, v_invalid_key, v_has_duplicates
   from parsed;
 
   if v_invalid_record then
@@ -606,6 +822,22 @@ begin
   if v_has_duplicates then
     raise exception using errcode = '22023', message = 'DUPLICATE_PUBLISH_RECORD_KEY';
   end if;
+
+  with combined as (
+    select record_key, payload
+    from sync_internal.publish_staging_records
+    where workplace_id = p_workplace_id
+      and owner_user_id = v_user_id
+    union all
+    select rec ->> 'recordKey' as record_key, rec -> 'payload' as payload
+    from jsonb_array_elements(v_records) as rec
+  )
+  select payload
+  into v_workplace_payload
+  from combined
+  where record_key like 'workplace:%'
+    and jsonb_typeof(payload) = 'object'
+  limit 1;
 
   v_name := coalesce(nullif(btrim(v_workplace_payload ->> 'name'), ''), 'Workplace');
   v_icon := coalesce(nullif(btrim(v_workplace_payload ->> 'icon'), ''), 'briefcase');
@@ -650,17 +882,33 @@ begin
   )
   select
     p_workplace_id,
-    rec ->> 'recordKey',
+    record_key,
     1,
     1,
     false,
     v_user_id,
     p_origin_device_id,
     v_now_ms,
-    rec -> 'payload'
-  from jsonb_array_elements(v_records) as rec;
+    payload
+  from (
+    select distinct on (record_key) record_key, payload
+    from (
+      select rec ->> 'recordKey' as record_key, rec -> 'payload' as payload, 1 as priority
+      from jsonb_array_elements(v_records) as rec
+      union all
+      select record_key, payload, 2 as priority
+      from sync_internal.publish_staging_records
+      where workplace_id = p_workplace_id
+        and owner_user_id = v_user_id
+    ) merged
+    order by record_key, priority asc
+  ) final_records;
 
-  v_record_count := jsonb_array_length(v_records);
+  get diagnostics v_record_count = row_count;
+
+  delete from sync_internal.publish_staging_records
+  where workplace_id = p_workplace_id
+    and owner_user_id = v_user_id;
 
   insert into public.workplace_sync_hints (workplace_id, server_seq)
   values (p_workplace_id, 1)
@@ -669,6 +917,7 @@ begin
       created_at = now();
 
   return jsonb_build_object(
+    'protocolVersion', 1,
     'workplaceId', p_workplace_id,
     'ownerUserId', v_user_id,
     'publishedByDeviceId', p_origin_device_id,
@@ -760,6 +1009,7 @@ begin
   from trimmed;
 
   return jsonb_build_object(
+    'protocolVersion', 1,
     'workplaceId', p_workplace_id,
     'checkpoint', v_checkpoint,
     'records', v_records,
@@ -1044,6 +1294,7 @@ begin
   end loop;
 
   return jsonb_build_object(
+    'protocolVersion', 1,
     'workplaceId', p_workplace_id,
     'results', v_results
   );
@@ -1122,6 +1373,7 @@ begin
   into v_records, v_has_more, v_next_after_seq;
 
   return jsonb_build_object(
+    'protocolVersion', 1,
     'workplaceId', p_workplace_id,
     'checkpoint', v_checkpoint,
     'hasMore', v_has_more,
@@ -1135,11 +1387,14 @@ revoke all on all tables in schema sync_internal from public, anon, authenticate
 revoke all on all functions in schema sync_internal from public, anon, authenticated;
 
 revoke all on function
-  public.enroll_device(text, text),
+  public.enroll_device(text, text, text),
+  public.list_enrolled_devices(uuid),
+  public.revoke_device(uuid, uuid),
   public.list_cloud_workplaces(uuid),
   public.request_workplace_deletion(uuid, uuid),
   public.restore_workplace(uuid, uuid),
   public.purge_expired_workplaces(integer),
+  public.stage_workplace_publish_chunk(uuid, uuid, jsonb),
   public.publish_workplace(uuid, uuid, jsonb),
   public.get_workplace_snapshot(uuid, uuid, text, integer),
   public.push_workplace_actions(uuid, uuid, jsonb),
@@ -1147,10 +1402,13 @@ revoke all on function
 from public, anon;
 
 grant execute on function
-  public.enroll_device(text, text),
+  public.enroll_device(text, text, text),
+  public.list_enrolled_devices(uuid),
+  public.revoke_device(uuid, uuid),
   public.list_cloud_workplaces(uuid),
   public.request_workplace_deletion(uuid, uuid),
   public.restore_workplace(uuid, uuid),
+  public.stage_workplace_publish_chunk(uuid, uuid, jsonb),
   public.publish_workplace(uuid, uuid, jsonb),
   public.get_workplace_snapshot(uuid, uuid, text, integer),
   public.push_workplace_actions(uuid, uuid, jsonb),

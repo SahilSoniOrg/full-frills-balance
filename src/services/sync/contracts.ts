@@ -86,6 +86,24 @@ const zDeviceEnrollment = z.object({
   deviceId: zDeviceEnrollmentId,
   installationKey: zNonEmptyString,
   platform: z.enum(['ios', 'android', 'web', 'unknown']),
+  deviceName: z.string().optional(),
+});
+
+const zEnrolledDevice = z.object({
+  deviceId: zDeviceEnrollmentId,
+  platform: z.enum(['ios', 'android', 'web', 'unknown']),
+  deviceName: z.string().default(''),
+  createdAt: zTimestamp,
+  updatedAt: zTimestamp,
+  isCurrentDevice: z.boolean(),
+});
+
+const zEnrolledDevicesResponse = z.object({
+  devices: z.array(zEnrolledDevice),
+});
+
+const zRevokeDeviceResponse = z.object({
+  revokedDeviceId: zDeviceEnrollmentId,
 });
 
 const zCloudWorkplaceBase = z.object({
@@ -116,7 +134,7 @@ const zCloudWorkplacesResponse = z.object({
 const zPublishWorkplaceResponse = z.object({
   workplaceId: zWorkplaceId,
   ownerUserId: zAuthUserId,
-  publishedByDeviceId: zDeviceEnrollmentId,
+  publishedByDeviceId: zDeviceEnrollmentId.nullable(),
   serverAcceptedAt: zTimestamp,
   currentCheckpoint: zPositiveInt,
   recordCount: zNonNegativeInt,
@@ -143,6 +161,7 @@ const zRestoreWorkplaceResponse = z.object({
 });
 
 export type DeviceEnrollment = z.infer<typeof zDeviceEnrollment>;
+export type EnrolledDevice = z.infer<typeof zEnrolledDevice>;
 export type ActiveCloudWorkplace = z.infer<typeof zActiveCloudWorkplace>;
 export type CloudWorkplace = z.infer<typeof zCloudWorkplace>;
 export type PendingDeletionWorkplace = Exclude<CloudWorkplace, ActiveCloudWorkplace>;
@@ -153,6 +172,14 @@ type PublishWorkplaceResponse = z.infer<typeof zPublishWorkplaceResponse>;
 
 export function parseDeviceEnrollmentResponse(value: unknown): DeviceEnrollment {
   return parseWithSchema(zDeviceEnrollment, value, 'enroll_device response');
+}
+
+export function parseEnrolledDevicesResponse(value: unknown): { devices: EnrolledDevice[] } {
+  return parseWithSchema(zEnrolledDevicesResponse, value, 'list_enrolled_devices response');
+}
+
+export function parseRevokeDeviceResponse(value: unknown): { revokedDeviceId: DeviceEnrollmentId } {
+  return parseWithSchema(zRevokeDeviceResponse, value, 'revoke_device response');
 }
 
 export function parseCloudWorkplacesResponse(value: unknown): CloudWorkplacesResponse {
