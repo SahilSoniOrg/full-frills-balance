@@ -2,9 +2,22 @@ export const CLOUD_ACCOUNT_STRINGS = {
   title: 'Cloud Account',
   email: 'Email',
   password: 'Password',
+  emailPlaceholder: 'you@example.com',
+  passwordPlaceholder: 'At least 6 characters',
   signIn: 'Sign In',
   signUp: 'Sign Up',
   signOut: 'Sign Out',
+  forgotPassword: 'Forgot password?',
+  forgotPasswordSent: (email: string) => `Password reset link sent to ${email}.`,
+  forgotPasswordNeedEmail: 'Enter your email address first.',
+  invalidEmailError: 'Enter a valid email address.',
+  shortPasswordError: 'Password must be at least 6 characters.',
+  showPassword: 'Show password',
+  hidePassword: 'Hide password',
+  accountSectionTitle: 'Account',
+  signedInAs: 'Signed in as',
+  authSubtitle: 'Sync your Workplaces across devices and keep a cloud backup.',
+  allWorkplacesTitle: 'Workplaces',
   workplaces: 'Cloud Workplaces',
   noWorkplaces: 'No cloud workplaces',
   localWorkplaces: 'Local Workplaces',
@@ -14,17 +27,17 @@ export const CLOUD_ACCOUNT_STRINGS = {
   syncNow: 'Sync now',
   retrySync: 'Retry sync',
   syncSuccess: 'Workplace synced.',
-  searchDescription: 'Sign in, publish a workplace, and download cloud copies.',
+  searchDescription: 'Sign in, sync Workplaces across devices, and manage connected devices.',
   syncConflictsNotice: (count: number) =>
     count === 1
       ? 'Sync finished with 1 conflict to review.'
       : `Sync finished with ${count} conflicts to review.`,
   syncValidationNotice: (count: number) =>
     count === 1
-      ? 'Sync finished, but 1 change failed validation.'
-      : `Sync finished, but ${count} changes failed validation.`,
+      ? 'Sync finished, but 1 change could not be uploaded.'
+      : `Sync finished, but ${count} changes could not be uploaded.`,
   syncConflictsAndValidationNotice: (conflictCount: number, failureCount: number) =>
-    `Sync finished with ${conflictCount} ${conflictCount === 1 ? 'conflict' : 'conflicts'} to review and ${failureCount} ${failureCount === 1 ? 'change' : 'changes'} that failed validation.`,
+    `Sync finished with ${conflictCount} ${conflictCount === 1 ? 'conflict' : 'conflicts'} and ${failureCount} ${failureCount === 1 ? 'unsent change' : 'unsent changes'} to review.`,
   syncPausedNotice: 'Sync turned off on this device. Offline edits stay queued.',
   syncResumedNotice: 'Automatic sync resumed on this device.',
   syncModeTitle: 'Sync on this device',
@@ -51,7 +64,7 @@ export const CLOUD_ACCOUNT_STRINGS = {
   pendingDeletionDeadlineLabel: (formattedDeadline: string) =>
     `Deletes permanently on ${formattedDeadline}`,
   pendingDeletionExpiredLabel: 'Deletion window expired · Permanent deletion pending',
-  restoreCloudWorkplace: 'Restore cloud Workplace',
+  restoreCloudWorkplace: 'Restore',
   restoreCloudSuccess:
     'Cloud Workplace restored. It is back in normal selection and sync will catch up.',
   refreshDeletionStatus: 'Refresh status',
@@ -61,7 +74,7 @@ export const CLOUD_ACCOUNT_STRINGS = {
   removeFromDeviceConfirmTitle: 'Remove from this Device?',
   removeFromDeviceConfirmMessage: (name: string, isLast: boolean) =>
     isLast
-      ? `Removing "${name}" deletes its local copy and local sync state from this device, and opens Setup because it is your only local space. Your cloud Workplace and other devices remain intact.`
+      ? `Removing "${name}" deletes its local copy and local sync state from this device, and opens Setup because it is your only local Workplace. Your cloud Workplace and other devices remain intact.`
       : `Removing "${name}" deletes its local copy and local sync state from this device. Your cloud Workplace and other devices remain intact.`,
   removeFromDeviceConfirmButton: 'Remove from this Device',
   removeFromDeviceWarning:
@@ -76,11 +89,14 @@ export const CLOUD_ACCOUNT_STRINGS = {
     'Locks cloud sync immediately, removes this device’s local copy, and schedules permanent cloud deletion after 30 days.',
   cloudDeleteReviewTitle: 'Delete from cloud and this Device?',
   cloudDeleteReviewBody: (name: string, formattedDeadline: string) =>
-    `Requesting cloud deletion for "${name}" immediately locks uploads and downloads and hides it from new-device selection. Your local copy on this device will be removed and its pending edits will not upload after the request. Other devices keep their local copies with sync paused. You can restore it before ${formattedDeadline}, after which the cloud Workplace and all its cloud data are permanently deleted.`,
+    `Requesting cloud deletion for "${name}" immediately locks sync and hides it from new-device selection. Your local copy on this device will be removed and its pending edits will not upload. Other devices keep their local copies with sync paused. You can restore it before ${formattedDeadline}, after which all cloud data is permanently deleted.`,
   cloudDeleteDeadlineLabel: (formattedDeadline: string) =>
-    `Permanent cloud deletion deadline: ${formattedDeadline}`,
-  cloudDeletePendingEditsCount: (count: number) => `Pending edits on this device: ${count}`,
-  cloudDeleteConflictsCount: (count: number) => `Open conflicts on this device: ${count}`,
+    `Permanent deletion date: ${formattedDeadline}`,
+  cloudDeletePendingEditsCount: (count: number) =>
+    count === 1 ? '1 pending edit on this device' : `${count} pending edits on this device`,
+  cloudDeleteConflictsCount: (count: number) =>
+    count === 1 ? '1 open conflict on this device' : `${count} open conflicts on this device`,
+  cloudDeleteTypeToConfirmLabel: (name: string) => `Type "${name}" to confirm deletion`,
   cloudDeleteConfirmButton: 'Delete from cloud and this Device',
   cloudDeleteSuccess: (formattedDeadline: string) =>
     `Cloud deletion requested and local copy removed. You can restore it from Cloud Account before ${formattedDeadline}.`,
@@ -88,38 +104,90 @@ export const CLOUD_ACCOUNT_STRINGS = {
   deletionExpiredError: 'The 30-day restore window has expired for this cloud Workplace.',
   onThisDevice: 'On this device',
   synced: 'Synced',
-  disclosureTitle: 'Before your first cloud upload',
+  localOnlyBadge: 'Local only',
+  cloudOnlyBadge: 'In cloud',
+  activeBadge: 'Active',
+  syncingBadge: 'Syncing…',
+  pendingEditsBadge: (count: number) => (count === 1 ? '1 pending edit' : `${count} pending edits`),
+  conflictsBadge: (count: number) => (count === 1 ? '1 conflict' : `${count} conflicts`),
+  openWorkplace: 'Open',
+  downloadSuccessWithAction: (name: string) => `"${name}" downloaded to this device.`,
+  enableCloudSyncTitle: 'Enable cloud sync',
+  enableCloudSyncDesc:
+    'Upload this Workplace to your Cloud Account to keep it in sync across devices.',
+  enableCloudSyncSignInDesc: 'Sign in to Cloud Account to sync this Workplace across devices.',
+  enableCloudSyncButton: 'Enable cloud sync',
+  signInToSyncButton: 'Sign in to sync',
+  disclosureTitle: 'Before you turn on cloud sync',
   disclosureBody:
-    'Phase 1 cloud sync uploads this Workplace without client-side encryption — synced records are not encrypted client-side and are readable by the service. Synced data includes accounts, journals, budgets, planned payments, eligible Workplace settings, audit history, and contact email addresses on Person records. Gmail messages, email inbox records, raw email content, raw SMS, Device preferences, and derived balances stay on this device.',
+    'Cloud sync stores this Workplace on our servers without end-to-end encryption so your devices can stay in sync. Synced data includes accounts, journals, budgets, planned payments, Workplace settings, audit history, and contact email addresses on Person records. Gmail messages, email inbox records, raw SMS, device preferences, and derived balances stay only on this device.',
   privacyPolicyLink: 'Read privacy policy',
   uploadGatedNotice: 'Cloud upload is currently disabled in this build while rollout is staged.',
-  confirmPublish: 'Confirm & Publish',
+  confirmPublish: 'Turn on cloud sync',
   cancel: 'Cancel',
   publishSuccess: 'Workplace published to cloud sync.',
   downloadSuccess: 'Cloud Workplace downloaded to this device.',
-  signOutReviewTitle: 'Sign out and reset this device?',
+  signOutReviewTitle: 'Sign out of Cloud Account?',
   signOutReviewBody:
-    'Signing out runs a full local Factory Reset on this device. It clears downloaded cloud Workplaces, local books, pending edits, interrupted publishes, conflicts, sync state, and cached cloud identity. Accepted cloud Workplaces stay safe in the cloud for when you sign in again.',
+    'Signing out removes cloud-synced Workplaces and sync state from this device, and signs out your cloud account. Your local-only Workplaces stay untouched on this device, and accepted cloud Workplaces remain safe in the cloud for when you sign in again.',
+  signOutLocalPreservedNote: (count: number) =>
+    count === 1
+      ? '1 local-only Workplace will stay untouched on this device.'
+      : `${count} local-only Workplaces will stay untouched on this device.`,
+  signOutSyncedRemovedCount: (count: number) =>
+    count === 1
+      ? '1 synced Workplace will be removed from this device'
+      : `${count} synced Workplaces will be removed from this device`,
+  signOutUnsyncedWarning:
+    'Some synced Workplaces have unsynced changes or conflicts on this device. Sync them or export a backup first so they are not lost.',
   signOutLocalOnlyWarning:
-    'Local-only Workplaces will be permanently lost on this device unless you export a backup first.',
-  signOutLocalOnlyCount: (count: number) => `Local-only Workplaces: ${count}`,
-  signOutPendingEditsCount: (count: number) => `Pending edits: ${count}`,
-  signOutPendingPublishesCount: (count: number) => `Interrupted publishes: ${count}`,
-  signOutConflictsCount: (count: number) => `Conflicts: ${count}`,
-  signOutFailedUploadsCount: (count: number) => `Failed uploads: ${count}`,
+    'Local-only Workplaces will stay on this device and are not affected by signing out.',
+  signOutLocalOnlyCount: (count: number) => `Local-only Workplaces kept: ${count}`,
+  signOutPendingEditsCount: (count: number) =>
+    count === 1 ? '1 pending edit' : `${count} pending edits`,
+  signOutPendingPublishesCount: (count: number) =>
+    count === 1 ? '1 interrupted publish' : `${count} interrupted publishes`,
+  signOutConflictsCount: (count: number) => (count === 1 ? '1 open conflict' : `${count} open conflicts`),
+  signOutFailedUploadsCount: (count: number) =>
+    count === 1 ? '1 unsent edit' : `${count} unsent edits`,
   signOutExportBackup: 'Export backup',
   signOutSyncBefore: 'Sync before signing out',
-  signOutSyncCleanNotice: 'All syncable cloud changes are up to date.',
+  signOutSyncingLabel: 'Syncing changes…',
+  signOutSyncCleanNotice: 'All cloud changes are up to date.',
   signOutSyncIncompleteWarning:
-    'Sync finished with remaining pending edits, interrupted publishes, conflicts, or upload errors. Review the updated counts before resetting.',
-  signOutConfirmReset: 'Sign out & reset device',
+    'Some pending edits, conflicts, or unsent changes remain. Review them before signing out.',
+  signOutTypeToConfirmLabel: 'Type SIGN OUT to discard unsynced changes',
+  signOutTypeToConfirmToken: 'SIGN OUT',
+  signOutConfirmReset: 'Sign out',
+  signOutSuccess: 'Signed out of Cloud Account.',
+  devicesTitle: 'Connected devices',
+  devicesEmpty: 'No connected devices found.',
+  thisDeviceBadge: 'This device',
+  deviceLastSeen: (formatted: string) => `Last active ${formatted}`,
+  revokeDevice: 'Remove',
+  revokeDeviceConfirmTitle: 'Remove device?',
+  revokeDeviceConfirmMessage: (name: string) =>
+    `"${name}" will no longer be able to sync until it signs in again.`,
+  revokeDeviceSuccess: 'Device removed from cloud sync.',
+  unknownDeviceName: 'Unnamed device',
+  dashboardConflictsTitle: (count: number) =>
+    count === 1 ? '1 sync conflict needs review' : `${count} sync conflicts need review`,
+  dashboardConflictsBody: 'Other edits keep syncing, but this record needs your choice.',
+  dashboardAuthTitle: 'Cloud sync paused — sign in required',
+  dashboardAuthBody: 'Sign in again to resume syncing this Workplace.',
+  dashboardErrorTitle: 'Cloud sync hit an error',
+  dashboardReviewAction: 'Review',
+  dashboardSignInAction: 'Sign in',
+  dashboardRetryAction: 'Retry',
+  setupCloudRestoreTitle: 'Sign in & restore from Cloud',
+  setupCloudRestoreSubtitle: 'Already have a Cloud Account? Sign in to download your Workplaces.',
   notConfigured: 'Cloud account is not configured for this build.',
   confirmationRequired: 'Check your email to confirm your account before signing in.',
   authRequiredError: 'Sign in to access your cloud account.',
   deviceNotEnrolledError: 'This device is not enrolled. Try signing in again.',
   accessDeniedError: 'You do not have permission to access these cloud workplaces.',
   uploadGatedError: 'Cloud upload is currently disabled in this build.',
-  disclosureRequiredError: 'Review and accept the plaintext cloud upload disclosure first.',
+  disclosureRequiredError: 'Review and accept the cloud sync privacy notice first.',
   alreadyPublishedError: 'This Workplace is already published to cloud sync.',
   alreadyLocalError: 'This cloud Workplace is already on this device.',
   error: 'Unable to access cloud account',
