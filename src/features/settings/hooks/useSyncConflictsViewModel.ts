@@ -2,7 +2,10 @@ import { SYNC_CONFLICTS_STRINGS } from '@/src/constants/copy/domains/syncConflic
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { confirm } from '@/src/services/feedback/alerts';
-import { workplaceConflictResolutionService } from '@/src/services/sync';
+import {
+  summarizeWorkplaceOutbox,
+  workplaceConflictResolutionService,
+} from '@/src/services/sync';
 import {
   presentFailedSyncActions,
   presentSyncConflicts,
@@ -10,7 +13,7 @@ import {
   type PresentedSyncConflict,
 } from '@/src/features/settings/utils/syncConflictPresentation';
 import { useCallback, useEffect, useState } from 'react';
-import { catchError, combineLatest, from, map, of, switchMap } from 'rxjs';
+import { catchError, combineLatest, map, of, switchMap } from 'rxjs';
 
 interface SyncConflictsNotice {
   tone: 'info' | 'warning' | 'error';
@@ -24,6 +27,8 @@ export interface SyncConflictsViewModel {
   workplaceName: string;
   isWorkplaceSynced: boolean;
   openConflictCount: number;
+  totalIssueCount: number;
+  blockedEditCount: number;
   conflicts: PresentedSyncConflict[];
   failedActions: PresentedFailedAction[];
   loading: boolean;
@@ -56,6 +61,7 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
   const [isWorkplaceSynced, setIsWorkplaceSynced] = useState(false);
   const [conflicts, setConflicts] = useState<PresentedSyncConflict[]>([]);
   const [failedActions, setFailedActions] = useState<PresentedFailedAction[]>([]);
+  const [blockedEditCount, setBlockedEditCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<SyncConflictsNotice | null>(null);
@@ -69,13 +75,15 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
       .pipe(
         switchMap(synced =>
           combineLatest([
-            from(workplaceConflictResolutionService.listOpenConflicts(workplaceId)),
+            workplaceConflictResolutionService.observeOpenConflicts(workplaceId),
             workplaceConflictResolutionService.observeFailedValidationActions(workplaceId),
+            workplaceConflictResolutionService.observeUnappliedActions(workplaceId),
           ]).pipe(
-            map(([rows, failed]) => ({
+            map(([rows, failed, unapplied]) => ({
               synced,
               conflicts: presentSyncConflicts(rows),
               failedActions: presentFailedSyncActions(failed),
+              blockedEditCount: summarizeWorkplaceOutbox(unapplied).blockedByConflictCount,
               error: null as string | null,
             })),
             catchError(cause =>
@@ -83,6 +91,7 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
                 synced,
                 conflicts: [] as PresentedSyncConflict[],
                 failedActions: [] as PresentedFailedAction[],
+                blockedEditCount: 0,
                 error: formatConflictError(cause, SYNC_CONFLICTS_STRINGS.loadError),
               }),
             ),
@@ -95,6 +104,7 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
           setIsWorkplaceSynced(result.synced);
           setConflicts(result.conflicts);
           setFailedActions(result.failedActions);
+          setBlockedEditCount(result.blockedEditCount);
           setError(result.error);
           setLoading(false);
         },
@@ -143,7 +153,6 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
           } else if ('outcome' in result) {
             setNotice(noticeForMineOutcome(result.outcome));
           }
-          setRefreshVersion(version => version + 1);
         })
         .catch(cause => {
           setError(formatConflictError(cause, SYNC_CONFLICTS_STRINGS.resolveError));
@@ -188,7 +197,6 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
                 res.discardedConflictIds.length,
               ),
             });
-            setRefreshVersion(version => version + 1);
           })
           .catch(cause => {
             setError(formatConflictError(cause, SYNC_CONFLICTS_STRINGS.resolveError));
@@ -221,7 +229,6 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
                 tone: 'info',
                 message: SYNC_CONFLICTS_STRINGS.discardFailedActionSuccess,
               });
-              setRefreshVersion(version => version + 1);
             })
             .catch(cause => {
               setError(formatConflictError(cause, SYNC_CONFLICTS_STRINGS.resolveError));
@@ -244,6 +251,8 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
     workplaceName: activeWorkplace.name,
     isWorkplaceSynced,
     openConflictCount: conflicts.length,
+    totalIssueCount: conflicts.length + failedActions.length,
+    blockedEditCount,
     conflicts,
     failedActions,
     loading,
