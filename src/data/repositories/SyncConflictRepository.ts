@@ -41,6 +41,7 @@ import { SyncError } from '@/src/domain/sync/wire';
 import type { WorkplaceId } from '@/src/types/ids';
 import { generator } from '@/src/utils/idGenerator';
 import { Q, type Model } from '@nozbe/watermelondb';
+import { map } from 'rxjs';
 
 type SyncConflictStatus = 'open' | 'resolved_cloud' | 'resolved_mine' | 'discarded';
 type StoredConflictReason = SyncConflictProposal['conflictReason'] | 'planned_occurrence_diverged';
@@ -292,6 +293,19 @@ export class SyncConflictRepository {
 
   observeOpenConflictCount(workplaceId: WorkplaceId) {
     return this.openRows(workplaceId).observeCount(false);
+  }
+
+  observeOpenConflicts(workplaceId: WorkplaceId) {
+    return this.openRows(workplaceId)
+      .observe()
+      .pipe(map(rows => rows.map(toRecord)));
+  }
+
+  observeAllOpenConflicts() {
+    return conflicts()
+      .query(Q.where('status', 'open'), Q.sortBy('created_at', Q.asc))
+      .observe()
+      .pipe(map(rows => rows.map(toRecord)));
   }
 
   countOpenConflicts(workplaceId?: WorkplaceId): Promise<number> {

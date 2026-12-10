@@ -3,8 +3,9 @@ import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxReposito
 import { workplaceSnapshotRepository } from '@/src/data/repositories/WorkplaceSnapshotRepository';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
 import { summarizeSyncWorkload } from '@/src/domain/sync/outboxState';
-import { resetDatabase } from '@/src/services/integrity/integrityMaintenance';
 import { logger } from '@/src/services/observability/logger';
+import { preferences } from '@/src/services/preferences';
+import { workplaceService } from '@/src/services/WorkplaceService';
 import type { WorkplaceId } from '@/src/types/ids';
 import { CloudAuthService, cloudAuthService } from './CloudAuthService';
 import {
@@ -18,6 +19,7 @@ export interface SignOutWorkSummary {
   localOnlyWorkplaceCount: number;
   localOnlyWorkplaceNames: string[];
   syncedWorkplaceCount: number;
+  syncedWorkplaceNames: string[];
   pendingPublishCount: number;
   pendingEditCount: number;
   conflictCount: number;
@@ -33,9 +35,11 @@ interface SyncBeforeSignOutResult {
   summary: SignOutWorkSummary;
 }
 
-interface CloudSignOutResetResult {
+export interface CloudSignOutResult {
   remoteSignOutSucceeded: boolean;
   remoteSignOutError: string | null;
+  removedSyncedWorkplaceCount: number;
+  remainingLocalWorkplaceCount: number;
   resetStatus: 'committed' | 'committed_with_warnings';
   resetWarnings: string[];
 }
@@ -43,26 +47,31 @@ interface CloudSignOutResetResult {
 interface CloudSignOutDependencies {
   auth?: CloudAuthService;
   worker?: WorkplaceSyncWorker;
-  runFactoryReset?: typeof resetDatabase;
+  deleteLocalWorkplace?: (
+    id: WorkplaceId,
+  ) => Promise<{ status: 'committed' | 'committed_with_warnings'; warnings: string[] }>;
 }
 
 /**
- * Coordinates the Phase 1 explicit cloud-account sign-out lifecycle:
- * 1. Inspects local-only Workplaces, pending edits, open conflicts, and failed uploads.
+ * Coordinates explicit cloud-account sign-out:
+ * 1. Inspects synced Workplaces, pending edits, open conflicts, and failed uploads.
  * 2. Offers Sync before signing out and returns refreshed post-sync counts.
  * 3. On explicit confirmation, stops background sync, attempts remote Supabase sign-out
- *    (never deleting cloud Workplaces even if remote sign-out fails), clears cached cloud
- *    identity, and runs the existing full local Factory Reset path.
+ *    (never deleting cloud Workplaces), clears cached cloud identity, and removes ONLY
+ *    cloud-synced Workplaces from this Device — keeping local-only Workplaces intact.
  */
 export class CloudSignOutService {
   private readonly auth: CloudAuthService;
   private readonly worker: WorkplaceSyncWorker;
-  private readonly runFactoryReset: typeof resetDatabase;
+  private readonly deleteLocalWorkplace: (
+    id: WorkplaceId,
+  ) => Promise<{ status: 'committed' | 'committed_with_warnings'; warnings: string[] }>;
 
   constructor(deps: CloudSignOutDependencies = {}) {
     this.auth = deps.auth ?? cloudAuthService;
     this.worker = deps.worker ?? workplaceSyncWorker;
-    this.runFactoryReset = deps.runFactoryReset ?? resetDatabase;
+    this.deleteLocalWorkplace =
+      deps.deleteLocalWorkplace ?? (id => workplaceService.deleteWorkplace(id));
   }
 
   async inspectPreSignOutState(): Promise<SignOutWorkSummary> {
@@ -73,6 +82,7 @@ export class CloudSignOutService {
     ]);
 
     const syncedWorkplaceIds = new Set<WorkplaceId>();
+    const syncedWorkplaceNames: string[] = [];
     const localOnlyWorkplaceNames: string[] = [];
     let pendingPublishCount = 0;
     let pausedWorkplaceCount = 0;
@@ -82,6 +92,7 @@ export class CloudSignOutService {
       if (wp.hasPendingPublish) pendingPublishCount++;
       if (wp.cloudWorkplaceId) {
         syncedWorkplaceIds.add(wp.workplaceId);
+        syncedWorkplaceNames.push(wp.name);
         if (wp.syncMode !== 'automatic' || wp.syncPausedReason != null) {
           pausedWorkplaceCount++;
         }
@@ -101,6 +112,7 @@ export class CloudSignOutService {
       localOnlyWorkplaceCount: localOnlyWorkplaceNames.length,
       localOnlyWorkplaceNames,
       syncedWorkplaceCount: syncedWorkplaceIds.size,
+      syncedWorkplaceNames,
       pendingPublishCount,
       pendingEditCount: workload.signOutPendingEditCount,
       conflictCount: openConflictCount,
@@ -151,10 +163,11 @@ export class CloudSignOutService {
   /**
    * Executes confirmed explicit cloud sign-out:
    * - Never deletes cloud Workplaces.
-   * - Always clears local books, downloaded cloud Workplaces, sync state, and cached cloud
-   *   identity via the full Factory Reset path, even if remote Supabase sign-out fails.
+   * - Removes only cloud-synced Workplaces (and their local sync state/outbox/conflicts)
+   *   from this Device, keeping all local-only Workplaces intact.
+   * - If the active Workplace was removed and a local-only Workplace remains, activates it.
    */
-  async confirmSignOutAndReset(): Promise<CloudSignOutResetResult> {
+  async confirmSignOutAndReset(): Promise<CloudSignOutResult> {
     await this.worker.stop();
 
     let remoteSignOutSucceeded = true;
@@ -164,7 +177,7 @@ export class CloudSignOutService {
     } catch (cause) {
       remoteSignOutSucceeded = false;
       remoteSignOutError = cause instanceof Error ? cause.message : 'Remote cloud sign-out failed';
-      logger.warn('[CloudSignOutService] Remote Supabase sign-out failed; continuing local reset', {
+      logger.warn('[CloudSignOutService] Remote Supabase sign-out failed; continuing local sign-out', {
         error: cause,
       });
       await this.auth.signOutLocal();
@@ -173,12 +186,48 @@ export class CloudSignOutService {
     clearPlaintextUploadDisclosureAccepted();
     clearCloudSyncIdentity();
 
-    const resetResult = await this.runFactoryReset();
+    const workplaces = await workplaceSnapshotRepository.listLocalWorkplacesWithSyncState();
+    const syncedWorkplaces = workplaces.filter(wp => wp.cloudWorkplaceId !== null);
+    const localOnlyWorkplaces = workplaces.filter(wp => wp.cloudWorkplaceId === null);
+
+    const warnings: string[] = [];
+    for (const wp of syncedWorkplaces) {
+      try {
+        const res = await this.deleteLocalWorkplace(wp.workplaceId);
+        if (res.warnings.length > 0) warnings.push(...res.warnings);
+      } catch (cause) {
+        logger.warn('[CloudSignOutService] Failed removing synced workplace on sign-out', {
+          workplaceId: wp.workplaceId,
+          error: cause,
+        });
+        warnings.push(`Could not remove "${wp.name}" cleanly`);
+      }
+    }
+
+    // Clear any leftover pending_publish_id on local-only workplaces so they stay cleanly local.
+    for (const wp of localOnlyWorkplaces) {
+      if (wp.hasPendingPublish) {
+        await workplaceSyncStateRepository
+          .upsertState(wp.workplaceId, { lastSyncError: null, syncPausedReason: null })
+          .catch(() => {});
+      }
+    }
+
+    // If active workplace was removed and local-only spaces remain, switch to the first local one.
+    if (!preferences.device.activeWorkplaceId && localOnlyWorkplaces.length > 0) {
+      workplaceService.publishActiveWorkplace(localOnlyWorkplaces[0].workplaceId);
+    }
+
+    // Restart worker cleanly (idle when signed out, ready for next sign-in).
+    this.worker.start();
+
     return {
       remoteSignOutSucceeded,
       remoteSignOutError,
-      resetStatus: resetResult.status,
-      resetWarnings: resetResult.warnings,
+      removedSyncedWorkplaceCount: syncedWorkplaces.length,
+      remainingLocalWorkplaceCount: localOnlyWorkplaces.length,
+      resetStatus: warnings.length > 0 ? 'committed_with_warnings' : 'committed',
+      resetWarnings: warnings,
     };
   }
 }

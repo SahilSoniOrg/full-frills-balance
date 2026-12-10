@@ -20,6 +20,7 @@ const REALTIME_HINT_DEBOUNCE_MS = 250;
  * Coordinates automatic incremental sync triggers for enrolled Workplaces:
  * - App startup catch-up
  * - App foreground catch-up
+ * - Auth state changes (auto-resume on sign-in / token refresh, pause on sign-out)
  * - Network / Realtime reconnect catch-up
  * - Supabase Realtime wake-up hints (never applies Realtime payload directly; always pulls by cursor)
  * - Explicit "Sync now" user trigger
@@ -30,6 +31,7 @@ export class WorkplaceSyncWorker {
   private stopping = false;
   private appState: AppStateStatus = AppState.currentState;
   private appStateSub: { remove: () => void } | null = null;
+  private authSub: { unsubscribe: () => void } | null = null;
   private outboxCleanup: (() => void) | null = null;
   private syncLinkCleanup: (() => void) | null = null;
   private onlineCleanup: (() => void) | null = null;
@@ -38,6 +40,9 @@ export class WorkplaceSyncWorker {
   private readonly retryTimersByWorkplace = new Map<WorkplaceId, ReturnType<typeof setTimeout>>();
   private readonly activeCatchUps = new Set<Promise<unknown>>();
   private readonly pendingRetryLookups = new Set<Promise<void>>();
+  private readonly syncingWorkplaces = new Set<WorkplaceId>();
+  private readonly syncingListeners = new Set<() => void>();
+  private syncingSnapshot: ReadonlySet<WorkplaceId> = new Set();
 
   constructor(
     private readonly providedClient?: SupabaseClient,
@@ -56,7 +61,27 @@ export class WorkplaceSyncWorker {
     return getSupabaseClient();
   }
 
-  /** Starts startup, foreground, reconnect, and Realtime hint listeners. Returns a stop callback. */
+  subscribeSyncingState(listener: () => void): () => void {
+    this.syncingListeners.add(listener);
+    return () => {
+      this.syncingListeners.delete(listener);
+    };
+  }
+
+  getSyncingWorkplaceIds(): ReadonlySet<WorkplaceId> {
+    return this.syncingSnapshot;
+  }
+
+  private setWorkplaceSyncing(workplaceId: WorkplaceId, syncing: boolean): void {
+    const has = this.syncingWorkplaces.has(workplaceId);
+    if (syncing === has) return;
+    if (syncing) this.syncingWorkplaces.add(workplaceId);
+    else this.syncingWorkplaces.delete(workplaceId);
+    this.syncingSnapshot = new Set(this.syncingWorkplaces);
+    for (const listener of this.syncingListeners) listener();
+  }
+
+  /** Starts startup, foreground, auth, reconnect, and Realtime hint listeners. Returns a stop callback. */
   start(): () => void {
     if (this.running) return () => this.stop();
     this.stopping = false;
@@ -82,7 +107,23 @@ export class WorkplaceSyncWorker {
       }
     });
 
-    // 3. Reconnect catch-up on web (and Realtime channel SUBSCRIBED reconnect on all platforms)
+    // 3. Auth state changes: catch up on sign-in / refresh, pause channels on sign-out
+    const client = this.client;
+    if (client?.auth?.onAuthStateChange) {
+      const { data } = client.auth.onAuthStateChange(event => {
+        if (!this.running || this.stopping) return;
+        if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+          void this.catchUpAll('reconnect');
+        } else if (event === 'SIGNED_OUT') {
+          for (const workplaceId of [...this.channelsByWorkplace.keys()]) {
+            this.pauseWorkplace(workplaceId);
+          }
+        }
+      });
+      this.authSub = data.subscription;
+    }
+
+    // 4. Reconnect catch-up on web (and Realtime channel SUBSCRIBED reconnect on all platforms)
     if (Platform.OS === 'web' && typeof window !== 'undefined' && window.addEventListener) {
       const onOnline = () => {
         void this.catchUpAll('reconnect');
@@ -108,6 +149,8 @@ export class WorkplaceSyncWorker {
         this.syncLinkCleanup = null;
         this.appStateSub?.remove();
         this.appStateSub = null;
+        this.authSub?.unsubscribe();
+        this.authSub = null;
         this.onlineCleanup?.();
         this.onlineCleanup = null;
         for (const timer of this.hintTimersByWorkplace.values()) {
@@ -143,7 +186,6 @@ export class WorkplaceSyncWorker {
     const timer = setTimeout(() => {
       this.hintTimersByWorkplace.delete(workplaceId);
       if (!this.running) return;
-      // Use runAutomatic so failed pushes still arm outbox retry timers.
       void workplaceSyncStateRepository
         .findState(workplaceId)
         .then(state => this.runAutomatic(workplaceId, state, options))
@@ -307,13 +349,18 @@ export class WorkplaceSyncWorker {
     } else {
       this.pauseWorkplace(workplaceId);
     }
-    const runRes = await this.syncService.syncWorkplace(workplaceId, {
-      ...options,
-      ...(forceRetry ? { forceRetry: true } : {}),
-    });
-    this.reconcileRealtimeAfterRun(workplaceId, state, runRes);
-    this.enqueueOutboxRetryLookup(workplaceId, runRes);
-    return runRes;
+    this.setWorkplaceSyncing(workplaceId, true);
+    try {
+      const runRes = await this.syncService.syncWorkplace(workplaceId, {
+        ...options,
+        ...(forceRetry ? { forceRetry: true } : {}),
+      });
+      this.reconcileRealtimeAfterRun(workplaceId, state, runRes);
+      this.enqueueOutboxRetryLookup(workplaceId, runRes);
+      return runRes;
+    } finally {
+      this.setWorkplaceSyncing(workplaceId, false);
+    }
   }
 
   private enqueueOutboxRetryLookup(
