@@ -1,17 +1,9 @@
-import { z } from 'zod';
 import type { WorkplaceId } from '@/src/types/ids';
 import type { SyncRecordWrite } from './actions';
-import { parseWithSchema, SyncContractValidationError, zNonNegativeInt } from './wire';
 
-const SYNC_OUTBOX_ACTION_STATUSES = [
-  'pending',
-  'in_flight',
-  'conflicted',
-  'failed_validation',
-  'applied',
-] as const;
+export type SyncOutboxActionStatus =
+  'pending' | 'in_flight' | 'conflicted' | 'failed_validation' | 'applied';
 
-export type SyncOutboxActionStatus = (typeof SYNC_OUTBOX_ACTION_STATUSES)[number];
 export type SyncMode = 'automatic' | 'off';
 export type SyncPausedReason = 'auth_required' | 'deletion_pending' | 'cloud_expired' | null;
 
@@ -35,7 +27,6 @@ export interface SyncOutboxActionRecord {
   sequenceNum: number;
   status: SyncOutboxActionStatus;
   writes: SyncRecordWrite[];
-  clientEditedAt: number;
   attemptCount: number;
   nextRetryAt: number | null;
   lastErrorCode: string | null;
@@ -45,29 +36,8 @@ export interface SyncOutboxActionRecord {
   updatedAt: number;
 }
 
-const zOutboxStatus = z.enum(SYNC_OUTBOX_ACTION_STATUSES);
-const zSyncMode = z.enum(['automatic', 'off']);
-
 export function isSyncPausedReason(value: unknown): value is Exclude<SyncPausedReason, null> {
   return value === 'auth_required' || value === 'deletion_pending' || value === 'cloud_expired';
-}
-
-export function parseSyncPausedReason(value: unknown): SyncPausedReason {
-  if (value == null) return null;
-  if (isSyncPausedReason(value)) return value;
-  throw new SyncContractValidationError('Invalid sync paused reason');
-}
-
-export function parseSyncOutboxActionStatus(value: unknown): SyncOutboxActionStatus {
-  return parseWithSchema(zOutboxStatus, value, 'outbox action status');
-}
-
-export function parseSyncMode(value: unknown): SyncMode {
-  return parseWithSchema(zSyncMode, value, 'sync mode');
-}
-
-export function parseSyncCheckpoint(value: unknown): number {
-  return parseWithSchema(zNonNegativeInt, value, 'sync checkpoint');
 }
 
 interface SyncWorkloadAction {

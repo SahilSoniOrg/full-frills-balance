@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import type { Brand, WorkplaceId } from '@/src/types/ids';
+import type { Brand } from '@/src/types/ids';
 import { asWorkplaceId } from '@/src/types/ids';
-import { isUuid, parseWithSchema, SyncContractValidationError, zUuid } from './wire';
+import { isUuid, SyncContractValidationError, zUuid } from './wire';
 
 export const SYNC_RECORD_ENTITY_TYPES = [
   'workplace',
@@ -99,22 +99,4 @@ export function parseSyncActionId(value: unknown): SyncActionId {
     throw new SyncContractValidationError('Invalid sync action id');
   }
   return value as SyncActionId;
-}
-
-export function parseAuthUserId(value: unknown): AuthUserId {
-  if (typeof value !== 'string' || !isUuid(value)) {
-    throw new SyncContractValidationError('Invalid auth user id');
-  }
-  return value as AuthUserId;
-}
-
-export function parseDeviceEnrollmentId(value: unknown): DeviceEnrollmentId {
-  if (typeof value !== 'string' || !isUuid(value)) {
-    throw new SyncContractValidationError('Invalid device enrollment id');
-  }
-  return value as DeviceEnrollmentId;
-}
-
-export function parseWorkplaceId(value: unknown): WorkplaceId {
-  return parseWithSchema(zWorkplaceId, value, 'workplace id');
 }

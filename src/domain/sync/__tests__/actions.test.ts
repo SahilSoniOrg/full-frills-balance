@@ -3,7 +3,6 @@ import { asAccountId, asWorkplaceId } from '@/src/types/ids';
 import { AccountType } from '@/src/types/enums';
 
 const workplaceId = asWorkplaceId('44444444-4444-4444-8444-444444444444');
-const userId = '018f7c20-0001-7000-8000-0000000000bb';
 const actionId = '018f7c20-0001-7000-8000-0000000000cc';
 
 const accountPayload = {
@@ -145,10 +144,7 @@ test('parses applied and conflict push results without rejected_dependency or du
         actionId,
         status: 'applied',
         serverSeq: 2,
-        serverAcceptedAt: 10,
-        actingUserId: userId,
         newRevisions: { 'account:acc-bank': 2 },
-        acceptedAuditIds: ['audit-1'],
       },
     ],
   });
@@ -161,10 +157,7 @@ test('parses applied and conflict push results without rejected_dependency or du
         actionId,
         status: 'duplicate_idempotent',
         serverSeq: 2,
-        serverAcceptedAt: 10,
-        actingUserId: userId,
         newRevisions: { 'account:acc-bank': 2 },
-        acceptedAuditIds: [],
       },
     ],
   });
