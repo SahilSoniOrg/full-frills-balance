@@ -2,8 +2,6 @@ import { z } from 'zod';
 import {
   parseRecordKey,
   splitRecordKey,
-  zAuthUserId,
-  zDeviceEnrollmentId,
   zRecordKey,
   zSyncActionId,
   zWorkplaceId,
@@ -19,7 +17,6 @@ import {
   SyncContractValidationError,
   zNonNegativeInt,
   zPositiveInt,
-  zTimestamp,
 } from './wire';
 
 type SyncRecordWriteFor<E extends SyncRecordEntityType> = {
@@ -33,17 +30,9 @@ export type SyncRecordWrite = {
   [E in SyncRecordEntityType]: SyncRecordWriteFor<E>;
 }[SyncRecordEntityType];
 
-export interface SyncWorkplaceMetadataUpdate {
-  name: string;
-  icon: string;
-  defaultCurrencyCode: string;
-}
-
 export interface SyncPushAction {
   actionId: SyncActionId;
-  clientEditedAt: number;
   writes: SyncRecordWrite[];
-  workplaceMetadata?: SyncWorkplaceMetadataUpdate;
 }
 
 export interface SyncPullChangesResponse {
@@ -68,10 +57,6 @@ const zConflictProposal = z
     conflictReason: z.enum(['revision_mismatch', 'accepted_deletion']),
     proposedBaseRevision: zNonNegativeInt.nullable(),
     acceptedRevision: zNonNegativeInt,
-    acceptedSeq: zNonNegativeInt,
-    acceptedAt: zTimestamp,
-    acceptedByDeviceId: zDeviceEnrollmentId.nullable(),
-    observedAtSeq: zNonNegativeInt,
     acceptedDeleted: z.boolean(),
     acceptedPayload: z.unknown(),
   })
@@ -83,10 +68,6 @@ const zConflictProposal = z
     conflictReason: row.conflictReason,
     proposedBaseRevision: row.proposedBaseRevision,
     acceptedRevision: row.acceptedRevision,
-    acceptedSeq: row.acceptedSeq,
-    acceptedAt: row.acceptedAt,
-    acceptedByDeviceId: row.acceptedByDeviceId,
-    observedAtSeq: row.observedAtSeq,
     acceptedDeleted: row.acceptedDeleted,
     acceptedPayload:
       row.acceptedPayload == null
@@ -97,8 +78,6 @@ const zConflictProposal = z
 const zAppliedActionBase = z.object({
   actionId: zSyncActionId,
   serverSeq: zPositiveInt,
-  serverAcceptedAt: zTimestamp,
-  actingUserId: zAuthUserId,
   newRevisions: zRevisionMap,
 });
 

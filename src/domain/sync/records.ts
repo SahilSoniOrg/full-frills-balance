@@ -104,11 +104,6 @@ const zSettlementAllocationId = zBrandedId(asSettlementAllocationId);
 const zTransactionId = zBrandedId(asTransactionId);
 const zWorkplaceIdRef = zBrandedId(asWorkplaceId);
 
-const zMetadataJson = z
-  .string()
-  .nullable()
-  .transform(value => (value == null || value === '' ? null : scrubMetadataJson(value)));
-
 const zAccountMetadata = z.object({
   id: zNonEmptyString,
   statementDay: zFiniteNumber.nullable(),
@@ -152,12 +147,9 @@ const zTransaction = z.object({
 
 const zJournalMetadata = z.object({
   id: zNonEmptyString,
-  importSource: z
-    .string()
-    .nullable()
-    .transform(value => (value === 'email' ? null : value)),
+  importSource: z.string().nullable(),
   originalSmsId: z.string().nullable(),
-  metadataJson: zMetadataJson,
+  metadataJson: z.string().nullable(),
   referenceNumber: z.string().nullable(),
   captureReviewState: z.string().nullable(),
   hasHistoricalSmsEvidence: z.boolean().nullable(),
@@ -356,7 +348,7 @@ export const SYNC_RECORD_PAYLOAD_SCHEMAS = {
     entityType: z.string(),
     entityId: zNonEmptyString,
     action: z.string(),
-    changes: z.string().transform(sanitizeSyncAuditChanges),
+    changes: z.string(),
     timestamp: zFiniteNumber,
     createdAt: zTimestamp,
     source: z.string().nullable(),

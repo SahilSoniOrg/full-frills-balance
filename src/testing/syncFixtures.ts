@@ -172,7 +172,6 @@ export function conflictFixture(overrides: Partial<SyncConflictRecord> = {}): Sy
     status: 'open',
     conflictReason: 'revision_mismatch',
     acceptedRevision: 2,
-    acceptedSeq: 2,
     acceptedDeleted: false,
     acceptedPayloadJson: JSON.stringify(journalPayload('Cloud coffee', 'journal-1', workplaceId)),
     proposedBaseRevision: 1,
