@@ -1,219 +1,418 @@
 import {
   AppButton,
   AppCard,
-  AppInputField,
+  AppInput,
+  AppSegmentedControl,
   AppText,
+  Badge,
+  EmptyStateView,
+  ErrorStateView,
+  Icon,
+  IconButton,
   ListGroup,
   ListRow,
+  LoadingView,
 } from '@/src/components/core';
-import { LoadingView } from '@/src/components/shared/LoadingView';
-import { EmptyStateView } from '@/src/components/shared/EmptyStateView';
-import { ErrorStateView } from '@/src/components/shared/ErrorStateView';
-import { Stack } from '@/src/design-system';
 import { CLOUD_ACCOUNT_STRINGS as strings } from '@/src/constants/copy/domains/cloudAccountStrings';
+import { Box, Stack } from '@/src/design-system';
 import { formatSyncPausedSubtitle } from '@/src/features/settings/utils/formatSyncPausedSubtitle';
-import type { LocalWorkplaceSummary } from '@/src/services/sync';
-import { SettingsLayout } from './SettingsLayout';
-import { WorkplaceSyncStatusBanners } from './WorkplaceSyncStatusBanners';
+import { useTheme } from '@/src/hooks/use-theme';
+import { useRef } from 'react';
+import type { TextInput } from 'react-native';
 import {
   useCloudAccountViewModel,
   type CloudAccountViewModel,
+  type CloudAuthMode,
+  type UnifiedCloudWorkplace,
 } from '../hooks/useCloudAccountViewModel';
+import { SettingsLayout } from './SettingsLayout';
+import { PublishDisclosureSheet, SignOutReviewSheet } from './SyncSafetySheets';
+import { WorkplaceSyncStatusBanners } from './WorkplaceSyncStatusBanners';
 
-function formatWorkplaceSyncSubtitle(workplace: LocalWorkplaceSummary): string {
-  return formatSyncPausedSubtitle({
-    prefix: workplace.defaultCurrencyCode,
-    syncMode: workplace.syncMode,
-    syncPausedReason: workplace.syncPausedReason,
-    lastSyncedAt: workplace.lastSyncedAt,
-  });
+const AUTH_MODE_OPTIONS = [
+  { id: 'signIn', label: strings.signIn },
+  { id: 'signUp', label: strings.signUp },
+] as const;
+
+function formatWorkplaceSubtitle(item: UnifiedCloudWorkplace): string {
+  if (!item.isOnThisDevice) {
+    return `${item.defaultCurrencyCode} · ${strings.cloudOnlyBadge}`;
+  }
+  const summary = item.localSummary;
+  if (!summary) return item.defaultCurrencyCode;
+  const isPublished = summary.cloudWorkplaceId !== null;
+  if (isPublished) {
+    return formatSyncPausedSubtitle({
+      prefix: item.defaultCurrencyCode,
+      syncMode: item.liveStatus?.syncMode ?? summary.syncMode,
+      syncPausedReason: item.liveStatus?.syncPausedReason ?? summary.syncPausedReason,
+      lastSyncedAt: item.liveStatus?.lastSyncedAt ?? summary.lastSyncedAt,
+    });
+  }
+  if (summary.syncPausedReason === 'cloud_expired') {
+    return `${item.defaultCurrencyCode} · ${strings.cloudExpiredStatusLabel}`;
+  }
+  return `${item.defaultCurrencyCode} · ${strings.localOnlyBadge}`;
 }
 
 export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
-  const localCloudIds = new Set(
-    vm.localWorkplaces.flatMap(item => (item.cloudWorkplaceId ? [item.cloudWorkplaceId] : [])),
-  );
-  const loading = vm.busyReason === 'load';
-  const busy = vm.busyReason !== null;
+  const { theme } = useTheme();
+  const passwordInputRef = useRef<TextInput>(null);
   const pendingDeletions = vm.pendingDeletionWorkplaces ?? [];
 
   return (
-    <SettingsLayout title={strings.title}>
-      <Stack gap="md">
-        <LoadingView loading={loading} variant="inline" />
-        {vm.error && <ErrorStateView variant="inline" message={vm.error} onRetry={vm.retry} />}
-        {!vm.configured ? (
-          <EmptyStateView title={strings.notConfigured} />
-        ) : !loading && !vm.session ? (
-          <AppCard>
-            <Stack gap="md">
-              <AppInputField
-                accessibilityLabel={strings.email}
-                placeholder={strings.email}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                autoCorrect={false}
-                value={vm.email}
-                onChangeText={vm.setEmail}
-              />
-              <AppInputField
-                accessibilityLabel={strings.password}
-                placeholder={strings.password}
-                secureTextEntry
-                value={vm.password}
-                onChangeText={vm.setPassword}
-              />
-              <AppButton disabled={busy || !vm.email || !vm.password} onPress={vm.signIn}>
-                {strings.signIn}
-              </AppButton>
-              <AppButton
-                variant="secondary"
-                disabled={busy || !vm.email || !vm.password}
-                onPress={vm.signUp}
-              >
-                {strings.signUp}
-              </AppButton>
-            </Stack>
-          </AppCard>
-        ) : vm.session ? (
-          <>
-            <AppCard>
-              <Stack gap="sm">
-                <AppText>{vm.session.user.email}</AppText>
-                <AppButton variant="secondary" disabled={busy} onPress={vm.signOut}>
-                  {strings.signOut}
+    <>
+      <SettingsLayout title={strings.title}>
+        <Stack gap="md">
+          <LoadingView loading={vm.isLoading} variant="inline" />
+
+          {vm.error && <ErrorStateView variant="inline" message={vm.error} onRetry={vm.retry} />}
+
+          {!vm.configured ? (
+            <EmptyStateView icon={Icon.Info} title={strings.notConfigured} />
+          ) : !vm.isLoading && !vm.session ? (
+            <AppCard elevation="none" radius="lg" borderColor="borderSubtle">
+              <Stack gap="md">
+                <AppText variant="bodySmall" color="secondary">
+                  {strings.authSubtitle}
+                </AppText>
+
+                <AppSegmentedControl
+                  options={AUTH_MODE_OPTIONS}
+                  value={vm.authMode}
+                  onChange={mode => vm.setAuthMode(mode as CloudAuthMode)}
+                  flex
+                  size="md"
+                  testID="cloud-auth-mode-toggle"
+                />
+
+                <AppInput
+                  label={strings.email}
+                  accessibilityLabel={strings.email}
+                  placeholder={strings.emailPlaceholder}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  textContentType="emailAddress"
+                  returnKeyType="next"
+                  value={vm.email}
+                  onChangeText={vm.setEmail}
+                  onSubmitEditing={() => passwordInputRef.current?.focus()}
+                  error={vm.emailError ?? undefined}
+                  testID="cloud-auth-email-input"
+                />
+
+                <Box flexDirection="row" alignItems="flex-end" gap="xs">
+                  <Box flex={1}>
+                    <AppInput
+                      ref={passwordInputRef}
+                      label={strings.password}
+                      accessibilityLabel={strings.password}
+                      placeholder={strings.passwordPlaceholder}
+                      secureTextEntry={!vm.showPassword}
+                      textContentType={vm.authMode === 'signIn' ? 'password' : 'newPassword'}
+                      returnKeyType="done"
+                      value={vm.password}
+                      onChangeText={vm.setPassword}
+                      onSubmitEditing={() => void vm.submitAuth()}
+                      error={vm.passwordError ?? undefined}
+                      testID="cloud-auth-password-input"
+                    />
+                  </Box>
+                  <IconButton
+                    name={vm.showPassword ? Icon.EyeOff : Icon.Eye}
+                    variant="clear"
+                    iconColor={theme.textSecondary}
+                    onPress={vm.toggleShowPassword}
+                    accessibilityLabel={
+                      vm.showPassword ? strings.hidePassword : strings.showPassword
+                    }
+                    testID="cloud-auth-toggle-password"
+                  />
+                </Box>
+
+                <AppButton
+                  loading={vm.isAuthSubmitting}
+                  disabled={vm.isAuthSubmitting || !vm.email.trim() || !vm.password}
+                  onPress={() => void vm.submitAuth()}
+                  testID="cloud-auth-submit"
+                >
+                  {vm.authMode === 'signIn' ? strings.signIn : strings.signUp}
                 </AppButton>
+
+                {vm.authMode === 'signIn' && (
+                  <Box alignItems="center">
+                    <AppButton
+                      variant="ghost"
+                      size="sm"
+                      loading={vm.isResettingPassword}
+                      disabled={vm.isAuthSubmitting || vm.isResettingPassword}
+                      onPress={() => void vm.requestPasswordReset()}
+                      testID="cloud-auth-forgot-password"
+                    >
+                      {strings.forgotPassword}
+                    </AppButton>
+                  </Box>
+                )}
               </Stack>
             </AppCard>
-
-            <ListGroup variant="plain" header={strings.localWorkplaces}>
-              {vm.localWorkplaces.map(workplace => {
-                const isPublished = workplace.cloudWorkplaceId !== null;
-                const isDeletionPending = workplace.syncPausedReason === 'deletion_pending';
-                const isCloudExpired = workplace.syncPausedReason === 'cloud_expired';
-                const canSyncNow = isPublished && workplace.syncMode === 'automatic';
-                return (
-                  <ListRow
-                    key={workplace.workplaceId}
-                    title={workplace.name}
-                    subtitle={
-                      isPublished
-                        ? formatWorkplaceSyncSubtitle(workplace)
-                        : isCloudExpired
-                          ? `${workplace.defaultCurrencyCode} · ${strings.cloudExpiredStatusLabel}`
-                          : workplace.defaultCurrencyCode
-                    }
-                    trailing={
-                      !isPublished ? (
-                        <AppButton
-                          variant="secondary"
-                          disabled={busy}
-                          onPress={() => vm.requestPublishWorkplace(workplace.workplaceId)}
-                        >
-                          {vm.busyReason === 'publish' ? strings.publishing : strings.publish}
-                        </AppButton>
-                      ) : (
-                        <AppButton
-                          variant="secondary"
-                          disabled={busy || !canSyncNow}
-                          onPress={() => vm.syncWorkplaceNow(workplace.workplaceId)}
-                        >
-                          {isDeletionPending
-                            ? strings.refreshDeletionStatus
-                            : workplace.lastSyncError
-                              ? strings.retrySync
-                              : strings.syncNow}
-                        </AppButton>
-                      )
-                    }
-                    disabled
+          ) : vm.session ? (
+            <>
+              <AppCard elevation="none" radius="lg" borderColor="borderSubtle">
+                <Box
+                  flexDirection="row"
+                  alignItems="center"
+                  justifyContent="space-between"
+                  gap="md"
+                >
+                  <Stack gap="xs" flex={1}>
+                    <AppText variant="caption" color="secondary">
+                      {strings.signedInAs}
+                    </AppText>
+                    <AppText variant="subheading" numberOfLines={1}>
+                      {vm.session.user.email}
+                    </AppText>
+                  </Stack>
+                  <AppButton
+                    variant="secondary"
+                    size="sm"
+                    disabled={vm.isSigningOut}
+                    onPress={() => void vm.requestSignOut()}
+                    testID="cloud-account-sign-out"
                   >
-                    <WorkplaceSyncStatusBanners
-                      syncPausedReason={
-                        isCloudExpired || (isPublished && isDeletionPending)
-                          ? workplace.syncPausedReason
-                          : null
+                    {strings.signOut}
+                  </AppButton>
+                </Box>
+              </AppCard>
+
+              <ListGroup variant="plain" header={strings.allWorkplacesTitle}>
+                {vm.unifiedWorkplaces.map(item => {
+                  const summary = item.localSummary;
+                  const live = item.liveStatus;
+                  const isDeletionPending =
+                    (live?.syncPausedReason ?? summary?.syncPausedReason) === 'deletion_pending';
+                  const isCloudExpired =
+                    (live?.syncPausedReason ?? summary?.syncPausedReason) === 'cloud_expired';
+                  const lastSyncError = live?.lastSyncError ?? summary?.lastSyncError ?? null;
+                  const syncMode = live?.syncMode ?? summary?.syncMode ?? 'off';
+                  const isRowBusy = vm.busyRow?.id === item.id;
+                  const isLiveSyncing = Boolean(live?.isSyncing) || (isRowBusy && vm.busyRow?.action === 'sync');
+                  const pendingEdits = live?.pendingEditCount ?? 0;
+                  const issueCount = live?.totalIssueCount ?? 0;
+                  const canSyncNow = item.isOnThisDevice && item.isSynced && syncMode === 'automatic';
+
+                  return (
+                    <ListRow
+                      key={item.id}
+                      icon={item.icon}
+                      title={item.name}
+                      subtitle={formatWorkplaceSubtitle(item)}
+                      onPress={item.isOnThisDevice ? () => vm.openLocalWorkplace(item) : undefined}
+                      trailing={
+                        !item.isOnThisDevice ? (
+                          <AppButton
+                            variant="secondary"
+                            size="sm"
+                            loading={isRowBusy && vm.busyRow?.action === 'download'}
+                            disabled={vm.busyRow !== null}
+                            onPress={() =>
+                              void vm.downloadCloudWorkplace(
+                                item.cloudWorkplaceId as typeof item.localWorkplaceId & string,
+                                item.name,
+                              )
+                            }
+                            testID={`cloud-workplace-download-${item.id}`}
+                          >
+                            {strings.download}
+                          </AppButton>
+                        ) : !item.isSynced ? (
+                          <AppButton
+                            variant="secondary"
+                            size="sm"
+                            loading={isRowBusy && vm.busyRow?.action === 'publish'}
+                            disabled={vm.busyRow !== null}
+                            onPress={() =>
+                              item.localWorkplaceId &&
+                              vm.requestPublishWorkplace(item.localWorkplaceId)
+                            }
+                            testID={`cloud-workplace-publish-${item.id}`}
+                          >
+                            {strings.publish}
+                          </AppButton>
+                        ) : (
+                          <AppButton
+                            variant="secondary"
+                            size="sm"
+                            loading={isLiveSyncing}
+                            disabled={vm.busyRow !== null || !canSyncNow}
+                            onPress={() =>
+                              item.localWorkplaceId && void vm.syncWorkplaceNow(item.localWorkplaceId)
+                            }
+                            testID={`cloud-workplace-sync-${item.id}`}
+                          >
+                            {isDeletionPending
+                              ? strings.refreshDeletionStatus
+                              : lastSyncError
+                                ? strings.retrySync
+                                : strings.syncNow}
+                          </AppButton>
+                        )
                       }
-                      cloudDeletionExpiresAt={isPublished ? workplace.cloudDeletionExpiresAt : null}
-                      lastSyncError={isPublished ? workplace.lastSyncError : null}
-                      expiredTestID={`cloud-workplace-expired-${workplace.workplaceId}`}
-                      deletionTestID={`cloud-workplace-deletion-pending-${workplace.workplaceId}`}
-                    />
-                  </ListRow>
-                );
-              })}
-            </ListGroup>
-            {!loading && !vm.error && vm.localWorkplaces.length === 0 && (
-              <EmptyStateView title={strings.noLocalWorkplaces} />
-            )}
+                      testID={`cloud-workplace-row-${item.id}`}
+                    >
+                      <Stack gap="xs">
+                        <Box flexDirection="row" alignItems="center" gap="xs" flexWrap="wrap">
+                          {item.isActive && (
+                            <Badge variant="primary" size="sm">
+                              {strings.activeBadge}
+                            </Badge>
+                          )}
+                          {isLiveSyncing && (
+                            <Badge variant="default" size="sm">
+                              {strings.syncingBadge}
+                            </Badge>
+                          )}
+                          {issueCount > 0 && (
+                            <Badge variant="warning" size="sm">
+                              {strings.conflictsBadge(issueCount)}
+                            </Badge>
+                          )}
+                          {pendingEdits > 0 && (
+                            <Badge variant="default" size="sm">
+                              {strings.pendingEditsBadge(pendingEdits)}
+                            </Badge>
+                          )}
+                        </Box>
 
-            <ListGroup variant="plain" header={strings.workplaces}>
-              {vm.workplaces.map(workplace => {
-                const isLocal = localCloudIds.has(workplace.workplaceId);
-                return (
-                  <ListRow
-                    key={workplace.workplaceId}
-                    title={workplace.name}
-                    subtitle={
-                      isLocal
-                        ? `${workplace.defaultCurrencyCode} · ${strings.onThisDevice}`
-                        : workplace.defaultCurrencyCode
-                    }
-                    trailing={
-                      !isLocal ? (
-                        <AppButton
-                          variant="secondary"
-                          disabled={busy}
-                          onPress={() => vm.downloadCloudWorkplace(workplace.workplaceId)}
-                        >
-                          {strings.download}
-                        </AppButton>
-                      ) : undefined
-                    }
-                    disabled
-                  />
-                );
-              })}
-            </ListGroup>
-            {!loading && !vm.error && vm.workplaces.length === 0 && (
-              <EmptyStateView title={strings.noWorkplaces} />
-            )}
-
-            {pendingDeletions.length > 0 && (
-              <ListGroup variant="plain" header={strings.pendingDeletionsHeader}>
-                {pendingDeletions.map(workplace => (
-                  <ListRow
-                    key={workplace.workplaceId}
-                    title={workplace.name}
-                    subtitle={
-                      workplace.canRestore
-                        ? `${workplace.defaultCurrencyCode} · ${strings.pendingDeletionDeadlineLabel(
-                            new Date(workplace.deletionExpiresAt).toLocaleDateString(),
-                          )}`
-                        : `${workplace.defaultCurrencyCode} · ${strings.pendingDeletionExpiredLabel}`
-                    }
-                    trailing={
-                      <AppButton
-                        variant="secondary"
-                        disabled={busy || !workplace.canRestore}
-                        onPress={() => vm.restoreCloudWorkplace(workplace.workplaceId)}
-                        testID={`cloud-workplace-restore-${workplace.workplaceId}`}
-                      >
-                        {strings.restoreCloudWorkplace}
-                      </AppButton>
-                    }
-                    disabled
-                    testID={`cloud-workplace-pending-deletion-${workplace.workplaceId}`}
-                  />
-                ))}
+                        {item.isOnThisDevice && (
+                          <WorkplaceSyncStatusBanners
+                            syncPausedReason={
+                              isCloudExpired || (item.isSynced && isDeletionPending)
+                                ? (live?.syncPausedReason ?? summary?.syncPausedReason ?? null)
+                                : null
+                            }
+                            cloudDeletionExpiresAt={
+                              item.isSynced
+                                ? (live?.cloudDeletionExpiresAt ??
+                                  summary?.cloudDeletionExpiresAt ??
+                                  null)
+                                : null
+                            }
+                            lastSyncError={item.isSynced ? lastSyncError : null}
+                            expiredTestID={`cloud-workplace-expired-${item.id}`}
+                            deletionTestID={`cloud-workplace-deletion-pending-${item.id}`}
+                          />
+                        )}
+                      </Stack>
+                    </ListRow>
+                  );
+                })}
               </ListGroup>
-            )}
-          </>
-        ) : null}
-      </Stack>
-    </SettingsLayout>
+
+              {!vm.isLoading && !vm.error && vm.unifiedWorkplaces.length === 0 && (
+                <EmptyStateView icon={Icon.Briefcase} title={strings.noWorkplaces} />
+              )}
+
+              {pendingDeletions.length > 0 && (
+                <ListGroup variant="plain" header={strings.pendingDeletionsHeader}>
+                  {pendingDeletions.map(workplace => {
+                    const isRowBusy = vm.busyRow?.id === workplace.workplaceId;
+                    return (
+                      <ListRow
+                        key={workplace.workplaceId}
+                        icon={Icon.Delete}
+                        title={workplace.name}
+                        subtitle={
+                          workplace.canRestore
+                            ? `${workplace.defaultCurrencyCode} · ${strings.pendingDeletionDeadlineLabel(
+                                new Date(workplace.deletionExpiresAt).toLocaleDateString(),
+                              )}`
+                            : `${workplace.defaultCurrencyCode} · ${strings.pendingDeletionExpiredLabel}`
+                        }
+                        trailing={
+                          <AppButton
+                            variant="secondary"
+                            size="sm"
+                            loading={isRowBusy && vm.busyRow?.action === 'restore'}
+                            disabled={vm.busyRow !== null || !workplace.canRestore}
+                            onPress={() => void vm.restoreCloudWorkplace(workplace.workplaceId)}
+                            testID={`cloud-workplace-restore-${workplace.workplaceId}`}
+                          >
+                            {strings.restoreCloudWorkplace}
+                          </AppButton>
+                        }
+                        testID={`cloud-workplace-pending-deletion-${workplace.workplaceId}`}
+                      />
+                    );
+                  })}
+                </ListGroup>
+              )}
+
+              {vm.devices.length > 0 && (
+                <ListGroup variant="plain" header={strings.devicesTitle}>
+                  {vm.devices.map(device => {
+                    const isRowBusy = vm.busyRow?.id === device.deviceId;
+                    const displayName = device.deviceName || strings.unknownDeviceName;
+                    const lastSeen = new Date(device.updatedAt).toLocaleDateString();
+                    return (
+                      <ListRow
+                        key={device.deviceId}
+                        icon={Icon.ShieldCheck}
+                        title={displayName}
+                        subtitle={`${device.platform} · ${strings.deviceLastSeen(lastSeen)}`}
+                        trailing={
+                          device.isCurrentDevice ? (
+                            <Badge variant="primary" size="sm">
+                              {strings.thisDeviceBadge}
+                            </Badge>
+                          ) : (
+                            <AppButton
+                              variant="destructive-outline"
+                              size="sm"
+                              loading={isRowBusy && vm.busyRow?.action === 'revoke'}
+                              disabled={vm.busyRow !== null}
+                              onPress={() => vm.revokeDevice(device)}
+                              testID={`cloud-device-revoke-${device.deviceId}`}
+                            >
+                              {strings.revokeDevice}
+                            </AppButton>
+                          )
+                        }
+                        testID={`cloud-device-row-${device.deviceId}`}
+                      />
+                    );
+                  })}
+                </ListGroup>
+              )}
+            </>
+          ) : null}
+        </Stack>
+      </SettingsLayout>
+
+      <PublishDisclosureSheet
+        visible={vm.publishTarget !== null}
+        workplaceName={vm.publishTarget?.name ?? ''}
+        busy={vm.busyRow?.action === 'publish'}
+        onOpenPrivacyPolicy={vm.openPrivacyPolicy}
+        onConfirm={() => void vm.confirmPublishWorkplace()}
+        onClose={vm.closePublishSheet}
+      />
+
+      <SignOutReviewSheet
+        visible={vm.signOutSheetOpen}
+        summary={vm.signOutSummary}
+        warning={vm.signOutWarning}
+        isSyncingBefore={vm.isSyncingBeforeSignOut}
+        isSigningOut={vm.isSigningOut}
+        onSyncBefore={() => void vm.syncBeforeSignOut()}
+        onExport={vm.openExportBackup}
+        onConfirm={() => void vm.confirmSignOut()}
+        onClose={vm.closeSignOutSheet}
+      />
+    </>
   );
 }
+
 export default function CloudAccountScreen() {
   return <CloudAccountView vm={useCloudAccountViewModel()} />;
 }
