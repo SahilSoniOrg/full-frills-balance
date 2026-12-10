@@ -12,7 +12,6 @@ export async function runIncrementalSyncChecks(ctx) {
 
   const firstAction = {
     actionId: ctx.randomUUID(),
-    clientEditedAt: 10_000,
     writes: [
       {
         recordKey: 'account:cash',
@@ -33,7 +32,6 @@ export async function runIncrementalSyncChecks(ctx) {
   assert.equal(firstPush.status, 200, JSON.stringify(firstPush.value));
   assert.equal(firstPush.value.results[0].status, 'applied');
   assert.equal(firstPush.value.results[0].serverSeq, 2);
-  assert.equal(firstPush.value.results[0].actingUserId, user.userId);
   assert.deepEqual(firstPush.value.results[0].newRevisions, {
     'account:cash': 1,
     'audit_log:edit-cash': 1,
@@ -74,13 +72,12 @@ export async function runIncrementalSyncChecks(ctx) {
   // and mixed valid+invalid batch must fail atomically without changing checkpoint or records.
   const invalidPushCases = [
     { label: 'empty actions', actions: [] },
-    { label: 'missing writes', actions: [{ actionId: ctx.randomUUID(), clientEditedAt: 1 }] },
+    { label: 'missing writes', actions: [{ actionId: ctx.randomUUID() }] },
     {
       label: 'duplicate recordKey in writes',
       actions: [
         {
           actionId: ctx.randomUUID(),
-          clientEditedAt: 1,
           writes: [
             { recordKey: 'account:dup', baseRevision: null, deleted: false, payload: {} },
             { recordKey: 'account:dup', baseRevision: null, deleted: false, payload: {} },
@@ -93,7 +90,6 @@ export async function runIncrementalSyncChecks(ctx) {
       actions: [
         {
           actionId: ctx.randomUUID(),
-          clientEditedAt: 1,
           writes: [{ recordKey: 'account:neg', baseRevision: -1, deleted: false, payload: {} }],
         },
       ],
@@ -103,12 +99,11 @@ export async function runIncrementalSyncChecks(ctx) {
       actions: [
         {
           actionId: ctx.randomUUID(),
-          clientEditedAt: 1,
           writes: [
             { recordKey: 'account:should-rollback', baseRevision: null, deleted: false, payload: {} },
           ],
         },
-        { actionId: ctx.randomUUID(), clientEditedAt: 'not-a-number', writes: [] },
+        { actionId: ctx.randomUUID(), writes: 'not-an-array' },
       ],
     },
   ];
@@ -130,7 +125,6 @@ export async function runIncrementalSyncChecks(ctx) {
 
   const secondAction = {
     actionId: ctx.randomUUID(),
-    clientEditedAt: 11_000,
     writes: [
       {
         recordKey: 'account:card',

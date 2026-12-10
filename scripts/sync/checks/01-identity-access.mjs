@@ -49,7 +49,6 @@ export async function runIdentityAccessChecks(ctx) {
 
   assert.equal(owner.userId, owner.authUser.id);
   assert.equal(retry.deviceId, ownerDevice.deviceId);
-  assert.equal(retry.isNew, false);
   assert.notEqual(ownerDevice.deviceId, secondDevice.deviceId);
   assert.notEqual(otherDevice.deviceId, ownerDevice.deviceId);
   assert.equal(otherDevice.userId, other.userId);
@@ -87,10 +86,7 @@ export async function runIdentityAccessChecks(ctx) {
     icon: 'briefcase',
     defaultCurrencyCode: 'INR',
     updatedAt: publish.finalized.serverAcceptedAt,
-    currentCheckpoint: 1,
-    publishedAt: publish.finalized.serverAcceptedAt,
     lifecycleStatus: 'active',
-    deletionRequestedAt: null,
     deletionExpiresAt: null,
     canRestore: false,
   });
@@ -109,15 +105,6 @@ export async function runIdentityAccessChecks(ctx) {
     );
   }
 
-  const ownerStatus = await ctx.rpc(
-    owner.session,
-    'get_workplace_lifecycle_status',
-    { p_workplace_id: workplaceId, p_origin_device_id: ownerDevice.deviceId },
-    ownerDevice.deviceId,
-  );
-  assert.equal(ownerStatus.status, 200);
-  assert.equal(ownerStatus.value.lifecycleStatus, 'active');
-
   const otherList = await ctx.rpc(
     other.session,
     'list_cloud_workplaces',
@@ -126,28 +113,5 @@ export async function runIdentityAccessChecks(ctx) {
   );
   assert.equal(otherList.status, 200);
   assert.deepEqual(otherList.value.workplaces, []);
-
-  // API-16: foreign owner receives WORKPLACE_ACCESS_DENIED (never not_found) for an existing Workplace.
-  const otherStatus = await ctx.rpc(
-    other.session,
-    'get_workplace_lifecycle_status',
-    { p_workplace_id: workplaceId, p_origin_device_id: otherDevice.deviceId },
-    otherDevice.deviceId,
-  );
-  assert.ok(
-    otherStatus.status === 401 || otherStatus.status === 403,
-    `Foreign get_workplace_lifecycle_status must fail with WORKPLACE_ACCESS_DENIED, got ${otherStatus.status}: ${JSON.stringify(otherStatus.value)}`,
-  );
-  assert.match(JSON.stringify(otherStatus.value), /WORKPLACE_ACCESS_DENIED/);
-
-  // API-16: genuinely absent Workplace ID returns not_found.
-  const missingStatus = await ctx.rpc(
-    owner.session,
-    'get_workplace_lifecycle_status',
-    { p_workplace_id: ctx.randomUUID(), p_origin_device_id: ownerDevice.deviceId },
-    ownerDevice.deviceId,
-  );
-  assert.equal(missingStatus.status, 200, JSON.stringify(missingStatus.value));
-  assert.equal(missingStatus.value.lifecycleStatus, 'not_found');
   return { owner, ownerDevice, secondDevice, other, otherDevice, workplaceId, publish };
 }

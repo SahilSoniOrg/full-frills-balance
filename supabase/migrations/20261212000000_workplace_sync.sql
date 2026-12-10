@@ -10,12 +10,10 @@ create table public.devices (
   user_id uuid not null references auth.users(id) on delete cascade,
   installation_key text not null,
   platform text not null check (platform in ('ios', 'android', 'web', 'unknown')),
-  last_seen_at timestamptz not null default now(),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (user_id, installation_key),
-  unique (user_id, id),
-  check (id <> user_id)
+  unique (user_id, id)
 );
 
 create table public.workplaces (
@@ -29,15 +27,12 @@ create table public.workplaces (
   default_currency_code text not null default 'INR',
   deletion_requested_at_ms bigint,
   deletion_expires_at_ms bigint,
-  created_at_ms bigint not null,
   updated_at_ms bigint not null,
   -- Defer the owner/device relation so auth.users cascades can remove both rows together.
   foreign key (owner_user_id, published_by_device_id)
     references public.devices(user_id, id)
     on delete no action
     deferrable initially deferred,
-  check (id <> owner_user_id),
-  check (id <> published_by_device_id),
   check (
     (deletion_requested_at_ms is null and deletion_expires_at_ms is null)
     or (
@@ -53,8 +48,7 @@ create table public.workplace_memberships (
   user_id uuid not null references auth.users(id) on delete cascade,
   role text not null check (role in ('owner')),
   created_at timestamptz not null default now(),
-  primary key (workplace_id, user_id),
-  check (workplace_id <> user_id)
+  primary key (workplace_id, user_id)
 );
 
 create unique index uq_workplace_single_owner
@@ -90,8 +84,6 @@ create table sync_internal.applied_actions (
   workplace_id uuid not null references public.workplaces(id) on delete cascade,
   action_id uuid not null,
   server_seq bigint not null check (server_seq >= 1),
-  server_accepted_at_ms bigint not null,
-  acting_user_id uuid references auth.users(id) on delete set null,
   new_revisions_json jsonb not null,
   created_at timestamptz not null default now(),
   primary key (workplace_id, action_id)
@@ -264,7 +256,6 @@ as $$
 declare
   v_user_id uuid;
   v_device public.devices%rowtype;
-  v_is_new boolean := false;
 begin
   if p_installation_key is null
      or length(p_installation_key) < 1
@@ -281,37 +272,18 @@ begin
     raise exception using errcode = '42501', message = 'UNAUTHENTICATED';
   end if;
 
-  perform pg_catalog.pg_advisory_xact_lock(
-    pg_catalog.hashtext('device_enroll:' || v_user_id::text || ':' || p_installation_key)
-  );
-
-  select *
-  into v_device
-  from public.devices
-  where user_id = v_user_id
-    and installation_key = p_installation_key;
-
-  if found then
-    update public.devices
-    set last_seen_at = now(),
-        updated_at = now(),
-        platform = p_platform
-    where id = v_device.id
-    returning * into v_device;
-  else
-    insert into public.devices (user_id, installation_key, platform)
-    values (v_user_id, p_installation_key, p_platform)
-    returning * into v_device;
-    v_is_new := true;
-  end if;
+  insert into public.devices (user_id, installation_key, platform)
+  values (v_user_id, p_installation_key, p_platform)
+  on conflict (user_id, installation_key) do update
+  set platform = excluded.platform,
+      updated_at = now()
+  returning * into v_device;
 
   return jsonb_build_object(
     'userId', v_user_id,
     'deviceId', v_device.id,
     'installationKey', v_device.installation_key,
-    'platform', v_device.platform,
-    'enrolledAt', v_device.created_at,
-    'isNew', v_is_new
+    'platform', v_device.platform
   );
 end
 $$;
@@ -337,15 +309,12 @@ begin
         'icon', w.icon,
         'defaultCurrencyCode', w.default_currency_code,
         'updatedAt', w.updated_at_ms,
-        'currentCheckpoint', w.current_checkpoint,
-        'publishedAt', w.published_at_ms,
         'lifecycleStatus',
           case
             when w.deletion_requested_at_ms is null then 'active'
             when w.deletion_expires_at_ms > v_now_ms then 'deletion_pending'
             else 'deletion_expired'
           end,
-        'deletionRequestedAt', w.deletion_requested_at_ms,
         'deletionExpiresAt', w.deletion_expires_at_ms,
         'canRestore', coalesce(w.deletion_expires_at_ms > v_now_ms, false)
       )
@@ -399,9 +368,7 @@ begin
     return jsonb_build_object(
       'workplaceId', v_workplace.id,
       'lifecycleStatus', 'deletion_pending',
-      'deletionRequestedAt', v_workplace.deletion_requested_at_ms,
-      'deletionExpiresAt', v_workplace.deletion_expires_at_ms,
-      'alreadyPending', true
+      'deletionExpiresAt', v_workplace.deletion_expires_at_ms
     );
   end if;
 
@@ -416,70 +383,7 @@ begin
   return jsonb_build_object(
     'workplaceId', p_workplace_id,
     'lifecycleStatus', 'deletion_pending',
-    'deletionRequestedAt', v_now_ms,
-    'deletionExpiresAt', v_expires_at_ms,
-    'alreadyPending', false
-  );
-end
-$$;
-
-create function public.get_workplace_lifecycle_status(
-  p_workplace_id uuid,
-  p_origin_device_id uuid
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_user_id uuid;
-  v_workplace public.workplaces%rowtype;
-  v_now_ms bigint := (extract(epoch from clock_timestamp()) * 1000)::bigint;
-begin
-  v_user_id := sync_internal.require_enrolled_device(p_origin_device_id);
-
-  -- Distinguish purged Workplace rows from foreign-account access. not_found means the
-  -- cloud row is gone; a surviving row owned by someone else must not unlink local state.
-  select w.*
-  into v_workplace
-  from public.workplaces w
-  where w.id = p_workplace_id;
-
-  if not found then
-    return jsonb_build_object(
-      'workplaceId', p_workplace_id,
-      'lifecycleStatus', 'not_found',
-      'deletionRequestedAt', null,
-      'deletionExpiresAt', null,
-      'canRestore', false
-    );
-  end if;
-
-  if not sync_internal.is_workplace_owner(v_user_id, p_workplace_id) then
-    raise exception using errcode = '42501', message = 'WORKPLACE_ACCESS_DENIED';
-  end if;
-
-  if v_workplace.deletion_requested_at_ms is null then
-    return jsonb_build_object(
-      'workplaceId', v_workplace.id,
-      'lifecycleStatus', 'active',
-      'deletionRequestedAt', null,
-      'deletionExpiresAt', null,
-      'canRestore', false
-    );
-  end if;
-
-  return jsonb_build_object(
-    'workplaceId', v_workplace.id,
-    'lifecycleStatus',
-      case
-        when v_workplace.deletion_expires_at_ms > v_now_ms then 'deletion_pending'
-        else 'deletion_expired'
-      end,
-    'deletionRequestedAt', v_workplace.deletion_requested_at_ms,
-    'deletionExpiresAt', v_workplace.deletion_expires_at_ms,
-    'canRestore', v_workplace.deletion_expires_at_ms > v_now_ms
+    'deletionExpiresAt', v_expires_at_ms
   );
 end
 $$;
@@ -513,9 +417,7 @@ begin
   if v_workplace.deletion_requested_at_ms is null then
     return jsonb_build_object(
       'workplaceId', v_workplace.id,
-      'lifecycleStatus', 'active',
-      'restored', false,
-      'alreadyActive', true
+      'lifecycleStatus', 'active'
     );
   end if;
 
@@ -532,9 +434,7 @@ begin
 
   return jsonb_build_object(
     'workplaceId', p_workplace_id,
-    'lifecycleStatus', 'active',
-    'restored', true,
-    'alreadyActive', false
+    'lifecycleStatus', 'active'
   );
 end
 $$;
@@ -602,8 +502,7 @@ $$;
 create function public.publish_workplace(
   p_workplace_id uuid,
   p_origin_device_id uuid,
-  p_records jsonb default '[]'::jsonb,
-  p_workplace_metadata jsonb default '{}'::jsonb
+  p_records jsonb default '[]'::jsonb
 )
 returns jsonb
 language plpgsql
@@ -614,26 +513,21 @@ declare
   v_user_id uuid;
   v_existing public.workplaces%rowtype;
   v_records jsonb := coalesce(p_records, '[]'::jsonb);
-  v_metadata jsonb := coalesce(p_workplace_metadata, '{}'::jsonb);
+  v_workplace_payload jsonb;
   v_name text;
   v_icon text;
   v_currency text;
-  v_record jsonb;
-  v_record_key text;
   v_now_ms bigint := (extract(epoch from clock_timestamp()) * 1000)::bigint;
   v_record_count integer := 0;
+  v_invalid_record boolean := false;
+  v_invalid_key boolean := false;
+  v_has_duplicates boolean := false;
 begin
   v_user_id := sync_internal.require_enrolled_device(p_origin_device_id);
 
-  if p_workplace_id is null
-     or jsonb_typeof(v_records) <> 'array'
-     or jsonb_typeof(v_metadata) <> 'object' then
+  if p_workplace_id is null or jsonb_typeof(v_records) <> 'array' then
     raise exception using errcode = '22023', message = 'INVALID_PUBLISH_REQUEST';
   end if;
-
-  v_name := coalesce(nullif(btrim(v_metadata ->> 'name'), ''), 'Workplace');
-  v_icon := coalesce(nullif(btrim(v_metadata ->> 'icon'), ''), 'briefcase');
-  v_currency := coalesce(nullif(btrim(v_metadata ->> 'defaultCurrencyCode'), ''), 'INR');
 
   perform pg_catalog.pg_advisory_xact_lock(
     pg_catalog.hashtext('workplace_publish:' || p_workplace_id::text)
@@ -656,7 +550,6 @@ begin
           message = 'WORKPLACE_DELETION_PENDING:' || v_existing.deletion_expires_at_ms::text;
       end if;
 
-      -- Expired cloud retention: the caller publishes a newly minted cloud workplace ID.
       delete from public.workplaces
       where id = p_workplace_id;
     else
@@ -676,34 +569,47 @@ begin
     end if;
   end if;
 
-  for v_record in
-    select value from jsonb_array_elements(v_records)
-  loop
-    if jsonb_typeof(v_record) <> 'object'
-       or not (v_record ? 'recordKey')
-       or jsonb_typeof(v_record -> 'recordKey') <> 'string'
-       or not (v_record ? 'payload') then
-      raise exception using errcode = '22023', message = 'INVALID_PUBLISH_RECORD';
-    end if;
+  with parsed as (
+    select
+      rec,
+      case
+        when jsonb_typeof(rec) = 'object'
+             and rec ? 'recordKey'
+             and jsonb_typeof(rec -> 'recordKey') = 'string'
+             and rec ? 'payload'
+          then rec ->> 'recordKey'
+        else null
+      end as record_key
+    from jsonb_array_elements(v_records) as rec
+  )
+  select
+    coalesce(bool_or(record_key is null), false),
+    coalesce(bool_or(
+      record_key is not null and (
+        length(record_key) < 1
+        or length(record_key) > 512
+        or record_key <> btrim(record_key)
+        or record_key ~ '[[:cntrl:]]'
+      )
+    ), false),
+    count(*) <> count(distinct record_key),
+    (select rec -> 'payload' from parsed where record_key like 'workplace:%' and jsonb_typeof(rec -> 'payload') = 'object' limit 1)
+  into v_invalid_record, v_invalid_key, v_has_duplicates, v_workplace_payload
+  from parsed;
 
-    v_record_key := v_record ->> 'recordKey';
-    if v_record_key is null
-       or length(v_record_key) < 1
-       or length(v_record_key) > 512
-       or v_record_key <> btrim(v_record_key)
-       or v_record_key ~ '[[:cntrl:]]' then
-      raise exception using errcode = '22023', message = 'INVALID_RECORD_KEY';
-    end if;
-  end loop;
-
-  if exists (
-    select record_value ->> 'recordKey'
-    from jsonb_array_elements(v_records) as staged(record_value)
-    group by record_value ->> 'recordKey'
-    having count(*) > 1
-  ) then
+  if v_invalid_record then
+    raise exception using errcode = '22023', message = 'INVALID_PUBLISH_RECORD';
+  end if;
+  if v_invalid_key then
+    raise exception using errcode = '22023', message = 'INVALID_RECORD_KEY';
+  end if;
+  if v_has_duplicates then
     raise exception using errcode = '22023', message = 'DUPLICATE_PUBLISH_RECORD_KEY';
   end if;
+
+  v_name := coalesce(nullif(btrim(v_workplace_payload ->> 'name'), ''), 'Workplace');
+  v_icon := coalesce(nullif(btrim(v_workplace_payload ->> 'icon'), ''), 'briefcase');
+  v_currency := coalesce(nullif(btrim(v_workplace_payload ->> 'defaultCurrencyCode'), ''), 'INR');
 
   insert into public.workplaces (
     id,
@@ -714,7 +620,6 @@ begin
     name,
     icon,
     default_currency_code,
-    created_at_ms,
     updated_at_ms
   )
   values (
@@ -726,7 +631,6 @@ begin
     v_name,
     v_icon,
     v_currency,
-    v_now_ms,
     v_now_ms
   );
 
@@ -882,7 +786,7 @@ declare
   v_write jsonb;
   v_action_id uuid;
   v_writes jsonb;
-  v_metadata jsonb;
+  v_workplace_payload jsonb;
   v_record_key text;
   v_base_revision integer;
   v_deleted boolean;
@@ -946,8 +850,6 @@ begin
         'actionId', v_applied_action.action_id,
         'status', 'duplicate_idempotent',
         'serverSeq', v_applied_action.server_seq,
-        'serverAcceptedAt', v_applied_action.server_accepted_at_ms,
-        'actingUserId', v_applied_action.acting_user_id,
         'newRevisions', v_applied_action.new_revisions_json
       );
       v_results := v_results || jsonb_build_array(v_result);
@@ -955,15 +857,7 @@ begin
     end if;
 
     v_writes := coalesce(v_action -> 'writes', '[]'::jsonb);
-    v_metadata := case
-      when v_action ? 'workplaceMetadata' and jsonb_typeof(v_action -> 'workplaceMetadata') = 'object'
-        then v_action -> 'workplaceMetadata'
-      else null
-    end;
-    if not (v_action ? 'clientEditedAt')
-       or jsonb_typeof(v_action -> 'clientEditedAt') <> 'number'
-       or (v_action ->> 'clientEditedAt') !~ '^-?[0-9]+$'
-       or jsonb_typeof(v_writes) <> 'array'
+    if jsonb_typeof(v_writes) <> 'array'
        or jsonb_array_length(v_writes) = 0 then
       raise exception using errcode = '22023', message = 'INVALID_ACTION_PAYLOAD: writes are required';
     end if;
@@ -1023,10 +917,6 @@ begin
             'conflictReason', 'accepted_deletion',
             'proposedBaseRevision', v_base_revision,
             'acceptedRevision', 0,
-            'acceptedSeq', v_current_checkpoint,
-            'acceptedAt', (extract(epoch from clock_timestamp()) * 1000)::bigint,
-            'acceptedByDeviceId', null,
-            'observedAtSeq', v_current_checkpoint,
             'acceptedDeleted', true,
             'acceptedPayload', null
           );
@@ -1039,10 +929,6 @@ begin
             case when v_current.deleted then 'accepted_deletion' else 'revision_mismatch' end,
           'proposedBaseRevision', v_base_revision,
           'acceptedRevision', v_current.revision,
-          'acceptedSeq', v_current.server_seq,
-          'acceptedAt', v_current.updated_at_ms,
-          'acceptedByDeviceId', v_current.origin_device_id,
-          'observedAtSeq', v_current_checkpoint,
           'acceptedDeleted', v_current.deleted,
           'acceptedPayload', v_current.payload
         );
@@ -1064,6 +950,7 @@ begin
     v_server_seq := v_current_checkpoint + 1;
     v_server_accepted_at_ms := (extract(epoch from clock_timestamp()) * 1000)::bigint;
     v_new_revisions := '{}'::jsonb;
+    v_workplace_payload := null;
 
     for v_write in
       select value from jsonb_array_elements(v_writes)
@@ -1071,6 +958,12 @@ begin
       v_record_key := v_write ->> 'recordKey';
       v_deleted := (v_write ->> 'deleted')::boolean;
       v_payload := v_write -> 'payload';
+
+      if v_record_key like 'workplace:%'
+         and not v_deleted
+         and jsonb_typeof(v_payload) = 'object' then
+        v_workplace_payload := v_payload;
+      end if;
 
       insert into public.workplace_records (
         workplace_id,
@@ -1115,25 +1008,21 @@ begin
     update public.workplaces
     set current_checkpoint = v_server_seq,
         updated_at_ms = v_server_accepted_at_ms,
-        name = coalesce(nullif(btrim(v_metadata ->> 'name'), ''), name),
-        icon = coalesce(nullif(btrim(v_metadata ->> 'icon'), ''), icon),
-        default_currency_code = coalesce(nullif(btrim(v_metadata ->> 'defaultCurrencyCode'), ''), default_currency_code)
+        name = coalesce(nullif(btrim(v_workplace_payload ->> 'name'), ''), name),
+        icon = coalesce(nullif(btrim(v_workplace_payload ->> 'icon'), ''), icon),
+        default_currency_code = coalesce(nullif(btrim(v_workplace_payload ->> 'defaultCurrencyCode'), ''), default_currency_code)
     where id = p_workplace_id;
 
     insert into sync_internal.applied_actions (
       workplace_id,
       action_id,
       server_seq,
-      server_accepted_at_ms,
-      acting_user_id,
       new_revisions_json
     )
     values (
       p_workplace_id,
       v_action_id,
       v_server_seq,
-      v_server_accepted_at_ms,
-      v_user_id,
       v_new_revisions
     );
 
@@ -1147,8 +1036,6 @@ begin
       'actionId', v_action_id,
       'status', 'applied',
       'serverSeq', v_server_seq,
-      'serverAcceptedAt', v_server_accepted_at_ms,
-      'actingUserId', v_user_id,
       'newRevisions', v_new_revisions
     );
 
@@ -1251,10 +1138,9 @@ revoke all on function
   public.enroll_device(text, text),
   public.list_cloud_workplaces(uuid),
   public.request_workplace_deletion(uuid, uuid),
-  public.get_workplace_lifecycle_status(uuid, uuid),
   public.restore_workplace(uuid, uuid),
   public.purge_expired_workplaces(integer),
-  public.publish_workplace(uuid, uuid, jsonb, jsonb),
+  public.publish_workplace(uuid, uuid, jsonb),
   public.get_workplace_snapshot(uuid, uuid, text, integer),
   public.push_workplace_actions(uuid, uuid, jsonb),
   public.pull_workplace_changes(uuid, uuid, bigint, integer)
@@ -1264,9 +1150,8 @@ grant execute on function
   public.enroll_device(text, text),
   public.list_cloud_workplaces(uuid),
   public.request_workplace_deletion(uuid, uuid),
-  public.get_workplace_lifecycle_status(uuid, uuid),
   public.restore_workplace(uuid, uuid),
-  public.publish_workplace(uuid, uuid, jsonb, jsonb),
+  public.publish_workplace(uuid, uuid, jsonb),
   public.get_workplace_snapshot(uuid, uuid, text, integer),
   public.push_workplace_actions(uuid, uuid, jsonb),
   public.pull_workplace_changes(uuid, uuid, bigint, integer)

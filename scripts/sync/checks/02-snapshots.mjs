@@ -136,7 +136,6 @@ export async function runSnapshotChecks(ctx) {
   const deletePush = await ctx.push(user, firstDevice, workplaceId, [
     {
       actionId: ctx.randomUUID(),
-      clientEditedAt: 2000,
       writes: [
         {
           recordKey: 'account:card',
