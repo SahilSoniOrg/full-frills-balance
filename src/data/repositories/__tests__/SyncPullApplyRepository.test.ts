@@ -132,9 +132,11 @@ it('records acceptance of a Keep Mine replacement action', async () => {
       newRevisions: { [write.recordKey]: 3 },
     },
   ]);
-  expect(
-    await syncConflictRepository.findByConflictId(workplaceId, conflict!.conflictId),
-  ).toMatchObject({ status: 'resolved_mine', replacementActionId: replacementId });
+  expect(keptMine.conflict).toMatchObject({
+    status: 'resolved_mine',
+    replacementActionId: replacementId,
+  });
+  expect(await syncConflictRepository.listOpenConflicts(workplaceId)).toEqual([]);
 });
 
 it('handles several conflicts owned by one multi-write outbox action', async () => {

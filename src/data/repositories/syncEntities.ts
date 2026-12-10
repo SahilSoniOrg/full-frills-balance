@@ -236,7 +236,7 @@ export function encodePlannedPaymentRecord(
 function journalMetadataEmbedded(metadata: JournalMetadata): SyncJournalMetadataEmbedded {
   return {
     id: metadata.id,
-    importSource: metadata.importSource === 'email' ? null : metadata.importSource,
+    importSource: metadata.importSource ?? null,
     originalSmsId: metadata.originalSmsId ?? null,
     metadataJson: metadata.metadataJson ?? null,
     referenceNumber: metadata.referenceNumber ?? null,
@@ -778,33 +778,12 @@ export const syncEntityRegistry: {
   },
 };
 
-export function getSyncEntityDefinition<E extends SyncRecordEntityType>(
-  entityType: E,
-): SyncEntityDefinition<E> {
-  return syncEntityRegistry[entityType];
-}
-
-export function readSyncEntityAggregate<E extends SyncRecordEntityType>(
-  entityType: E,
-  rows: SyncAggregateRows,
-): SyncRecordPayloadMap[E] | null {
-  return getSyncEntityDefinition(entityType).readAggregate(rows);
-}
-
-export function writeSyncEntityAggregate<E extends SyncRecordEntityType>(
-  entityType: E,
-  input: SyncAggregateWriteInput<SyncRecordEntityType>,
-): SyncAggregateWriteResult {
-  const definition = getSyncEntityDefinition(entityType);
-  return definition.writeAggregate ? definition.writeAggregate(input) : { ops: [], rebuilds: [] };
-}
-
 export function syncAggregateRowsFromLoaded(
   entityType: SyncRecordEntityType,
   entityId: string,
   loaded: LoadedSyncEntityRows,
 ): SyncAggregateRows {
-  const definition = getSyncEntityDefinition(entityType);
+  const definition = syncEntityRegistry[entityType];
   const roots: Record<string, Model | null | undefined> = {
     workplaces: loaded.workplace?.id === entityId ? loaded.workplace : null,
     accounts: loaded.accounts.get(entityId),

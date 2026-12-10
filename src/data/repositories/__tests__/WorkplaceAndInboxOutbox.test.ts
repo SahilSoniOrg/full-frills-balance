@@ -35,7 +35,6 @@ describe('WorkplaceRepository and TransactionInboxRepository atomic outbox stagi
       const prepare = await workplaceSyncStateRepository.prepareAcceptedState(
         WP,
         { [workplaceKey]: 4 },
-        2,
         { lastAcceptedCheckpoint: 2 },
       );
       await database.batch(prepare());

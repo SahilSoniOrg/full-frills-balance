@@ -1,7 +1,7 @@
 import type { BalanceRebuildRequest } from '@/src/data/repositories/BalanceRebuildIntentRepository';
 import {
   syncAggregateRowsFromLoaded,
-  writeSyncEntityAggregate,
+  syncEntityRegistry,
 } from '@/src/data/repositories/syncEntities';
 import type { LoadedSyncRecords } from '@/src/data/repositories/syncEntityStore';
 import {
@@ -106,14 +106,17 @@ export function applySyncRecords(params: {
     seen.add(record.recordKey);
     const { entityType, entityId } = splitRecordKey(record.recordKey);
     if (entityType === 'workplace' || entityType === 'workplace_settings') continue;
-    const result = writeSyncEntityAggregate(entityType, {
-      workplaceId: params.workplaceId,
-      existing: syncAggregateRowsFromLoaded(entityType, entityId, params.loaded),
-      payload: record.payload,
-      deleted: record.deleted,
-      actingUserId: record.actingUserId,
-      originDeviceId: record.originDeviceId,
-    });
+    const writer = syncEntityRegistry[entityType].writeAggregate;
+    const result = writer
+      ? writer({
+          workplaceId: params.workplaceId,
+          existing: syncAggregateRowsFromLoaded(entityType, entityId, params.loaded),
+          payload: record.payload,
+          deleted: record.deleted,
+          actingUserId: record.actingUserId,
+          originDeviceId: record.originDeviceId,
+        })
+      : { ops: [], rebuilds: [] };
     ops.push(...result.ops);
     for (const rebuild of result.rebuilds) {
       const current = rebuilds.get(rebuild.accountId);

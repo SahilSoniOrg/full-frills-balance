@@ -6,11 +6,7 @@ import {
 } from '@/src/data/repositories/WorkplaceSyncStateRepository';
 import type { SyncRecordWrite } from '@/src/domain/sync/actions';
 import { parseSyncActionId, type SyncActionId, type SyncRecordKey } from '@/src/domain/sync/keys';
-import {
-  parseSyncOutboxActionStatus,
-  type SyncOutboxActionRecord,
-  type SyncOutboxActionStatus,
-} from '@/src/domain/sync/outboxState';
+import type { SyncOutboxActionRecord, SyncOutboxActionStatus } from '@/src/domain/sync/outboxState';
 import type { WorkplaceId } from '@/src/types/ids';
 import { generator } from '@/src/utils/idGenerator';
 import { Model, Q } from '@nozbe/watermelondb';
@@ -20,12 +16,10 @@ export interface EnqueueSyncOutboxActionInput {
   workplaceId: WorkplaceId;
   actionId?: SyncActionId;
   writes: readonly SyncRecordWrite[];
-  clientEditedAt?: number;
   initialErrorCode?: string;
 }
 
 export const syncOutboxActions = () => database.get<SyncOutboxAction>('sync_outbox_actions');
-const actions = syncOutboxActions;
 const pendingStatuses: SyncOutboxActionStatus[] = ['pending', 'in_flight'];
 export const unappliedStatuses: SyncOutboxActionStatus[] = [
   ...pendingStatuses,
@@ -61,9 +55,8 @@ export function readOutboxAction(row: SyncOutboxAction): SyncOutboxActionRecord 
     workplaceId: row.workplaceId,
     actionId: row.actionId,
     sequenceNum: row.sequenceNum,
-    status: parseSyncOutboxActionStatus(row.status),
+    status: row.status as SyncOutboxActionStatus,
     writes: payload.writes,
-    clientEditedAt: row.clientEditedAt,
     attemptCount: row.attemptCount,
     nextRetryAt: row.nextRetryAt ?? null,
     lastErrorCode: row.lastErrorCode ?? null,
@@ -114,7 +107,7 @@ interface SyncOutboxWorkplaceContext {
 
 export class SyncOutboxRepository {
   subscribeToCommittedEnqueues(onEnqueue: (workplaceId: WorkplaceId) => void): () => void {
-    return actions().experimentalSubscribe(changes => {
+    return syncOutboxActions().experimentalSubscribe(changes => {
       const workplaces = new Set(
         changes.flatMap(change => (change.type === 'created' ? [change.record.workplaceId] : [])),
       );
@@ -136,7 +129,7 @@ export class SyncOutboxRepository {
       await Promise.all(
         [...keysByWorkplace].map(async ([id, keys]) => {
           const [last, knownRevisions] = await Promise.all([
-            actions()
+            syncOutboxActions()
               .query(Q.where('workplace_id', id), Q.sortBy('sequence_num', Q.desc), Q.take(1))
               .fetch(),
             workplaceSyncStateRepository.getEntityRevisions(id, [...keys]),
@@ -168,13 +161,12 @@ export class SyncOutboxRepository {
       plannedActionIds: plans.map(plan => plan.actionId),
       operations: () =>
         plans.map(({ input, sequence, actionId, writes }) =>
-          actions().prepareCreate(row => {
+          syncOutboxActions().prepareCreate(row => {
             row._raw.id = outboxRowId(input.workplaceId, actionId);
             row.workplaceId = input.workplaceId;
             row.sequenceNum = sequence;
             row.status = 'pending';
             row.actionPayloadJson = serializeOutboxActionPayload({ writes });
-            row.clientEditedAt = input.clientEditedAt ?? Date.now();
             row.attemptCount = 0;
             if (input.initialErrorCode) row.lastErrorCode = input.initialErrorCode;
           }),
@@ -183,7 +175,7 @@ export class SyncOutboxRepository {
   }
 
   async listAllActions(): Promise<SyncOutboxActionRecord[]> {
-    return (await actions().query().fetch()).map(readOutboxAction);
+    return (await syncOutboxActions().query().fetch()).map(readOutboxAction);
   }
 
   async listActions(
@@ -192,7 +184,7 @@ export class SyncOutboxRepository {
   ): Promise<SyncOutboxActionRecord[]> {
     validateWorkplaceId(id);
     return (
-      await actions()
+      await syncOutboxActions()
         .query(
           Q.where('workplace_id', id),
           ...(options?.statuses ? [Q.where('status', Q.oneOf([...options.statuses]))] : []),
@@ -204,7 +196,7 @@ export class SyncOutboxRepository {
 
   observeFailedValidationActions(id: WorkplaceId) {
     validateWorkplaceId(id);
-    return actions()
+    return syncOutboxActions()
       .query(
         Q.where('workplace_id', id),
         Q.where('status', 'failed_validation'),
@@ -217,7 +209,7 @@ export class SyncOutboxRepository {
   async findEarliestNextRetryAt(workplaceId: WorkplaceId, nowMs: number): Promise<number | null> {
     validateWorkplaceId(workplaceId);
     const row = (
-      await actions()
+      await syncOutboxActions()
         .query(
           Q.where('workplace_id', workplaceId),
           Q.where('status', Q.oneOf(['pending', 'failed_validation'])),
@@ -239,7 +231,7 @@ export class SyncOutboxRepository {
     if (actionIds.length === 0) return [];
     actionIds.forEach(actionId => parseSyncActionId(actionId));
     return database.write(async () => {
-      const rows = await actions()
+      const rows = await syncOutboxActions()
         .query(
           Q.where('workplace_id', id),
           Q.where('status', 'pending'),
@@ -261,19 +253,14 @@ export class SyncOutboxRepository {
     });
   }
 
-  private async moveMany(
-    id: WorkplaceId,
-    from: string,
-    to: string,
-    ids?: readonly string[],
-  ): Promise<number> {
+  async requeueInFlight(id: WorkplaceId, ids?: readonly string[]): Promise<number> {
     validateWorkplaceId(id);
     ids?.forEach(actionId => parseSyncActionId(actionId));
     return database.write(async () => {
-      const rows = await actions()
+      const rows = await syncOutboxActions()
         .query(
           Q.where('workplace_id', id),
-          Q.where('status', from),
+          Q.where('status', 'in_flight'),
           ...(ids ? [Q.where('id', Q.oneOf(ids.map(actionId => outboxRowId(id, actionId))))] : []),
         )
         .fetch();
@@ -281,16 +268,12 @@ export class SyncOutboxRepository {
       await database.batch(
         rows.map(row =>
           row.prepareUpdate(item => {
-            item.status = to;
+            item.status = 'pending';
           }),
         ),
       );
       return rows.length;
     });
-  }
-
-  requeueInFlight(id: WorkplaceId, ids?: readonly string[]) {
-    return this.moveMany(id, 'in_flight', 'pending', ids);
   }
 
   async applyBatchTransitions(
@@ -301,7 +284,7 @@ export class SyncOutboxRepository {
     validateWorkplaceId(id);
     transitions.forEach(transition => parseSyncActionId(transition.actionId));
     await database.write(async () => {
-      const rows = await actions()
+      const rows = await syncOutboxActions()
         .query(Q.where('id', Q.oneOf(transitions.map(item => outboxRowId(id, item.actionId)))))
         .fetch();
       const byId = new Map(rows.map(row => [row.actionId, row]));
@@ -324,11 +307,7 @@ export class SyncOutboxRepository {
         }
       }
       const [prepareAccepted, prepareFollowUps] = await Promise.all([
-        workplaceSyncStateRepository.prepareAcceptedState(
-          id,
-          mergedRevisions,
-          Math.max(0, ...accepted.map(item => item.serverSeq)),
-        ),
+        workplaceSyncStateRepository.prepareAcceptedState(id, mergedRevisions),
         prepareOutboxAcceptanceEffects(id, accepted),
       ]);
       const operations = transitions.flatMap(transition => {
@@ -381,7 +360,7 @@ async function prepareOutboxAcceptanceEffects(
 ): Promise<() => Model[]> {
   if (!accepted.length) return () => [];
   const exclude = new Set(accepted.map(item => item.action.actionId));
-  const dependentRows = await actions()
+  const dependentRows = await syncOutboxActions()
     .query(
       Q.where('workplace_id', workplaceId),
       Q.where('status', 'pending'),

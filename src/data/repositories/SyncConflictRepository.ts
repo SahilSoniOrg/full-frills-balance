@@ -37,7 +37,7 @@ import {
 import type { SyncOutboxActionRecord } from '@/src/domain/sync/outboxState';
 import type { SyncRecordPayload } from '@/src/domain/sync/recordCodec';
 import type { SyncJournalPayload, SyncPlannedPaymentPayload } from '@/src/domain/sync/records';
-import { isSyncError, SyncError } from '@/src/domain/sync/wire';
+import { SyncError } from '@/src/domain/sync/wire';
 import type { WorkplaceId } from '@/src/types/ids';
 import { generator } from '@/src/utils/idGenerator';
 import { Q, type Model } from '@nozbe/watermelondb';
@@ -55,7 +55,6 @@ export interface SyncConflictRecord {
   status: SyncConflictStatus;
   conflictReason: StoredConflictReason;
   acceptedRevision: number;
-  acceptedSeq: number;
   acceptedDeleted: boolean;
   acceptedPayloadJson: string | null;
   proposedBaseRevision: number | null;
@@ -98,25 +97,15 @@ export function conflictRowId(workplaceId: string, actionId: string, recordKey: 
   return `${workplaceId}:${actionId}:${recordKey}`;
 }
 
-function encodeProposedPayload(write: {
-  deleted: boolean;
-  payload: SyncRecordPayload | null;
-}): string {
-  return JSON.stringify({ deleted: write.deleted, payload: write.payload });
-}
-
-function decodeProposedPayload(
-  raw: string | null | undefined,
+function parseProposedPayload(
+  row: SyncConflict,
 ): { deleted: boolean; payload: SyncRecordPayload | null } | null {
-  if (!raw) return null;
+  if (row.proposedDeleted) return { deleted: true, payload: null };
+  if (!row.proposedPayloadJson) return null;
   try {
-    const parsed: unknown = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(row.proposedPayloadJson);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-    const row = parsed as { deleted?: unknown; payload?: unknown };
-    if (!('payload' in row) || typeof row.deleted !== 'boolean') return null;
-    if (row.payload !== null && (typeof row.payload !== 'object' || Array.isArray(row.payload)))
-      return null;
-    return { deleted: row.deleted, payload: row.payload as SyncRecordPayload | null };
+    return { deleted: false, payload: parsed as SyncRecordPayload };
   } catch {
     return null;
   }
@@ -135,11 +124,10 @@ function toRecord(row: SyncConflict): SyncConflictRecord {
     status: row.status as SyncConflictStatus,
     conflictReason: row.conflictReason as StoredConflictReason,
     acceptedRevision: row.acceptedRevision,
-    acceptedSeq: row.acceptedSeq,
     acceptedDeleted: row.acceptedDeleted,
     acceptedPayloadJson: row.acceptedPayloadJson ?? null,
     proposedBaseRevision: row.proposedBaseRevision ?? null,
-    proposed: decodeProposedPayload(row.proposedPayloadJson),
+    proposed: parseProposedPayload(row),
     replacementActionId: row.replacementActionId ?? null,
     createdAt: row.createdAt.getTime(),
     updatedAt: row.updatedAt.getTime(),
@@ -153,11 +141,7 @@ export function prepareOpenConflict(input: {
   conflictReason: StoredConflictReason;
   proposal: Pick<
     SyncConflictProposal,
-    | 'acceptedRevision'
-    | 'acceptedSeq'
-    | 'acceptedDeleted'
-    | 'acceptedPayload'
-    | 'proposedBaseRevision'
+    'acceptedRevision' | 'acceptedDeleted' | 'acceptedPayload' | 'proposedBaseRevision'
   >;
   proposed: { deleted: boolean; payload: SyncRecordPayload | null };
   existing?: SyncConflict;
@@ -166,14 +150,15 @@ export function prepareOpenConflict(input: {
     row.recordKey = input.recordKey;
     row.conflictReason = input.conflictReason;
     row.acceptedRevision = input.proposal.acceptedRevision;
-    row.acceptedSeq = input.proposal.acceptedSeq;
     row.acceptedDeleted = input.proposal.acceptedDeleted;
     row.acceptedPayloadJson =
       input.proposal.acceptedPayload == null
         ? undefined
         : JSON.stringify(input.proposal.acceptedPayload);
     row.proposedBaseRevision = input.proposal.proposedBaseRevision ?? undefined;
-    row.proposedPayloadJson = encodeProposedPayload(input.proposed);
+    row.proposedDeleted = input.proposed.deleted;
+    row.proposedPayloadJson =
+      input.proposed.payload == null ? undefined : JSON.stringify(input.proposed.payload);
   };
   if (input.existing) return input.existing.prepareUpdate(assign);
   return conflicts().prepareCreate(row => {
@@ -322,15 +307,6 @@ export class SyncConflictRepository {
     return row ? toRecord(row) : null;
   }
 
-  async findByConflictId(workplaceId: WorkplaceId, conflictId: string) {
-    try {
-      return toRecord(await this.findRow(workplaceId, conflictId));
-    } catch (error) {
-      if (isSyncError(error, 'conflict_not_found')) return null;
-      throw error;
-    }
-  }
-
   async recordPushConflicts(
     workplaceId: WorkplaceId,
     proposals: readonly SyncConflictProposal[],
@@ -373,7 +349,6 @@ export class SyncConflictRepository {
       const prepareRevisions = await workplaceSyncStateRepository.prepareEntityRevisionUpserts(
         workplaceId,
         revisions,
-        Math.max(0, ...proposals.map(proposal => proposal.acceptedSeq)),
       );
       const prepareRebuilds = await balanceRebuildIntentRepository.prepareUpserts(applied.rebuilds);
       const ops: Model[] = [...applied.ops, ...prepareRevisions(), ...prepareRebuilds()];
@@ -452,7 +427,6 @@ export class SyncConflictRepository {
   async applyKeepMine(
     workplaceId: WorkplaceId,
     conflictId: string,
-    options?: { nowMs?: number },
   ): Promise<KeepMinePersistenceResult> {
     return database.write(async () => {
       const row = await this.findRow(workplaceId, conflictId);
@@ -517,7 +491,6 @@ export class SyncConflictRepository {
             workplaceId,
             actionId: replacementId,
             writes,
-            clientEditedAt: options?.nowMs ?? Date.now(),
           },
         ],
         context,
