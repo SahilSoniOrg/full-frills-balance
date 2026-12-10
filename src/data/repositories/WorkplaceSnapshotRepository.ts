@@ -275,7 +275,6 @@ export class WorkplaceSnapshotRepository {
         { pendingPublishId: params.pendingPublishId },
         revisions,
         params.checkpoint,
-        params.checkpoint,
         {
           syncMode: 'automatic',
           lastSyncedAt: params.serverAcceptedAt,
@@ -374,7 +373,6 @@ export class WorkplaceSnapshotRepository {
       const preparedState = await workplaceSyncStateRepository.prepareDownloadedState(
         workplaceId,
         revisions,
-        params.checkpoint,
         {
           cloudWorkplaceId: params.cloudWorkplaceId,
           syncMode: 'automatic',

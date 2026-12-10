@@ -16,11 +16,10 @@ import Workplace from '@/src/data/models/Workplace';
 import type { EnqueueSyncOutboxActionInput } from '@/src/data/repositories/SyncOutboxRepository';
 import { capturePreparedModelSnapshot } from '@/src/data/repositories/modelUpdateQueue';
 import {
-  getSyncEntityDefinition,
   isHardDeleted,
   isSyncedAuditEntityType,
-  readSyncEntityAggregate,
   recordWrite,
+  syncEntityRegistry,
   type SyncAggregateRows,
 } from '@/src/data/repositories/syncEntities';
 import {
@@ -315,7 +314,7 @@ function buildWrite(
   const entityType = key.slice(0, separator) as SyncRecordEntityType;
   const entityId = key.slice(separator + 1);
   const recordKey = formatRecordKey(entityType, entityId);
-  const definition = getSyncEntityDefinition(entityType);
+  const definition = syncEntityRegistry[entityType];
   const rootChange = overlays.get(definition.table)?.get(entityId);
   const root = rootChange?.model ?? loaded[definition.table].byId.get(entityId) ?? null;
   if (!root) return null;
@@ -327,7 +326,7 @@ function buildWrite(
     children.set(child.table, entityType === 'account' && rootChange?.destroyed ? [] : related);
   }
   const rows: SyncAggregateRows = { root, children };
-  const payload = readSyncEntityAggregate(entityType, rows);
+  const payload = definition.readAggregate(rows);
   return recordWrite(recordKey, rootChange?.destroyed ?? isHardDeleted(root), payload);
 }
 

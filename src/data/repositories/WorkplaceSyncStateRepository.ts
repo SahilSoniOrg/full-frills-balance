@@ -3,9 +3,7 @@ import WorkplaceSyncState from '@/src/data/models/WorkplaceSyncState';
 import SyncEntityRevision from '@/src/data/models/SyncEntityRevision';
 import { parseRecordKey } from '@/src/domain/sync/keys';
 import {
-  parseSyncCheckpoint,
-  parseSyncMode,
-  parseSyncPausedReason,
+  isSyncPausedReason,
   type SyncMode,
   type SyncPausedReason,
   type WorkplaceSyncStateRecord,
@@ -36,11 +34,11 @@ function stateRecord(row: WorkplaceSyncState): WorkplaceSyncStateRecord {
   return {
     workplaceId: row.workplaceId,
     cloudWorkplaceId: row.cloudWorkplaceId ?? null,
-    syncMode: parseSyncMode(row.syncMode),
+    syncMode: row.syncMode === 'automatic' ? 'automatic' : 'off',
     lastAcceptedCheckpoint: row.lastAcceptedCheckpoint,
     lastSyncedAt: row.lastSyncedAt ?? null,
     lastSyncError: row.lastSyncError ?? null,
-    syncPausedReason: parseSyncPausedReason(row.syncPausedReason),
+    syncPausedReason: isSyncPausedReason(row.syncPausedReason) ? row.syncPausedReason : null,
     cloudDeletionExpiresAt: row.cloudDeletionExpiresAt ?? null,
     hasPendingPublish: Boolean(row.pendingPublishId),
     createdAt: row.createdAt.getTime(),
@@ -53,9 +51,9 @@ function applyPatch(row: WorkplaceSyncState, patch: WorkplaceSyncStatePatch): vo
     row.cloudWorkplaceId = patch.cloudWorkplaceId ?? undefined;
   if (patch.pendingPublishId !== undefined)
     row.pendingPublishId = patch.pendingPublishId ?? undefined;
-  if (patch.syncMode !== undefined) row.syncMode = parseSyncMode(patch.syncMode);
+  if (patch.syncMode !== undefined) row.syncMode = patch.syncMode;
   if (patch.lastAcceptedCheckpoint !== undefined)
-    row.lastAcceptedCheckpoint = parseSyncCheckpoint(patch.lastAcceptedCheckpoint);
+    row.lastAcceptedCheckpoint = patch.lastAcceptedCheckpoint;
   if (patch.lastSyncedAt !== undefined) row.lastSyncedAt = patch.lastSyncedAt ?? undefined;
   if (patch.lastSyncError !== undefined) row.lastSyncError = patch.lastSyncError ?? undefined;
   if (patch.syncPausedReason !== undefined)
@@ -95,12 +93,7 @@ export class WorkplaceSyncStateRepository {
 
   async listOutboxCaptureWorkplaceIds(): Promise<Set<WorkplaceId>> {
     const rows = await states()
-      .query(
-        Q.or(
-          Q.where('cloud_workplace_id', Q.notEq(null)),
-          Q.where('pending_publish_id', Q.notEq(null)),
-        ),
-      )
+      .query(Q.where('cloud_workplace_id', Q.notEq(null)))
       .fetch();
     return new Set(rows.map(row => row.workplaceId));
   }
@@ -129,9 +122,12 @@ export class WorkplaceSyncStateRepository {
     patch: WorkplaceSyncStatePatch,
     allowCheckpointReset = false,
   ): WorkplaceSyncState {
-    if (patch.syncMode !== undefined) parseSyncMode(patch.syncMode);
-    if (patch.lastAcceptedCheckpoint !== undefined)
-      parseSyncCheckpoint(patch.lastAcceptedCheckpoint);
+    if (
+      patch.lastAcceptedCheckpoint !== undefined &&
+      (!Number.isSafeInteger(patch.lastAcceptedCheckpoint) || patch.lastAcceptedCheckpoint < 0)
+    ) {
+      throw new Error('Invalid sync checkpoint');
+    }
     if (
       !allowCheckpointReset &&
       row &&
@@ -198,7 +194,6 @@ export class WorkplaceSyncStateRepository {
   private async prepareEntityRevisionChanges(
     id: WorkplaceId,
     values: Readonly<Record<string, number>>,
-    serverSeq: number | undefined,
     mode: 'upsert' | 'replace',
   ): Promise<() => Model[]> {
     validateWorkplaceId(id);
@@ -223,16 +218,12 @@ export class WorkplaceSyncStateRepository {
         return row
           ? row.prepareUpdate(record => {
               record.revision = mode === 'replace' ? value : Math.max(record.revision, value);
-              if (serverSeq !== undefined)
-                record.serverSeq =
-                  mode === 'replace' ? serverSeq : Math.max(record.serverSeq ?? 0, serverSeq);
             })
           : revisions().prepareCreate(record => {
               record._raw.id = `${id}:${key}`;
               record.workplaceId = id;
               record.aggregateKey = key;
               record.revision = value;
-              record.serverSeq = serverSeq;
             });
       });
       if (mode === 'upsert') return upserts;
@@ -245,16 +236,12 @@ export class WorkplaceSyncStateRepository {
     };
   }
 
-  prepareEntityRevisionUpserts(
-    id: WorkplaceId,
-    values: Readonly<Record<string, number>>,
-    serverSeq?: number,
-  ) {
-    return this.prepareEntityRevisionChanges(id, values, serverSeq, 'upsert');
+  prepareEntityRevisionUpserts(id: WorkplaceId, values: Readonly<Record<string, number>>) {
+    return this.prepareEntityRevisionChanges(id, values, 'upsert');
   }
 
   prepareClearEntityRevisions(id: WorkplaceId) {
-    return this.prepareEntityRevisionChanges(id, {}, undefined, 'replace');
+    return this.prepareEntityRevisionChanges(id, {}, 'replace');
   }
 
   async prepareBeginPendingPublish(id: WorkplaceId, pendingPublishId: string) {
@@ -273,7 +260,6 @@ export class WorkplaceSyncStateRepository {
     id: WorkplaceId,
     expected: { pendingPublishId: string },
     values: Readonly<Record<string, number>>,
-    serverSeq: number,
     checkpoint: number,
     patch: WorkplaceSyncStatePatch,
   ): Promise<
@@ -287,12 +273,7 @@ export class WorkplaceSyncStateRepository {
       existing.cloudWorkplaceId
     )
       return { status: 'aborted' };
-    const prepareRevisionOps = await this.prepareEntityRevisionChanges(
-      id,
-      values,
-      serverSeq,
-      'replace',
-    );
+    const prepareRevisionOps = await this.prepareEntityRevisionChanges(id, values, 'replace');
     return {
       status: 'ready',
       prepareRevisionOps,
@@ -323,11 +304,10 @@ export class WorkplaceSyncStateRepository {
   async prepareDownloadedState(
     id: WorkplaceId,
     values: Readonly<Record<string, number>>,
-    serverSeq: number,
     patch: WorkplaceSyncStatePatch,
   ) {
     const [prepareRevisionOps, existing] = await Promise.all([
-      this.prepareEntityRevisionUpserts(id, values, serverSeq),
+      this.prepareEntityRevisionUpserts(id, values),
       this.findRow(id),
     ]);
     return {
@@ -339,11 +319,10 @@ export class WorkplaceSyncStateRepository {
   async prepareAcceptedState(
     id: WorkplaceId,
     values: Readonly<Record<string, number>>,
-    serverSeq: number,
     patch?: WorkplaceSyncStatePatch,
   ): Promise<() => Model[]> {
     const [prepareRevisions, existing] = await Promise.all([
-      this.prepareEntityRevisionUpserts(id, values, serverSeq),
+      this.prepareEntityRevisionUpserts(id, values),
       patch ? this.findRow(id) : Promise.resolve(undefined),
     ]);
     return () => [

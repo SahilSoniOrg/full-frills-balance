@@ -14,7 +14,7 @@ import PlannedPayment from '@/src/data/models/PlannedPayment';
 import SettlementAllocation from '@/src/data/models/SettlementAllocation';
 import Transaction from '@/src/data/models/Transaction';
 import Workplace from '@/src/data/models/Workplace';
-import { getSyncEntityDefinition, syncEntityRegistry } from '@/src/data/repositories/syncEntities';
+import { syncEntityRegistry } from '@/src/data/repositories/syncEntities';
 import {
   SYNC_RECORD_ENTITY_TYPES,
   splitRecordKey,
@@ -113,7 +113,7 @@ export function emptyLoadedSyncRecords(): LoadedSyncRecords {
 
 export function addRecordKey(request: SyncLoadRequest, key: SyncRecordKey): void {
   const { entityType, entityId } = splitRecordKey(key);
-  const requestKey = getSyncEntityDefinition(entityType).requestKey;
+  const requestKey = syncEntityRegistry[entityType].requestKey;
   if (requestKey === 'workplace') request.workplace = true;
   else request[requestKey].push(entityId);
 }

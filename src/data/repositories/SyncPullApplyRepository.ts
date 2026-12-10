@@ -119,7 +119,6 @@ export class SyncPullApplyRepository {
             conflictReason: record.deleted ? 'accepted_deletion' : 'revision_mismatch',
             proposal: {
               acceptedRevision: record.revision,
-              acceptedSeq: record.serverSeq,
               acceptedDeleted: record.deleted,
               acceptedPayload: record.deleted ? null : record.payload,
               proposedBaseRevision: writer.write.baseRevision,
@@ -138,16 +137,17 @@ export class SyncPullApplyRepository {
         );
 
       const applied = applySyncRecords({ workplaceId, records: applyRecords, loaded });
-      const maxServerSeq = Math.max(0, ...incomingRecords.map(record => record.serverSeq));
       const prepareState = await workplaceSyncStateRepository.prepareAcceptedState(
         workplaceId,
         revisions,
-        maxServerSeq,
         {
           lastAcceptedCheckpoint: nextCheckpoint,
           lastSyncedAt: syncedAt,
           lastSyncError: null,
-          ...(state.syncPausedReason === 'auth_required' ? { syncPausedReason: null } : {}),
+          ...(state.syncPausedReason === 'auth_required' ||
+          state.syncPausedReason === 'deletion_pending'
+            ? { syncPausedReason: null, cloudDeletionExpiresAt: null }
+            : {}),
         },
       );
       const prune = await database
