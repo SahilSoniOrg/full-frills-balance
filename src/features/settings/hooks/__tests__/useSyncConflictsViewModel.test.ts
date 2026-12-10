@@ -74,10 +74,16 @@ jest.mock('@/src/services/feedback/alerts', () => ({
 
 jest.mock('@/src/services/sync', () => ({
   ...jest.requireActual('@/src/domain/sync/wire'),
+  summarizeWorkplaceOutbox: jest.fn(() => ({
+    pendingEditCount: 0,
+    failedValidationCount: 0,
+    blockedByConflictCount: 0,
+  })),
   workplaceConflictResolutionService: {
     observeIsWorkplaceSynced: jest.fn(),
-    listOpenConflicts: jest.fn(),
+    observeOpenConflicts: jest.fn(),
     observeFailedValidationActions: jest.fn(),
+    observeUnappliedActions: jest.fn(),
     keepCloud: jest.fn(),
     keepMine: jest.fn(),
     discardMyConflicts: jest.fn(),
@@ -98,34 +104,37 @@ function makeRecord(overrides: Partial<SyncConflictRecord> = {}): SyncConflictRe
 
 describe('useSyncConflictsViewModel', () => {
   let syncedSubject: BehaviorSubject<boolean>;
+  let conflictsSubject: BehaviorSubject<SyncConflictRecord[]>;
 
   beforeEach(() => {
     jest.clearAllMocks();
     mockActiveWorkplace = { id: WP_A, name: 'Personal' };
     syncedSubject = new BehaviorSubject<boolean>(true);
+    conflictsSubject = new BehaviorSubject<SyncConflictRecord[]>([makeRecord()]);
 
     jest
       .mocked(workplaceConflictResolutionService.observeIsWorkplaceSynced)
       .mockReturnValue(syncedSubject.asObservable());
     jest
-      .mocked(workplaceConflictResolutionService.listOpenConflicts)
-      .mockResolvedValue([makeRecord()]);
+      .mocked(workplaceConflictResolutionService.observeOpenConflicts)
+      .mockReturnValue(conflictsSubject.asObservable());
     jest
       .mocked(workplaceConflictResolutionService.observeFailedValidationActions)
+      .mockReturnValue(of([]));
+    jest
+      .mocked(workplaceConflictResolutionService.observeUnappliedActions)
       .mockReturnValue(of([]));
   });
 
   it('does not claim the workplace is unsynced while the first load is in flight', async () => {
     const delayedSynced = new Subject<boolean>();
+    const delayedConflicts = new Subject<SyncConflictRecord[]>();
     jest
       .mocked(workplaceConflictResolutionService.observeIsWorkplaceSynced)
       .mockReturnValue(delayedSynced.asObservable());
-    let resolveRows: (rows: SyncConflictRecord[]) => void = () => {};
-    jest.mocked(workplaceConflictResolutionService.listOpenConflicts).mockReturnValue(
-      new Promise(resolve => {
-        resolveRows = resolve;
-      }),
-    );
+    jest
+      .mocked(workplaceConflictResolutionService.observeOpenConflicts)
+      .mockReturnValue(delayedConflicts.asObservable());
 
     const { result } = renderHook(() => useSyncConflictsViewModel());
     expect(result.current.loading).toBe(true);
@@ -137,15 +146,15 @@ describe('useSyncConflictsViewModel', () => {
     expect(result.current.loading).toBe(true);
     expect(result.current.isWorkplaceSynced).toBe(false);
 
-    await act(async () => {
-      resolveRows([]);
+    act(() => {
+      delayedConflicts.next([]);
     });
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.isWorkplaceSynced).toBe(true);
   });
 
   it('scopes conflicts to the active synced workplace and resets on switch', async () => {
-    jest.mocked(workplaceConflictResolutionService.listOpenConflicts).mockResolvedValue([
+    conflictsSubject.next([
       makeRecord({ conflictId: 'cnf-real' }),
       makeRecord({
         conflictId: 'cnf-open-item',
@@ -167,33 +176,30 @@ describe('useSyncConflictsViewModel', () => {
       failed: 0,
     });
 
-    let resolveBusiness: (rows: SyncConflictRecord[]) => void = () => {};
-    jest.mocked(workplaceConflictResolutionService.listOpenConflicts).mockReturnValue(
-      new Promise(resolve => {
-        resolveBusiness = resolve;
-      }),
-    );
+    const businessConflicts = new Subject<SyncConflictRecord[]>();
+    jest
+      .mocked(workplaceConflictResolutionService.observeOpenConflicts)
+      .mockReturnValue(businessConflicts.asObservable());
     mockActiveWorkplace = { id: WP_B, name: 'Business' };
     screen.rerender(React.createElement(SyncConflictsScreen));
     expect(state()).toEqual({ name: 'Business', loading: true, count: 0, ids: [], failed: 0 });
-    await act(async () => resolveBusiness([]));
+    act(() => businessConflicts.next([]));
 
     await waitFor(() =>
       expect(state()).toEqual({ name: 'Business', loading: false, count: 0, ids: [], failed: 0 }),
     );
-    expect(workplaceConflictResolutionService.listOpenConflicts).toHaveBeenCalledWith(WP_B);
+    expect(workplaceConflictResolutionService.observeOpenConflicts).toHaveBeenCalledWith(WP_B);
   });
 
   it('wires Keep cloud and shows an info notice when no actions are invalidated', async () => {
-    jest.mocked(workplaceConflictResolutionService.keepCloud).mockResolvedValue({
-      conflict: makeRecord({ status: 'resolved_cloud' }),
-      alreadyResolved: false,
-      removedActionIds: [ACT_1],
+    jest.mocked(workplaceConflictResolutionService.keepCloud).mockImplementation(async () => {
+      conflictsSubject.next([]);
+      return {
+        conflict: makeRecord({ status: 'resolved_cloud' }),
+        alreadyResolved: false,
+        removedActionIds: [ACT_1],
+      };
     });
-    jest
-      .mocked(workplaceConflictResolutionService.listOpenConflicts)
-      .mockResolvedValueOnce([makeRecord()])
-      .mockResolvedValueOnce([]);
 
     const { result } = renderHook(() => useSyncConflictsViewModel());
     await waitFor(() => expect(result.current.loading).toBe(false));
@@ -207,18 +213,13 @@ describe('useSyncConflictsViewModel', () => {
     expect(result.current.notice?.tone).toBe('info');
   });
 
-  it('handles Keep mine queued and re-conflicted outcomes via reload', async () => {
+  it('handles Keep mine queued and re-conflicted outcomes via live observation', async () => {
     const newerRecord = makeRecord({
       conflictId: 'cnf-newer',
       actionId: ACT_2,
       acceptedRevision: 5,
       acceptedPayloadJson: JSON.stringify(journalPayload('Even newer cloud edit', 'jrn-1', WP_A)),
     });
-
-    let openRows = [makeRecord()];
-    jest
-      .mocked(workplaceConflictResolutionService.listOpenConflicts)
-      .mockImplementation(async () => openRows);
 
     jest.mocked(workplaceConflictResolutionService.keepMine).mockResolvedValueOnce({
       outcome: 'queued',
@@ -242,18 +243,20 @@ describe('useSyncConflictsViewModel', () => {
     expect(workplaceConflictResolutionService.keepMine).toHaveBeenCalledWith(WP_A, 'cnf-1', {
       syncImmediately: true,
     });
-    expect(result.current.notice?.message).toContain('queued to sync');
+    expect(result.current.notice?.message).toBe(SYNC_CONFLICTS_STRINGS.keepMineQueued);
 
-    openRows = [newerRecord];
-    jest.mocked(workplaceConflictResolutionService.keepMine).mockResolvedValueOnce({
-      outcome: 'reconflicted',
-      conflict: makeRecord({ status: 'resolved_mine' }),
-      alreadyResolved: false,
-      oldActionId: ACT_1,
-      newActionId: ACT_2,
-      rebasedBaseRevisions: {},
-      newerConflict: newerRecord,
-      syncResult: null,
+    jest.mocked(workplaceConflictResolutionService.keepMine).mockImplementationOnce(async () => {
+      conflictsSubject.next([newerRecord]);
+      return {
+        outcome: 'reconflicted',
+        conflict: makeRecord({ status: 'resolved_mine' }),
+        alreadyResolved: false,
+        oldActionId: ACT_1,
+        newActionId: ACT_2,
+        rebasedBaseRevisions: {},
+        newerConflict: newerRecord,
+        syncResult: null,
+      };
     });
 
     await act(async () => {
@@ -261,24 +264,27 @@ describe('useSyncConflictsViewModel', () => {
     });
 
     await waitFor(() => expect(result.current.busyConflictId).toBeNull());
-    expect(result.current.notice?.message).toContain('changed again');
+    expect(result.current.notice?.message).toBe(SYNC_CONFLICTS_STRINGS.keepMineReconflicted);
     await waitFor(() => expect(result.current.conflicts[0]?.conflictId).toBe('cnf-newer'));
   });
 
   it('confirms before discarding all conflicts, refreshes, and surfaces info notices', async () => {
-    let openRows = [makeRecord(), makeRecord({ conflictId: 'cnf-2', actionId: ACT_2 })];
-    jest
-      .mocked(workplaceConflictResolutionService.listOpenConflicts)
-      .mockImplementation(async () => openRows);
+    conflictsSubject.next([makeRecord(), makeRecord({ conflictId: 'cnf-2', actionId: ACT_2 })]);
     jest
       .mocked(workplaceConflictResolutionService.discardMyConflicts)
-      .mockResolvedValueOnce({
-        discardedConflictIds: ['cnf-1', 'cnf-2'],
-        removedActionIds: [ACT_1, ACT_2],
+      .mockImplementationOnce(async () => {
+        conflictsSubject.next([]);
+        return {
+          discardedConflictIds: ['cnf-1', 'cnf-2'],
+          removedActionIds: [ACT_1, ACT_2],
+        };
       })
-      .mockResolvedValueOnce({
-        discardedConflictIds: ['cnf-1'],
-        removedActionIds: [ACT_1],
+      .mockImplementationOnce(async () => {
+        conflictsSubject.next([]);
+        return {
+          discardedConflictIds: ['cnf-1'],
+          removedActionIds: [ACT_1],
+        };
       });
 
     const { result } = renderHook(() => useSyncConflictsViewModel());
@@ -299,7 +305,6 @@ describe('useSyncConflictsViewModel', () => {
     );
     expect(workplaceConflictResolutionService.discardMyConflicts).not.toHaveBeenCalled();
 
-    openRows = [];
     const firstConfirm = jest.mocked(confirm.show).mock.calls[0]?.[0];
     await act(async () => {
       firstConfirm?.onConfirm();
@@ -313,9 +318,8 @@ describe('useSyncConflictsViewModel', () => {
     });
     await waitFor(() => expect(result.current.conflicts).toEqual([]));
 
-    openRows = [makeRecord()];
     act(() => {
-      result.current.retry();
+      conflictsSubject.next([makeRecord()]);
     });
     await waitFor(() => expect(result.current.conflicts).toHaveLength(1));
 
@@ -323,7 +327,6 @@ describe('useSyncConflictsViewModel', () => {
       result.current.onDiscardMyConflicts();
     });
     const secondConfirm = jest.mocked(confirm.show).mock.calls[1]?.[0];
-    openRows = [];
     await act(async () => {
       secondConfirm?.onConfirm();
     });

@@ -65,14 +65,14 @@ describe('SyncConflictsView', () => {
     const vm = makeVm();
     const screen = render(<SyncConflictsView vm={vm} />);
 
-    expect(screen.getByText('1 open conflict in Personal')).toBeTruthy();
+    expect(screen.getByText('1 sync issue in Personal')).toBeTruthy();
     expect(screen.getByText('Transaction')).toBeTruthy();
     expect(screen.getByText('Changed on another device')).toBeTruthy();
     expect(screen.getByTestId('sync-conflict-title-cnf-journal-1').props.children).toBe(
       'Blue Tokai Coffee',
     );
-    expect(screen.getByText(/Edit/)).toBeTruthy();
-    expect(screen.queryByTestId('sync-conflict-comparison-cnf-journal-1')).toBeNull();
+    expect(screen.getByText('Description')).toBeTruthy();
+    expect(screen.getByText('Cloud coffee')).toBeTruthy();
     fireEvent.press(screen.getByTestId('sync-conflicts-discard-all'));
     expect(vm.onDiscardMyConflicts).toHaveBeenCalledTimes(1);
 

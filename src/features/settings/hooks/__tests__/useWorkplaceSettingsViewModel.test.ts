@@ -2,12 +2,8 @@ import { act, renderHook } from '@testing-library/react-native';
 import { BehaviorSubject } from 'rxjs';
 import { useWorkplaceSettingsViewModel } from '../useWorkplaceSettingsViewModel';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
-import {
-  observeWorkplaceSyncState,
-  workplaceConflictResolutionService,
-  workplaceSyncWorker,
-  type WorkplaceSyncStateRecord,
-} from '@/src/services/sync';
+import type { WorkplaceSyncStatusSummary } from '@/src/hooks/useSyncStatus';
+import { workplaceSyncWorker } from '@/src/services/sync';
 import { workplaceService } from '@/src/services/WorkplaceService';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { confirm, toast } from '@/src/services/feedback/alerts';
@@ -16,9 +12,7 @@ import { asWorkplaceId } from '@/src/types/ids';
 
 const mockWorkplace = { id: 'home', name: 'Home', icon: 'briefcase', defaultCurrencyCode: 'USD' };
 const mockDelete = jest.fn().mockResolvedValue({ status: 'committed', warnings: [] });
-const mockConflictCount$ = new BehaviorSubject<number>(0);
-const mockFailedActions$ = new BehaviorSubject<never[]>([]);
-const mockSyncState$ = new BehaviorSubject<WorkplaceSyncStateRecord | null>(null);
+const mockSyncStatus$ = new BehaviorSubject<WorkplaceSyncStatusSummary | null>(null);
 
 jest.mock('@/src/contexts/WorkplaceContext', () => ({
   useWorkplace: () => ({
@@ -32,11 +26,25 @@ jest.mock('@/src/hooks/use-currencies', () => ({ useCurrencies: () => ({ currenc
 jest.mock('@/src/hooks/useStsPreferences', () => ({
   useStsPreferences: () => ({ safeToSpendDays: 30, setSafeToSpendDays: jest.fn() }),
 }));
+jest.mock('@/src/hooks/useSyncStatus', () => ({
+  useWorkplaceSyncStatus: () => {
+    const React = jest.requireActual('react');
+    const [status, setStatus] = React.useState(mockSyncStatus$.getValue());
+    React.useEffect(() => {
+      const sub = mockSyncStatus$.subscribe(setStatus);
+      return () => sub.unsubscribe();
+    }, []);
+    return status;
+  },
+}));
 jest.mock('@/src/navigation/AppNavigation', () => ({
-  AppNavigation: { toSyncConflicts: jest.fn() },
+  AppNavigation: { toSyncConflicts: jest.fn(), toCloudAccount: jest.fn() },
 }));
 jest.mock('@/src/services/sync', () => ({
-  observeWorkplaceSyncState: jest.fn(() => mockSyncState$.asObservable()),
+  isSupabaseConfigured: () => false,
+  cloudAuthService: {
+    getSession: jest.fn().mockResolvedValue(null),
+  },
   workplaceCloudDeletionService: {
     inspectRemovalImpact: jest.fn(),
     removeFromThisDevice: jest.fn().mockResolvedValue({ status: 'committed', warnings: [] }),
@@ -53,9 +61,8 @@ jest.mock('@/src/services/sync', () => ({
       lifecycleStatus: 'active',
     }),
   },
-  workplaceConflictResolutionService: {
-    observeOpenConflictCount: jest.fn(() => mockConflictCount$.asObservable()),
-    observeFailedValidationActions: jest.fn(() => mockFailedActions$.asObservable()),
+  workplaceSnapshotSyncService: {
+    publishLocalWorkplace: jest.fn(),
   },
   workplaceSyncWorker: {
     setSyncMode: jest.fn().mockResolvedValue({
@@ -94,8 +101,7 @@ jest.mock('@/src/services/feedback/alerts', () => ({
 describe('workplace settings', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockConflictCount$.next(0);
-    mockSyncState$.next(null);
+    mockSyncStatus$.next(null);
   });
 
   it('opens the named confirmation and only deletes after confirmation', async () => {
@@ -141,27 +147,26 @@ describe('workplace settings', () => {
 
   it('observes live sync state, conflict count, and handles mode switch and retry', async () => {
     const { result } = renderHook(useWorkplaceSettingsViewModel);
-    expect(observeWorkplaceSyncState).toHaveBeenCalledWith('home');
-    expect(workplaceConflictResolutionService.observeOpenConflictCount).toHaveBeenCalledWith(
-      'home',
-    );
     expect(result.current.isWorkplaceSynced).toBe(false);
     expect(result.current.openConflictCount).toBe(0);
 
     act(() => {
-      mockConflictCount$.next(4);
-      mockSyncState$.next({
+      mockSyncStatus$.next({
         workplaceId: asWorkplaceId('home'),
+        isSynced: true,
         cloudWorkplaceId: 'cloud-home',
         syncMode: 'automatic',
-        lastAcceptedCheckpoint: 7,
         lastSyncedAt: 1796295000000,
         lastSyncError: 'Network error',
         syncPausedReason: null,
         cloudDeletionExpiresAt: null,
-        hasPendingPublish: false,
-        createdAt: 1796290000000,
-        updatedAt: 1796295000000,
+        pendingEditCount: 0,
+        openConflictCount: 4,
+        failedValidationCount: 0,
+        blockedByConflictCount: 0,
+        totalIssueCount: 4,
+        isSyncing: false,
+        health: 'error',
       });
     });
 

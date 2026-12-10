@@ -21,9 +21,8 @@ test('v42 creates the compact sync tables and audit attribution columns', () => 
   const conflictColumns = SYNC_TABLES.find(table => table.name === 'sync_conflicts')?.columns.map(
     column => column.name,
   );
-  expect(outboxColumns).toEqual(
-    expect.arrayContaining(['action_payload_json', 'audit_events_json']),
-  );
+  expect(outboxColumns).toEqual(expect.arrayContaining(['action_payload_json']));
+  expect(outboxColumns).not.toContain('audit_events_json');
   expect(outboxColumns).not.toEqual(
     expect.arrayContaining([
       'action_id',

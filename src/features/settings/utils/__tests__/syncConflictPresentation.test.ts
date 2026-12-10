@@ -15,7 +15,7 @@ it('uses the proposed journal payload to label an edit', () => {
   expect(presentOne(conflict)).toMatchObject({
     entityType: 'journal',
     recordTitle: 'Edited coffee',
-    proposedActionLabel: 'Edit',
+    proposedActionLabel: 'Edited',
     isCloudDeleted: false,
   });
 });

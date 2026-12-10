@@ -117,7 +117,8 @@ it('reports applied only after the exact Keep Mine replacement has an acceptance
   expect(first.conflict.replacementActionId).toBe(first.newActionId);
   await apply(first.newActionId!);
   const second = await service.keepMine(workplaceId, conflict.conflictId);
-  expect(second.outcome).toBe('applied');
+  expect(second.alreadyResolved).toBe(true);
+  expect(second.outcome).toBe('queued');
   expect(second.newActionId).toBe(first.newActionId);
 });
 
