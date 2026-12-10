@@ -35,12 +35,16 @@ const journalConflict = presentedJournal('jrn-1', 'cnf-journal-1', 'Blue Tokai C
 const cloudDeletedConflict = presentedJournal('jrn-del', 'cnf-deleted-1', 'Team Lunch', true);
 
 function makeVm(overrides: Partial<SyncConflictsViewModel> = {}): SyncConflictsViewModel {
+  const conflicts = overrides.conflicts ?? [journalConflict];
+  const failedActions = overrides.failedActions ?? [];
   return {
     workplaceName: 'Personal',
     isWorkplaceSynced: true,
-    openConflictCount: 1,
-    conflicts: [journalConflict],
-    failedActions: [],
+    openConflictCount: conflicts.length,
+    totalIssueCount: conflicts.length + failedActions.length,
+    blockedEditCount: 0,
+    conflicts,
+    failedActions,
     loading: false,
     error: null,
     notice: null,
@@ -169,11 +173,17 @@ describe('SyncConflictsView', () => {
       failedActions: [
         {
           actionId: localOnlyActionId,
+          entityLabel: 'Transaction',
+          recordTitle: 'Blue Tokai Coffee',
+          extraRecordCount: 0,
           warningTitle: 'Validation failed',
           warningMessage: 'This edit could not be applied.',
         },
         {
           actionId: missingDepActionId,
+          entityLabel: 'Account',
+          recordTitle: 'Travel Wallet',
+          extraRecordCount: 0,
           warningTitle: 'Missing related item',
           warningMessage: 'This change depends on an item that no longer exists.',
         },

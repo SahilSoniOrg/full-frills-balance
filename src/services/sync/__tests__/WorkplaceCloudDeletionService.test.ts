@@ -419,22 +419,26 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
     expect(state?.syncPausedReason).toBe('cloud_expired');
   });
 
-  it('sign-out runs Factory Reset and never requests cloud deletion', async () => {
+  it('sign-out removes synced workplaces locally and never requests cloud deletion', async () => {
     await seedSyncedWorkplace(TEST_WP_ID);
     const rpcCalls: string[] = [];
     const client = createMockClient(async name => {
       rpcCalls.push(name);
       return { data: null, error: null };
     });
-    const runFactoryReset = jest.fn().mockResolvedValue({ status: 'committed', warnings: [] });
+    const worker = new WorkplaceSyncWorker(client);
+    jest.spyOn(worker, 'start').mockReturnValue(() => {});
+    const deleteLocalWorkplace = jest
+      .fn()
+      .mockResolvedValue({ status: 'committed' as const, warnings: [] });
     const signOutService = new CloudSignOutService({
       auth: new CloudAuthService(client),
-      worker: new WorkplaceSyncWorker(client),
-      runFactoryReset,
+      worker,
+      deleteLocalWorkplace,
     });
 
     await signOutService.confirmSignOutAndReset();
-    expect(runFactoryReset).toHaveBeenCalledTimes(1);
+    expect(deleteLocalWorkplace).toHaveBeenCalledWith(TEST_WP_ID);
     expect(rpcCalls).not.toContain('request_workplace_deletion');
   });
 });

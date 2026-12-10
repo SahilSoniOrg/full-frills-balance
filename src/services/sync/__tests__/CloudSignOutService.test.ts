@@ -8,7 +8,6 @@ import Workplace from '@/src/data/models/Workplace';
 import WorkplaceSyncState from '@/src/data/models/WorkplaceSyncState';
 import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
-import { resetDatabase } from '@/src/services/integrity/integrityMaintenance';
 import { AccountSubtype, AccountType } from '@/src/types/enums';
 import { asAccountId, asWorkplaceId } from '@/src/types/ids';
 import { CloudAuthService } from '../CloudAuthService';
@@ -351,7 +350,7 @@ describe('CloudSignOutService (PR 9a)', () => {
     expect(successResult.summary.localOnlyWorkplaceCount).toBe(1);
   });
 
-  it('confirmed sign-out runs full Factory Reset and clears local books, sync state, and cached identity without deleting cloud data — even when remote Supabase sign-out fails', async () => {
+  it('confirmed sign-out removes synced workplaces and cached identity while preserving local-only workplaces — even when remote Supabase sign-out fails', async () => {
     const rpc = jest.fn();
     const signOut = jest.fn(async (options?: { scope?: string }) => {
       if (options?.scope === 'local') return { error: null };
@@ -371,10 +370,24 @@ describe('CloudSignOutService (PR 9a)', () => {
     const auth = new CloudAuthService(client);
     const worker = new WorkplaceSyncWorker(client);
     const stopSpy = jest.spyOn(worker, 'stop');
+    const startSpy = jest.spyOn(worker, 'start').mockReturnValue(() => {});
+    const deleteLocalWorkplace = jest.fn(async (id: string) => {
+      await database.write(async () => {
+        const wp = await database.get<Workplace>('workplaces').find(id);
+        const states = await database.get<WorkplaceSyncState>('workplace_sync_states').query().fetch();
+        const accounts = await database.get<Account>('accounts').query().fetch();
+        await database.batch(
+          wp.prepareDestroyPermanently(),
+          ...states.filter(s => s.workplaceId === id).map(s => s.prepareDestroyPermanently()),
+          ...accounts.filter(a => a.workplaceId === id).map(a => a.prepareDestroyPermanently()),
+        );
+      });
+      return { status: 'committed' as const, warnings: [] };
+    });
     const signOutService = new CloudSignOutService({
       auth,
       worker,
-      runFactoryReset: resetDatabase,
+      deleteLocalWorkplace,
     });
 
     const installKeyBefore = getInstallationKey();
@@ -384,17 +397,22 @@ describe('CloudSignOutService (PR 9a)', () => {
     const result = await signOutService.confirmSignOutAndReset();
 
     expect(stopSpy).toHaveBeenCalledTimes(1);
+    expect(startSpy).toHaveBeenCalledTimes(1);
     expect(result.remoteSignOutSucceeded).toBe(false);
     expect(result.remoteSignOutError).toContain('Remote Supabase unreachable');
+    expect(result.removedSyncedWorkplaceCount).toBe(2);
+    expect(result.remainingLocalWorkplaceCount).toBe(1);
     expect(result.resetStatus).toBe('committed');
 
     // Local sign-out fallback was invoked, and NO cloud delete RPC was ever called
     expect(signOut).toHaveBeenCalledWith({ scope: 'local' });
     expect(rpc).not.toHaveBeenCalled();
 
-    // All downloaded cloud Workplaces, local books, sync states, and cached identity are cleared
-    expect(await database.get<Workplace>('workplaces').query().fetch()).toHaveLength(0);
-    expect(await database.get<Account>('accounts').query().fetch()).toHaveLength(0);
+    // Synced workplaces and cached identity are cleared, while local-only workplace and its accounts stay intact
+    const remainingWorkplaces = await database.get<Workplace>('workplaces').query().fetch();
+    expect(remainingWorkplaces.map(w => w.id)).toEqual([WP_LOCAL]);
+    const remainingAccounts = await database.get<Account>('accounts').query().fetch();
+    expect(remainingAccounts.map(a => a.id)).toEqual([ACC_LOCAL]);
     expect(await workplaceSyncStateRepository.listSyncedStates()).toHaveLength(0);
     expect(getCachedDeviceEnrollment()).toBeNull();
     expect(hasAcceptedPlaintextUploadDisclosure()).toBe(false);

@@ -2,6 +2,7 @@ import { fireEvent } from '@testing-library/react-native';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { CloudAccountView } from '../CloudAccountView';
 import { render } from '@/src/testing/render';
+import { Icon } from '@/src/types/domainIcons';
 import { asWorkplaceId } from '@/src/types/ids';
 import type { AuthUserId, DeviceEnrollmentId } from '@/src/services/sync';
 import type { CloudAccountViewModel } from '../../hooks/useCloudAccountViewModel';
@@ -22,70 +23,104 @@ const LOCAL_WP = asWorkplaceId('55555555-5555-4555-8555-555555555555');
 function makeVm(overrides: Partial<CloudAccountViewModel> = {}): CloudAccountViewModel {
   return {
     configured: true,
-    privacyPolicyUrl: 'https://fullfrills.sahilsoni.in/privacy.html',
+    authMode: 'signIn',
+    setAuthMode: jest.fn(),
     email: 'a@example.test',
-    password: 'password',
     setEmail: jest.fn(),
+    password: 'password',
     setPassword: jest.fn(),
+    showPassword: false,
+    toggleShowPassword: jest.fn(),
+    emailError: null,
+    passwordError: null,
     session: null,
     enrollment: null,
-    workplaces: [],
+    unifiedWorkplaces: [],
     pendingDeletionWorkplaces: [],
-    localWorkplaces: [],
-    busyReason: null,
+    devices: [],
+    isLoading: false,
+    isAuthSubmitting: false,
+    isResettingPassword: false,
+    busyRow: null,
     error: null,
     retry: jest.fn(),
-    signIn: jest.fn(),
-    signUp: jest.fn(),
-    signOut: jest.fn(),
+    submitAuth: jest.fn(),
+    requestPasswordReset: jest.fn(),
+    openPrivacyPolicy: jest.fn(),
     openExportBackup: jest.fn(),
     requestPublishWorkplace: jest.fn(),
+    publishTarget: null,
+    closePublishSheet: jest.fn(),
+    confirmPublishWorkplace: jest.fn(),
     downloadCloudWorkplace: jest.fn(),
-    restoreCloudWorkplace: jest.fn(),
     syncWorkplaceNow: jest.fn(),
-    openPrivacyPolicy: jest.fn(),
+    restoreCloudWorkplace: jest.fn(),
+    revokeDevice: jest.fn(),
+    openLocalWorkplace: jest.fn(),
+    requestSignOut: jest.fn(),
+    signOutSheetOpen: false,
+    signOutSummary: null,
+    signOutWarning: null,
+    isSyncingBeforeSignOut: false,
+    isSigningOut: false,
+    closeSignOutSheet: jest.fn(),
+    syncBeforeSignOut: jest.fn(),
+    confirmSignOut: jest.fn(),
     ...overrides,
   };
 }
 
 test('hides the sign-in form while the account snapshot is loading', () => {
-  const screen = render(<CloudAccountView vm={makeVm({ busyReason: 'load', session: null })} />);
-  expect(screen.queryByText('Sign In')).toBeNull();
-  expect(screen.queryByText('Sign Up')).toBeNull();
+  const screen = render(<CloudAccountView vm={makeVm({ isLoading: true, session: null })} />);
+  expect(screen.queryByTestId('cloud-auth-submit')).toBeNull();
+  expect(screen.queryByTestId('cloud-auth-mode-toggle')).toBeNull();
 });
 
 test('offers email authentication without exposing workplace actions', () => {
   const vm = makeVm();
   const screen = render(<CloudAccountView vm={vm} />);
-  fireEvent.press(screen.getByText('Sign In'));
-  expect(vm.signIn).toHaveBeenCalledTimes(1);
-  expect(screen.getByText('Sign Up')).toBeTruthy();
+  fireEvent.press(screen.getByTestId('cloud-auth-submit'));
+  expect(vm.submitAuth).toHaveBeenCalledTimes(1);
+  expect(screen.getByTestId('cloud-auth-mode-toggle')).toBeTruthy();
   expect(screen.queryByText('Publish')).toBeNull();
   expect(screen.queryByText('Download')).toBeNull();
 });
 
-test('shows Publishing while the cloud publish request is in flight', () => {
+test('disables the publish button while a cloud publish request is in flight', () => {
   const vm = makeVm({
     session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
-    busyReason: 'publish',
-    localWorkplaces: [
+    busyRow: { id: LOCAL_WP, action: 'publish' },
+    unifiedWorkplaces: [
       {
-        workplaceId: LOCAL_WP,
-        name: 'Personal',
-        icon: 'briefcase',
-        defaultCurrencyCode: 'INR',
+        id: LOCAL_WP,
+        localWorkplaceId: LOCAL_WP,
         cloudWorkplaceId: null,
-        syncMode: 'off',
-        lastAcceptedCheckpoint: 0,
-        lastSyncedAt: null,
-        lastSyncError: null,
-        syncPausedReason: null,
-        cloudDeletionExpiresAt: null,
+        name: 'Personal',
+        icon: Icon.Briefcase,
+        defaultCurrencyCode: 'INR',
+        isOnThisDevice: true,
+        isActive: true,
+        isSynced: false,
+        localSummary: {
+          workplaceId: LOCAL_WP,
+          name: 'Personal',
+          icon: 'briefcase',
+          defaultCurrencyCode: 'INR',
+          cloudWorkplaceId: null,
+          syncMode: 'off',
+          lastAcceptedCheckpoint: 0,
+          lastSyncedAt: null,
+          lastSyncError: null,
+          syncPausedReason: null,
+          cloudDeletionExpiresAt: null,
+          hasPendingPublish: false,
+        },
+        liveStatus: null,
       },
     ],
   });
   const screen = render(<CloudAccountView vm={vm} />);
-  expect(screen.getByRole('button', { name: CLOUD_ACCOUNT_STRINGS.publishing })).toBeDisabled();
+  expect(screen.getByTestId(`cloud-workplace-publish-${LOCAL_WP}`)).toBeDisabled();
 });
 
 test('shows signed-in email and owned workplaces without exposing identifiers', () => {
@@ -97,14 +132,19 @@ test('shows signed-in email and owned workplaces without exposing identifiers', 
       installationKey: '33333333-3333-4333-8333-333333333333',
       platform: 'ios',
     },
-    workplaces: [
+    unifiedWorkplaces: [
       {
-        workplaceId: CLOUD_WP,
+        id: CLOUD_WP,
+        localWorkplaceId: null,
+        cloudWorkplaceId: CLOUD_WP,
         name: 'Personal',
-        icon: 'briefcase',
+        icon: Icon.Briefcase,
         defaultCurrencyCode: 'INR',
-        updatedAt: 1796295000000,
-        lifecycleStatus: 'active',
+        isOnThisDevice: false,
+        isActive: false,
+        isSynced: true,
+        localSummary: null,
+        liveStatus: null,
       },
     ],
   });
@@ -113,59 +153,85 @@ test('shows signed-in email and owned workplaces without exposing identifiers', 
   expect(screen.queryByText(/11111111-1111-4111-8111-111111111111/)).toBeNull();
   expect(screen.queryByText(/22222222-2222-4222-8222-222222222222/)).toBeNull();
   expect(screen.getByText('Personal')).toBeTruthy();
-  expect(screen.getByText('INR')).toBeTruthy();
+  expect(screen.getByText(/INR/)).toBeTruthy();
 
-  fireEvent.press(screen.getByText('Download'));
-  expect(vm.downloadCloudWorkplace).toHaveBeenCalledWith(CLOUD_WP);
+  fireEvent.press(screen.getByTestId(`cloud-workplace-download-${CLOUD_WP}`));
+  expect(vm.downloadCloudWorkplace).toHaveBeenCalledWith(CLOUD_WP, 'Personal');
 });
 
 test('asks to publish a local workplace from the row', () => {
   const vm = makeVm({
     session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
-    localWorkplaces: [
+    unifiedWorkplaces: [
       {
-        workplaceId: LOCAL_WP,
-        name: 'Local Ledger',
-        icon: 'briefcase',
-        defaultCurrencyCode: 'INR',
+        id: LOCAL_WP,
+        localWorkplaceId: LOCAL_WP,
         cloudWorkplaceId: null,
-        syncMode: 'off',
-        lastAcceptedCheckpoint: 0,
-        lastSyncedAt: null,
-        lastSyncError: null,
-        syncPausedReason: null,
-        cloudDeletionExpiresAt: null,
+        name: 'Local Ledger',
+        icon: Icon.Briefcase,
+        defaultCurrencyCode: 'INR',
+        isOnThisDevice: true,
+        isActive: false,
+        isSynced: false,
+        localSummary: {
+          workplaceId: LOCAL_WP,
+          name: 'Local Ledger',
+          icon: 'briefcase',
+          defaultCurrencyCode: 'INR',
+          cloudWorkplaceId: null,
+          syncMode: 'off',
+          lastAcceptedCheckpoint: 0,
+          lastSyncedAt: null,
+          lastSyncError: null,
+          syncPausedReason: null,
+          cloudDeletionExpiresAt: null,
+          hasPendingPublish: false,
+        },
+        liveStatus: null,
       },
     ],
   });
   const screen = render(<CloudAccountView vm={vm} />);
 
-  fireEvent.press(screen.getByText('Publish'));
+  fireEvent.press(screen.getByTestId(`cloud-workplace-publish-${LOCAL_WP}`));
   expect(vm.requestPublishWorkplace).toHaveBeenCalledWith(LOCAL_WP);
 });
 
 test('shows unconfigured state cleanly when Supabase is not configured', () => {
   const screen = render(<CloudAccountView vm={makeVm({ configured: false })} />);
   expect(screen.getByText('Cloud account is not configured for this build.')).toBeTruthy();
-  expect(screen.queryByText('Sign In')).toBeNull();
+  expect(screen.queryByTestId('cloud-auth-submit')).toBeNull();
 });
 
 test('shows last-sync status, error banner, and Retry sync button without per-row sync mode controls', () => {
   const vm = makeVm({
     session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
-    localWorkplaces: [
+    unifiedWorkplaces: [
       {
-        workplaceId: CLOUD_WP,
-        name: 'Synced Books',
-        icon: 'briefcase',
-        defaultCurrencyCode: 'INR',
+        id: CLOUD_WP,
+        localWorkplaceId: CLOUD_WP,
         cloudWorkplaceId: CLOUD_WP,
-        syncMode: 'automatic',
-        lastAcceptedCheckpoint: 3,
-        lastSyncedAt: 1796295000000,
-        lastSyncError: 'Network unreachable',
-        syncPausedReason: null,
-        cloudDeletionExpiresAt: null,
+        name: 'Synced Books',
+        icon: Icon.Briefcase,
+        defaultCurrencyCode: 'INR',
+        isOnThisDevice: true,
+        isActive: true,
+        isSynced: true,
+        localSummary: {
+          workplaceId: CLOUD_WP,
+          name: 'Synced Books',
+          icon: 'briefcase',
+          defaultCurrencyCode: 'INR',
+          cloudWorkplaceId: CLOUD_WP,
+          syncMode: 'automatic',
+          lastAcceptedCheckpoint: 3,
+          lastSyncedAt: 1796295000000,
+          lastSyncError: 'Network unreachable',
+          syncPausedReason: null,
+          cloudDeletionExpiresAt: null,
+          hasPendingPublish: false,
+        },
+        liveStatus: null,
       },
     ],
   });
@@ -174,7 +240,7 @@ test('shows last-sync status, error banner, and Retry sync button without per-ro
   expect(screen.getByText('Sync error: Network unreachable')).toBeTruthy();
   expect(screen.queryByTestId(`cloud-workplace-sync-mode-${CLOUD_WP}`)).toBeNull();
 
-  fireEvent.press(screen.getByText('Retry sync'));
+  fireEvent.press(screen.getByTestId(`cloud-workplace-sync-${CLOUD_WP}`));
   expect(vm.syncWorkplaceNow).toHaveBeenCalledWith(CLOUD_WP);
 });
 
@@ -183,8 +249,8 @@ test('starts sign-out from the signed-in account card', () => {
     session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
   });
   const screen = render(<CloudAccountView vm={vm} />);
-  fireEvent.press(screen.getByText(CLOUD_ACCOUNT_STRINGS.signOut));
-  expect(vm.signOut).toHaveBeenCalledTimes(1);
+  fireEvent.press(screen.getByTestId('cloud-account-sign-out'));
+  expect(vm.requestSignOut).toHaveBeenCalledTimes(1);
 });
 
 test('shows pending cloud deletions section with Owner restore button and cloud expired notice', () => {
@@ -192,19 +258,32 @@ test('shows pending cloud deletions section with Owner restore button and cloud 
   const vm = makeVm({
     session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
     restoreCloudWorkplace,
-    localWorkplaces: [
+    unifiedWorkplaces: [
       {
-        workplaceId: LOCAL_WP,
-        name: 'Expired Books',
-        icon: 'briefcase',
-        defaultCurrencyCode: 'INR',
+        id: LOCAL_WP,
+        localWorkplaceId: LOCAL_WP,
         cloudWorkplaceId: null,
-        syncMode: 'off',
-        lastAcceptedCheckpoint: 3,
-        lastSyncedAt: 1796295000000,
-        lastSyncError: null,
-        syncPausedReason: 'cloud_expired',
-        cloudDeletionExpiresAt: 1796295000000,
+        name: 'Expired Books',
+        icon: Icon.Briefcase,
+        defaultCurrencyCode: 'INR',
+        isOnThisDevice: true,
+        isActive: false,
+        isSynced: false,
+        localSummary: {
+          workplaceId: LOCAL_WP,
+          name: 'Expired Books',
+          icon: 'briefcase',
+          defaultCurrencyCode: 'INR',
+          cloudWorkplaceId: null,
+          syncMode: 'off',
+          lastAcceptedCheckpoint: 3,
+          lastSyncedAt: 1796295000000,
+          lastSyncError: null,
+          syncPausedReason: 'cloud_expired',
+          cloudDeletionExpiresAt: 1796295000000,
+          hasPendingPublish: false,
+        },
+        liveStatus: null,
       },
     ],
     pendingDeletionWorkplaces: [
@@ -223,7 +302,7 @@ test('shows pending cloud deletions section with Owner restore button and cloud 
   const screen = render(<CloudAccountView vm={vm} />);
 
   expect(screen.getByTestId(`cloud-workplace-expired-${LOCAL_WP}`)).toBeTruthy();
-  expect(screen.getByText('Pending cloud deletions')).toBeTruthy();
+  expect(screen.getByText(CLOUD_ACCOUNT_STRINGS.pendingDeletionsHeader)).toBeTruthy();
   expect(screen.getByText('Deleted Cloud Books')).toBeTruthy();
 
   fireEvent.press(screen.getByTestId(`cloud-workplace-restore-${CLOUD_WP}`));
