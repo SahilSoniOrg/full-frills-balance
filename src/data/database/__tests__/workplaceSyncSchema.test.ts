@@ -18,9 +18,9 @@ test('v42 creates the compact sync tables and audit attribution columns', () => 
   const syncStateColumns = SYNC_TABLES.find(
     table => table.name === 'workplace_sync_states',
   )?.columns.map(column => column.name);
-  const conflictColumns = SYNC_TABLES.find(
-    table => table.name === 'sync_conflicts',
-  )?.columns.map(column => column.name);
+  const conflictColumns = SYNC_TABLES.find(table => table.name === 'sync_conflicts')?.columns.map(
+    column => column.name,
+  );
   expect(outboxColumns).toEqual(
     expect.arrayContaining(['action_payload_json', 'audit_events_json']),
   );
@@ -35,13 +35,10 @@ test('v42 creates the compact sync tables and audit attribution columns', () => 
     ]),
   );
   expect(outboxColumns).not.toEqual(
-    expect.arrayContaining(['last_attempt_at', 'server_accepted_at']),
+    expect.arrayContaining(['last_attempt_at', 'server_accepted_at', 'client_edited_at']),
   );
   expect(syncStateColumns).toEqual(
-    expect.arrayContaining([
-      'cloud_deletion_expires_at',
-      'pending_publish_id',
-    ]),
+    expect.arrayContaining(['cloud_deletion_expires_at', 'pending_publish_id']),
   );
   expect(syncStateColumns).not.toEqual(
     expect.arrayContaining([
@@ -57,11 +54,17 @@ test('v42 creates the compact sync tables and audit attribution columns', () => 
       'accepted_deleted',
       'accepted_payload_json',
       'proposed_base_revision',
+      'proposed_deleted',
       'proposed_payload_json',
     ]),
   );
   expect(conflictColumns).not.toEqual(
-    expect.arrayContaining(['observed_at_seq', 'accepted_at', 'accepted_by_device_id']),
+    expect.arrayContaining([
+      'observed_at_seq',
+      'accepted_at',
+      'accepted_by_device_id',
+      'accepted_seq',
+    ]),
   );
 
   const result = runMigrationSqlFixture(

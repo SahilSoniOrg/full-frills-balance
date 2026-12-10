@@ -145,10 +145,7 @@ print(json.dumps(dict(names=names, workplace_columns=workplace_columns, audit_co
       workplace_columns: expect.arrayContaining(['settings_json']),
       audit_columns: expect.arrayContaining(['acting_user_id', 'origin_device_id']),
       people: [['p1', 'Pri']],
-      sync_columns: expect.arrayContaining([
-        'cloud_deletion_expires_at',
-        'pending_publish_id',
-      ]),
+      sync_columns: expect.arrayContaining(['cloud_deletion_expires_at', 'pending_publish_id']),
     });
     const columns = JSON.parse(result.stdout);
     expect(columns.outbox_columns).toEqual(
@@ -164,10 +161,18 @@ print(json.dumps(dict(names=names, workplace_columns=workplace_columns, audit_co
       ]),
     );
     expect(columns.outbox_columns).not.toEqual(
-      expect.arrayContaining(['last_attempt_at', 'server_accepted_at']),
+      expect.arrayContaining(['last_attempt_at', 'server_accepted_at', 'client_edited_at']),
+    );
+    expect(columns.conflict_columns).toEqual(
+      expect.arrayContaining(['replacement_action_id', 'proposed_deleted']),
     );
     expect(columns.conflict_columns).not.toEqual(
-      expect.arrayContaining(['observed_at_seq', 'accepted_at', 'accepted_by_device_id']),
+      expect.arrayContaining([
+        'observed_at_seq',
+        'accepted_at',
+        'accepted_by_device_id',
+        'accepted_seq',
+      ]),
     );
     expect(columns.budgets).toEqual([
       { id: 'blank', interval_type: 'MONTHLY', interval_n: 1 },

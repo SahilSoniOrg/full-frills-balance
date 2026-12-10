@@ -12,10 +12,10 @@ export default class SyncConflict extends Model {
   @field('conflict_reason') conflictReason!: string;
   @field('accepted_revision') acceptedRevision!: number;
   @field('replacement_action_id') replacementActionId?: string;
-  @field('accepted_seq') acceptedSeq!: number;
   @field('accepted_deleted') acceptedDeleted!: boolean;
   @field('accepted_payload_json') acceptedPayloadJson?: string;
   @field('proposed_base_revision') proposedBaseRevision?: number;
+  @field('proposed_deleted') proposedDeleted!: boolean;
   @field('proposed_payload_json') proposedPayloadJson?: string;
   @readonly @date('created_at') createdAt!: Date;
   @readonly @date('updated_at') updatedAt!: Date;
