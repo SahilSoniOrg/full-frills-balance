@@ -299,10 +299,7 @@ it('commits published workplace state cleanly after republishing', async () => {
     }),
   ).resolves.toBe(true);
   expect(await syncConflictRepository.listOpenConflicts(workplaceId)).toEqual([]);
-  expect(await findSyncAction(workplaceId, action.actionId)).toMatchObject({
-    status: 'failed_validation',
-    lastErrorCode: 'LOCAL_ONLY_DIVERGENCE',
-  });
+  expect(await findSyncAction(workplaceId, action.actionId)).toBeNull();
   expect(
     selectEligibleOutboxBatch(
       await syncOutboxRepository.listActions(workplaceId),

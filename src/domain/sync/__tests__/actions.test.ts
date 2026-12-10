@@ -176,5 +176,5 @@ test('parses applied and conflict push results without rejected_dependency or du
         },
       ],
     }),
-  ).toThrow(/Invalid push action result status/);
+  ).toThrow(/Invalid push actions response\.results\.0\.status/);
 });
