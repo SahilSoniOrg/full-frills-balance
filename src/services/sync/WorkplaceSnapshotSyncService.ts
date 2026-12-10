@@ -110,10 +110,32 @@ export class WorkplaceSnapshotSyncService {
     const pending = await workplaceSnapshotRepository.beginLocalPublishSnapshot(workplaceId);
     const cloudWorkplaceId = pending.pendingPublishId as WorkplaceId;
 
+    const allRecords = pending.snapshot.records;
+    const chunkSize = DOWNLOAD_PAGE_SIZE;
+    let finalRecords = allRecords;
+    if (allRecords.length > chunkSize) {
+      const stagedCount = allRecords.length - chunkSize;
+      for (let offset = 0; offset < stagedCount; offset += chunkSize) {
+        const chunk = allRecords.slice(offset, Math.min(offset + chunkSize, stagedCount));
+        const stageRes = await this.client.rpc('stage_workplace_publish_chunk', {
+          p_workplace_id: cloudWorkplaceId,
+          p_origin_device_id: enrollment.deviceId,
+          p_records: chunk,
+        });
+        if (stageRes.error) {
+          const error = classifySyncRpcError(stageRes.error);
+          if (isSyncError(error, 'device_not_enrolled')) clearDeviceEnrollment();
+          await workplaceSyncStateRepository.recordPendingPublishError(workplaceId, error.message);
+          throw error;
+        }
+      }
+      finalRecords = allRecords.slice(stagedCount);
+    }
+
     const publishRes = await this.client.rpc('publish_workplace', {
       p_workplace_id: cloudWorkplaceId,
       p_origin_device_id: enrollment.deviceId,
-      p_records: pending.snapshot.records,
+      p_records: finalRecords,
     });
     if (publishRes.error) {
       const error = classifySyncRpcError(publishRes.error);
