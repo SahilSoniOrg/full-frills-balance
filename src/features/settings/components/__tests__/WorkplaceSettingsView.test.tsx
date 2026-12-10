@@ -21,6 +21,8 @@ jest.mock('@/src/hooks/reduced-motion-animation', () => ({
 
 type SyncControls = Pick<
   WorkplaceSettingsViewModel,
+  | 'isCloudConfigured'
+  | 'isCloudSignedIn'
   | 'isWorkplaceSynced'
   | 'syncMode'
   | 'lastSyncedAt'
@@ -28,16 +30,28 @@ type SyncControls = Pick<
   | 'syncPausedReason'
   | 'cloudDeletionExpiresAt'
   | 'openConflictCount'
+  | 'pendingEditCount'
   | 'isSyncing'
   | 'isRestoringCloud'
+  | 'isPublishing'
+  | 'publishSheetVisible'
+  | 'cloudDeleteImpact'
+  | 'onRequestEnableCloudSync'
+  | 'onConfirmEnableCloudSync'
+  | 'onClosePublishSheet'
+  | 'onOpenPrivacyPolicy'
   | 'onChangeSyncMode'
   | 'onRetrySync'
   | 'onRestoreCloudWorkplace'
   | 'onReviewSyncConflicts'
+  | 'onConfirmCloudDeletion'
+  | 'onCloseCloudDeletionSheet'
 >;
 
 function makeSync(overrides: Partial<SyncControls> = {}): SyncControls {
   return {
+    isCloudConfigured: false,
+    isCloudSignedIn: false,
     isWorkplaceSynced: false,
     syncMode: 'off',
     lastSyncedAt: null,
@@ -45,17 +59,24 @@ function makeSync(overrides: Partial<SyncControls> = {}): SyncControls {
     syncPausedReason: null,
     cloudDeletionExpiresAt: null,
     openConflictCount: 0,
+    pendingEditCount: 0,
     isSyncing: false,
     isRestoringCloud: false,
-    isKeepingLocalOnly: false,
+    isPublishing: false,
+    publishSheetVisible: false,
+    cloudDeleteImpact: null,
+    onRequestEnableCloudSync: jest.fn(),
+    onConfirmEnableCloudSync: jest.fn().mockResolvedValue(undefined),
+    onClosePublishSheet: jest.fn(),
+    onOpenPrivacyPolicy: jest.fn(),
     onChangeSyncMode: jest.fn().mockResolvedValue(undefined),
     onRetrySync: jest.fn().mockResolvedValue(undefined),
     onRestoreCloudWorkplace: jest.fn().mockResolvedValue(undefined),
-    onExportBackupForGenerationPause: jest.fn(),
-    onKeepLocalOnlyAfterGenerationPause: jest.fn().mockResolvedValue(undefined),
     onReviewSyncConflicts: jest.fn(),
+    onConfirmCloudDeletion: jest.fn().mockResolvedValue(undefined),
+    onCloseCloudDeletionSheet: jest.fn(),
     ...overrides,
-  } as SyncControls;
+  };
 }
 
 const mockVm: WorkplaceSettingsViewModel = {

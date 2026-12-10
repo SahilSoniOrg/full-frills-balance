@@ -8,6 +8,7 @@ function result(overrides: Partial<IncrementalSyncRunResult> = {}): IncrementalS
     workplaceId: asWorkplaceId('11111111-1111-4111-8111-111111111111'),
     skippedReason: null,
     pushedConflictCount: 0,
+    pushedValidationFailureCount: 0,
     pulledEntryCount: 0,
     pullConflictCount: 0,
     checkpoint: 4,

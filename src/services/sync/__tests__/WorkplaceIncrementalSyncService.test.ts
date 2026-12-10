@@ -267,7 +267,7 @@ it('pushes more than 25 queued actions across multiple batches without skipping 
       return {
         data: {
           workplaceId,
-          results: actions.map((a, idx) => {
+          results: actions.map(a => {
             seq += 1;
             const recordKey = a.writes[0]?.recordKey ?? key;
             return {

@@ -8,11 +8,27 @@ jest.mock('@/src/contexts/app-shell/AppRestartProvider', () => {
   const React = jest.requireActual('react');
   return { AppRestartContext: React.createContext(null) };
 });
+jest.mock('@/src/hooks/useSyncStatus', () => ({
+  useGlobalSyncStatus: () => ({
+    byWorkplace: new Map(),
+    totalIssues: 0,
+    totalPendingEdits: 0,
+    hasAnySyncError: false,
+    isAnySyncing: false,
+    hasAnySyncedWorkplace: false,
+  }),
+}));
 jest.mock('@/src/navigation/AppNavigation', () => ({
-  AppNavigation: { toDataManagementSettings: jest.fn() },
+  AppNavigation: {
+    toDataManagementSettings: jest.fn(),
+    toDashboard: jest.fn(),
+    toSyncConflicts: jest.fn(),
+    toWorkplaceManagement: jest.fn(),
+  },
 }));
 jest.mock('@/src/services/analytics', () => ({ analytics: { track: jest.fn() } }));
 jest.mock('@/src/services/feedback/alerts', () => ({
+  confirm: { show: jest.fn() },
   toast: { warning: jest.fn(), error: jest.fn(), success: jest.fn(), info: jest.fn() },
 }));
 jest.mock('@/src/services/WorkplaceService', () => ({
@@ -28,8 +44,11 @@ jest.mock('@/src/services/sync', () => {
       enrollCurrentDevice: jest.fn(),
       resolveEnrollment: jest.fn(),
       listCloudWorkplaces: jest.fn().mockResolvedValue({ workplaces: [] }),
+      listEnrolledDevices: jest.fn().mockResolvedValue([]),
       signInWithEmail: jest.fn(),
       signUpWithEmail: jest.fn(),
+      requestPasswordReset: jest.fn(),
+      revokeDevice: jest.fn(),
     },
     cloudSignOutService: {
       inspectPreSignOutState: jest.fn(),
@@ -62,7 +81,7 @@ describe('useCloudAccountViewModel download', () => {
     jest.clearAllMocks();
   });
 
-  it('finishes the download on the current workplace before activating the new one', async () => {
+  it('finishes the download before activating the new workplace when none exist locally', async () => {
     let releaseDownload: () => void = () => {};
     jest.mocked(workplaceSnapshotSyncService.downloadCloudWorkplace).mockImplementation(
       () =>
@@ -72,24 +91,23 @@ describe('useCloudAccountViewModel download', () => {
     );
 
     const { result } = renderHook(() => useCloudAccountViewModel());
-    await waitFor(() => expect(result.current.busyReason).toBeNull());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     act(() => {
-      result.current.downloadCloudWorkplace(WORKPLACE_ID);
+      void result.current.downloadCloudWorkplace(WORKPLACE_ID, 'Personal');
     });
 
     expect(workplaceSnapshotSyncService.downloadCloudWorkplace).toHaveBeenCalledWith(WORKPLACE_ID, {
-      enrollment: undefined,
-      activate: false,
+      activate: true,
     });
     expect(workplaceService.publishActiveWorkplace).not.toHaveBeenCalled();
-    expect(result.current.busyReason).toBe('refresh');
+    expect(result.current.busyRow).toEqual({ id: WORKPLACE_ID, action: 'download' });
 
     await act(async () => {
       releaseDownload();
       await Promise.resolve();
     });
-    await waitFor(() => expect(result.current.busyReason).toBeNull());
+    await waitFor(() => expect(result.current.busyRow).toBeNull());
 
     await waitFor(() => expect(workplaceService.publishActiveWorkplace).toHaveBeenCalledTimes(1));
     expect(workplaceService.publishActiveWorkplace).toHaveBeenCalledWith(
@@ -103,10 +121,10 @@ describe('useCloudAccountViewModel download', () => {
       .mockRejectedValueOnce(new Error('offline'));
 
     const { result } = renderHook(() => useCloudAccountViewModel());
-    await waitFor(() => expect(result.current.busyReason).toBeNull());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     act(() => {
-      result.current.downloadCloudWorkplace(WORKPLACE_ID);
+      void result.current.downloadCloudWorkplace(WORKPLACE_ID, 'Personal');
     });
 
     await waitFor(() => expect(result.current.error).toBe('offline'));
@@ -114,6 +132,6 @@ describe('useCloudAccountViewModel download', () => {
       await new Promise(resolve => setTimeout(resolve, 0));
     });
     expect(workplaceService.publishActiveWorkplace).not.toHaveBeenCalled();
-    expect(result.current.busyReason).toBeNull();
+    expect(result.current.busyRow).toBeNull();
   });
 });

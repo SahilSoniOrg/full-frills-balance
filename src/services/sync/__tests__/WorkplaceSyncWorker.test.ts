@@ -34,6 +34,7 @@ function makeRunResult(): IncrementalSyncRunResult {
     workplaceId: WP_ID,
     skippedReason: null,
     pushedConflictCount: 0,
+    pushedValidationFailureCount: 0,
     pulledEntryCount: 0,
     pullConflictCount: 0,
     checkpoint: 1,
