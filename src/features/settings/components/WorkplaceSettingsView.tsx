@@ -9,19 +9,23 @@ import {
 } from '@/src/components/core';
 import { NoticeBanner } from '@/src/components/shared/NoticeBanner';
 import { WorkplaceEditorModal } from '@/src/components/workplace/WorkplaceEditorModal';
-import { WorkplaceSyncStatusBanners } from '@/src/features/settings/components/WorkplaceSyncStatusBanners';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { SYNC_CONFLICTS_STRINGS } from '@/src/constants/copy/domains/syncConflictsStrings';
-import { formatSyncPausedSubtitle } from '@/src/features/settings/utils/formatSyncPausedSubtitle';
+import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { CurrencySelector } from '@/src/features/accounts';
 import { SettingsLayout } from '@/src/features/settings/components/SettingsLayout';
+import {
+  CloudDeletionSheet,
+  PublishDisclosureSheet,
+} from '@/src/features/settings/components/SyncSafetySheets';
+import { WorkplaceSyncStatusBanners } from '@/src/features/settings/components/WorkplaceSyncStatusBanners';
 import {
   useWorkplaceSettingsViewModel,
   type WorkplaceSettingsViewModel,
 } from '@/src/features/settings/hooks/useWorkplaceSettingsViewModel';
+import { formatSyncPausedSubtitle } from '@/src/features/settings/utils/formatSyncPausedSubtitle';
 import { useAppStrings } from '@/src/hooks/useCopyTone';
 import type { SyncMode } from '@/src/services/sync';
-import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { useState } from 'react';
 
 interface WorkplaceSettingsViewProps {
@@ -40,11 +44,15 @@ const SYNC_MODE_OPTIONS = [
 ] as const;
 
 function formatSyncStatusSubtitle(vm: WorkplaceSettingsViewModel): string {
-  return formatSyncPausedSubtitle({
+  const base = formatSyncPausedSubtitle({
     syncMode: vm.syncMode,
     syncPausedReason: vm.syncPausedReason,
     lastSyncedAt: vm.lastSyncedAt,
   });
+  if (vm.pendingEditCount > 0) {
+    return `${base} · ${CLOUD_ACCOUNT_STRINGS.pendingEditsBadge(vm.pendingEditCount)}`;
+  }
+  return base;
 }
 
 export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
@@ -54,7 +62,8 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
   const openConflictCount = vm.openConflictCount ?? 0;
   const isDeletionPending = vm.syncPausedReason === 'deletion_pending';
   const isCloudExpired = vm.syncPausedReason === 'cloud_expired';
-  const showSyncSection = Boolean(vm.isWorkplaceSynced) || isCloudExpired || openConflictCount > 0;
+  const showSyncSection =
+    vm.isCloudConfigured || Boolean(vm.isWorkplaceSynced) || isCloudExpired || openConflictCount > 0;
   const canRetrySync =
     Boolean(vm.isWorkplaceSynced) && vm.syncMode === 'automatic' && !vm.isSyncing;
   const busyDeleting = vm.deletingWorkplaceId !== null;
@@ -89,6 +98,8 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
                   isDeletionPending ? (
                     <AppButton
                       variant="secondary"
+                      size="sm"
+                      loading={vm.isRestoringCloud}
                       disabled={vm.isRestoringCloud || vm.isSyncing}
                       onPress={() => void vm.onRestoreCloudWorkplace()}
                       testID="workplace-restore-cloud-button"
@@ -99,6 +110,35 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
                 }
               />
             )}
+
+            {!vm.isWorkplaceSynced && vm.isCloudConfigured && (
+              <ListRow
+                focusId="enable-cloud-sync"
+                icon={Icon.Refresh}
+                title={CLOUD_ACCOUNT_STRINGS.enableCloudSyncTitle}
+                subtitle={
+                  vm.isCloudSignedIn
+                    ? CLOUD_ACCOUNT_STRINGS.enableCloudSyncDesc
+                    : CLOUD_ACCOUNT_STRINGS.enableCloudSyncSignInDesc
+                }
+                trailing={
+                  <AppButton
+                    variant="secondary"
+                    size="sm"
+                    loading={vm.isPublishing}
+                    disabled={vm.isPublishing}
+                    onPress={vm.onRequestEnableCloudSync}
+                    testID="workplace-enable-cloud-sync-button"
+                  >
+                    {vm.isCloudSignedIn
+                      ? CLOUD_ACCOUNT_STRINGS.enableCloudSyncButton
+                      : CLOUD_ACCOUNT_STRINGS.signInToSyncButton}
+                  </AppButton>
+                }
+                testID="workplace-enable-cloud-sync-row"
+              />
+            )}
+
             {vm.isWorkplaceSynced && (
               <>
                 <ListRow
@@ -128,6 +168,8 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
                   trailing={
                     <AppButton
                       variant="secondary"
+                      size="sm"
+                      loading={vm.isSyncing}
                       disabled={!canRetrySync}
                       onPress={() => void vm.onRetrySync()}
                       testID="workplace-sync-retry-button"
@@ -139,7 +181,6 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
                           : CLOUD_ACCOUNT_STRINGS.syncNow}
                     </AppButton>
                   }
-                  disabled
                   testID="workplace-sync-status-row"
                 >
                   {vm.lastSyncError && (
@@ -151,28 +192,31 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
                 </ListRow>
               </>
             )}
-            <ListRow
-              focusId="sync-conflicts"
-              icon={Icon.Alert}
-              title={SYNC_CONFLICTS_STRINGS.reviewRowTitle}
-              subtitle={
-                openConflictCount > 0
-                  ? SYNC_CONFLICTS_STRINGS.reviewRowSubtitleOpen(openConflictCount)
-                  : SYNC_CONFLICTS_STRINGS.reviewRowSubtitleEmpty
-              }
-              trailing={
-                openConflictCount > 0 ? (
-                  <Badge variant="warning" size="sm" testID="workplace-sync-conflicts-count">
-                    {openConflictCount}
-                  </Badge>
-                ) : (
-                  <ListRow.Value testID="workplace-sync-conflicts-count">0</ListRow.Value>
-                )
-              }
-              chevron
-              onPress={vm.onReviewSyncConflicts}
-              testID="workplace-review-sync-conflicts"
-            />
+
+            {(vm.isWorkplaceSynced || openConflictCount > 0) && (
+              <ListRow
+                focusId="sync-conflicts"
+                icon={Icon.Alert}
+                title={SYNC_CONFLICTS_STRINGS.reviewRowTitle}
+                subtitle={
+                  openConflictCount > 0
+                    ? SYNC_CONFLICTS_STRINGS.reviewRowSubtitleOpen(openConflictCount)
+                    : SYNC_CONFLICTS_STRINGS.reviewRowSubtitleEmpty
+                }
+                trailing={
+                  openConflictCount > 0 ? (
+                    <Badge variant="warning" size="sm" testID="workplace-sync-conflicts-count">
+                      {openConflictCount}
+                    </Badge>
+                  ) : (
+                    <ListRow.Value testID="workplace-sync-conflicts-count">0</ListRow.Value>
+                  )
+                }
+                chevron
+                onPress={vm.onReviewSyncConflicts}
+                testID="workplace-review-sync-conflicts"
+              />
+            )}
           </ListGroup>
         )}
         <ListGroup variant="plain" header={strings.settings.sections.moneyDefaults}>
@@ -257,6 +301,7 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
           )}
         </ListGroup>
       </SettingsLayout>
+
       <WorkplaceEditorModal
         key={`${activeWorkplace.id}:${activeWorkplace.name}:${activeWorkplace.icon}`}
         visible={isEditorVisible}
@@ -268,6 +313,24 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
             setIsEditorVisible(false);
           }
         }}
+      />
+
+      <PublishDisclosureSheet
+        visible={vm.publishSheetVisible}
+        workplaceName={activeWorkplace.name}
+        busy={vm.isPublishing}
+        onOpenPrivacyPolicy={vm.onOpenPrivacyPolicy}
+        onConfirm={() => void vm.onConfirmEnableCloudSync()}
+        onClose={vm.onClosePublishSheet}
+      />
+
+      <CloudDeletionSheet
+        visible={vm.cloudDeleteImpact !== null}
+        workplaceName={activeWorkplace.name}
+        impact={vm.cloudDeleteImpact}
+        isDeleting={busyDeleting}
+        onConfirm={() => void vm.onConfirmCloudDeletion()}
+        onClose={vm.onCloseCloudDeletionSheet}
       />
     </>
   );
