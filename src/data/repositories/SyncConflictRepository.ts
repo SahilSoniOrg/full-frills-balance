@@ -594,7 +594,10 @@ export class SyncConflictRepository {
     const actions = await syncOutboxActions()
       .query(
         Q.where('workplace_id', workplaceId),
-        Q.where('action_id', Q.oneOf(removed)),
+        Q.where(
+          'id',
+          Q.oneOf(removed.map(actionId => `${workplaceId}:${actionId}`)),
+        ),
         Q.where('status', Q.oneOf(unappliedStatuses)),
       )
       .fetch();

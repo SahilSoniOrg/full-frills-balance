@@ -1,5 +1,6 @@
 import { evaluateJournalBalance } from '@/src/domain/accounting/journalBalanceEvaluator';
 import { getCurrencyPrecision, normalizeCurrencyCode } from '@/src/domain/money/currencyPrecision';
+import { splitRecordKey } from '@/src/domain/sync/keys';
 import type { SyncRecord } from '@/src/domain/sync/recordCodec';
 import type {
   SyncAccountMatcherPayload,
@@ -303,8 +304,21 @@ export function validateSyncSnapshot(snapshot: SyncWorkplaceSnapshot): void {
       throw new Error(`Sync snapshot contains duplicate record "${record.recordKey}"`);
     }
     keys.add(record.recordKey);
+    const parsedKey = splitRecordKey(record.recordKey);
+    if (parsedKey.entityType !== record.entityType) {
+      throw new Error(
+        `Sync snapshot validation failed: record key "${record.recordKey}" does not match record entity "${record.entityType}"`,
+      );
+    }
     if (!record.payload) continue;
 
+    const payloadEntityId =
+      record.entityType === 'workplace_settings' ? record.payload.workplaceId : record.payload.id;
+    if (parsedKey.entityId !== payloadEntityId) {
+      throw new Error(
+        `Sync snapshot validation failed: record key "${record.recordKey}" does not match payload id "${payloadEntityId}"`,
+      );
+    }
     const payload = record.payload;
     const payloadWorkplaceId = 'workplaceId' in payload ? payload.workplaceId : payload.id;
     if (payloadWorkplaceId !== workplaceId) {
