@@ -64,8 +64,16 @@ export class WorkplaceConflictResolutionService {
     return this.conflicts.listOpenConflicts(workplaceId);
   }
 
+  observeOpenConflicts(workplaceId: WorkplaceId): Observable<SyncConflictRecord[]> {
+    return this.conflicts.observeOpenConflicts(workplaceId);
+  }
+
   observeFailedValidationActions(workplaceId: WorkplaceId) {
     return syncOutboxRepository.observeFailedValidationActions(workplaceId);
+  }
+
+  observeUnappliedActions(workplaceId: WorkplaceId) {
+    return syncOutboxRepository.observeUnappliedActions(workplaceId);
   }
 
   discardFailedValidationAction(workplaceId: WorkplaceId, actionId: string): Promise<void> {

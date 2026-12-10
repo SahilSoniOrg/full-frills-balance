@@ -116,6 +116,23 @@ export class WorkplaceSyncStateRepository {
       .pipe(map(rows => (rows[0] ? stateRecord(rows[0]) : null)));
   }
 
+  observeAllStates(): Observable<WorkplaceSyncStateRecord[]> {
+    return states()
+      .query()
+      .observeWithColumns([
+        'cloud_workplace_id',
+        'sync_mode',
+        'last_accepted_checkpoint',
+        'last_synced_at',
+        'last_sync_error',
+        'sync_paused_reason',
+        'cloud_deletion_expires_at',
+        'pending_publish_id',
+        'updated_at',
+      ])
+      .pipe(map(rows => rows.map(stateRecord)));
+  }
+
   private prepareState(
     id: WorkplaceId,
     row: WorkplaceSyncState | undefined,

@@ -48,6 +48,7 @@ export interface IncrementalSyncRunResult {
     | 'cloud_expired'
     | null;
   pushedConflictCount: number;
+  pushedValidationFailureCount: number;
   pulledEntryCount: number;
   pullConflictCount: number;
   checkpoint: number;
@@ -63,6 +64,7 @@ export function emptyIncrementalSyncRunResult(
     workplaceId,
     skippedReason,
     pushedConflictCount: 0,
+    pushedValidationFailureCount: 0,
     pulledEntryCount: 0,
     pullConflictCount: 0,
     checkpoint: overrides?.checkpoint ?? 0,
@@ -333,6 +335,7 @@ export class WorkplaceIncrementalSyncService {
           code: 'INVALID_ACTION',
           message: handled.error.message,
         });
+        result.pushedValidationFailureCount += 1;
         return { status: 'ok', madeProgress: true };
       }
       for (const action of actions) {

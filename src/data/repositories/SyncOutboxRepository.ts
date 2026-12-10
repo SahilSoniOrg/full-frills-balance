@@ -67,6 +67,12 @@ export function readOutboxAction(row: SyncOutboxAction): SyncOutboxActionRecord 
   };
 }
 
+/**
+ * Selects up to `limit` eligible pending outbox actions while preserving strict
+ * per-recordKey ordering (transitively). A conflicted, failed, in-flight, or
+ * backoff-delayed action blocks only later actions that share any of its
+ * recordKeys, allowing unrelated records in the same workplace to keep syncing.
+ */
 export function selectEligibleOutboxBatch(
   actionsToScan: readonly SyncOutboxActionRecord[],
   now: number,
@@ -74,14 +80,60 @@ export function selectEligibleOutboxBatch(
   limit: number,
 ): SyncOutboxActionRecord[] {
   const batch: SyncOutboxActionRecord[] = [];
+  const blockedKeys = new Set<string>();
   for (const action of actionsToScan) {
     if (action.status === 'applied') continue;
-    if (action.status !== 'pending') break;
-    if (!force && action.nextRetryAt !== null && action.nextRetryAt > now) break;
+    const keys = action.writes.map(write => write.recordKey);
+    const touchesBlockedKey = keys.some(key => blockedKeys.has(key));
+    const isDeferred =
+      action.status !== 'pending' ||
+      (!force && action.nextRetryAt !== null && action.nextRetryAt > now);
+    if (isDeferred || touchesBlockedKey) {
+      for (const key of keys) blockedKeys.add(key);
+      continue;
+    }
     batch.push(action);
     if (batch.length >= limit) break;
   }
   return batch;
+}
+
+export interface OutboxWorkplaceSummary {
+  pendingCount: number;
+  blockedByConflictCount: number;
+  failedValidationCount: number;
+}
+
+export function summarizeWorkplaceOutbox(
+  actions: readonly SyncOutboxActionRecord[],
+): OutboxWorkplaceSummary {
+  let pendingCount = 0;
+  let blockedByConflictCount = 0;
+  let failedValidationCount = 0;
+  const blockedKeys = new Set<string>();
+
+  for (const action of actions) {
+    if (action.status === 'applied') continue;
+    const keys = action.writes.map(write => write.recordKey);
+    if (action.status === 'conflicted') {
+      for (const key of keys) blockedKeys.add(key);
+      continue;
+    }
+    if (action.status === 'failed_validation') {
+      failedValidationCount += 1;
+      for (const key of keys) blockedKeys.add(key);
+      continue;
+    }
+    if (action.status === 'pending' || action.status === 'in_flight') {
+      pendingCount += 1;
+      if (keys.some(key => blockedKeys.has(key))) {
+        blockedByConflictCount += 1;
+        for (const key of keys) blockedKeys.add(key);
+      }
+    }
+  }
+
+  return { pendingCount, blockedByConflictCount, failedValidationCount };
 }
 
 export type SyncOutboxBatchTransition =
@@ -202,6 +254,25 @@ export class SyncOutboxRepository {
         Q.where('status', 'failed_validation'),
         Q.sortBy('sequence_num', Q.asc),
       )
+      .observe()
+      .pipe(map(rows => rows.map(readOutboxAction)));
+  }
+
+  observeUnappliedActions(id: WorkplaceId) {
+    validateWorkplaceId(id);
+    return syncOutboxActions()
+      .query(
+        Q.where('workplace_id', id),
+        Q.where('status', Q.oneOf(unappliedStatuses)),
+        Q.sortBy('sequence_num', Q.asc),
+      )
+      .observe()
+      .pipe(map(rows => rows.map(readOutboxAction)));
+  }
+
+  observeAllUnappliedActions() {
+    return syncOutboxActions()
+      .query(Q.where('status', Q.oneOf(unappliedStatuses)), Q.sortBy('sequence_num', Q.asc))
       .observe()
       .pipe(map(rows => rows.map(readOutboxAction)));
   }
