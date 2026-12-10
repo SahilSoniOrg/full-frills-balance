@@ -1,6 +1,7 @@
 import {
   AppIcon,
   AppText,
+  Badge,
   Icon,
   IconTile,
   ListGroup,
@@ -23,6 +24,7 @@ import { transactionCaptureStrings } from '@/src/constants/copy/domains/transact
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useObservable } from '@/src/hooks/useObservable';
+import { useGlobalSyncStatus, type WorkplaceSyncStatusSummary } from '@/src/hooks/useSyncStatus';
 import { useTheme } from '@/src/hooks/use-theme';
 import {
   MultipleWorkplacesProvider,
@@ -152,6 +154,7 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
   const copy = AppConfig.strings.navigation;
   const settingsCopy = AppConfig.strings.settings;
   const workplace = useWorkplace();
+  const globalSync = useGlobalSyncStatus();
   const primaryNav = usePrimaryNavigation();
   if (!primaryNav) {
     throw new Error('NavigationDrawer must be used within PrimaryNavigationProvider');
@@ -387,6 +390,38 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
                 >
                   {activeWorkplace.name}
                 </AppText>
+                {(() => {
+                  const activeSync = globalSync.byWorkplace.get(activeWorkplace.id);
+                  if (!activeSync || activeSync.health === 'local_only') return null;
+                  if (activeSync.totalIssueCount > 0) {
+                    return (
+                      <Badge variant="warning" size="sm" testID="drawer-active-sync-issues">
+                        {activeSync.totalIssueCount}
+                      </Badge>
+                    );
+                  }
+                  if (
+                    activeSync.health === 'auth_required' ||
+                    activeSync.health === 'error' ||
+                    activeSync.health === 'deletion_pending' ||
+                    activeSync.health === 'cloud_expired'
+                  ) {
+                    return (
+                      <AppIcon
+                        name={Icon.Alert}
+                        size={Size.iconSm}
+                        color={theme.warning}
+                      />
+                    );
+                  }
+                  return (
+                    <AppIcon
+                      name={Icon.Refresh}
+                      size={Size.xs}
+                      color={theme.textSecondary}
+                    />
+                  );
+                })()}
                 <DisclosureChevron
                   expanded={selectorOpen}
                   size={Size.sm}
@@ -481,6 +516,16 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
               <ListGroup variant="plain" dividerInset="none">
                 {workplaces.map(workplace => {
                   const checked = workplace.id === activeWorkplace.id;
+                  const syncStatus: WorkplaceSyncStatusSummary | undefined = globalSync.byWorkplace.get(
+                    workplace.id,
+                  );
+                  const hasAttention =
+                    syncStatus &&
+                    (syncStatus.health === 'conflicted' ||
+                      syncStatus.health === 'auth_required' ||
+                      syncStatus.health === 'error' ||
+                      syncStatus.health === 'deletion_pending' ||
+                      syncStatus.health === 'cloud_expired');
                   return (
                     <ListRow
                       key={workplace.id}
@@ -502,13 +547,32 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
                       }
                       accessibilityState={{ checked, disabled: isSwitching }}
                       trailing={
-                        checked ? (
-                          <AppIcon
-                            name={Icon.Check}
-                            size={Size.iconSm}
-                            color={getReadableColor(theme.primary, theme.surface, 3)}
-                          />
-                        ) : undefined
+                        <View style={styles.selectorTrailing}>
+                          {syncStatus && syncStatus.totalIssueCount > 0 ? (
+                            <Badge variant="warning" size="sm">
+                              {syncStatus.totalIssueCount}
+                            </Badge>
+                          ) : hasAttention ? (
+                            <AppIcon
+                              name={Icon.Alert}
+                              size={Size.iconSm}
+                              color={theme.warning}
+                            />
+                          ) : syncStatus?.isSynced ? (
+                            <AppIcon
+                              name={Icon.Refresh}
+                              size={Size.xs}
+                              color={theme.textSecondary}
+                            />
+                          ) : null}
+                          {checked ? (
+                            <AppIcon
+                              name={Icon.Check}
+                              size={Size.iconSm}
+                              color={getReadableColor(theme.primary, theme.surface, 3)}
+                            />
+                          ) : null}
+                        </View>
                       }
                     />
                   );
@@ -662,6 +726,7 @@ const styles = StyleSheet.create({
     zIndex: 30,
   },
   selectorActions: { gap: Spacing.xs },
+  selectorTrailing: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
   status: { marginTop: Spacing.xs, marginHorizontal: Spacing.sm },
   drawerBody: { flex: 1, minHeight: 0, zIndex: 1 },
   scroll: { flex: 1, minHeight: 0 },

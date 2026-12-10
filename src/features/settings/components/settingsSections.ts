@@ -123,7 +123,11 @@ function getSettingsEntries(copyTone?: CopyToneId): SettingsEntry[] {
       row('profile', Icon.User, sec.profile, hub.profileDescription, [], { searchable: false, hub: { testID: 'settings-profile' } }),
       row('profile-name', Icon.User, me.yourName, me.yourNameDesc, ['account', 'name', 'profile', 'user']),
       row('devices', Icon.Settings, sec.devicesAndSessions, hub.devicesDescription, ['device', 'session', 'sms import', 'android'], { action: 'onDeviceSettings' }),
-      row('cloud-account', Icon.User, cloudCopy.title, cloudCopy.searchDescription, ['cloud', 'account', 'sync', 'sign in', 'publish', 'download'], { action: 'onCloudAccount', gate: 'cloudSync' }),
+      row('cloud-account', Icon.Refresh, cloudCopy.title, cloudCopy.searchDescription, ['cloud', 'account', 'sync', 'sign in', 'publish', 'download'], {
+        action: 'onCloudAccount',
+        gate: 'cloudSync',
+        hub: { testID: 'settings-cloud-account' },
+      }),
     ]),
     ...screen(hubSections.workplaces, 'onCurrentWorkplace', [
       row('workplace', Icon.Briefcase, hubSections.currentWorkplaceTitle, hubSections.currentWorkplaceDesc, ['workplace', 'space', 'books', 'records', 'rename', 'icon'], {
@@ -271,10 +275,11 @@ type SettingsHubRow = Pick<SettingsEntry, 'id' | 'action'> &
 /** Main settings screen sections, in entry order, resolved for the active Wording preference. */
 export function getSettingsHubSections(
   copyTone?: CopyToneId,
+  capabilities: SettingsSearchCapabilities = DEFAULT_SETTINGS_SEARCH_CAPABILITIES,
 ): { header: string; rows: SettingsHubRow[] }[] {
   const sections: { header: string; rows: SettingsHubRow[] }[] = [];
   for (const entry of getSettingsEntries(copyTone)) {
-    if (!entry.hub || !isOnPlatform(entry)) continue;
+    if (!entry.hub || !isOnPlatform(entry) || !isGateOpen(entry, capabilities)) continue;
     const { hub: h, section: header } = entry;
     const hubRow = {
       id: entry.id,
