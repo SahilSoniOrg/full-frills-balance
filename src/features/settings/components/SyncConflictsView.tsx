@@ -10,6 +10,7 @@ import {
 } from '@/src/components/core';
 import { NoticeBanner } from '@/src/components/shared/NoticeBanner';
 import { SYNC_CONFLICTS_STRINGS as strings } from '@/src/constants/copy/domains/syncConflictsStrings';
+import { Shape, Spacing } from '@/src/constants';
 import { Box, Stack } from '@/src/design-system';
 import { SettingsLayout } from '@/src/features/settings/components/SettingsLayout';
 import {
@@ -17,11 +18,66 @@ import {
   type SyncConflictsViewModel,
 } from '@/src/features/settings/hooks/useSyncConflictsViewModel';
 import type {
+  ConflictFieldDiff,
   PresentedFailedAction,
   PresentedSyncConflict,
 } from '@/src/features/settings/utils/syncConflictPresentation';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
-import { StyleSheet } from 'react-native';
+import { useTheme } from '@/src/hooks/use-theme';
+import { StyleSheet, View } from 'react-native';
+
+function ConflictDiffTable({ fields }: { fields: readonly ConflictFieldDiff[] }) {
+  const { theme } = useTheme();
+
+  if (fields.length === 0) {
+    return (
+      <AppText variant="caption" color="secondary">
+        {strings.noFieldDiffsNote}
+      </AppText>
+    );
+  }
+
+  return (
+    <View
+      style={[
+        styles.diffContainer,
+        {
+          backgroundColor: theme.surfaceSecondary,
+          borderColor: theme.borderSubtle,
+        },
+      ]}
+    >
+      <View style={[styles.diffHeaderRow, { borderBottomColor: theme.borderSubtle }]}>
+        <View style={styles.diffLabelCol} />
+        <AppText variant="caption" color="secondary" style={styles.diffValueCol}>
+          {strings.cloudVersionLabel}
+        </AppText>
+        <AppText variant="caption" color="secondary" style={styles.diffValueCol}>
+          {strings.localVersionLabel}
+        </AppText>
+      </View>
+      {fields.map((field, index) => (
+        <View
+          key={`${field.label}-${index}`}
+          style={[
+            styles.diffRow,
+            index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.borderSubtle },
+          ]}
+        >
+          <AppText variant="caption" color="secondary" style={styles.diffLabelCol}>
+            {field.label}
+          </AppText>
+          <AppText variant="bodySmall" style={styles.diffValueCol}>
+            {field.cloudValue}
+          </AppText>
+          <AppText variant="bodySmall" style={styles.diffValueCol}>
+            {field.localValue}
+          </AppText>
+        </View>
+      ))}
+    </View>
+  );
+}
 
 interface SyncConflictCardProps {
   conflict: PresentedSyncConflict;
@@ -49,31 +105,26 @@ function SyncConflictCard({
       accessible={false}
     >
       <Stack gap="md">
-        <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap="sm">
-          <Box flexDirection="row" alignItems="center" gap="xs" flexWrap="wrap" flex={1}>
-            <Badge variant="default" size="sm">
-              {conflict.entityLabel}
-            </Badge>
+        <Box flexDirection="row" alignItems="center" gap="xs" flexWrap="wrap">
+          <Badge variant="default" size="sm">
+            {conflict.entityLabel}
+          </Badge>
+          <Badge
+            variant={conflict.isCloudDeleted ? 'error' : 'warning'}
+            size="sm"
+            testID={`sync-conflict-reason-${conflict.conflictId}`}
+          >
+            {conflict.reasonBadge}
+          </Badge>
+          {conflict.isCloudDeleted && conflict.conflictReason !== 'accepted_deletion' && (
             <Badge
-              variant={conflict.isCloudDeleted ? 'error' : 'warning'}
+              variant="error"
               size="sm"
-              testID={`sync-conflict-reason-${conflict.conflictId}`}
+              testID={`sync-conflict-deleted-badge-${conflict.conflictId}`}
             >
-              {conflict.reasonBadge}
+              {strings.cloudDeletedBadge}
             </Badge>
-            {conflict.isCloudDeleted && conflict.conflictReason !== 'accepted_deletion' && (
-              <Badge
-                variant="error"
-                size="sm"
-                testID={`sync-conflict-deleted-badge-${conflict.conflictId}`}
-              >
-                {strings.cloudDeletedBadge}
-              </Badge>
-            )}
-          </Box>
-          <AppText variant="caption" color="secondary">
-            {strings.revisionLabel(conflict.acceptedRevision)}
-          </AppText>
+          )}
         </Box>
 
         <Stack gap="xs">
@@ -87,11 +138,9 @@ function SyncConflictCard({
           <AppText variant="bodySmall" color="secondary">
             {conflict.reasonDetail}
           </AppText>
-          <AppText variant="caption" color="secondary">
-            {conflict.proposedActionLabel} ·{' '}
-            {strings.baseRevisionLabel(conflict.proposedBaseRevision)}
-          </AppText>
         </Stack>
+
+        <ConflictDiffTable fields={conflict.fields} />
 
         {conflict.isCloudDeleted && (
           <NoticeBanner
@@ -167,6 +216,21 @@ function FailedActionCard({
       testID={`sync-failed-action-${action.actionId}`}
     >
       <Stack gap="sm">
+        <Box flexDirection="row" alignItems="center" gap="xs" flexWrap="wrap">
+          <Badge variant="default" size="sm">
+            {action.entityLabel}
+          </Badge>
+          {action.extraRecordCount > 0 && (
+            <Badge variant="default" size="sm">
+              {strings.failedActionMoreRecords(action.extraRecordCount)}
+            </Badge>
+          )}
+        </Box>
+
+        <AppText variant="subheading" accessibilityRole="header">
+          {action.recordTitle}
+        </AppText>
+
         <NoticeBanner
           tone="warning"
           title={action.warningTitle}
@@ -215,7 +279,7 @@ export function SyncConflictsView({ vm }: { vm: SyncConflictsViewModel }) {
             accessibilityLiveRegion="polite"
             testID="sync-conflicts-scope-summary"
           >
-            {strings.scopeSummary(vm.workplaceName, vm.openConflictCount)}
+            {strings.scopeSummary(vm.workplaceName, vm.totalIssueCount)}
           </AppText>
         )}
 
@@ -235,6 +299,15 @@ export function SyncConflictsView({ vm }: { vm: SyncConflictsViewModel }) {
             tone={vm.notice.tone}
             message={vm.notice.message}
             testID="sync-conflicts-notice"
+          />
+        )}
+
+        {vm.blockedEditCount > 0 && (
+          <NoticeBanner
+            tone="info"
+            icon={Icon.Info}
+            message={strings.blockedEditsNotice(vm.blockedEditCount)}
+            testID="sync-conflicts-blocked-notice"
           />
         )}
 
@@ -305,6 +378,31 @@ export function SyncConflictsView({ vm }: { vm: SyncConflictsViewModel }) {
 
 const styles = StyleSheet.create({
   actionButton: {
+    flex: 1,
+  },
+  diffContainer: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: Shape.radius.md,
+    overflow: 'hidden',
+  },
+  diffHeaderRow: {
+    flexDirection: 'row',
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: Spacing.sm,
+  },
+  diffRow: {
+    flexDirection: 'row',
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.sm,
+    gap: Spacing.sm,
+    alignItems: 'flex-start',
+  },
+  diffLabelCol: {
+    width: '28%',
+  },
+  diffValueCol: {
     flex: 1,
   },
 });
