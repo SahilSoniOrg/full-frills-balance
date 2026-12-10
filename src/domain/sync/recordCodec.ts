@@ -42,14 +42,15 @@ export type SyncRecord = {
 
 export type SyncRecordPayload = SyncRecordPayloadMap[SyncRecordEntityType];
 
+const PAYLOAD_SCHEMA_REGISTRY: {
+  [E in SyncRecordEntityType]: z.ZodType<SyncRecordPayloadMap[E]>;
+} = SYNC_RECORD_PAYLOAD_SCHEMAS;
+
 export function decodeSyncRecordPayload<E extends SyncRecordEntityType>(
   entityType: E,
   value: unknown,
 ): SyncRecordPayloadMap[E] {
-  const schema = SYNC_RECORD_PAYLOAD_SCHEMAS[entityType] as unknown as z.ZodType<
-    SyncRecordPayloadMap[E]
-  >;
-  return parseWithSchema(schema, value, `${entityType} payload`);
+  return parseWithSchema(PAYLOAD_SCHEMA_REGISTRY[entityType], value, `${entityType} payload`);
 }
 
 export function decodeSyncPayloadOrNull<E extends SyncRecordEntityType>(
