@@ -1,5 +1,7 @@
 import { conflictFixture, journalPayload } from '@/src/testing/syncFixtures';
 import { formatRecordKey } from '@/src/domain/sync/keys';
+import type { SyncWorkplacePayload } from '@/src/domain/sync/records';
+import { asWorkplaceId } from '@/src/types/ids';
 import { presentSyncConflicts } from '../syncConflictPresentation';
 
 function presentOne(conflict: Parameters<typeof presentSyncConflicts>[0][number]) {
@@ -50,5 +52,41 @@ it('presents open_item conflicts so they are never hidden from review', () => {
     entityType: 'open_item',
     entityLabel: 'Open balance item',
     supportsKeepMine: true,
+  });
+});
+
+it('presents conflicting Space names and currencies for review', () => {
+  const cloud: SyncWorkplacePayload = {
+    id: asWorkplaceId('workplace-1'),
+    name: 'Cloud Conflict Name',
+    icon: 'briefcase',
+    defaultCurrencyCode: 'USD',
+    createdAt: 100,
+    updatedAt: 200,
+  };
+  const local: SyncWorkplacePayload = {
+    ...cloud,
+    name: 'Local Conflict Name',
+    icon: 'wallet',
+    defaultCurrencyCode: 'INR',
+  };
+  const conflict = conflictFixture({
+    entityType: 'workplace',
+    entityId: 'workplace-1',
+    recordKey: formatRecordKey('workplace', 'workplace-1'),
+    acceptedPayloadJson: JSON.stringify(cloud),
+    proposed: { deleted: false, payload: local },
+  });
+
+  expect(presentOne(conflict)).toMatchObject({
+    entityType: 'workplace',
+    entityLabel: 'Space details',
+    recordTitle: 'Local Conflict Name',
+    supportsKeepMine: true,
+    fields: [
+      { label: 'Name', cloudValue: 'Cloud Conflict Name', localValue: 'Local Conflict Name' },
+      { label: 'Icon', cloudValue: 'briefcase', localValue: 'wallet' },
+      { label: 'Currency', cloudValue: 'USD', localValue: 'INR' },
+    ],
   });
 });
