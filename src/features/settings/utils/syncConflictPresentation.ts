@@ -4,14 +4,13 @@ import type { SyncOutboxActionRecord } from '@/src/domain/sync/outboxState';
 import type { SyncConflictRecord } from '@/src/services/sync';
 
 const NON_CONFLICT_ENTITY_TYPES = new Set<SyncRecordEntityType>([
-  'workplace',
   'workplace_settings',
   'audit_log',
 ]);
 
 type SyncConflictEntityType = Exclude<
   SyncRecordEntityType,
-  'workplace' | 'workplace_settings' | 'audit_log'
+  'workplace_settings' | 'audit_log'
 >;
 
 export interface ConflictFieldDiff {
@@ -168,6 +167,16 @@ function computeFieldDiffs(
   if (!accepted || !local) return diffs;
 
   switch (entityType) {
+    case 'workplace':
+      addDiff(diffs, labels.name, formatScalar(accepted.name), formatScalar(local.name));
+      addDiff(diffs, labels.icon, formatScalar(accepted.icon), formatScalar(local.icon));
+      addDiff(
+        diffs,
+        labels.currency,
+        formatScalar(accepted.defaultCurrencyCode),
+        formatScalar(local.defaultCurrencyCode),
+      );
+      break;
     case 'journal':
       addDiff(diffs, labels.description, formatScalar(accepted.description), formatScalar(local.description));
       addDiff(diffs, labels.amount, formatJournalAmount(accepted), formatJournalAmount(local));
