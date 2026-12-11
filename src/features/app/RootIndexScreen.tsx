@@ -2,6 +2,7 @@ import { useAppReady } from '@/src/contexts/app-shell/AppReadyProvider';
 import { useTheme } from '@/src/hooks/use-theme';
 import { useLaunchCoordinator } from './LaunchCoordinator';
 import * as Linking from 'expo-linking';
+import { isRecoveryLinkConsumed } from '@/src/services/sync/recoveryLink';
 import { Redirect } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
@@ -30,6 +31,11 @@ export function RootIndexScreen() {
     return carrier;
   }
   if (launch.kind !== 'open') return carrier;
+  if (initialUrl === undefined) return carrier;
+  if (initialUrl && /(?:\/\/|\/)reset-password(?:[?#]|$)/.test(initialUrl)) {
+    if (!isRecoveryLinkConsumed()) return null;
+    return <Redirect href="/(tabs)" />;
+  }
 
   // Bare books deep links are ambiguous before a Workplace is open. Only links
   // carrying the exact resolved Workplace identity may pass through.

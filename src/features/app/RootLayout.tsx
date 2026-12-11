@@ -58,6 +58,7 @@ import { snapshotService } from '@/src/data/cache/SnapshotService';
 import { widgetProjectionService } from '@/src/services/widgets/WidgetProjectionService';
 import { useWidgetLaunchTracking } from './hooks/useWidgetLaunchTracking';
 import { useWidgetSync } from './hooks/useWidgetSync';
+import { useCloudRecoveryLinks } from './hooks/useCloudRecoveryLinks';
 import { UpdateGate } from './UpdateGate';
 import {
   getLaunchBackgroundSnapshot,
@@ -79,6 +80,7 @@ const subscribeToLaunchTheme = (onStoreChange: () => void) => {
  * Root Layout
  */
 function RootLayout() {
+  useCloudRecoveryLinks();
   const navigationRef = useNavigationContainerRef();
   const systemColorScheme = useColorScheme();
   const launchBackground = useSyncExternalStore(

@@ -1,4 +1,5 @@
 import * as Device from 'expo-device';
+import * as Linking from 'expo-linking';
 import { Platform } from 'react-native';
 import type { SupabaseClient, Session } from '@supabase/supabase-js';
 import {
@@ -52,7 +53,9 @@ export class CloudAuthService {
     return data;
   }
   async requestPasswordReset(email: string): Promise<void> {
-    const { error } = await this.client.auth.resetPasswordForEmail(email.trim());
+    const { error } = await this.client.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: Linking.createURL('/reset-password'),
+    });
     if (error) throwSyncRpcError(error);
   }
   async signOut(): Promise<void> {
