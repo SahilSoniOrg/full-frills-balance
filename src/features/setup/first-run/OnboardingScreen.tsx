@@ -2,8 +2,10 @@ import { AppButton, AppText, LoadingView } from '@/src/components/core';
 import { PrivacyAcknowledgementSheet } from '@/src/components/legal/PrivacyAcknowledgementSheet';
 import { Box, Stack } from '@/src/design-system';
 import { ONBOARDING_STRINGS as copy } from '@/src/constants/copy/domains/onboardingStrings';
+import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { getCopyCatalog } from '@/src/constants/copy/copyRegistry';
 import { AppConfig } from '@/src/constants/app-config';
+import { isSupabaseConfigured } from '@/src/services/sync';
 import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { startFirstRunRestoreFromDeviceName } from '../SetupCoordinator';
 import {
@@ -1146,6 +1148,7 @@ export function OnboardingScreen() {
           advance('currency', undefined);
         }}
         onRestore={startRestore}
+        onCloudRestore={isSupabaseConfigured() ? () => AppNavigation.toCloudAccount({ setupName: session.draft.displayName.trim() }) : undefined}
       />
     ) : step === 'currency' ? (
       <Stack flex={1} minHeight={0} gap="md">
@@ -1163,9 +1166,16 @@ export function OnboardingScreen() {
           onBack={back}
         />
         {session.context === 'registered_empty_device' ? (
-          <AppButton variant="ghost" size="md" onPress={startRestore}>
-            {copy.restoreBackup}
-          </AppButton>
+          <Stack gap="xs">
+            {isSupabaseConfigured() && session.draft.displayName.trim() ? (
+              <AppButton variant="secondary" size="md" onPress={() => AppNavigation.toCloudAccount({ setupName: session.draft.displayName.trim() })}>
+                {CLOUD_ACCOUNT_STRINGS.setupCloudRestoreTitle}
+              </AppButton>
+            ) : null}
+            <AppButton variant="ghost" size="md" onPress={startRestore}>
+              {copy.restoreBackup}
+            </AppButton>
+          </Stack>
         ) : null}
       </Stack>
     ) : step === 'now' ? (

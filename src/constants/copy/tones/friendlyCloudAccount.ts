@@ -188,6 +188,7 @@ export const FRIENDLY_CLOUD_ACCOUNT_STRINGS = {
   dashboardSignInAction: 'Sign in',
   dashboardRetryAction: 'Retry',
   setupCloudRestoreTitle: 'Sign in & restore from Cloud',
+  setupNameRequired: 'Return to setup and enter your name before downloading a Space.',
   setupCloudRestoreSubtitle: 'Already have a Cloud Account? Sign in to download your Spaces.',
   notConfigured: 'Cloud account is not configured for this build.',
   confirmationRequired: 'Check your email to confirm your account before signing in.',

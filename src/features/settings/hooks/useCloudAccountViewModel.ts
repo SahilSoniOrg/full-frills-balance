@@ -4,6 +4,8 @@ import { AppConfig } from '@/src/constants/app-config';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { AppRestartContext } from '@/src/contexts/app-shell/AppRestartProvider';
 import { useOptionalWorkplace } from '@/src/contexts/WorkplaceContext';
+import { clearSetupDraft } from '@/src/features/setup/SetupDraftStore';
+import { finishDeviceSetup } from '@/src/features/setup/setupFinishers';
 import { syncOutcomeNotice } from '@/src/features/settings/utils/syncOutcomeNotice';
 import { useGlobalSyncStatus, type WorkplaceSyncStatusSummary } from '@/src/hooks/useSyncStatus';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
@@ -131,7 +133,7 @@ async function loadCloudSnapshot(configured: boolean): Promise<{
 
 export function useCloudAccountViewModel() {
   const configured = isSupabaseConfigured();
-  const { publishWorkplaceId } = useLocalSearchParams<{ publishWorkplaceId?: string }>();
+  const { setupName, publishWorkplaceId } = useLocalSearchParams<{ setupName?: string; publishWorkplaceId?: string }>();
   const workplace = useOptionalWorkplace();
   const appRestart = useContext(AppRestartContext);
   const globalSync = useGlobalSyncStatus();
@@ -357,12 +359,21 @@ export function useCloudAccountViewModel() {
     async (workplaceId: WorkplaceId, name: string) => {
       if (busyRow) return;
       const hadNoLocalWorkplaces = localWorkplaces.length === 0;
+      if (hadNoLocalWorkplaces && !workplace && !setupName?.trim()) {
+        setError(CLOUD_ACCOUNT_STRINGS.setupNameRequired);
+        return;
+      }
       setBusyRow({ id: workplaceId, action: 'download' });
       setError(null);
       try {
         const downloaded = await workplaceSnapshotSyncService.downloadCloudWorkplace(workplaceId, {
-          activate: hadNoLocalWorkplaces,
+          activate: hadNoLocalWorkplaces && !setupName,
         });
+        if (hadNoLocalWorkplaces && setupName) {
+          finishDeviceSetup({ displayName: { value: setupName, source: 'user_entered' } });
+          workplaceService.publishActiveWorkplace(downloaded.workplaceId);
+          clearSetupDraft();
+        }
         await refreshSnapshot();
         if (hadNoLocalWorkplaces) {
           workplaceService.publishActiveWorkplace(downloaded.workplaceId);
@@ -389,7 +400,7 @@ export function useCloudAccountViewModel() {
         setBusyRow(null);
       }
     },
-    [busyRow, localWorkplaces.length, refreshSnapshot, workplace],
+    [busyRow, localWorkplaces.length, refreshSnapshot, setupName, workplace],
   );
 
   const syncWorkplaceNow = useCallback(

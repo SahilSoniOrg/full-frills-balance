@@ -188,6 +188,7 @@ export const CLOUD_ACCOUNT_STRINGS = {
   dashboardSignInAction: 'Sign in',
   dashboardRetryAction: 'Retry',
   setupCloudRestoreTitle: 'Sign in & restore from Cloud',
+  setupNameRequired: 'Return to setup and enter your name before downloading a Workplace.',
   setupCloudRestoreSubtitle: 'Already have a Cloud Account? Sign in to download your Workplaces.',
   notConfigured: 'Cloud account is not configured for this build.',
   confirmationRequired: 'Check your email to confirm your account before signing in.',
