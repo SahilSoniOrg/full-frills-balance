@@ -14,6 +14,7 @@ import { workplaceService } from '@/src/services/WorkplaceService';
 import { Icon, parseIconName, type IconName } from '@/src/types/domainIcons';
 import type { Session } from '@supabase/supabase-js';
 import type { WorkplaceId } from '@/src/types/ids';
+import { useLocalSearchParams } from 'expo-router';
 import {
   cloudAuthService,
   cloudSignOutService,
@@ -130,10 +131,12 @@ async function loadCloudSnapshot(configured: boolean): Promise<{
 
 export function useCloudAccountViewModel() {
   const configured = isSupabaseConfigured();
+  const { publishWorkplaceId } = useLocalSearchParams<{ publishWorkplaceId?: string }>();
   const workplace = useOptionalWorkplace();
   const appRestart = useContext(AppRestartContext);
   const globalSync = useGlobalSyncStatus();
   const signOutLock = useRef(false);
+  const handledPublishIntent = useRef(false);
 
   const [authMode, setAuthMode] = useState<CloudAuthMode>('signIn');
   const [email, setEmail] = useState('');
@@ -183,8 +186,15 @@ export function useCloudAccountViewModel() {
       setPendingDeletionWorkplaces(snapshot.pendingDeletionWorkplaces);
       setLocalWorkplaces(snapshot.localWorkplaces);
       setDevices(snapshot.devices);
+      if (snapshot.session && publishWorkplaceId && !handledPublishIntent.current) {
+        const target = snapshot.localWorkplaces.find(item => item.workplaceId === publishWorkplaceId);
+        if (target && !target.cloudWorkplaceId) {
+          handledPublishIntent.current = true;
+          setPublishTarget({ workplaceId: target.workplaceId, name: target.name });
+        }
+      }
     },
-    [],
+    [publishWorkplaceId],
   );
 
   const refreshSnapshot = useCallback(async () => {

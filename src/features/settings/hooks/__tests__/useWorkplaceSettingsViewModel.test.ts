@@ -14,6 +14,12 @@ const mockWorkplace = { id: 'home', name: 'Home', icon: 'briefcase', defaultCurr
 const mockDelete = jest.fn().mockResolvedValue({ status: 'committed', warnings: [] });
 const mockSyncStatus$ = new BehaviorSubject<WorkplaceSyncStatusSummary | null>(null);
 
+jest.mock('expo-router', () => ({
+  useFocusEffect: (callback: () => void | (() => void)) => {
+    const React = jest.requireActual<typeof import('react')>('react');
+    React.useEffect(callback, [callback]);
+  },
+}));
 jest.mock('@/src/contexts/WorkplaceContext', () => ({
   useWorkplace: () => ({
     workplaceId: 'home',

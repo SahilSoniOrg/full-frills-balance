@@ -113,7 +113,7 @@ const SETTINGS_SCREEN_ACTIONS: SettingsActions = {
   onMaintenance: AppNavigation.toMaintenanceSettings,
   onAbout: AppNavigation.toAboutSupportSettings,
   onDeviceSettings: AppNavigation.toDeviceSettings,
-  onCloudAccount: AppNavigation.toCloudAccount,
+  onCloudAccount: () => AppNavigation.toCloudAccount(),
   onSyncConflicts: AppNavigation.toSyncConflicts,
 };
 

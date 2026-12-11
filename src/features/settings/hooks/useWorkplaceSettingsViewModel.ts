@@ -21,9 +21,10 @@ import {
 } from '@/src/services/sync';
 import { workplaceService } from '@/src/services/WorkplaceService';
 import { notifySettingsPatchFailure } from '@/src/utils/notifySettingsPatchFailure';
+import { useFocusEffect } from 'expo-router';
 import type { IconName } from '@/src/types/domainIcons';
 import type { PlainCurrency, PlainWorkplace } from '@/src/types/plainDtos';
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import { Linking } from 'react-native';
 
 export interface WorkplaceSettingsViewModel {
@@ -97,7 +98,7 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
   const [isPublishing, setIsPublishing] = useState(false);
   const [cloudDeleteImpact, setCloudDeleteImpact] = useState<WorkplaceRemovalImpact | null>(null);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     if (!isCloudConfigured) return;
     let active = true;
     void cloudAuthService
@@ -111,7 +112,7 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
     return () => {
       active = false;
     };
-  }, [isCloudConfigured, syncStatus?.isSynced]);
+  }, [isCloudConfigured, syncStatus?.isSynced]));
 
   const runSyncAction = useCallback(
     async (setBusy: (busy: boolean) => void, task: () => Promise<void>) => {
@@ -129,11 +130,11 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
 
   const onRequestEnableCloudSync = useCallback(() => {
     if (!isCloudSignedIn) {
-      AppNavigation.toCloudAccount();
+      AppNavigation.toCloudAccount({ publishWorkplaceId: activeWorkplace.id });
       return;
     }
     setPublishSheetVisible(true);
-  }, [isCloudSignedIn]);
+  }, [activeWorkplace.id, isCloudSignedIn]);
 
   const onClosePublishSheet = useCallback(() => {
     if (isPublishing) return;
