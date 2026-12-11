@@ -77,6 +77,9 @@ export const CLOUD_ACCOUNT_STRINGS = {
       ? `Removing "${name}" deletes its local copy and local sync state from this device, and opens Setup because it is your only local Workplace. Your cloud Workplace and other devices remain intact.`
       : `Removing "${name}" deletes its local copy and local sync state from this device. Your cloud Workplace and other devices remain intact.`,
   removeFromDeviceConfirmButton: 'Remove from this Device',
+  removeFromDeviceUnsyncedWarning: (edits: number, conflicts: number) =>
+    `This device has ${edits} pending edits and ${conflicts} conflicts. They will be lost if removed before they sync. Cancel to sync, resolve conflicts, or export a backup first.`,
+  removeFromDeviceImpactChanged: 'Unsynced work changed. Review the removal again before continuing.',
   removeFromDeviceWarning:
     'Removed from this device, but some local cleanup steps had problems. Cloud copy remains available.',
   removeFromDeviceError: (space: string) =>

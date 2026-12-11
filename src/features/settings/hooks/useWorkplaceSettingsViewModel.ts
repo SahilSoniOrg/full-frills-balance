@@ -289,6 +289,7 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
 
   const removeFromThisDevice = useCallback(async () => {
     let isLast = false;
+    let impact: WorkplaceRemovalImpact;
     const spaceLower = AppConfig.strings.audit.entityLabels.workplace.toLowerCase();
     try {
       const workplaces = await workplaceService.getAllWorkplaces();
@@ -297,19 +298,28 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
         return;
       }
       isLast = workplaces.length === 1;
+      impact = await workplaceCloudDeletionService.inspectRemovalImpact(activeWorkplace.id);
     } catch {
       toast.error(`${AppConfig.strings.settings.workplacePicker.loadError}. Please try again.`);
       return;
     }
     confirm.show({
       title: CLOUD_ACCOUNT_STRINGS.removeFromDeviceConfirmTitle,
-      message: CLOUD_ACCOUNT_STRINGS.removeFromDeviceConfirmMessage(activeWorkplace.name, isLast),
+      message: CLOUD_ACCOUNT_STRINGS.removeFromDeviceConfirmMessage(activeWorkplace.name, isLast) +
+        (impact.pendingEditCount || impact.conflictCount
+          ? `\n\n${CLOUD_ACCOUNT_STRINGS.removeFromDeviceUnsyncedWarning(impact.pendingEditCount, impact.conflictCount)}`
+          : ''),
       confirmText: CLOUD_ACCOUNT_STRINGS.removeFromDeviceConfirmButton,
       destructive: true,
       requiredConfirmationValue: activeWorkplace.name,
       onConfirm: async () => {
         setDeletingWorkplaceId(activeWorkplace.id);
         try {
+          const latest = await workplaceCloudDeletionService.inspectRemovalImpact(activeWorkplace.id);
+          if (latest.pendingEditCount > impact.pendingEditCount || latest.conflictCount > impact.conflictCount) {
+            toast.warning(CLOUD_ACCOUNT_STRINGS.removeFromDeviceImpactChanged);
+            return;
+          }
           const result = await workplaceCloudDeletionService.removeFromThisDevice(
             activeWorkplace.id,
             { deleteLocalWorkplace: deleteActiveWorkplace },
