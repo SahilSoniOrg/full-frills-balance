@@ -258,8 +258,8 @@ export const AppNavigation = {
     });
   },
 
-  toCloudAccount: () => {
-    router.push('/cloud-account');
+  toCloudAccount: (params?: { setupName?: string; publishWorkplaceId?: string }) => {
+    router.push(params ? { pathname: '/cloud-account', params } : '/cloud-account');
   },
 
   toSyncConflicts: () => {
