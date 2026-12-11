@@ -8,6 +8,9 @@ jest.mock('@/src/contexts/app-shell/AppRestartProvider', () => {
   const React = jest.requireActual('react');
   return { AppRestartContext: React.createContext(null) };
 });
+jest.mock('@/src/contexts/WorkplaceContext', () => ({
+  useOptionalWorkplace: () => ({ setWorkplaceId: jest.fn() }),
+}));
 jest.mock('@/src/hooks/useSyncStatus', () => ({
   useGlobalSyncStatus: () => ({
     byWorkplace: new Map(),

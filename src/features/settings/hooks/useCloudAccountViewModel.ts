@@ -3,6 +3,7 @@ import { Linking } from 'react-native';
 import { AppConfig } from '@/src/constants/app-config';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { AppRestartContext } from '@/src/contexts/app-shell/AppRestartProvider';
+import { useOptionalWorkplace } from '@/src/contexts/WorkplaceContext';
 import { syncOutcomeNotice } from '@/src/features/settings/utils/syncOutcomeNotice';
 import { useGlobalSyncStatus, type WorkplaceSyncStatusSummary } from '@/src/hooks/useSyncStatus';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
@@ -129,6 +130,7 @@ async function loadCloudSnapshot(configured: boolean): Promise<{
 
 export function useCloudAccountViewModel() {
   const configured = isSupabaseConfigured();
+  const workplace = useOptionalWorkplace();
   const appRestart = useContext(AppRestartContext);
   const globalSync = useGlobalSyncStatus();
   const signOutLock = useRef(false);
@@ -361,8 +363,12 @@ export function useCloudAccountViewModel() {
             action: {
               label: CLOUD_ACCOUNT_STRINGS.openWorkplace,
               onPress: () => {
-                workplaceService.publishActiveWorkplace(downloaded.workplaceId);
-                AppNavigation.toDashboard();
+                if (!workplace) return;
+                void workplace.setWorkplaceId(downloaded.workplaceId).then(() => {
+                  if (preferences.device.activeWorkplaceId === downloaded.workplaceId) {
+                    AppNavigation.toDashboard();
+                  }
+                }).catch(cause => toast.error(formatCloudAccountError(cause)));
               },
             },
           });
@@ -373,7 +379,7 @@ export function useCloudAccountViewModel() {
         setBusyRow(null);
       }
     },
-    [busyRow, localWorkplaces.length, refreshSnapshot],
+    [busyRow, localWorkplaces.length, refreshSnapshot, workplace],
   );
 
   const syncWorkplaceNow = useCallback(
@@ -442,15 +448,14 @@ export function useCloudAccountViewModel() {
     [busyRow, enrollment, refreshSnapshot],
   );
 
-  const openLocalWorkplace = useCallback((workplace: UnifiedCloudWorkplace) => {
-    if (!workplace.localWorkplaceId) return;
-    workplaceService.publishActiveWorkplace(workplace.localWorkplaceId);
-    if ((workplace.liveStatus?.totalIssueCount ?? 0) > 0) {
-      AppNavigation.toSyncConflicts();
-    } else {
-      AppNavigation.toWorkplaceManagement();
-    }
-  }, []);
+  const openLocalWorkplace = useCallback((item: UnifiedCloudWorkplace) => {
+    if (!item.localWorkplaceId || !workplace) return;
+    void workplace.setWorkplaceId(item.localWorkplaceId).then(() => {
+      if (preferences.device.activeWorkplaceId !== item.localWorkplaceId) return;
+      if ((item.liveStatus?.totalIssueCount ?? 0) > 0) AppNavigation.toSyncConflicts();
+      else AppNavigation.toWorkplaceManagement();
+    }).catch(cause => toast.error(formatCloudAccountError(cause)));
+  }, [workplace]);
 
   const requestSignOut = useCallback(async () => {
     if (signOutLock.current || isSigningOut) return;
