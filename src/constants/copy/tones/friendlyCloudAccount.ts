@@ -125,7 +125,6 @@ export const FRIENDLY_CLOUD_ACCOUNT_STRINGS = {
   disclosureBody:
     'Cloud sync stores this Space on our servers without end-to-end encryption so your devices can stay in sync. Synced data includes accounts, transactions, budgets, planned payments, Space settings, change history, and contact email addresses on Person records. Gmail messages, email inbox records, raw SMS, device preferences, and derived balances stay only on this device.',
   privacyPolicyLink: 'Read privacy policy',
-  uploadGatedNotice: 'Cloud upload is currently disabled in this build while rollout is staged.',
   confirmPublish: 'Turn on cloud sync',
   cancel: 'Cancel',
   publishSuccess: 'Space published to cloud sync.',
@@ -189,7 +188,6 @@ export const FRIENDLY_CLOUD_ACCOUNT_STRINGS = {
   authRequiredError: 'Sign in to access your cloud account.',
   deviceNotEnrolledError: 'This device is not enrolled. Try signing in again.',
   accessDeniedError: 'You do not have permission to access these cloud spaces.',
-  uploadGatedError: 'Cloud upload is currently disabled in this build.',
   disclosureRequiredError: 'Review and accept the cloud sync privacy notice first.',
   alreadyPublishedError: 'This Space is already published to cloud sync.',
   alreadyLocalError: 'This cloud Space is already on this device.',

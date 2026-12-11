@@ -1,6 +1,6 @@
 # Workplace sync setup
 
-Configure `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` in `.env.local` or the EAS build environment. Use only public anon credentials in the app; keep service-role keys and database credentials in operator or CI secrets. Cloud upload is disabled unless `EXPO_PUBLIC_ENABLE_CLOUD_WORKPLACE_UPLOAD=1` is set. Use synthetic data when validating an isolated environment.
+Configure `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` in `.env.local` or the EAS build environment. Use only public anon credentials in the app; keep service-role keys and database credentials in operator or CI secrets. Use synthetic data when validating an isolated environment.
 
 Start Supabase locally with Docker, then reset and verify the backend:
 
