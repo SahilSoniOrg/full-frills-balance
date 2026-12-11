@@ -68,6 +68,7 @@ export const FRIENDLY_SYNC_CONFLICTS_STRINGS = {
   valueNo: 'No',
   fieldLabels: {
     name: 'Name',
+    icon: 'Icon',
     description: 'Description',
     amount: 'Amount',
     date: 'Date',
