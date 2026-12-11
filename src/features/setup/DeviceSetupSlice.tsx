@@ -21,7 +21,7 @@ export function DeviceSetupSlice({
   readonly isCompleting: boolean;
   readonly onContinue: (output: DeviceSetupOutput) => void;
   readonly onRestore: (name: string) => void;
-  readonly onCloudRestore?: () => void;
+  readonly onCloudRestore?: (name: string) => void;
   readonly onPrivacyNotice: () => void;
 }) {
   const [name, setName] = useState(initialName);

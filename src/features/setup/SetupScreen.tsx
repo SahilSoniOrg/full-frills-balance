@@ -335,7 +335,7 @@ function SetupJourneyScreen({
               startFirstRunRestoreFromDeviceName(name);
               onSwitchJourney('first_run_restore');
             }}
-            onCloudRestore={isSupabaseConfigured() ? AppNavigation.toCloudAccount : undefined}
+            onCloudRestore={isSupabaseConfigured() ? name => AppNavigation.toCloudAccount({ setupName: name }) : undefined}
             onPrivacyNotice={AppNavigation.toPrivacyNotice}
           />
         );
