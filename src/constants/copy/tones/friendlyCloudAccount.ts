@@ -16,7 +16,7 @@ export const FRIENDLY_CLOUD_ACCOUNT_STRINGS = {
   hidePassword: 'Hide password',
   accountSectionTitle: 'Account',
   signedInAs: 'Signed in as',
-  authSubtitle: 'Sync your Spaces across devices and keep a cloud backup.',
+  authSubtitle: 'Sync Spaces across devices. The cloud keeps the latest synced copy, not a history of backups.',
   allWorkplacesTitle: 'Spaces',
   workplaces: 'Cloud Spaces',
   noWorkplaces: 'No cloud spaces',

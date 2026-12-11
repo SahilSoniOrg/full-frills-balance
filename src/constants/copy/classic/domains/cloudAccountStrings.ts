@@ -16,7 +16,7 @@ export const CLOUD_ACCOUNT_STRINGS = {
   hidePassword: 'Hide password',
   accountSectionTitle: 'Account',
   signedInAs: 'Signed in as',
-  authSubtitle: 'Sync your Workplaces across devices and keep a cloud backup.',
+  authSubtitle: 'Sync Workplaces across devices. The cloud keeps the latest synced copy, not a history of backups.',
   allWorkplacesTitle: 'Workplaces',
   workplaces: 'Cloud Workplaces',
   noWorkplaces: 'No cloud workplaces',
