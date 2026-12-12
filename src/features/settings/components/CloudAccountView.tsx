@@ -16,7 +16,7 @@ import {
 } from '@/src/components/core';
 import { CLOUD_ACCOUNT_STRINGS as strings } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { Box, Stack } from '@/src/design-system';
-import { syncHealthLabel } from '@/src/hooks/useSyncStatus';
+import { formatSyncSubtitle } from '@/src/features/settings/utils/formatSyncSubtitle';
 import { useTheme } from '@/src/hooks/use-theme';
 import { useRef } from 'react';
 import type { TextInput } from 'react-native';
@@ -43,7 +43,7 @@ function formatWorkplaceSubtitle(item: UnifiedCloudWorkplace): string {
   if (!summary) return item.defaultCurrencyCode;
   const isPublished = summary.cloudWorkplaceId !== null;
   if (isPublished) {
-    return `${item.defaultCurrencyCode} · ${item.liveStatus ? syncHealthLabel(item.liveStatus.health) : strings.syncStatusUnavailable}`;
+    return `${item.defaultCurrencyCode} · ${formatSyncSubtitle(item.liveStatus?.health, item.liveStatus ? item.liveStatus.lastSyncedAt : summary.lastSyncedAt)}`;
   }
   if (summary.syncPausedReason === 'cloud_expired') {
     return `${item.defaultCurrencyCode} · ${strings.cloudExpiredStatusLabel}`;
