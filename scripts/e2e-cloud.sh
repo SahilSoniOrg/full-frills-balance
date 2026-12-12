@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
-# Run the five account journeys on an already booted, disposable QA target.
+# Detox reinstalls Balance and clears its data. Use a disposable QA device.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+case "${2:-account}" in
+  account) tests=(e2e/specs/sync -t 'profile.name.choice\|restores.a.cloud.space\|opts.in.from.Space.settings\|reviews.unsynced.work') ;;
+  recovery) tests=(e2e/specs/sync/workplace-sync.e2e.ts -t 'exchanges.edits\|warns.about.pending.edits\|surfaces.pending.cloud.deletion\|handles.expired') ;;
+  all) tests=(e2e/specs/sync) ;;
+  *) echo "Usage: bash scripts/e2e-cloud.sh ios|android [account|recovery|all]" >&2; exit 2 ;;
+esac
 
 read -r url anon service port < <(supabase status -o json | node -e '
   const { API_URL, ANON_KEY, SERVICE_ROLE_KEY } = JSON.parse(require("fs").readFileSync(0, "utf8"));
@@ -48,4 +55,4 @@ EXPO_PUBLIC_E2E=1 E2E_SUPABASE_URL="$url" E2E_SUPABASE_ANON_KEY="$anon" \
   E2E_SUPABASE_SERVICE_ROLE_KEY="$service" \
   node_modules/.bin/detox test -c "$config" --runInBand \
   --take-screenshots none --record-videos none --record-logs none \
-  e2e/specs/sync -t 'profile.name.choice\|restores.a.cloud.space\|opts.in.from.Space.settings\|reviews.unsynced.work'
+  "${tests[@]}"

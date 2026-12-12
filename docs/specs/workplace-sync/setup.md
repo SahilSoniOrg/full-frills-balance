@@ -39,7 +39,9 @@ Run the command for your target from the repository root. Replace the example id
 
 ```sh
 DETOX_IOS_SIMULATOR_UDID="<simulator UUID>" bash scripts/e2e-cloud.sh ios
-DETOX_ANDROID_DEVICE_ID=emulator-5554 bash scripts/e2e-cloud.sh android
+DETOX_ANDROID_DEVICE_ID="<QA emulator serial>" bash scripts/e2e-cloud.sh android
 ```
 
-The runner reads local credentials from `supabase status`. Only the URL and anonymous key go to Balance. The five cases cover both profile name choices, explicit sync opt-in, fresh restore, and sign-out with a pending edit and a local-only Space. The runner temporarily disables password AutoFill on the selected iOS simulator or forwards the local API port on Android. It restores the setting or removes the forwarding it created on exit.
+Append `recovery` after the platform to run only the four journeys covering offline edits and conflict resolution, removal cancellation, cloud deletion recovery, and password recovery. Append `all` to run all nine journeys. Check the Jest pass count on each platform.
+
+The runner reads local credentials from `supabase status`. Only the URL and anonymous key go to Balance. The default five cases cover both profile name choices, explicit sync opt-in, fresh restore, and sign-out with a pending edit and a local-only Space. The runner temporarily disables password AutoFill on the selected iOS simulator or forwards the local API port on Android. It restores the setting or removes the forwarding it created on exit.
