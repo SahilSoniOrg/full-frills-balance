@@ -15,7 +15,6 @@ import {
   PRIMARY_PAGES,
   primaryPageIndex,
   primaryPageFromRouteName,
-  rememberPrimaryGroupRoute,
 } from '@/src/navigation/primaryPages';
 import { PrimaryPageNavigationProvider } from '@/src/navigation/primaryPageNavigation';
 import { RemountOnWorkplace } from '@/src/navigation/RemountOnWorkplace';
@@ -152,7 +151,6 @@ export function createPrimaryPagerContent(
     ]);
 
     useEffect(() => {
-      rememberPrimaryGroupRoute(activeRouteName);
       reportActiveRoute?.(activeRouteName);
     }, [activeRouteName, reportActiveRoute]);
 

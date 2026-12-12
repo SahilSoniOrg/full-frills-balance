@@ -6,7 +6,7 @@ import { useWindowSafeAreaLayout } from '@/src/design-system/SafeArea';
 import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useTheme } from '@/src/hooks/use-theme';
 import { PRIMARY_TABS, primaryTabFromRouteName } from '@/src/navigation/primaryNavigation';
-import { PRIMARY_PAGES, primaryRouteForGroup } from '@/src/navigation/primaryPages';
+import { PRIMARY_GROUP_DEFAULT_ROUTE, PRIMARY_PAGES } from '@/src/navigation/primaryPages';
 import { getReadableColor, withOpacity } from '@/src/design-system/colorMath';
 import { toast } from '@/src/services/feedback/alerts';
 import { StyleSheet, View } from 'react-native';
@@ -60,13 +60,15 @@ export function PrimaryTabBar({
 
   const renderTab = (copy: (typeof PRIMARY_TABS)[number]) => {
     const selected = activeTab === copy.tab;
-    const targetRouteName = selected ? activeRouteName : primaryRouteForGroup(copy.tab);
+    const targetRouteName = PRIMARY_GROUP_DEFAULT_ROUTE[copy.tab];
     const targetRoute = routes.find(route => route.name === targetRouteName);
     const disabled = covered || isSwitching || !targetRoute;
     const onPress = () => {
       if (!targetRoute) return;
       const prevented = emitTabPress(targetRoute.key);
-      if ((!selected || isTransitioning) && !prevented) onNavigateToPage(targetRouteName);
+      if ((activeRouteName !== targetRouteName || isTransitioning) && !prevented) {
+        onNavigateToPage(targetRouteName);
+      }
     };
     return (
       <PrimaryDestination

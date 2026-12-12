@@ -68,26 +68,6 @@ export const PRIMARY_GROUP_DEFAULT_ROUTE = Object.fromEntries(
   ]),
 ) as Readonly<Record<PrimaryPageGroup, string>>;
 
-const rememberedGroupRoutes = new Map<PrimaryPageGroup, string>();
-
-/** Session-local group memory. Survives workplace remounts; clear in tests. */
-export function clearRememberedPrimaryGroupRoutes(): void {
-  rememberedGroupRoutes.clear();
-}
-
-export function rememberPrimaryGroupRoute(routeName: string): void {
-  const page = primaryPageFromRouteName(routeName);
-  if (page) rememberedGroupRoutes.set(page.group, page.routeName);
-}
-
-export function primaryRouteForGroup(group: PrimaryPageGroup): string {
-  const remembered = rememberedGroupRoutes.get(group);
-  const rememberedPage = primaryPageFromRouteName(remembered);
-  return rememberedPage?.group === group
-    ? rememberedPage.routeName
-    : PRIMARY_GROUP_DEFAULT_ROUTE[group];
-}
-
 export function primaryPageFromRouteName(routeName?: string): PrimaryPage | undefined {
   return PRIMARY_PAGES.find(page => page.routeName === routeName);
 }
