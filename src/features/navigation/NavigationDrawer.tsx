@@ -24,7 +24,7 @@ import { transactionCaptureStrings } from '@/src/constants/copy/domains/transact
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useObservable } from '@/src/hooks/useObservable';
-import { useGlobalSyncStatus, type WorkplaceSyncStatusSummary } from '@/src/hooks/useSyncStatus';
+import { useGlobalSyncStatus, syncHealthLabel, type WorkplaceSyncStatusSummary } from '@/src/hooks/useSyncStatus';
 import { useTheme } from '@/src/hooks/use-theme';
 import {
   MultipleWorkplacesProvider,
@@ -366,7 +366,7 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
                 onPress={toggleSelector}
                 disabled={isSwitching}
                 accessibilityRole="button"
-                accessibilityLabel={copy.activeWorkplace(activeWorkplace.name)}
+                accessibilityLabel={[copy.activeWorkplace(activeWorkplace.name), globalSync.byWorkplace.get(activeWorkplace.id) ? syncHealthLabel(globalSync.byWorkplace.get(activeWorkplace.id)!.health) : null].filter(Boolean).join(', ')}
                 accessibilityHint={copy.chooseWorkplaceHint}
                 testID="navigation-drawer-workplace-trigger"
                 accessibilityState={{ expanded: selectorOpen, disabled: isSwitching }}
@@ -395,7 +395,7 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
                   if (!activeSync || activeSync.health === 'local_only') return null;
                   if (activeSync.totalIssueCount > 0) {
                     return (
-                      <Badge variant="warning" size="sm" testID="drawer-active-sync-issues">
+                      <Badge variant="warning" size="sm" accessibilityLabel={syncHealthLabel(activeSync.health)} testID="drawer-active-sync-issues">
                         {activeSync.totalIssueCount}
                       </Badge>
                     );
@@ -522,6 +522,7 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
                   const hasAttention =
                     syncStatus &&
                     (syncStatus.health === 'conflicted' ||
+                      syncStatus.health === 'validation_failed' ||
                       syncStatus.health === 'auth_required' ||
                       syncStatus.health === 'error' ||
                       syncStatus.health === 'deletion_pending' ||
@@ -539,7 +540,7 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
                         onSwitchWorkplace(workplace.id);
                       }}
                       accessibilityRole="radio"
-                      accessibilityLabel={workplace.name}
+                      accessibilityLabel={syncStatus ? `${workplace.name}, ${syncHealthLabel(syncStatus.health)}` : workplace.name}
                       accessibilityHint={
                         checked
                           ? copy.currentWorkplaceHint

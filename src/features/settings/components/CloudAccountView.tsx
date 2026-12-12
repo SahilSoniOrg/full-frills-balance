@@ -16,7 +16,7 @@ import {
 } from '@/src/components/core';
 import { CLOUD_ACCOUNT_STRINGS as strings } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { Box, Stack } from '@/src/design-system';
-import { formatSyncPausedSubtitle } from '@/src/features/settings/utils/formatSyncPausedSubtitle';
+import { syncHealthLabel } from '@/src/hooks/useSyncStatus';
 import { useTheme } from '@/src/hooks/use-theme';
 import { useRef } from 'react';
 import type { TextInput } from 'react-native';
@@ -43,12 +43,7 @@ function formatWorkplaceSubtitle(item: UnifiedCloudWorkplace): string {
   if (!summary) return item.defaultCurrencyCode;
   const isPublished = summary.cloudWorkplaceId !== null;
   if (isPublished) {
-    return formatSyncPausedSubtitle({
-      prefix: item.defaultCurrencyCode,
-      syncMode: item.liveStatus?.syncMode ?? summary.syncMode,
-      syncPausedReason: item.liveStatus?.syncPausedReason ?? summary.syncPausedReason,
-      lastSyncedAt: item.liveStatus?.lastSyncedAt ?? summary.lastSyncedAt,
-    });
+    return `${item.defaultCurrencyCode} · ${item.liveStatus ? syncHealthLabel(item.liveStatus.health) : strings.syncStatusUnavailable}`;
   }
   if (summary.syncPausedReason === 'cloud_expired') {
     return `${item.defaultCurrencyCode} · ${strings.cloudExpiredStatusLabel}`;
@@ -200,7 +195,8 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
                   const isLiveSyncing =
                     Boolean(live?.isSyncing) || (isRowBusy && vm.busyRow?.action === 'sync');
                   const pendingEdits = live?.pendingEditCount ?? 0;
-                  const issueCount = live?.totalIssueCount ?? 0;
+                  const issueCount = live?.openConflictCount ?? 0;
+                  const failedCount = live?.failedValidationCount ?? 0;
                   const canSyncNow =
                     item.isOnThisDevice && item.isSynced && syncMode === 'automatic';
                   const subtitle = formatWorkplaceSubtitle(item);
@@ -297,6 +293,11 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
                           {issueCount > 0 && (
                             <Badge variant="warning" size="sm">
                               {strings.conflictsBadge(issueCount)}
+                            </Badge>
+                          )}
+                          {failedCount > 0 && (
+                            <Badge variant="warning" size="sm">
+                              {strings.failedEditsBadge(failedCount)}
                             </Badge>
                           )}
                           {pendingEdits > 0 && (

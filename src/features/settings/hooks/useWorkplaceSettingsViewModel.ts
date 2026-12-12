@@ -4,7 +4,7 @@ import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { syncOutcomeNotice } from '@/src/features/settings/utils/syncOutcomeNotice';
 import { useCurrencies } from '@/src/hooks/use-currencies';
 import { useStsPreferences } from '@/src/hooks/useStsPreferences';
-import { useWorkplaceSyncStatus } from '@/src/hooks/useSyncStatus';
+import { useWorkplaceSyncStatus, type WorkplaceSyncHealth } from '@/src/hooks/useSyncStatus';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { analytics } from '@/src/services/analytics';
 import { confirm, toast } from '@/src/services/feedback/alerts';
@@ -39,6 +39,7 @@ export interface WorkplaceSettingsViewModel {
   isCloudConfigured: boolean;
   isCloudSignedIn: boolean;
   isWorkplaceSynced: boolean;
+  syncHealth?: WorkplaceSyncHealth;
   syncMode: SyncMode;
   lastSyncedAt: number | null;
   lastSyncError: string | null;
@@ -398,6 +399,7 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
     isCloudConfigured,
     isCloudSignedIn,
     isWorkplaceSynced: syncStatus?.isSynced ?? false,
+    syncHealth: syncStatus?.health ?? 'local_only',
     syncMode: syncStatus?.syncMode ?? 'off',
     lastSyncedAt: syncStatus?.lastSyncedAt ?? null,
     lastSyncError: syncStatus?.lastSyncError ?? null,

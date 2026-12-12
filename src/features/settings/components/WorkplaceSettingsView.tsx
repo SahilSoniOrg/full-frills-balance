@@ -23,7 +23,7 @@ import {
   useWorkplaceSettingsViewModel,
   type WorkplaceSettingsViewModel,
 } from '@/src/features/settings/hooks/useWorkplaceSettingsViewModel';
-import { formatSyncPausedSubtitle } from '@/src/features/settings/utils/formatSyncPausedSubtitle';
+import { syncHealthLabel } from '@/src/hooks/useSyncStatus';
 import { useAppStrings } from '@/src/hooks/useCopyTone';
 import type { SyncMode } from '@/src/services/sync';
 import { useState } from 'react';
@@ -44,15 +44,10 @@ const SYNC_MODE_OPTIONS = [
 ] as const;
 
 function formatSyncStatusSubtitle(vm: WorkplaceSettingsViewModel): string {
-  const base = formatSyncPausedSubtitle({
-    syncMode: vm.syncMode,
-    syncPausedReason: vm.syncPausedReason,
-    lastSyncedAt: vm.lastSyncedAt,
-  });
-  if (vm.pendingEditCount > 0) {
-    return `${base} · ${CLOUD_ACCOUNT_STRINGS.pendingEditsBadge(vm.pendingEditCount)}`;
-  }
-  return base;
+  const base = syncHealthLabel(vm.syncHealth ?? 'local_only');
+  return vm.pendingEditCount > 0
+    ? `${base} · ${CLOUD_ACCOUNT_STRINGS.pendingEditsBadge(vm.pendingEditCount)}`
+    : base;
 }
 
 export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
@@ -162,7 +157,7 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
                 </ListRow>
                 <ListRow
                   focusId="workplace-sync-status"
-                  icon={vm.lastSyncError || isDeletionPending ? Icon.Alert : Icon.Check}
+                  icon={vm.syncHealth === 'synced' ? Icon.Check : Icon.Refresh}
                   title={CLOUD_ACCOUNT_STRINGS.syncStatusTitle}
                   subtitle={formatSyncStatusSubtitle(vm)}
                   trailing={

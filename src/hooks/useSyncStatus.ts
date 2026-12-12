@@ -1,3 +1,4 @@
+import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import {
   isSupabaseConfigured,
   observeAllOpenSyncConflicts,
@@ -15,6 +16,9 @@ import { catchError, combineLatest, of } from 'rxjs';
 export type WorkplaceSyncHealth =
   | 'local_only'
   | 'synced'
+  | 'pending'
+  | 'never_synced'
+  | 'validation_failed'
   | 'syncing'
   | 'paused'
   | 'auth_required'
@@ -51,23 +55,47 @@ export interface GlobalSyncStatus {
   isAnySyncing: boolean;
 }
 
-function computeHealth(input: {
+export function computeSyncHealth(input: {
   isSynced: boolean;
   syncMode: SyncMode;
   syncPausedReason: SyncPausedReason;
   lastSyncError: string | null;
-  totalIssueCount: number;
+  openConflictCount: number;
+  failedValidationCount: number;
+  pendingEditCount: number;
+  lastSyncedAt: number | null;
   isSyncing: boolean;
 }): WorkplaceSyncHealth {
   if (input.syncPausedReason === 'cloud_expired') return 'cloud_expired';
   if (!input.isSynced) return 'local_only';
   if (input.syncPausedReason === 'deletion_pending') return 'deletion_pending';
   if (input.syncPausedReason === 'auth_required') return 'auth_required';
-  if (input.totalIssueCount > 0) return 'conflicted';
+  if (input.openConflictCount > 0) return 'conflicted';
+  if (input.failedValidationCount > 0) return 'validation_failed';
   if (input.lastSyncError) return 'error';
   if (input.syncMode === 'off') return 'paused';
   if (input.isSyncing) return 'syncing';
+  if (input.pendingEditCount > 0) return 'pending';
+  if (input.lastSyncedAt === null) return 'never_synced';
   return 'synced';
+}
+
+export function syncHealthLabel(health: WorkplaceSyncHealth): string {
+  const copy = CLOUD_ACCOUNT_STRINGS;
+  switch (health) {
+    case 'local_only': return copy.localOnlyBadge;
+    case 'synced': return copy.synced;
+    case 'syncing': return copy.syncingBadge;
+    case 'pending': return copy.syncPendingStatus;
+    case 'never_synced': return copy.neverSyncedLabel;
+    case 'paused': return copy.syncOffStatusLabel;
+    case 'auth_required': return copy.authRequiredToSync;
+    case 'conflicted': return copy.syncConflictsStatus;
+    case 'validation_failed': return copy.syncValidationStatus;
+    case 'error': return copy.syncErrorStatus;
+    case 'deletion_pending': return copy.deletionPendingStatusLabel;
+    case 'cloud_expired': return copy.cloudExpiredStatusLabel;
+  }
 }
 
 interface RawSyncSnapshot {
@@ -169,19 +197,22 @@ export function useGlobalSyncStatus(): GlobalSyncStatus {
       const outbox = summarizeWorkplaceOutbox(actionsByWorkplace.get(workplaceId) ?? []);
       const totalIssues = openConflictCount + outbox.failedValidationCount;
       const isSyncing = syncingIds.has(workplaceId);
-      const health = computeHealth({
+      const health = computeSyncHealth({
         isSynced,
         syncMode,
         syncPausedReason,
         lastSyncError,
-        totalIssueCount: totalIssues,
+        openConflictCount,
+        failedValidationCount: outbox.failedValidationCount,
+        pendingEditCount: outbox.pendingCount,
+        lastSyncedAt: state?.lastSyncedAt ?? null,
         isSyncing,
       });
 
       totalIssueCount += totalIssues;
       totalPendingEditCount += outbox.pendingCount;
       if (health === 'auth_required') hasAuthRequired = true;
-      if (health === 'error') hasAnyError = true;
+      if (health === 'error' || health === 'validation_failed') hasAnyError = true;
       if (isSyncing) isAnySyncing = true;
 
       byWorkplace.set(workplaceId, {

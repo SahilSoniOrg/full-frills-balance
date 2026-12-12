@@ -19,7 +19,7 @@ export const FRIENDLY_SYNC_CONFLICTS_STRINGS = {
   openCloudAccount: 'Open Cloud Account',
   emptyTitle: 'No sync conflicts',
   emptySubtitle: (workplaceName: string) =>
-    `All synced changes for ${workplaceName} are up to date.`,
+    `No sync issues to review in ${workplaceName}.`,
   loadError: 'Could not load sync conflicts.',
   resolveError: 'Could not resolve this sync conflict. Please try again.',
   retry: 'Try again',
