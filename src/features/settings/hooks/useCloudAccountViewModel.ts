@@ -159,7 +159,10 @@ export function useCloudAccountViewModel() {
   }>();
   const workplace = useOptionalWorkplace();
   const { userName, setUserName } = useProfilePrefs();
-  const [profileName, setProfileName] = useState(() => preferences.userName?.trim() ?? '');
+  const [profileName, setProfileName] = useState(() => {
+    const name = preferences.userName?.trim() ?? '';
+    return name === 'User' ? '' : name;
+  });
   const [profileBusy, setProfileBusy] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [confirmationPending, setConfirmationPending] = useState(
@@ -336,7 +339,7 @@ export function useCloudAccountViewModel() {
   const submitAuth = useCallback(async () => {
     if (isAuthSubmitting || !validateAuthFields()) return;
     const name = profileName.trim();
-    if (authMode === 'signUp' && (!name || name === 'User')) {
+    if (authMode === 'signUp' && !name) {
       setProfileError(CLOUD_ACCOUNT_STRINGS.profileNameRequired);
       return;
     }
@@ -387,7 +390,7 @@ export function useCloudAccountViewModel() {
     typeof session?.user.user_metadata?.display_name === 'string'
       ? session.user.user_metadata.display_name.trim()
       : '';
-  const localName = userName.trim() === 'User' ? '' : userName.trim();
+  const localName = userName.trim() === 'User' && remoteName !== 'User' ? '' : userName.trim();
   const profileChoice = session && (!remoteName || (localName && localName !== remoteName));
 
   useEffect(() => {
@@ -418,7 +421,7 @@ export function useCloudAccountViewModel() {
       const accountId = session.user.id;
       const chosen =
         choice === 'account' ? remoteName : choice === 'device' ? localName : profileName.trim();
-      if (!chosen || chosen === 'User') {
+      if (!chosen) {
         setProfileError(CLOUD_ACCOUNT_STRINGS.profileNameRequired);
         return;
       }
