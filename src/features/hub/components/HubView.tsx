@@ -221,7 +221,7 @@ export function HubView({
                     <ListRow
                       title={reviewCopy.categorization}
                       icon={Icon.Tag}
-                      onPress={() => AppNavigation.toCaptureWorkspace()}
+                      onPress={AppNavigation.toCategorizationReview}
                     />
                   ) : null}
                 </ListGroup>
@@ -233,6 +233,18 @@ export function HubView({
           </>
         ) : null}
 
+        {activeTab === 'active' ? (
+          <Box marginBottom="md">
+            <SectionLabel label={reviewCopy.optional} marginTop="none" />
+            <ListGroup>
+              <ListRow
+                title={reviewCopy.matching}
+                icon={Icon.Zap}
+                onPress={AppNavigation.toCaptureSuggestions}
+              />
+            </ListGroup>
+          </Box>
+        ) : null}
         {activeTab === 'active' ? <DeferredSetupSuggestions /> : null}
         {activeTab === 'active' ? (
           <HubActiveContent

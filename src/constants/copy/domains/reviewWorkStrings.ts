@@ -2,6 +2,8 @@ export const REVIEW_WORK_STRINGS = {
   needsAttention: 'Needs attention',
   toReview: 'To review',
   insights: 'Insights',
+  optional: 'Optional',
+  matching: 'Explore matching suggestions',
   conflicts: 'Resolve sync conflicts',
   failedImports: 'Review failed imports',
   pendingImports: 'Review pending imports',
