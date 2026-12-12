@@ -7,7 +7,13 @@ import {
 import { formatRecordKey } from '@/src/domain/sync/keys';
 import { asWorkplaceId } from '@/src/types/ids';
 import { resetDatabase } from '@/src/testing/resetDatabase';
-import { enqueueSyncWrite, findSyncAction, workplaceWrite } from '@/src/testing/syncFixtures';
+import {
+  accountWrite,
+  enqueueSyncWrite,
+  findSyncAction,
+  workplaceWrite,
+} from '@/src/testing/syncFixtures';
+import { AccountType } from '@/src/types/enums';
 
 const workplaceId = asWorkplaceId('workplace-1');
 const key = formatRecordKey('workplace', workplaceId);
@@ -84,7 +90,7 @@ it('keeps retry state and advances later edits only when the earlier edit was ac
 
 it('stops the workplace queue at the first conflicted sequence until it is resolved', async () => {
   const first = await enqueueSyncWrite(input);
-  const later = await enqueueSyncWrite(input);
+  await enqueueSyncWrite(input);
   const all = await syncOutboxRepository.listActions(workplaceId, { statuses: unappliedStatuses });
 
   expect(
@@ -99,5 +105,61 @@ it('stops the workplace queue at the first conflicted sequence until it is resol
   ).toEqual([]);
   expect(
     selectEligibleOutboxBatch(all, Date.now(), false, 10).map(action => action.actionId),
-  ).toEqual([first.actionId, later.actionId]);
+  ).toEqual([first.actionId]);
+});
+
+it('blocks overlapping record keys transitively inside one batch so the next offline edit waits for rebase', async () => {
+  const accountA = accountWrite({
+    id: 'account-a',
+    workplaceId,
+    name: 'A',
+    accountType: AccountType.ASSET,
+    currencyCode: 'INR',
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  const accountB = accountWrite({
+    id: 'account-b',
+    workplaceId,
+    name: 'B',
+    accountType: AccountType.ASSET,
+    currencyCode: 'INR',
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  const first = await enqueueSyncWrite({
+    workplaceId,
+    writes: [workplaceWrite(workplaceId, 'One')],
+  });
+  const bridged = await enqueueSyncWrite({
+    workplaceId,
+    writes: [workplaceWrite(workplaceId, 'Two'), accountA],
+  });
+  const blocked = await enqueueSyncWrite({ workplaceId, writes: [accountA] });
+  const independent = await enqueueSyncWrite({ workplaceId, writes: [accountB] });
+  const all = await syncOutboxRepository.listActions(workplaceId, { statuses: unappliedStatuses });
+
+  expect(
+    selectEligibleOutboxBatch(all, Date.now(), false, 10).map(action => action.actionId),
+  ).toEqual([first.actionId, independent.actionId]);
+
+  await syncOutboxRepository.markBatchInFlight(workplaceId, [first.actionId]);
+  await syncOutboxRepository.applyBatchTransitions(workplaceId, [
+    {
+      kind: 'applied',
+      actionId: first.actionId,
+      serverSeq: 2,
+      newRevisions: { [key]: 2 },
+    },
+  ]);
+  expect((await findSyncAction(workplaceId, bridged.actionId))?.writes[0]?.baseRevision).toBe(2);
+  expect(
+    selectEligibleOutboxBatch(
+      await syncOutboxRepository.listActions(workplaceId, { statuses: unappliedStatuses }),
+      Date.now(),
+      false,
+      10,
+    ).map(action => action.actionId),
+  ).toEqual([bridged.actionId, independent.actionId]);
+  expect(await findSyncAction(workplaceId, blocked.actionId)).toMatchObject({ status: 'pending' });
 });

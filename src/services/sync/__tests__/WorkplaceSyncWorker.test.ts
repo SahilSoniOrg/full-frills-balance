@@ -44,6 +44,7 @@ function makeRunResult(): IncrementalSyncRunResult {
 describe('WorkplaceSyncWorker', () => {
   beforeEach(async () => {
     jest.useFakeTimers();
+    Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active' });
     await database.write(async () => {
       await database.unsafeResetDatabase();
       await database.batch(
@@ -287,5 +288,130 @@ describe('WorkplaceSyncWorker', () => {
     expect((await syncOutboxRepository.listActions(WP_ID, { statuses: ['pending'] })).length).toBe(
       0,
     );
+  });
+
+  async function flushWorker(): Promise<void> {
+    await jest.advanceTimersByTimeAsync(0);
+  }
+
+  function mockWorkerClient() {
+    const mockChannel = {
+      on: jest.fn().mockReturnThis(),
+      subscribe: jest.fn().mockReturnThis(),
+      unsubscribe: jest.fn(),
+    };
+    return {
+      channel: jest.fn(() => mockChannel),
+      removeChannel: jest.fn(),
+    } as unknown as SupabaseClient;
+  }
+
+  it('retries transient enrollment and pull failures with bounded backoff even without an outbox retry date', async () => {
+    const syncWorkplace = jest.fn(async () => {
+      return { ...makeRunResult(), retryRequested: true };
+    });
+    const worker = new WorkplaceSyncWorker(mockWorkerClient(), {
+      syncWorkplace,
+      waitForIdle: async () => undefined,
+    } as unknown as WorkplaceIncrementalSyncService);
+    const stop = worker.start();
+    await flushWorker();
+    expect(syncWorkplace).toHaveBeenCalledTimes(1);
+
+    await flushWorker();
+    jest.advanceTimersByTime(1_999);
+    await flushWorker();
+    expect(syncWorkplace).toHaveBeenCalledTimes(1);
+
+    jest.advanceTimersByTime(1);
+    await flushWorker();
+    expect(syncWorkplace).toHaveBeenCalledTimes(2);
+
+    await flushWorker();
+    jest.advanceTimersByTime(3_999);
+    await flushWorker();
+    expect(syncWorkplace).toHaveBeenCalledTimes(2);
+
+    jest.advanceTimersByTime(1);
+    await flushWorker();
+    expect(syncWorkplace).toHaveBeenCalledTimes(3);
+
+    stop();
+    await worker.stop();
+    jest.advanceTimersByTime(60_000);
+    await flushWorker();
+    expect(syncWorkplace).toHaveBeenCalledTimes(3);
+  });
+
+  it('schedules overdue outbox retries with backoff and does not loop immediately', async () => {
+    const action = await enqueueSyncWrite({
+      workplaceId: WP_ID,
+      writes: [workplaceWrite(WP_ID, 'Overdue')],
+    });
+    await syncOutboxRepository.markBatchInFlight(WP_ID, [action.actionId]);
+    await syncOutboxRepository.applyBatchTransitions(WP_ID, [
+      {
+        kind: 'retryable_failure',
+        actionId: action.actionId,
+        nextRetryAt: Date.now() - 1,
+      },
+    ]);
+
+    const syncWorkplace = jest.fn(async () => makeRunResult());
+    const worker = new WorkplaceSyncWorker(mockWorkerClient(), {
+      syncWorkplace,
+      waitForIdle: async () => undefined,
+    } as unknown as WorkplaceIncrementalSyncService);
+    const stop = worker.start();
+    await flushWorker();
+    expect(syncWorkplace).toHaveBeenCalledTimes(1);
+
+    await flushWorker();
+    jest.advanceTimersByTime(0);
+    await flushWorker();
+    expect(syncWorkplace).toHaveBeenCalledTimes(1);
+
+    jest.advanceTimersByTime(2_000);
+    await flushWorker();
+    expect(syncWorkplace).toHaveBeenCalledTimes(2);
+
+    stop();
+    await worker.stop();
+  });
+
+  it('does not fire scheduled retries after pause, background, or stop', async () => {
+    let appStateHandler: ((state: AppStateStatus) => void) | undefined;
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, handler) => {
+      appStateHandler = handler as (state: AppStateStatus) => void;
+      return { remove: jest.fn() };
+    });
+    const syncWorkplace = jest.fn(async () => {
+      return { ...makeRunResult(), retryRequested: true };
+    });
+    const worker = new WorkplaceSyncWorker(mockWorkerClient(), {
+      syncWorkplace,
+      waitForIdle: async () => undefined,
+    } as unknown as WorkplaceIncrementalSyncService);
+    worker.start();
+    await flushWorker();
+    await flushWorker();
+    expect(syncWorkplace).toHaveBeenCalledTimes(1);
+
+    appStateHandler?.('background');
+    jest.advanceTimersByTime(2_000);
+    await flushWorker();
+    expect(syncWorkplace).toHaveBeenCalledTimes(1);
+
+    appStateHandler?.('active');
+    await flushWorker();
+    expect(syncWorkplace.mock.calls.length).toBeGreaterThanOrEqual(2);
+
+    await worker.setSyncMode(WP_ID, 'off');
+    const callsAfterOff = syncWorkplace.mock.calls.length;
+    jest.advanceTimersByTime(60_000);
+    await flushWorker();
+    expect(syncWorkplace).toHaveBeenCalledTimes(callsAfterOff);
+
+    await worker.stop();
   });
 });

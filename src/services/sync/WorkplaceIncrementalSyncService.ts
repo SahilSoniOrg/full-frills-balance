@@ -53,6 +53,7 @@ export interface IncrementalSyncRunResult {
   pullConflictCount: number;
   checkpoint: number;
   deletionExpiresAt?: number | null;
+  retryRequested?: boolean;
 }
 
 export function emptyIncrementalSyncRunResult(
@@ -71,7 +72,7 @@ export function emptyIncrementalSyncRunResult(
   };
 }
 
-function computeRetryBackoffMs(attemptCount: number): number {
+export function computeRetryBackoffMs(attemptCount: number): number {
   const exponent = Math.max(0, Math.min(attemptCount, 6));
   return Math.min(MAX_RETRY_BACKOFF_MS, BASE_RETRY_BACKOFF_MS * Math.pow(2, exponent));
 }
@@ -187,6 +188,7 @@ export class WorkplaceIncrementalSyncService {
       }
       // Transient network/RPC failures during enrollment must not abort the pass unhandled —
       // outbox retry and Keep-mine UX depend on a normal result shape.
+      result.retryRequested = !(error instanceof SyncContractValidationError);
       const message = error instanceof Error ? error.message : String(error);
       await workplaceSyncStateRepository.upsertState(workplaceId, { lastSyncError: message });
       return result;
@@ -517,63 +519,67 @@ export class WorkplaceIncrementalSyncService {
     let lastUpdatedSettings:
       | Awaited<ReturnType<typeof syncPullApplyRepository.applyPulledPage>>['updatedSettings']
       | undefined;
-
-    while (true) {
-      const rpcRes = await this.client.rpc('pull_workplace_changes', {
-        p_workplace_id: cloudWorkplaceId,
-        p_origin_device_id: enrollment.deviceId,
-        p_after_seq: afterSeq,
-        p_limit: DEFAULT_PULL_PAGE_SIZE,
-      });
-
-      if (rpcRes.error) {
-        const handled = await this.handleSyncRpcError(
-          workplaceId,
-          enrollment,
-          rpcRes.error,
-          result,
-        );
-        if (handled.paused) return true;
-        await workplaceSyncStateRepository.upsertState(workplaceId, {
-          lastSyncError: handled.error.message,
+    try {
+      while (true) {
+        const rpcRes = await this.client.rpc('pull_workplace_changes', {
+          p_workplace_id: cloudWorkplaceId,
+          p_origin_device_id: enrollment.deviceId,
+          p_after_seq: afterSeq,
+          p_limit: DEFAULT_PULL_PAGE_SIZE,
         });
-        return false;
+
+        if (rpcRes.error) {
+          const handled = await this.handleSyncRpcError(
+            workplaceId,
+            enrollment,
+            rpcRes.error,
+            result,
+          );
+          if (handled.paused) return true;
+          result.retryRequested = !(handled.error instanceof SyncContractValidationError);
+          await workplaceSyncStateRepository.upsertState(workplaceId, {
+            lastSyncError: handled.error.message,
+          });
+          return false;
+        }
+
+        const parsed = parsePullChangesResponse(rpcRes.data);
+
+        if (parsed.workplaceId !== cloudWorkplaceId) {
+          throw new SyncContractValidationError('Pull response workplaceId mismatch');
+        }
+
+        const pageCheckpoint = parsed.hasMore
+          ? (parsed.nextAfterSeq ?? afterSeq)
+          : parsed.checkpoint;
+        const applied = await syncPullApplyRepository.applyPulledPage({
+          workplaceId,
+          records: parsed.records,
+          checkpoint: pageCheckpoint,
+          syncedAt: nowMs,
+        });
+
+        result.pulledEntryCount += applied.appliedRecordCount;
+        result.pullConflictCount += applied.conflictCount;
+        result.checkpoint = applied.nextCheckpoint;
+
+        if (applied.appliedRecordCount > 0) anyEntriesApplied = true;
+        if (applied.updatedSettings) lastUpdatedSettings = applied.updatedSettings;
+        if (applied.rebuildAccountIds.length > 0) needsRebuildFlush = true;
+
+        if (!parsed.hasMore || parsed.nextAfterSeq === null) break;
+        const lastSeq = parsed.nextAfterSeq;
+        if (lastSeq <= afterSeq) break;
+        afterSeq = lastSeq;
       }
-
-      const parsed = parsePullChangesResponse(rpcRes.data);
-
-      if (parsed.workplaceId !== cloudWorkplaceId) {
-        throw new SyncContractValidationError('Pull response workplaceId mismatch');
-      }
-
-      const pageCheckpoint = parsed.hasMore ? (parsed.nextAfterSeq ?? afterSeq) : parsed.checkpoint;
-      const applied = await syncPullApplyRepository.applyPulledPage({
-        workplaceId,
-        records: parsed.records,
-        checkpoint: pageCheckpoint,
-        syncedAt: nowMs,
+    } finally {
+      applySyncWorkplaceLocalEffects(workplaceId, {
+        updatedSettings: lastUpdatedSettings,
+        clearCaches: anyEntriesApplied,
+        flushRebuilds: needsRebuildFlush,
+        logLabel: 'Post-pull',
       });
-
-      result.pulledEntryCount += applied.appliedRecordCount;
-      result.pullConflictCount += applied.conflictCount;
-      result.checkpoint = applied.nextCheckpoint;
-
-      if (applied.appliedRecordCount > 0) anyEntriesApplied = true;
-      if (applied.updatedSettings) lastUpdatedSettings = applied.updatedSettings;
-      if (applied.rebuildAccountIds.length > 0) needsRebuildFlush = true;
-
-      if (!parsed.hasMore || parsed.nextAfterSeq === null) break;
-      const lastSeq = parsed.nextAfterSeq;
-      if (lastSeq <= afterSeq) break;
-      afterSeq = lastSeq;
     }
-
-    applySyncWorkplaceLocalEffects(workplaceId, {
-      updatedSettings: lastUpdatedSettings,
-      clearCaches: anyEntriesApplied,
-      flushRebuilds: needsRebuildFlush,
-      logLabel: 'Post-pull',
-    });
 
     return false;
   }

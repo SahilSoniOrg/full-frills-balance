@@ -7,6 +7,7 @@ import type { WorkplaceId } from '@/src/types/ids';
 import type { SyncMode } from '@/src/domain/sync/outboxState';
 import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
 import {
+  computeRetryBackoffMs,
   emptyIncrementalSyncRunResult,
   workplaceIncrementalSyncService,
   WorkplaceIncrementalSyncService,
@@ -38,6 +39,7 @@ export class WorkplaceSyncWorker {
   private readonly channelsByWorkplace = new Map<WorkplaceId, RealtimeChannel>();
   private readonly hintTimersByWorkplace = new Map<WorkplaceId, ReturnType<typeof setTimeout>>();
   private readonly retryTimersByWorkplace = new Map<WorkplaceId, ReturnType<typeof setTimeout>>();
+  private readonly retryAttemptByWorkplace = new Map<WorkplaceId, number>();
   private readonly activeCatchUps = new Set<Promise<unknown>>();
   private readonly pendingRetryLookups = new Set<Promise<void>>();
   private readonly syncingWorkplaces = new Set<WorkplaceId>();
@@ -161,6 +163,7 @@ export class WorkplaceSyncWorker {
           clearTimeout(timer);
         }
         this.retryTimersByWorkplace.clear();
+        this.retryAttemptByWorkplace.clear();
         const client = this.client;
         for (const channel of this.channelsByWorkplace.values()) {
           try {
@@ -211,6 +214,7 @@ export class WorkplaceSyncWorker {
       clearTimeout(retryTimer);
       this.retryTimersByWorkplace.delete(workplaceId);
     }
+    this.retryAttemptByWorkplace.delete(workplaceId);
     const channel = this.channelsByWorkplace.get(workplaceId);
     if (channel) {
       this.channelsByWorkplace.delete(workplaceId);
@@ -367,28 +371,75 @@ export class WorkplaceSyncWorker {
     workplaceId: WorkplaceId,
     runRes: IncrementalSyncRunResult,
   ): void {
-    if (!this.running || this.stopping || runRes.skippedReason !== null) {
+    if (
+      !this.running ||
+      this.stopping ||
+      this.appState !== 'active' ||
+      runRes.skippedReason !== null
+    ) {
       this.clearOutboxRetryTimer(workplaceId);
       return;
     }
-    const lookup = this.scheduleOutboxRetry(workplaceId).finally(() => {
-      this.pendingRetryLookups.delete(lookup);
-    });
+    const lookup = this.scheduleOutboxRetry(workplaceId, runRes.retryRequested)
+      .catch(error => {
+        logger.warn('[WorkplaceSyncWorker] Retry lookup failed', { workplaceId, error });
+      })
+      .finally(() => {
+        this.pendingRetryLookups.delete(lookup);
+      });
     this.pendingRetryLookups.add(lookup);
   }
 
-  private async scheduleOutboxRetry(workplaceId: WorkplaceId): Promise<void> {
+  private async scheduleOutboxRetry(workplaceId: WorkplaceId, forceBackoff = false): Promise<void> {
     const nowMs = Date.now();
-    const nextRetryAt = await syncOutboxRepository.findEarliestNextRetryAt(workplaceId, nowMs);
+    const [nextRetryAt, state] = await Promise.all([
+      syncOutboxRepository.findEarliestNextRetryAt(workplaceId),
+      workplaceSyncStateRepository.findState(workplaceId),
+    ]);
     this.clearOutboxRetryTimer(workplaceId);
-    if (!this.running || this.stopping || nextRetryAt == null) return;
-    const delayMs = Math.max(0, nextRetryAt - nowMs);
+    if (!this.running || this.stopping || this.appState !== 'active') return;
+    if (
+      !state?.cloudWorkplaceId ||
+      state.syncMode !== 'automatic' ||
+      state.syncPausedReason !== null
+    ) {
+      this.retryAttemptByWorkplace.delete(workplaceId);
+      return;
+    }
+
+    if (nextRetryAt == null && !forceBackoff) {
+      this.retryAttemptByWorkplace.delete(workplaceId);
+      return;
+    }
+
+    const attempt = this.retryAttemptByWorkplace.get(workplaceId) ?? 0;
+    const backoff = computeRetryBackoffMs(attempt);
+    const dueIn = nextRetryAt == null ? 0 : nextRetryAt - nowMs;
+    const delayMs = dueIn <= 0 ? backoff : forceBackoff ? Math.min(dueIn, backoff) : dueIn;
+    if (forceBackoff || dueIn <= 0) this.retryAttemptByWorkplace.set(workplaceId, attempt + 1);
+    else this.retryAttemptByWorkplace.delete(workplaceId);
+
     const timer = setTimeout(() => {
       this.retryTimersByWorkplace.delete(workplaceId);
-      if (!this.running || this.stopping) return;
-      void this.syncNow(workplaceId).catch(error => {
-        logger.warn('[WorkplaceSyncWorker] Scheduled outbox retry failed', { workplaceId, error });
-      });
+      if (!this.running || this.stopping || this.appState !== 'active') return;
+      void workplaceSyncStateRepository
+        .findState(workplaceId)
+        .then(current => {
+          if (!this.running || this.stopping || this.appState !== 'active') return;
+          if (
+            !current?.cloudWorkplaceId ||
+            current.syncMode !== 'automatic' ||
+            current.syncPausedReason
+          )
+            return;
+          return this.runAutomatic(workplaceId, current, {});
+        })
+        .catch(error => {
+          logger.warn('[WorkplaceSyncWorker] Scheduled outbox retry failed', {
+            workplaceId,
+            error,
+          });
+        });
     }, delayMs);
     this.retryTimersByWorkplace.set(workplaceId, timer);
   }

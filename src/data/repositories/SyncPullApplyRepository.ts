@@ -96,8 +96,11 @@ export class SyncPullApplyRepository {
           originDeviceId: record.originDeviceId,
         };
         const writer = writersByKey.get(record.recordKey);
-        if (!writer || writer.write.baseRevision === record.revision) {
+        if (!writer) {
           applyRecords.push(applyItem);
+          continue;
+        }
+        if (writer.write.baseRevision === record.revision) {
           continue;
         }
         const isInFlightPushEcho =
