@@ -68,7 +68,7 @@ module.exports = {
       binaryPath: 'android/app/build/outputs/apk/release/app-release.apk',
       testBinaryPath:
         'android/app/build/outputs/apk/androidTest/release/app-release-androidTest.apk',
-      build: `cd android && EXPO_PUBLIC_E2E=1 ./gradlew assembleRelease assembleAndroidTest -DtestBuildType=release${androidArchGradleArg()}`,
+      build: `cd android && EXPO_PUBLIC_E2E=1 ./gradlew :app:assembleRelease :app:assembleAndroidTest -DtestBuildType=release${androidArchGradleArg()}`,
     },
     'android.preview': {
       type: 'android.apk',

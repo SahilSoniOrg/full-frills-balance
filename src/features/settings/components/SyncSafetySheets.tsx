@@ -213,6 +213,19 @@ export function SignOutReviewSheet({
 
         {warning && <NoticeBanner tone="warning" message={warning} />}
 
+        {needsTypedConfirm && (
+          <AppInput
+            label={strings.signOutTypeToConfirmLabel}
+            placeholder={strings.signOutTypeToConfirmToken}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            value={confirmText}
+            onChangeText={setConfirmText}
+            editable={!busy}
+            testID="sign-out-type-confirm-input"
+          />
+        )}
+
         {summary && summary.syncedWorkplaceCount > 0 && (
           <Stack gap="sm">
             <AppButton
@@ -240,18 +253,6 @@ export function SignOutReviewSheet({
           </Stack>
         )}
 
-        {needsTypedConfirm && (
-          <AppInput
-            label={strings.signOutTypeToConfirmLabel}
-            placeholder={strings.signOutTypeToConfirmToken}
-            autoCapitalize="characters"
-            autoCorrect={false}
-            value={confirmText}
-            onChangeText={setConfirmText}
-            editable={!busy}
-            testID="sign-out-type-confirm-input"
-          />
-        )}
       </Stack>
     </ModalSurface>
   );

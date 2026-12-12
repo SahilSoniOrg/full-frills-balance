@@ -26,6 +26,11 @@ function isActivityIdleTimeout(error: unknown): boolean {
   return message.includes('within 45000 milliseconds') || message.includes('has not gone idle');
 }
 
+function isAndroidWindowFocusLoss(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes('has-window-focus=false');
+}
+
 /**
  * AndroidX startActivitySync gives the main thread 45s to go idle.
  * Software emulation can miss that on a cold start even when the next
@@ -50,11 +55,26 @@ export async function launchAppToleratingIdleTimeout(
   }
 }
 
-function e2eLaunchArgs(seedProfile?: E2eSeedProfile, backupPath?: string): Record<string, string> {
-  const args: Record<string, string> = {
-    e2eAuth: E2E_AUTH_TOKEN,
-    e2eReset: '1',
+function e2eSupabaseArgs(): Record<string, string> {
+  const url = process.env.E2E_SUPABASE_URL?.trim();
+  const anonKey = process.env.E2E_SUPABASE_ANON_KEY?.trim();
+  if (!url || !anonKey) return {};
+  return {
+    e2eSupabaseUrl: url,
+    e2eSupabaseAnonKey: anonKey,
   };
+}
+
+function baseE2eLaunchArgs(extra: Record<string, string> = {}): Record<string, string> {
+  return {
+    e2eAuth: E2E_AUTH_TOKEN,
+    ...e2eSupabaseArgs(),
+    ...extra,
+  };
+}
+
+function e2eLaunchArgs(seedProfile?: E2eSeedProfile, backupPath?: string): Record<string, string> {
+  const args = baseE2eLaunchArgs({ e2eReset: '1' });
   if (seedProfile) {
     args.e2eSeedProfile = seedProfile;
   }
@@ -74,10 +94,7 @@ export async function launchFreshApp(
     newInstance: true,
     ...dataResetOptions(),
     permissions: { notifications: 'YES' },
-    launchArgs: {
-      e2eAuth: E2E_AUTH_TOKEN,
-      e2eReset: '1',
-    },
+    launchArgs: baseE2eLaunchArgs({ e2eReset: '1' }),
   });
   if (options.disableSynchronization) await device.disableSynchronization();
   if (!options.disableSynchronization) {
@@ -94,7 +111,17 @@ export async function waitForDashboard(timeoutMs = 120000): Promise<void> {
     return;
   } catch {
     // RN New Arch: root testID can report visible in hierarchy but fail Detox visibility (overlays/animations).
-    await waitFor(screen).toExist().withTimeout(timeoutMs);
+    try {
+      await waitFor(screen).toExist().withTimeout(timeoutMs);
+    } catch (error) {
+      if (device.getPlatform() !== 'android' || !isAndroidWindowFocusLoss(error)) {
+        throw error;
+      }
+      // Google Password Manager can show its save prompt after the auth screen leaves the stack.
+      // Detox cannot query that system window, so dismiss it with Android Back and retry.
+      await device.pressBack();
+      await waitFor(screen).toBeVisible().withTimeout(timeoutMs);
+    }
     await waitFor(element(by.id('tab-dashboard')))
       .toBeVisible()
       .withTimeout(30000);
@@ -114,13 +141,12 @@ export async function launchWithUpdateGate(
     newInstance: true,
     ...dataResetOptions(),
     permissions: { notifications: 'YES' },
-    launchArgs: {
-      e2eAuth: E2E_AUTH_TOKEN,
+    launchArgs: baseE2eLaunchArgs({
       e2eReset: '1',
       e2eSeedProfile: options.seedProfile ?? 'onboarded',
       e2eUpdateGateMode: mode,
       ...(options.flow ? { e2eUpdateFlow: options.flow } : {}),
-    },
+    }),
   });
 }
 
@@ -190,7 +216,7 @@ export async function relaunchPreservingData(): Promise<void> {
     newInstance: true,
     delete: false,
     permissions: { notifications: 'YES' },
-    launchArgs: { e2eAuth: E2E_AUTH_TOKEN },
+    launchArgs: baseE2eLaunchArgs(),
   });
   // Startup can legitimately keep native work pending; callers explicitly wait for their slice.
   await device.disableSynchronization();
@@ -200,7 +226,7 @@ export async function relaunchSameInstance(): Promise<void> {
   await device.terminateApp();
   await launchAppToleratingIdleTimeout({
     newInstance: false,
-    launchArgs: { e2eAuth: E2E_AUTH_TOKEN },
+    launchArgs: baseE2eLaunchArgs(),
   });
 }
 

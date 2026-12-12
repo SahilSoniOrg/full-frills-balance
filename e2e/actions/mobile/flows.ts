@@ -14,14 +14,16 @@ import { tapById, tapByLabel, tapByText, typeById } from './elementActions';
 
 export async function assertAccountNameOnList(
   name: string,
-  sectionFallback: RegExp = /Money you have section/,
+  sectionFallback: RegExp = /^Money you have(?:,|$)/,
 ): Promise<void> {
+  const accountLabel = new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const account = element(by.label(accountLabel)).atIndex(0);
   try {
-    await assertTextVisible(name, 15000);
+    await waitFor(account).toBeVisible().withTimeout(15000);
     return;
   } catch {
     await tapByLabel(sectionFallback);
-    await assertTextVisible(name, LONG_TIMEOUT_MS);
+    await waitFor(account).toBeVisible().withTimeout(LONG_TIMEOUT_MS);
   }
 }
 
@@ -54,7 +56,9 @@ export async function openSettingsFromDrawer(): Promise<void> {
 }
 
 export async function openAccountsTab(): Promise<void> {
-  await tapById(tabs.accounts, LONG_TIMEOUT_MS);
+  const accountsTab = element(by.label('Open Accounts'));
+  await waitFor(accountsTab).toBeVisible().withTimeout(LONG_TIMEOUT_MS);
+  await accountsTab.tap();
   await waitFor(element(by.label('Add to Accounts')))
     .toBeVisible()
     .withTimeout(LONG_TIMEOUT_MS);

@@ -129,7 +129,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     supportsTablet: true,
     bundleIdentifier: appConfig.iosBundleIdentifier,
     infoPlist: {
-      CFBundleURLTypes: [{ CFBundleURLSchemes: googleIosUrlSchemes }],
+      CFBundleURLTypes: [
+        { CFBundleURLSchemes: ['fullfrillsbalance', appConfig.iosBundleIdentifier] },
+        { CFBundleURLSchemes: googleIosUrlSchemes },
+      ],
     },
   },
   android: {
