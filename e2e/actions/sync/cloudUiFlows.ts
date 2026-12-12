@@ -88,7 +88,9 @@ export async function signInOnCloudAccount(email: string, password: string): Pro
     .scroll(160, 'down');
   await passwordField.replaceText(password);
   await passwordField.tapReturnKey();
-  await assertVisibleById('cloud-account-sign-out', DEFAULT_TIMEOUT_MS);
+  await waitFor(element(by.id('cloud-account-sign-out')))
+    .toExist()
+    .withTimeout(DEFAULT_TIMEOUT_MS);
 }
 
 export async function openSpaceSettingsFromDashboard(): Promise<void> {
@@ -125,10 +127,20 @@ export async function tapSyncNowOnSpaceSettings(): Promise<void> {
   await tapById('workplace-sync-retry-button', LONG_TIMEOUT_MS);
 }
 
-export async function renameActiveWorkplaceInSpaceSettings(newName: string): Promise<void> {
-  await tapByText(/Rename this .* or change its icon/, LONG_TIMEOUT_MS);
-  await assertVisibleById('workplace-editor-name-input', DEFAULT_TIMEOUT_MS);
-  await replaceById('workplace-editor-name-input', newName);
+export async function renameActiveWorkplaceInSpaceSettings(
+  workplaceId: string,
+  newName: string,
+): Promise<void> {
+  await waitFor(element(by.text('Sync turned off on this device. Offline edits stay queued.')))
+    .not.toBeVisible()
+    .withTimeout(DEFAULT_TIMEOUT_MS);
+  await tapById(`workplace-edit-${workplaceId}`);
+  const name = element(by.id('workplace-editor-name-input'));
+  await waitFor(name).toBeVisible().withTimeout(DEFAULT_TIMEOUT_MS);
+  await settleUiTransition();
+  await name.replaceText(newName);
+  await name.tapReturnKey();
+  await settleUiTransition();
   await tapById('workplace-editor-save-button', DEFAULT_TIMEOUT_MS);
   await waitFor(element(by.id('workplace-editor-name-input')))
     .not.toBeVisible()

@@ -215,7 +215,7 @@ describeSync('Workplace cloud sync UX journeys', () => {
 
     // Conflict: turn sync off on Device A, rename space locally, while Device B renames on cloud.
     await setSyncModeOnSpaceSettings('off');
-    await renameActiveWorkplaceInSpaceSettings('Local Conflict Name');
+    await renameActiveWorkplaceInSpaceSettings(seeded.workplaceId, 'Local Conflict Name');
 
     const snapshot = await syncCtx.getSnapshot(seeded.workplaceId);
     const workplaceRecord = snapshot.records.find(
@@ -276,7 +276,7 @@ describeSync('Workplace cloud sync UX journeys', () => {
 
     await openSpaceSettingsFromDashboard();
     await setSyncModeOnSpaceSettings('off');
-    await renameActiveWorkplaceInSpaceSettings('Local Unsynced Books');
+    await renameActiveWorkplaceInSpaceSettings(seeded.workplaceId, 'Local Unsynced Books');
 
     await tapByText('Remove from this Device', DEFAULT_TIMEOUT_MS);
     await assertTextVisible(/.*pending edit.*/i, DEFAULT_TIMEOUT_MS);
@@ -317,7 +317,7 @@ describeSync('Workplace cloud sync UX journeys', () => {
     await tapById(`cloud-workplace-open-${seeded.workplaceId}`, DEFAULT_TIMEOUT_MS);
     await assertVisibleById('workplace-sync-mode-control', DEFAULT_TIMEOUT_MS);
     await setSyncModeOnSpaceSettings('off');
-    await renameActiveWorkplaceInSpaceSettings('Queued Cloud Space');
+    await renameActiveWorkplaceInSpaceSettings(seeded.workplaceId, 'Queued Cloud Space');
 
     // Return to Cloud Account (previous screen on stack) and inspect Sign Out review.
     await navigateBack(1);
@@ -337,11 +337,15 @@ describeSync('Workplace cloud sync UX journeys', () => {
 
     await tapById('cloud-account-sign-out', DEFAULT_TIMEOUT_MS);
     await assertVisibleById('sign-out-type-confirm-input', DEFAULT_TIMEOUT_MS);
-    await replaceById('sign-out-type-confirm-input', 'SIGN OUT');
-    await element(by.id('sign-out-type-confirm-input')).tapReturnKey();
+    await settleUiTransition();
+    const confirmation = element(by.id('sign-out-type-confirm-input'));
+    await confirmation.replaceText('SIGN OUT');
+    await expect(confirmation).toHaveText('SIGN OUT');
+    if (device.getPlatform() === 'ios') await confirmation.tapReturnKey();
     await settleUiTransition();
     await tapById('sign-out-confirm-button', DEFAULT_TIMEOUT_MS);
-
+    await waitForDashboard(LONG_TIMEOUT_MS);
+    await relaunchPreservingData();
     await waitForDashboard(LONG_TIMEOUT_MS);
     await openCloudAccountFromDashboard();
     await assertVisibleById('cloud-auth-email-input', LONG_TIMEOUT_MS);
