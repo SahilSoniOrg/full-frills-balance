@@ -6,6 +6,7 @@ import type { JournalEntryListRef } from '@/src/components/journal/JournalEntryL
 import { ScreenWithChrome } from '@/src/components/layout';
 import type { TabScreenChrome } from '@/src/components/layout/screenChrome';
 import { Layout, Spacing } from '@/src/constants';
+import { SYNC_CONFLICTS_STRINGS } from '@/src/constants/copy/domains/syncConflictsStrings';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { useOptionalWorkplace } from '@/src/contexts/WorkplaceContext';
 import { Box } from '@/src/design-system';
@@ -228,15 +229,19 @@ export function DashboardScreenView({
           style={styles.feed}
           ListHeaderComponent={
             <View style={{ zIndex: 10 }}>
-              {syncStatus?.health === 'conflicted' ? (
+              {syncStatus?.health === 'conflicted' || syncStatus?.health === 'validation_failed' ? (
                 <Box marginBottom="md">
                   <NoticeBanner
                     tone="warning"
                     icon={Icon.Alert}
-                    title={CLOUD_ACCOUNT_STRINGS.dashboardConflictsTitle(
-                      syncStatus.totalIssueCount,
-                    )}
-                    message={CLOUD_ACCOUNT_STRINGS.dashboardConflictsBody}
+                    title={SYNC_CONFLICTS_STRINGS.reviewRowSubtitleOpen(syncStatus.totalIssueCount)}
+                    message={
+                      syncStatus.failedValidationCount > 0
+                        ? CLOUD_ACCOUNT_STRINGS.syncValidationNotice(
+                            syncStatus.failedValidationCount,
+                          )
+                        : CLOUD_ACCOUNT_STRINGS.dashboardConflictsBody
+                    }
                     action={
                       <AppButton
                         variant="secondary"

@@ -4,6 +4,7 @@ export const REVIEW_WORK_STRINGS = {
   insights: 'Insights',
   optional: 'Optional',
   matching: 'Explore matching suggestions',
+  syncIssues: 'Review sync issues',
   failedImports: 'Review failed imports',
   pendingImports: 'Review pending imports',
   categorization: 'Categorize transactions',
