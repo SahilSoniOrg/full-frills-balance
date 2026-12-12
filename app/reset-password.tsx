@@ -1,1 +1,1 @@
-export { default } from '@/src/features/settings/components/ResetPasswordScreen';
+export { ResetPasswordScreen as default } from '@/src/features/settings';
