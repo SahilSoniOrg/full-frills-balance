@@ -11,6 +11,25 @@ export async function tapById(testId: string, timeoutMs = DEFAULT_TIMEOUT_MS): P
   await target.tap();
 }
 
+export async function waitForEnabledById(
+  testId: string,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+): Promise<void> {
+  const target = element(by.id(testId));
+  await waitFor(target).toBeVisible().withTimeout(timeoutMs);
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const attributes = await target.getAttributes();
+    const enabled =
+      'elements' in attributes
+        ? attributes.elements.some(item => item.enabled)
+        : attributes.enabled;
+    if (enabled) return;
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  throw new Error(`Detox element ${testId} did not become enabled within ${timeoutMs}ms`);
+}
+
 export async function typeById(
   testId: string,
   text: string,

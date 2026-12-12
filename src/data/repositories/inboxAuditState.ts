@@ -1,4 +1,4 @@
-export interface InboxAuditStateInput {
+interface InboxAuditStateInput {
   channel?: string | null;
   inputDate?: number | null;
   parseStatus?: string | null;

@@ -50,11 +50,26 @@ export async function launchAppToleratingIdleTimeout(
   }
 }
 
-function e2eLaunchArgs(seedProfile?: E2eSeedProfile, backupPath?: string): Record<string, string> {
-  const args: Record<string, string> = {
-    e2eAuth: E2E_AUTH_TOKEN,
-    e2eReset: '1',
+function e2eSupabaseArgs(): Record<string, string> {
+  const url = process.env.E2E_SUPABASE_URL?.trim();
+  const anonKey = process.env.E2E_SUPABASE_ANON_KEY?.trim();
+  if (!url || !anonKey) return {};
+  return {
+    e2eSupabaseUrl: url,
+    e2eSupabaseAnonKey: anonKey,
   };
+}
+
+function baseE2eLaunchArgs(extra: Record<string, string> = {}): Record<string, string> {
+  return {
+    e2eAuth: E2E_AUTH_TOKEN,
+    ...e2eSupabaseArgs(),
+    ...extra,
+  };
+}
+
+function e2eLaunchArgs(seedProfile?: E2eSeedProfile, backupPath?: string): Record<string, string> {
+  const args = baseE2eLaunchArgs({ e2eReset: '1' });
   if (seedProfile) {
     args.e2eSeedProfile = seedProfile;
   }
@@ -74,10 +89,7 @@ export async function launchFreshApp(
     newInstance: true,
     ...dataResetOptions(),
     permissions: { notifications: 'YES' },
-    launchArgs: {
-      e2eAuth: E2E_AUTH_TOKEN,
-      e2eReset: '1',
-    },
+    launchArgs: baseE2eLaunchArgs({ e2eReset: '1' }),
   });
   if (options.disableSynchronization) await device.disableSynchronization();
   if (!options.disableSynchronization) {
@@ -89,15 +101,20 @@ export async function launchFreshApp(
 
 export async function waitForDashboard(timeoutMs = 120000): Promise<void> {
   const screen = element(by.id('dashboard-screen'));
+  const dashboardTab = element(by.id('tab-dashboard'));
+  await waitFor(screen).toExist().withTimeout(timeoutMs);
+
   try {
-    await waitFor(screen).toBeVisible().withTimeout(15000);
-    return;
-  } catch {
-    // RN New Arch: root testID can report visible in hierarchy but fail Detox visibility (overlays/animations).
-    await waitFor(screen).toExist().withTimeout(timeoutMs);
-    await waitFor(element(by.id('tab-dashboard')))
-      .toBeVisible()
-      .withTimeout(30000);
+    // The root can remain visible behind Android system sheets such as Google Password Manager.
+    // Requiring the bottom tab to be visible verifies that the app window is actually usable.
+    await waitFor(dashboardTab).toBeVisible().withTimeout(15000);
+  } catch (error) {
+    if (device.getPlatform() !== 'android') throw error;
+
+    // Detox cannot query the system password-save sheet, but Android Back dismisses it.
+    // This branch is reached only when the expected Dashboard tab remains obscured.
+    await device.pressBack();
+    await waitFor(dashboardTab).toBeVisible().withTimeout(timeoutMs);
   }
 }
 
@@ -114,13 +131,12 @@ export async function launchWithUpdateGate(
     newInstance: true,
     ...dataResetOptions(),
     permissions: { notifications: 'YES' },
-    launchArgs: {
-      e2eAuth: E2E_AUTH_TOKEN,
+    launchArgs: baseE2eLaunchArgs({
       e2eReset: '1',
       e2eSeedProfile: options.seedProfile ?? 'onboarded',
       e2eUpdateGateMode: mode,
       ...(options.flow ? { e2eUpdateFlow: options.flow } : {}),
-    },
+    }),
   });
 }
 
@@ -190,7 +206,7 @@ export async function relaunchPreservingData(): Promise<void> {
     newInstance: true,
     delete: false,
     permissions: { notifications: 'YES' },
-    launchArgs: { e2eAuth: E2E_AUTH_TOKEN },
+    launchArgs: baseE2eLaunchArgs(),
   });
   // Startup can legitimately keep native work pending; callers explicitly wait for their slice.
   await device.disableSynchronization();
@@ -200,7 +216,7 @@ export async function relaunchSameInstance(): Promise<void> {
   await device.terminateApp();
   await launchAppToleratingIdleTimeout({
     newInstance: false,
-    launchArgs: { e2eAuth: E2E_AUTH_TOKEN },
+    launchArgs: baseE2eLaunchArgs(),
   });
 }
 

@@ -39,6 +39,10 @@ const modalLayout = Platform.select<{
   default: { sheetMaxWidth: '100%' },
 });
 
+const useNativeModalByDefault =
+  process.env.NODE_ENV !== 'test' &&
+  !(Platform.OS === 'android' && process.env.EXPO_PUBLIC_E2E === '1');
+
 interface ModalSurfaceProps {
   visible: boolean;
   title: string;
@@ -79,7 +83,7 @@ export function ModalSurface({
   backdropTestID,
   fixedHeight = true,
   scrollable = true,
-  useNativeModal = process.env.NODE_ENV !== 'test',
+  useNativeModal = useNativeModalByDefault,
   position = 'center',
   animationType = 'fade',
   contentStyle,

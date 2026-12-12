@@ -1641,6 +1641,7 @@ export const CLASSIC_UI_STRINGS = {
     transactionsSection: 'Transactions',
     personalSection: 'Personal',
     deviceSection: 'This device',
+    tabAccessibilityLabel: (tabLabel: string) => `Open ${tabLabel}`,
     tabDescriptions: {
       dashboard: 'Dashboard: your balance overview and recent activity.',
       accounts: 'Accounts: manage your accounts and categories.',

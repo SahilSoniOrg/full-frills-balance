@@ -174,4 +174,19 @@ describe('readE2eLaunchConfig', () => {
     valueMock.mockReturnValue({ e2eAuth: 'wrong', e2eUpdateFlow: 'download' });
     expect(readE2eLaunchConfig()).toBeNull();
   });
+
+  it('accepts a disposable Supabase override only in an authenticated E2E launch', () => {
+    process.env.EXPO_PUBLIC_E2E = '1';
+    valueMock.mockReturnValue({
+      e2eAuth: E2E_AUTH_TOKEN,
+      e2eSupabaseUrl: 'http://127.0.0.1:55321',
+      e2eSupabaseAnonKey: 'anon-test-key',
+    });
+
+    expect(readE2eLaunchConfig()).toEqual({
+      reset: false,
+      supabaseUrl: 'http://127.0.0.1:55321',
+      supabaseAnonKey: 'anon-test-key',
+    });
+  });
 });

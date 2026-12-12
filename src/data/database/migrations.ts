@@ -1,3 +1,4 @@
+import { SYNC_TABLES } from './workplaceSyncSchema';
 import { AppConfig } from '@/src/constants';
 import {
   DEFAULT_BUDGET_INTERVAL_N,
@@ -1274,6 +1275,20 @@ CREATE UNIQUE INDEX IF NOT EXISTS open_items_active_wp_journal_account ON open_i
           SET interval_n = ${DEFAULT_BUDGET_INTERVAL_N}
           WHERE interval_n IS NULL OR interval_n <= 0;
         `),
+      ],
+    },
+    {
+      toVersion: 42,
+      steps: [
+        addColumns({
+          table: 'audit_logs',
+          columns: [
+            { name: 'acting_user_id', type: 'string', isOptional: true },
+            { name: 'origin_device_id', type: 'string', isOptional: true },
+          ],
+        }),
+        ...SYNC_TABLES.map(({ name, columns }) => createTable({ name, columns })),
+        ...SYNC_TABLES.map(({ sql }) => unsafeExecuteSql(sql)),
       ],
     },
   ],

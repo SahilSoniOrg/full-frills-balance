@@ -1,7 +1,7 @@
 import { database } from '@/src/data/database/Database';
-import Account from '@/src/data/models/Account';
 import AuditLog from '@/src/data/models/AuditLog';
 import { accountWriteRepository } from '@/src/data/repositories/account';
+import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import { workplaceRepository } from '@/src/data/repositories/WorkplaceRepository';
 import { workplaceSettingsRepository } from '@/src/data/repositories/WorkplaceSettingsRepository';
 import { findWorkplaceSettingsRow } from '@/src/data/repositories/workplaceSettingsRow';
@@ -12,7 +12,9 @@ import {
   LEGACY_WORKPLACE_SETTINGS_BACKFILL_KEY,
   workplacePreferencesStorageKey,
 } from '@/src/services/preferences/workplaceTypes';
+import { formatRecordKey } from '@/src/domain/sync/keys';
 import { transactionCaptureService } from '@/src/services/transaction-intelligence/transactionCaptureService';
+import { linkWorkplaceToCloud } from '@/src/testing/syncFixtures';
 import { resetDatabase } from '@/src/testing/resetDatabase';
 import { AccountType } from '@/src/types/enums';
 import { asWorkplaceId } from '@/src/types/ids';
@@ -28,6 +30,7 @@ describe('WorkplaceSettingsRepository', () => {
       icon: 'briefcase',
       defaultCurrencyCode: 'INR',
     });
+    await linkWorkplaceToCloud(WP);
     preferences.workplace.clear();
   });
 
@@ -35,7 +38,7 @@ describe('WorkplaceSettingsRepository', () => {
     preferences.workplace.clear();
   });
 
-  it('commits workplace_settings and audit logs atomically and projects to cache', async () => {
+  it('commits workplace_settings and sync_outbox_actions atomically and projects to cache', async () => {
     const next = await workplaceSettingsRepository.patch(WP, {
       safeToSpendDays: 60,
       autoSettlePeopleBalances: true,
@@ -61,25 +64,36 @@ describe('WorkplaceSettingsRepository', () => {
       openCaptureMerchants: ['swiggy'],
     });
 
+    // Outbox action enqueued atomically with conflict key workplace_settings:<workplaceId>
+    const actions = await syncOutboxRepository.listActions(WP);
+    expect(actions).toHaveLength(1);
+
+    expect(
+      actions[0].writes.some(w => w.recordKey === formatRecordKey('workplace_settings', WP)),
+    ).toBe(true);
+    const auditWrites = actions[0].writes.filter(w => w.recordKey.startsWith('audit_log:'));
+    expect(auditWrites).toHaveLength(1);
+    expect(auditWrites[0]?.payload).toMatchObject({
+      entityType: 'workplace_settings',
+      entityId: WP,
+      action: 'CREATE',
+    });
+
     const auditLogs = (
       await database.collections.get<AuditLog>('audit_logs').query().fetch()
     ).filter(log => log.entityType === 'workplace_settings');
     expect(auditLogs).toHaveLength(1);
-    expect(auditLogs[0].entityId).toBe(WP);
-    expect(auditLogs[0].action).toBe('CREATE');
   });
 
-  it('skips redundant audit writes on no-op patches', async () => {
+  it('skips redundant outbox actions on no-op patches', async () => {
     await workplaceSettingsRepository.patch(WP, { safeToSpendDays: 90 });
     await workplaceSettingsRepository.patch(WP, { safeToSpendDays: 90 });
 
-    const auditLogs = (
-      await database.collections.get<AuditLog>('audit_logs').query().fetch()
-    ).filter(log => log.entityType === 'workplace_settings');
-    expect(auditLogs).toHaveLength(1);
+    const actions = await syncOutboxRepository.listActions(WP);
+    expect(actions).toHaveLength(1);
   });
 
-  it('persists workplace_settings with newly created capture accounts in one atomic session', async () => {
+  it('bundles workplace_settings.update with newly created capture accounts in one atomic action', async () => {
     await accountWriteRepository.create({
       name: 'HDFC Checking',
       accountType: AccountType.ASSET,
@@ -89,12 +103,17 @@ describe('WorkplaceSettingsRepository', () => {
 
     await transactionCaptureService.setEnabled(WP, true);
 
-    const accounts = await database.collections.get<Account>('accounts').query().fetch();
-    const captureAccounts = accounts.filter(account => account.id.startsWith(`capture-${WP}-`));
-    expect(captureAccounts).toHaveLength(2);
+    const actions = await syncOutboxRepository.listActions(WP);
+    const settingsAction = actions.find(action =>
+      action.writes.some(write => write.recordKey.startsWith('workplace_settings:')),
+    );
+    const createdCaptureAccountWrites =
+      settingsAction?.writes.filter(write =>
+        write.recordKey.startsWith(`account:capture-${WP}-`),
+      ) ?? [];
 
-    const persisted = await workplaceSettingsRepository.get(WP);
-    expect(persisted.automaticTransactionCapture?.enabled).toBe(true);
+    expect(settingsAction).toBeDefined();
+    expect(createdCaptureAccountWrites).toHaveLength(2);
   });
 
   it('remaps capture roles, category defaults, and matcher suppressions atomically inside account merge', async () => {
@@ -139,6 +158,27 @@ describe('WorkplaceSettingsRepository', () => {
       { accountId: target.id, conditionsKey: 'k1', reason: 'dismissed' },
     ]);
     expect(persisted.captureCategoryDefaults?.[0].financialAccountId).toBe(target.id);
+
+    const actions = await syncOutboxRepository.listActions(WP);
+    const deletedSource = actions.find(action =>
+      action.writes.some(write => {
+        return (
+          write.recordKey === formatRecordKey('account', source.id) &&
+          write.payload != null &&
+          'deletedAt' in write.payload &&
+          Boolean(write.payload.deletedAt)
+        );
+      }),
+    );
+    expect(deletedSource).toBeDefined();
+    const settingsWrite = deletedSource?.writes.find(write =>
+      write.recordKey.startsWith('workplace_settings:'),
+    );
+    expect(settingsWrite?.payload).toMatchObject({
+      accountMatcherSuppressions: [
+        { accountId: target.id, conditionsKey: 'k1', reason: 'dismissed' },
+      ],
+    });
   });
 
   it('hydrates SQLite rows, backfills legacy MMKV settings once, and rearms after a legacy restore', async () => {
@@ -160,6 +200,7 @@ describe('WorkplaceSettingsRepository', () => {
       dismissedPatternIds: ['pat-1'],
     });
     expect(JSON.parse(row!.settingsJson!)).not.toHaveProperty('lastSelectedAccountId');
+    expect(await syncOutboxRepository.listActions(WP)).toHaveLength(0);
     expect(storage.getString(LEGACY_WORKPLACE_SETTINGS_BACKFILL_KEY)).toBe('complete');
 
     // Clear in-memory cache and verify SQLite hydrates back into the store

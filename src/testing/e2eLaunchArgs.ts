@@ -18,6 +18,8 @@ export type E2eLaunchConfig = {
   updateGateMode?: E2eUpdateGateMode;
   updateFlow?: E2eUpdateFlow;
   accountRenderMode?: AccountRenderMode;
+  supabaseUrl?: string;
+  supabaseAnonKey?: string;
 };
 
 export type AccountRenderMode =
@@ -59,6 +61,14 @@ function configFromArgs(args: Record<string, unknown>): E2eLaunchConfig | null {
   const accountRenderMode = isAccountRenderMode(args.e2eAccountRenderMode)
     ? args.e2eAccountRenderMode
     : undefined;
+  const supabaseUrl =
+    typeof args.e2eSupabaseUrl === 'string' && args.e2eSupabaseUrl.trim().length > 0
+      ? args.e2eSupabaseUrl.trim()
+      : undefined;
+  const supabaseAnonKey =
+    typeof args.e2eSupabaseAnonKey === 'string' && args.e2eSupabaseAnonKey.trim().length > 0
+      ? args.e2eSupabaseAnonKey.trim()
+      : undefined;
   return {
     reset: reset || Boolean(seedProfile),
     seedProfile,
@@ -66,6 +76,7 @@ function configFromArgs(args: Record<string, unknown>): E2eLaunchConfig | null {
     ...(updateGateMode ? { updateGateMode } : {}),
     ...(updateFlow ? { updateFlow } : {}),
     ...(accountRenderMode ? { accountRenderMode } : {}),
+    ...(supabaseUrl && supabaseAnonKey ? { supabaseUrl, supabaseAnonKey } : {}),
   };
 }
 

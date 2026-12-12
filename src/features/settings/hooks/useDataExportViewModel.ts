@@ -14,7 +14,7 @@ function formatBackupTimestamp(date = new Date()) {
   return date.toISOString().replace(/[:.]/g, '-').slice(0, 19);
 }
 
-export interface DataExportViewModel {
+interface DataExportViewModel {
   workplaces: ReturnType<typeof useSortedWorkplaces>;
   activeWorkplaceId: WorkplaceId;
   backupScope: BackupScope;

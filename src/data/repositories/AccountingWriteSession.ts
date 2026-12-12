@@ -15,30 +15,37 @@ import {
   mergeCaptureSources,
   withCaptureSources,
 } from '@/src/domain/transaction-intelligence/captureMetadata';
-import {
-  batchPreparedModels,
-  didAdapterCommit,
-} from '@/src/data/repositories/persistBatch';
+import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
+import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
+import { batchPreparedModels, didAdapterCommit } from '@/src/data/repositories/persistBatch';
 import {
   capturingPreparedModels,
   createPreparedRecoveryContext,
+  dedupeModelsByIdentity,
   prepareDeferredModelUpdates,
   queueModelDestroyPermanently,
-  queueModelMarkAsDeleted,
   queueModelUpdate,
   recoverFailedPreparedModels,
   runWithModelUpdateExpand,
   type DeferredModelUpdate,
   type PreparedRecoveryContext,
 } from '@/src/data/repositories/modelUpdateQueue';
+import { findWorkplaceSettingsRows } from '@/src/data/repositories/workplaceSettingsRow';
 import {
-  findWorkplaceSettingsRows,
+  encodeSyncWrites,
+  filterSyncWriteIndex,
+  indexSyncWrites,
+  loadSyncWriteRows,
   prepareSettingsWrites,
-} from '@/src/data/repositories/workplaceSettingsRow';
+  syncWriteTargets,
+} from '@/src/data/repositories/syncWriteSetBuilder';
+import { formatRecordKey } from '@/src/domain/sync/keys';
 import type { WorkplaceSettingsUpdater } from '@/src/data/repositories/syncedWorkplaceSettings';
 import { preferences } from '@/src/services/preferences';
+import { isWorkplacePublishInFlight } from '@/src/data/repositories/workplacePublishLock';
+import { SyncError } from '@/src/domain/sync/wire';
 
-export { queueModelDestroyPermanently, queueModelMarkAsDeleted, queueModelUpdate };
+export { queueModelDestroyPermanently, queueModelUpdate };
 
 declare const accountingWriteSessionBrand: unique symbol;
 
@@ -84,25 +91,43 @@ interface CaptureMetadataMutation {
 const sessionStates = new WeakMap<AccountingWriteSession, SessionState>();
 
 /**
- * Expand factories with in-memory queued updates so later factories see prior
- * writers without calling prepareUpdate until the single batch window.
+ * Expand factories with in-memory queued updates so sync preview sees foreign-key
+ * changes and later factories see prior writers, without prepareUpdate yet.
  */
 function expandPreparedOperations(state: SessionState): {
   operations: Model[];
   deferred: DeferredModelUpdate[];
+  emailOnly: Set<JournalId>;
 } {
   const { result, deferred } = runWithModelUpdateExpand(() => {
     const operations = state.operations.flatMap(operation =>
       typeof operation === 'function' ? [...operation()] : [operation],
     );
-    for (const mutation of state.captureMetadata.values()) {
+    const emailOnly = new Set<JournalId>();
+    for (const [journalId, mutation] of state.captureMetadata) {
+      if (!mutation.hasNonEmailWrite && mutation.writers.size) emailOnly.add(journalId);
       for (const writer of mutation.writers.values()) {
         operations.push(...writer.write(withCaptureSources(writer.metadataJson, mutation.sources)));
       }
     }
-    return operations;
+    return { operations, emailOnly };
   });
-  return { operations: result, deferred };
+  return { operations: result.operations, deferred, emailOnly: result.emailOnly };
+}
+
+function modelsForSyncPreview(expanded: {
+  operations: readonly Model[];
+  deferred: readonly DeferredModelUpdate[];
+}): Model[] {
+  const models = dedupeModelsByIdentity(expanded.operations);
+  const included = new Set(models);
+  for (const update of expanded.deferred) {
+    if (!included.has(update.model)) {
+      models.push(update.model);
+      included.add(update.model);
+    }
+  }
+  return models;
 }
 
 function getOpenState(session: AccountingWriteSession): SessionState {
@@ -115,6 +140,7 @@ function getOpenState(session: AccountingWriteSession): SessionState {
 
 async function persistSessionOperations(
   state: SessionState,
+  linkedWorkplaceIds: ReadonlySet<WorkplaceId>,
   prepareIntents: (() => Model[]) | undefined,
   settingsRows: Awaited<ReturnType<typeof findWorkplaceSettingsRows>>,
 ): Promise<void> {
@@ -129,6 +155,41 @@ async function persistSessionOperations(
   try {
     expanded = capturingPreparedModels(state.recovery, () => expandPreparedOperations(state));
 
+    let loaded: Awaited<ReturnType<typeof loadSyncWriteRows>> | null = null;
+    let outboxContext: Awaited<ReturnType<typeof syncOutboxRepository.preloadEnqueueContext>> =
+      new Map();
+    const allTargetsPreview = indexSyncWrites(modelsForSyncPreview(expanded), expanded.emailOnly);
+    const publishTargets = new Set([
+      ...syncWriteTargets(allTargetsPreview).workplaceIds,
+      ...state.workplaceSettingsPatches.keys(),
+    ]);
+    for (const workplaceId of publishTargets) {
+      if (isWorkplacePublishInFlight(workplaceId)) {
+        throw new SyncError(
+          'publish_in_progress',
+          `Workplace "${workplaceId}" cannot be edited while its snapshot is publishing`,
+        );
+      }
+    }
+    // Capture is intentionally unbound during these awaits so unrelated prepare
+    // helpers cannot join this session's snapshot map.
+    if (linkedWorkplaceIds.size > 0) {
+      const preview = filterSyncWriteIndex(allTargetsPreview, linkedWorkplaceIds);
+      const settingsTargets = [...state.workplaceSettingsPatches.keys()]
+        .filter(workplaceId => linkedWorkplaceIds.has(workplaceId))
+        .map(workplaceId => ({
+          workplaceId,
+          recordKeys: [formatRecordKey('workplace_settings', workplaceId)],
+        }));
+      const targets = [...syncWriteTargets(preview).targets, ...settingsTargets];
+      if (targets.length > 0) {
+        [loaded, outboxContext] = await Promise.all([
+          loadSyncWriteRows(preview),
+          syncOutboxRepository.preloadEnqueueContext(targets),
+        ]);
+      }
+    }
+
     const settings = capturingPreparedModels(state.recovery, () => {
       operations = prepareDeferredModelUpdates(expanded!.operations, expanded!.deferred);
       const prepared = prepareSettingsWrites(
@@ -138,6 +199,22 @@ async function persistSessionOperations(
       );
       operations.push(...prepared.operations);
       if (prepareIntents) operations.push(...prepareIntents());
+      if (loaded) {
+        const syncedWrites = encodeSyncWrites(
+          indexSyncWrites(operations, expanded!.emailOnly, linkedWorkplaceIds, {
+            updatedWorkplaces: prepared.updatedWorkplaces,
+            settingsOnlyOps: prepared.settingsOnlyOps,
+          }),
+          loaded,
+        );
+        if (syncedWrites.length > 0) {
+          operations.push(
+            ...syncOutboxRepository
+              .prepareEnqueueBatchSync(syncedWrites, outboxContext)
+              .operations(),
+          );
+        }
+      }
       return prepared;
     });
     projectedSettings = settings.projectedSettings;
@@ -154,8 +231,7 @@ async function persistSessionOperations(
       preferences.workplace.projectSyncedSettings(workplaceId, projected);
     }
   } catch (error) {
-    const committed =
-      adapterCommitted || state.adapterCommitted || didAdapterCommit(error);
+    const committed = adapterCommitted || state.adapterCommitted || didAdapterCommit(error);
     if (committed) {
       state.adapterCommitted = true;
     } else {
@@ -174,9 +250,9 @@ async function persistSessionOperations(
 /**
  * Runs typed repository operations in one WatermelonDB writer. Repositories stage
  * deferred model-operation factories so preparation happens synchronously just
- * before the single batch (one SQLite exclusive transaction); adapter chunking is
- * intentionally unavailable. If the callback rejects before expand, no model updates
- * are prepared.
+ * before the single batch. Book rows and outbox rows always share one `database.batch`
+ * (one SQLite exclusive transaction); adapter chunking is intentionally unavailable.
+ * If the callback rejects before expand, no model updates are prepared.
  */
 export async function runAccountingWriteSession<T>(
   work: (session: AccountingWriteSession) => Promise<T>,
@@ -205,14 +281,15 @@ export async function runAccountingWriteSession<T>(
     let reachedPersist = false;
     try {
       const result = await work(session);
-      const [prepareIntents, settingsRows] = await Promise.all([
+      const [linkedWorkplaceIds, prepareIntents, settingsRows] = await Promise.all([
+        workplaceSyncStateRepository.listOutboxCaptureWorkplaceIds(),
         state.rebuildIntents.size
           ? balanceRebuildIntentRepository.prepareUpserts([...state.rebuildIntents.values()])
           : Promise.resolve(undefined),
         findWorkplaceSettingsRows([...state.workplaceSettingsPatches.keys()]),
       ]);
       reachedPersist = true;
-      await persistSessionOperations(state, prepareIntents, settingsRows);
+      await persistSessionOperations(state, linkedWorkplaceIds, prepareIntents, settingsRows);
       return result;
     } catch (error) {
       // Persist recovers its own prepare windows (and refuses to rewind after adapter
@@ -426,7 +503,7 @@ export function stageJournalCaptureMetadataWrite(
   });
 }
 
-/** Stages an allowlisted workplace_settings update in the same batch. */
+/** Stages an allowlisted workplace_settings update + outbox action in the same batch. */
 export function stageWorkplaceSettingsPatch(
   session: AccountingWriteSession,
   workplaceId: WorkplaceId,

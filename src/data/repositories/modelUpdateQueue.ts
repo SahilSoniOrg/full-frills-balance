@@ -195,23 +195,11 @@ export function runWithModelUpdateExpand<T>(work: () => T): {
  * Undo expand-time `_isEditing` / prepareUpdate mutations when sibling reads,
  * prepare, encode, or batch fail before a durable commit.
  */
-export function restoreDeferredModelSnapshots(deferred: readonly DeferredModelUpdate[]): void {
+function restoreDeferredModelSnapshots(deferred: readonly DeferredModelUpdate[]): void {
   for (const update of deferred) {
     const model = asEditable(update.model);
     model._preparedState = null;
     restoreRaw(model, update.rawSnapshot);
-  }
-}
-
-/**
- * Drop leftover prepare flags on models that still look pending after a failed
- * pre-commit path. Safe for creates (never cached). Prefer
- * `recoverFailedPreparedModels` when snapshots may exist.
- */
-export function abandonPreparedModels(operations: readonly Model[]): void {
-  for (const model of operations) {
-    const editable = asEditable(model);
-    if (editable._preparedState) editable._preparedState = null;
   }
 }
 

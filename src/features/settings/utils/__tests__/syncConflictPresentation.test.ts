@@ -1,0 +1,92 @@
+import { conflictFixture, journalPayload } from '@/src/testing/syncFixtures';
+import { formatRecordKey } from '@/src/domain/sync/keys';
+import type { SyncWorkplacePayload } from '@/src/domain/sync/records';
+import { asWorkplaceId } from '@/src/types/ids';
+import { presentSyncConflicts } from '../syncConflictPresentation';
+
+function presentOne(conflict: Parameters<typeof presentSyncConflicts>[0][number]) {
+  return presentSyncConflicts([conflict])[0];
+}
+
+it('uses the proposed journal payload to label an edit', () => {
+  const conflict = conflictFixture({
+    entityId: 'edited-journal',
+    recordKey: formatRecordKey('journal', 'edited-journal'),
+    proposed: { deleted: false, payload: journalPayload('Edited coffee', 'edited-journal') },
+  });
+  expect(presentOne(conflict)).toMatchObject({
+    entityType: 'journal',
+    recordTitle: 'Edited coffee',
+    proposedActionLabel: 'Edited',
+    isCloudDeleted: false,
+  });
+});
+
+it('recognizes accepted deletions', () => {
+  const journal = conflictFixture({
+    acceptedDeleted: true,
+    acceptedPayloadJson: JSON.stringify({
+      ...journalPayload('Coffee', 'journal-1'),
+      deletedAt: 101,
+    }),
+  });
+  expect(presentOne(journal)?.isCloudDeleted).toBe(true);
+  const budget = conflictFixture({
+    entityType: 'budget',
+    entityId: 'budget-1',
+    recordKey: formatRecordKey('budget', 'budget-1'),
+    acceptedDeleted: true,
+  });
+  expect(presentOne(budget)?.isCloudDeleted).toBe(true);
+});
+
+it('presents open_item conflicts so they are never hidden from review', () => {
+  const presented = presentOne(
+    conflictFixture({
+      entityType: 'open_item',
+      recordKey: formatRecordKey('open_item', 'item-1'),
+      entityId: 'item-1',
+    }),
+  );
+  expect(presented).toMatchObject({
+    entityType: 'open_item',
+    entityLabel: 'Open balance item',
+    supportsKeepMine: true,
+  });
+});
+
+it('presents conflicting Space names and currencies for review', () => {
+  const cloud: SyncWorkplacePayload = {
+    id: asWorkplaceId('workplace-1'),
+    name: 'Cloud Conflict Name',
+    icon: 'briefcase',
+    defaultCurrencyCode: 'USD',
+    createdAt: 100,
+    updatedAt: 200,
+  };
+  const local: SyncWorkplacePayload = {
+    ...cloud,
+    name: 'Local Conflict Name',
+    icon: 'wallet',
+    defaultCurrencyCode: 'INR',
+  };
+  const conflict = conflictFixture({
+    entityType: 'workplace',
+    entityId: 'workplace-1',
+    recordKey: formatRecordKey('workplace', 'workplace-1'),
+    acceptedPayloadJson: JSON.stringify(cloud),
+    proposed: { deleted: false, payload: local },
+  });
+
+  expect(presentOne(conflict)).toMatchObject({
+    entityType: 'workplace',
+    entityLabel: 'Space details',
+    recordTitle: 'Local Conflict Name',
+    supportsKeepMine: true,
+    fields: [
+      { label: 'Name', cloudValue: 'Cloud Conflict Name', localValue: 'Local Conflict Name' },
+      { label: 'Icon', cloudValue: 'briefcase', localValue: 'wallet' },
+      { label: 'Currency', cloudValue: 'USD', localValue: 'INR' },
+    ],
+  });
+});

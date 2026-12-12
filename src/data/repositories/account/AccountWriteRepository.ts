@@ -33,8 +33,6 @@ import type {
   PreparedAccountMutation,
 } from './accountWriteTypes';
 
-export type { AccountMutationCommitFacts, AccountMutationResult } from './accountWriteTypes';
-
 /** Thin façade over create/update, lifecycle, refresh, and merge account writes. */
 export class AccountWriteRepository {
   async create(data: AccountPersistenceInput): Promise<Account> {

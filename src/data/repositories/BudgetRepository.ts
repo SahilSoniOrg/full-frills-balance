@@ -25,9 +25,9 @@ import {
   observeAllBudgetScopes,
   observeBudgetScopes,
 } from './budget/budgetScope';
-import type { BudgetInput, BudgetMergeRecords } from './budget/budgetTypes';
+import type { BudgetInput } from './budget/budgetTypes';
 
-export type { BudgetInput, BudgetMergeRecords };
+export type { BudgetInput };
 
 /** Thin façade over budget CRUD / scope / merge / audit modules. */
 export class BudgetRepository {

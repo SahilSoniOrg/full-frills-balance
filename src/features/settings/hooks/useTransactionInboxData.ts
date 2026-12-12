@@ -11,8 +11,6 @@ import { PlainInboxRecord } from '@/src/types/plainDtos';
 import { TransactionInboxItem } from '@/src/types/domainJournal';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
-export type { SmsInboxFilterStatus };
-
 const PAGE_SIZE = 25;
 
 export function useTransactionInboxData() {

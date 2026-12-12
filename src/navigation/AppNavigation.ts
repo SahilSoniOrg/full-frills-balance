@@ -23,7 +23,7 @@ const JOURNAL_ENTRY_NAVIGATION_DEDUPE_MS = 750;
 const MAX_INLINE_JOURNAL_IDS = 100;
 let lastJournalEntryNavigation: { href: string; timestamp: number } | null = null;
 
-export type AccountRemovalNavigation = {
+type AccountRemovalNavigation = {
   getState: () =>
     | {
         key: string;
@@ -34,9 +34,9 @@ export type AccountRemovalNavigation = {
   dispatch: (action: NavigationAction) => void;
 };
 
-export type WorkplaceCreationEntryContext = CreationLaunchEntryContext;
+type WorkplaceCreationEntryContext = CreationLaunchEntryContext;
 
-export interface WorkplaceCreationEntry {
+interface WorkplaceCreationEntry {
   readonly context: WorkplaceCreationEntryContext;
   /** Existing route name/path retained for draft resume and cancel fallback. */
   readonly origin: string;
@@ -120,6 +120,12 @@ export const AppNavigation = {
    * Navigate to the Dashboard (Home tab).
    */
   toDashboard: () => {
+    router.replace('/(tabs)');
+  },
+
+  /** Finish setup without leaving its routes underneath the dashboard. */
+  finishSetupToDashboard: () => {
+    router.dismissAll();
     router.replace('/(tabs)');
   },
 
@@ -256,6 +262,14 @@ export const AppNavigation = {
       }),
       ...(state ? { target: state.key } : {}),
     });
+  },
+
+  toCloudAccount: (params?: { setupName?: string; publishWorkplaceId?: string }) => {
+    router.push(params ? { pathname: '/cloud-account', params } : '/cloud-account');
+  },
+
+  toSyncConflicts: () => {
+    router.push('/sync-conflicts' as Href);
   },
 
   /** Push the returnable Settings destination above the originating tab. */

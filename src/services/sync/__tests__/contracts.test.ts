@@ -1,0 +1,291 @@
+import {
+  parseDeviceEnrollmentResponse,
+  parseGetWorkplaceSnapshotResponse,
+  parseCloudWorkplacesResponse,
+  parsePublishWorkplaceResponse,
+  parsePullChangesResponse,
+  parsePushActionsResponse,
+  parseRequestWorkplaceDeletionResponse,
+  parseRestoreWorkplaceResponse,
+  parseSupabaseConfig,
+} from '../contracts';
+
+const userId = '11111111-1111-4111-8111-111111111111';
+const deviceId = '22222222-2222-4222-8222-222222222222';
+const workplaceId = '44444444-4444-4444-8444-444444444444';
+const actionId = '55555555-5555-4555-8555-555555555555';
+const publishedAt = 1_800_000_000_000;
+
+const workplacePayload = {
+  id: workplaceId,
+  name: 'Personal',
+  icon: 'briefcase',
+  defaultCurrencyCode: 'INR',
+  createdAt: publishedAt,
+  updatedAt: publishedAt,
+};
+
+const auditPayload = {
+  entityType: 'workplace',
+  entityId: workplaceId,
+  action: 'UPDATE',
+  changes: JSON.stringify({
+    before: { name: 'Old' },
+    after: { name: 'Personal' },
+  }),
+  timestamp: publishedAt,
+  createdAt: publishedAt,
+  source: null,
+  eventType: 'workplace.updated',
+  correlationId: null,
+};
+
+test('parses auth and device enrollment RPCs without assuming an installation key is a UUID', () => {
+  expect(
+    parseDeviceEnrollmentResponse({
+      userId,
+      deviceId,
+      installationKey: 'installation-key-v1',
+      platform: 'ios',
+    }),
+  ).toEqual({
+    userId,
+    deviceId,
+    installationKey: 'installation-key-v1',
+    platform: 'ios',
+  });
+});
+
+test('parses owned workplace and Supabase configuration responses', () => {
+  expect(
+    parseCloudWorkplacesResponse({
+      workplaces: [
+        {
+          workplaceId,
+          name: 'Personal',
+          icon: 'briefcase',
+          defaultCurrencyCode: 'INR',
+          updatedAt: 2,
+          lifecycleStatus: 'active',
+          additiveServerField: true,
+        },
+      ],
+    }).workplaces[0],
+  ).toEqual({
+    workplaceId,
+    name: 'Personal',
+    icon: 'briefcase',
+    defaultCurrencyCode: 'INR',
+    updatedAt: 2,
+    lifecycleStatus: 'active',
+  });
+  expect(parseCloudWorkplacesResponse({ workplaces: [] }).workplaces).toEqual([]);
+  expect(parseSupabaseConfig({ url: '', anonKey: '' })).toBeNull();
+  expect(parseSupabaseConfig({ url: 'https://example.test', anonKey: 'public' })).toEqual({
+    url: 'https://example.test',
+    anonKey: 'public',
+  });
+});
+
+test('matches publish_workplace RPC result fields', () => {
+  expect(
+    parsePublishWorkplaceResponse({
+      workplaceId,
+      ownerUserId: userId,
+      publishedByDeviceId: deviceId,
+      serverAcceptedAt: publishedAt,
+      currentCheckpoint: 1,
+      recordCount: 3,
+      alreadyPublished: false,
+    }),
+  ).toMatchObject({ currentCheckpoint: 1, alreadyPublished: false });
+  expect(
+    parsePublishWorkplaceResponse({
+      workplaceId,
+      ownerUserId: userId,
+      publishedByDeviceId: deviceId,
+      serverAcceptedAt: publishedAt,
+      currentCheckpoint: 4,
+      recordCount: 3,
+      alreadyPublished: true,
+    }).currentCheckpoint,
+  ).toBe(4);
+});
+
+test('parses snapshot pages as ordered aggregate records and audit pages with opaque payloads', () => {
+  const snapshot = parseGetWorkplaceSnapshotResponse({
+    workplaceId,
+    checkpoint: 1,
+    records: [
+      {
+        recordKey: `workplace:${workplaceId}`,
+        revision: 1,
+        serverSeq: 1,
+        deleted: false,
+        payload: workplacePayload,
+      },
+    ],
+    hasMore: false,
+    nextAfterKey: null,
+  });
+  expect(snapshot.records[0]).toMatchObject({
+    entityType: 'workplace',
+    recordKey: `workplace:${workplaceId}`,
+    payload: workplacePayload,
+  });
+  expect(() =>
+    parseGetWorkplaceSnapshotResponse({
+      workplaceId,
+      checkpoint: 1,
+      records: [],
+      hasMore: true,
+      nextAfterKey: null,
+    }),
+  ).toThrow();
+
+  const auditSnapshot = parseGetWorkplaceSnapshotResponse({
+    workplaceId,
+    checkpoint: 1,
+    records: [
+      {
+        recordKey: 'audit_log:audit-1',
+        revision: 1,
+        serverSeq: 1,
+        deleted: false,
+        payload: { id: 'audit-1', workplaceId, ...auditPayload },
+      },
+    ],
+    hasMore: false,
+    nextAfterKey: null,
+  });
+  expect(auditSnapshot.records[0]?.entityType).toBe('audit_log');
+});
+
+test('parses push and pull action wire shapes from the SQL contract', () => {
+  const conflict = {
+    recordKey: `workplace:${workplaceId}`,
+    conflictReason: 'revision_mismatch',
+    proposedBaseRevision: 1,
+    acceptedRevision: 2,
+    acceptedDeleted: false,
+    acceptedPayload: workplacePayload,
+  };
+  const applied = {
+    actionId,
+    status: 'applied',
+    serverSeq: 2,
+    newRevisions: { [`workplace:${workplaceId}`]: 2 },
+  };
+  expect(parsePushActionsResponse({ workplaceId, results: [applied] }).results[0]).toMatchObject({
+    status: 'applied',
+    serverSeq: 2,
+  });
+  const conflictResult = parsePushActionsResponse({
+    workplaceId,
+    results: [{ actionId, status: 'conflict', conflicts: [conflict] }],
+  }).results[0];
+  expect(conflictResult).toMatchObject({
+    status: 'conflict',
+    conflicts: [{ recordKey: `workplace:${workplaceId}` }],
+  });
+  expect(conflictResult).not.toHaveProperty('conflict');
+  expect(() =>
+    parsePushActionsResponse({
+      workplaceId,
+      results: [{ actionId, status: 'rejected_dependency', errorCode: 'MISSING_DEPENDENCY' }],
+    }),
+  ).toThrow();
+  expect(
+    parsePushActionsResponse({
+      workplaceId,
+      results: [{ ...applied, status: 'duplicate_idempotent' }],
+    }).results[0]?.status,
+  ).toBe('duplicate_idempotent');
+  expect(
+    parsePushActionsResponse({
+      workplaceId,
+      results: [{ actionId, status: 'conflict', conflicts: [conflict] }],
+    }).results[0]?.status,
+  ).toBe('conflict');
+
+  const pull = parsePullChangesResponse({
+    workplaceId,
+    checkpoint: 2,
+    hasMore: false,
+    records: [
+      {
+        entityType: 'workplace',
+        recordKey: `workplace:${workplaceId}`,
+        revision: 2,
+        serverSeq: 2,
+        deleted: false,
+        payload: workplacePayload,
+      },
+      {
+        entityType: 'account_matcher',
+        recordKey: `account_matcher:${workplaceId}`,
+        revision: 3,
+        serverSeq: 2,
+        deleted: true,
+        payload: null,
+      },
+      {
+        entityType: 'audit_log',
+        recordKey: 'audit_log:audit-1',
+        revision: 1,
+        serverSeq: 2,
+        deleted: false,
+        payload: { id: 'audit-1', workplaceId, ...auditPayload },
+      },
+    ],
+    nextAfterSeq: null,
+  });
+  expect(pull.records[0]?.recordKey).toBe(`workplace:${workplaceId}`);
+  expect(pull.records[1]).toMatchObject({
+    recordKey: `account_matcher:${workplaceId}`,
+    revision: 3,
+    deleted: true,
+  });
+  expect(pull.records[2]?.recordKey).toBe('audit_log:audit-1');
+  expect(() =>
+    parsePullChangesResponse({
+      workplaceId,
+      checkpoint: 2,
+      hasMore: true,
+      records: [],
+      nextAfterSeq: null,
+    }),
+  ).toThrow();
+});
+
+test('parses workplace lifecycle responses', () => {
+  expect(
+    parseRequestWorkplaceDeletionResponse({
+      workplaceId,
+      lifecycleStatus: 'deletion_pending',
+      deletionExpiresAt: 20,
+    }).deletionExpiresAt,
+  ).toBe(20);
+  expect(
+    parseCloudWorkplacesResponse({
+      workplaces: [
+        {
+          workplaceId,
+          name: 'Personal',
+          icon: 'briefcase',
+          defaultCurrencyCode: 'INR',
+          updatedAt: 20,
+          lifecycleStatus: 'deletion_pending',
+          deletionExpiresAt: 30,
+          canRestore: true,
+        },
+      ],
+    }).workplaces[0],
+  ).toMatchObject({ lifecycleStatus: 'deletion_pending', canRestore: true });
+  expect(
+    parseRestoreWorkplaceResponse({
+      workplaceId,
+      lifecycleStatus: 'active',
+    }).lifecycleStatus,
+  ).toBe('active');
+});

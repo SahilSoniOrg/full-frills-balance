@@ -25,7 +25,7 @@ function putSnapshot(put: ResolvedPut, totalAmount: number) {
 }
 
 /** Before/after payload for a journal create or update audit entry. */
-export function buildPutAuditChanges(args: {
+function buildPutAuditChanges(args: {
   existing: Journal | null;
   put: ResolvedPut;
   balance: ValidatedJournal;
@@ -76,16 +76,8 @@ export function preparePutAuditLog(args: {
   workplaceId: WorkplaceId;
   auditMetadata?: AuditEventMetadata;
 }): AuditLog {
-  const {
-    existing,
-    input,
-    put,
-    balance,
-    oldTransactions,
-    journalId,
-    workplaceId,
-    auditMetadata,
-  } = args;
+  const { existing, input, put, balance, oldTransactions, journalId, workplaceId, auditMetadata } =
+    args;
   return auditRepository.prepareLog(
     {
       entityType: 'journal',

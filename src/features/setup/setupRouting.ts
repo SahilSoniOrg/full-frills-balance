@@ -2,7 +2,7 @@ import type { RestoreJourneyId, SetupDraft } from './setupTypes';
 
 const CREATION_JOURNEYS = new Set(['first_run', 'add_workplace']);
 
-export const SETUP_GATE_ROUTES = new Set(['/onboarding', '/import-selection', '/privacy-notice']);
+export const SETUP_GATE_ROUTES = new Set(['/onboarding', '/import-selection', '/privacy-notice', '/cloud-account', '/reset-password']);
 
 export function setupEntryPath(): '/onboarding' {
   return '/onboarding';
@@ -45,13 +45,13 @@ export function shouldShowCashClarity(
 
 export function shouldRenderSetupGateChildren(pathname: string, journeyId?: string): boolean {
   if (isCreationJourney(journeyId)) {
-    return pathname === '/onboarding' || pathname === '/privacy-notice';
+    return pathname === '/onboarding' || pathname === '/privacy-notice' || pathname === '/cloud-account' || pathname === '/reset-password';
   }
   return SETUP_GATE_ROUTES.has(pathname);
 }
 
 export function shouldRedirectSetupToEntry(journeyId: string, pathname: string): boolean {
-  if (pathname === '/privacy-notice') return false;
+  if (pathname === '/privacy-notice' || pathname === '/cloud-account' || pathname === '/reset-password') return false;
   if (isCreationJourney(journeyId)) return pathname !== '/onboarding';
   return !SETUP_GATE_ROUTES.has(pathname);
 }

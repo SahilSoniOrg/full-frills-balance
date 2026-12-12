@@ -1,0 +1,202 @@
+export const FRIENDLY_CLOUD_ACCOUNT_STRINGS = {
+  title: 'Cloud Account',
+  email: 'Email',
+  password: 'Password',
+  emailPlaceholder: 'you@example.com',
+  passwordPlaceholder: 'At least 6 characters',
+  signIn: 'Sign In',
+  signUp: 'Sign Up',
+  signOut: 'Sign Out',
+  forgotPassword: 'Forgot password?',
+  resetPasswordTitle: 'Reset password',
+  resetPasswordNewPassword: 'New password',
+  resetPasswordSave: 'Save password',
+  resetPasswordSuccess: 'Your password has been updated.',
+  resetPasswordContinue: 'Continue',
+  resetPasswordInvalidLink: 'This reset link is invalid or has expired. Request a new link.',
+  forgotPasswordSent: (email: string) => `Password reset link sent to ${email}.`,
+  forgotPasswordNeedEmail: 'Enter your email address first.',
+  invalidEmailError: 'Enter a valid email address.',
+  shortPasswordError: 'Password must be at least 6 characters.',
+  showPassword: 'Show password',
+  hidePassword: 'Hide password',
+  accountSectionTitle: 'Account',
+  signedInAs: 'Signed in as',
+  authSubtitle: 'Sync Spaces across devices. The cloud keeps the latest synced copy, not a history of backups.',
+  allWorkplacesTitle: 'Spaces',
+  workplaces: 'Cloud Spaces',
+  noWorkplaces: 'No cloud spaces',
+  localWorkplaces: 'Local Spaces',
+  noLocalWorkplaces: 'No local-only spaces',
+  publish: 'Publish',
+  download: 'Download',
+  syncNow: 'Sync now',
+  retrySync: 'Retry sync',
+  syncSuccess: 'Space synced.',
+  searchDescription: 'Sign in, sync Spaces across devices, and manage connected devices.',
+  syncConflictsNotice: (count: number) =>
+    count === 1
+      ? 'Sync finished with 1 conflict to review.'
+      : `Sync finished with ${count} conflicts to review.`,
+  syncValidationNotice: (count: number) =>
+    count === 1
+      ? 'Sync finished, but 1 change could not be uploaded.'
+      : `Sync finished, but ${count} changes could not be uploaded.`,
+  syncConflictsAndValidationNotice: (conflictCount: number, failureCount: number) =>
+    `Sync finished with ${conflictCount} ${conflictCount === 1 ? 'conflict' : 'conflicts'} and ${failureCount} ${failureCount === 1 ? 'unsent change' : 'unsent changes'} to review.`,
+  syncPausedNotice: 'Sync turned off on this device. Offline edits stay queued.',
+  syncResumedNotice: 'Automatic sync resumed on this device.',
+  syncModeTitle: 'Sync on this device',
+  syncModeAutomatic: 'Automatic',
+  syncModeOff: 'Off',
+  syncModeAutomaticDesc: 'Uploads and downloads changes automatically on this device.',
+  syncModeOffDesc: 'Stops uploads and downloads on this device. Offline edits stay queued.',
+  syncStatusTitle: 'Sync status',
+  lastSyncedLabel: (formatted: string) => `Last synced ${formatted}`,
+  neverSyncedLabel: 'Not synced yet',
+  syncOffStatusLabel: 'Sync is off on this device',
+  syncErrorPrefix: (message: string) => `Sync error: ${message}`,
+  authRequiredToSync: 'Sign in required to sync',
+  deletionPendingStatusLabel: 'Cloud deletion pending · Sync paused',
+  deletionPendingBanner: (formattedDeadline: string) =>
+    `Cloud deletion is pending. Sync is paused and your local copy and queued edits are preserved on this device. Permanent cloud deletion is scheduled for ${formattedDeadline}.`,
+  deletionPendingBannerNoDate:
+    'Cloud deletion is pending. Sync is paused and your local copy and queued edits are preserved on this device until permanent deletion.',
+  cloudExpiredStatusLabel: 'Cloud copy expired · Local-only',
+  publishing: 'Publishing…',
+  cloudExpiredBanner:
+    'The cloud copy expired after the 30-day retention period and was permanently deleted. Your local Space is preserved on this device as local-only and will not auto-publish, merge, or erase.',
+  pendingDeletionsHeader: 'Pending cloud deletions',
+  pendingDeletionDeadlineLabel: (formattedDeadline: string) =>
+    `Deletes permanently on ${formattedDeadline}`,
+  pendingDeletionExpiredLabel: 'Deletion window expired · Permanent deletion pending',
+  restoreCloudWorkplace: 'Restore',
+  restoreCloudSuccess:
+    'Cloud Space restored. It is back in normal selection and sync will catch up.',
+  refreshDeletionStatus: 'Refresh status',
+  removeFromDeviceTitle: 'Remove from this Device',
+  removeFromDeviceDesc:
+    'Deletes only the local copy and local sync state on this device. Your cloud Space and other devices stay untouched.',
+  removeFromDeviceConfirmTitle: 'Remove from this Device?',
+  removeFromDeviceConfirmMessage: (name: string, isLast: boolean) =>
+    isLast
+      ? `Removing "${name}" deletes its local copy and local sync state from this device, and opens Setup because it is your only local space. Your cloud Space and other devices remain intact.`
+      : `Removing "${name}" deletes its local copy and local sync state from this device. Your cloud Space and other devices remain intact.`,
+  removeFromDeviceConfirmButton: 'Remove from this Device',
+  removeFromDeviceUnsyncedWarning: (edits: number, conflicts: number) =>
+    `This device has ${edits} pending edits and ${conflicts} conflicts. They will be lost if removed before they sync. Cancel to sync, resolve conflicts, or export a backup first.`,
+  removeFromDeviceImpactChanged: 'Unsynced work changed. Review the removal again before continuing.',
+  removeFromDeviceWarning:
+    'Removed from this device, but some local cleanup steps had problems. Cloud copy remains available.',
+  removeFromDeviceError: (space: string) =>
+    `Could not confirm whether the ${space} was removed from this device.`,
+  resetCleanupWarning:
+    'Your data was reset, but some local cleanup could not finish. Restart the app to retry it.',
+  removeFromDeviceSuccess: 'Space removed from this device. Cloud copy remains available.',
+  deleteFromCloudAndDeviceTitle: 'Delete from cloud and this Device',
+  deleteFromCloudAndDeviceDesc:
+    'Locks cloud sync immediately, removes this device’s local copy, and schedules permanent cloud deletion after 30 days.',
+  cloudDeleteReviewTitle: 'Delete from cloud and this Device?',
+  cloudDeleteReviewBody: (name: string, formattedDeadline: string) =>
+    `Requesting cloud deletion for "${name}" immediately locks sync and hides it from new-device selection. Your local copy on this device will be removed and its pending edits will not upload. Other devices keep their local copies with sync paused. You can restore it before ${formattedDeadline}, after which all cloud data is permanently deleted.`,
+  cloudDeleteDeadlineLabel: (formattedDeadline: string) =>
+    `Permanent deletion date: ${formattedDeadline}`,
+  cloudDeletePendingEditsCount: (count: number) =>
+    count === 1 ? '1 pending edit on this device' : `${count} pending edits on this device`,
+  cloudDeleteConflictsCount: (count: number) =>
+    count === 1 ? '1 open conflict on this device' : `${count} open conflicts on this device`,
+  cloudDeleteTypeToConfirmLabel: (name: string) => `Type "${name}" to confirm deletion`,
+  cloudDeleteConfirmButton: 'Delete from cloud and this Device',
+  cloudDeleteSuccess: (formattedDeadline: string) =>
+    `Cloud deletion requested and local copy removed. You can restore it from Cloud Account before ${formattedDeadline}.`,
+  deletionPendingError: 'This cloud Space is pending deletion and sync is locked.',
+  deletionExpiredError: 'The 30-day restore window has expired for this cloud Space.',
+  onThisDevice: 'On this device',
+  synced: 'Synced',
+  localOnlyBadge: 'Local only',
+  cloudOnlyBadge: 'In cloud',
+  activeBadge: 'Active',
+  syncingBadge: 'Syncing…',
+  pendingEditsBadge: (count: number) => (count === 1 ? '1 pending edit' : `${count} pending edits`),
+  conflictsBadge: (count: number) => (count === 1 ? '1 conflict' : `${count} conflicts`),
+  openWorkplace: 'Open',
+  downloadSuccessWithAction: (name: string) => `"${name}" downloaded to this device.`,
+  enableCloudSyncTitle: 'Enable cloud sync',
+  enableCloudSyncDesc:
+    'Upload this Space to your Cloud Account to keep it in sync across devices.',
+  enableCloudSyncSignInDesc: 'Sign in to Cloud Account to sync this Space across devices.',
+  enableCloudSyncButton: 'Enable cloud sync',
+  signInToSyncButton: 'Sign in to sync',
+  disclosureTitle: 'Before you turn on cloud sync',
+  disclosureBody:
+    'Cloud sync stores this Space on our servers without end-to-end encryption so your devices can stay in sync. Synced data includes accounts, transactions, budgets, planned payments, Space settings, change history, and contact email addresses on Person records. Gmail messages, email inbox records, raw SMS, device preferences, and derived balances stay only on this device.',
+  privacyPolicyLink: 'Read privacy policy',
+  confirmPublish: 'Turn on cloud sync',
+  cancel: 'Cancel',
+  publishSuccess: 'Space published to cloud sync.',
+  downloadSuccess: 'Cloud Space downloaded to this device.',
+  signOutReviewTitle: 'Sign out of Cloud Account?',
+  signOutReviewBody:
+    'Signing out removes cloud-synced Spaces and sync state from this device, and signs out your cloud account. Your local-only Spaces stay untouched on this device, and accepted cloud Spaces remain safe in the cloud for when you sign in again.',
+  signOutLocalPreservedNote: (count: number) =>
+    count === 1
+      ? '1 local-only Space will stay untouched on this device.'
+      : `${count} local-only Spaces will stay untouched on this device.`,
+  signOutSyncedRemovedCount: (count: number) =>
+    count === 1
+      ? '1 synced Space will be removed from this device'
+      : `${count} synced Spaces will be removed from this device`,
+  signOutUnsyncedWarning:
+    'Some synced Spaces have unsynced changes or conflicts on this device. Sync them or export a backup first so they are not lost.',
+  signOutLocalOnlyWarning:
+    'Local-only Spaces will stay on this device and are not affected by signing out.',
+  signOutLocalOnlyCount: (count: number) => `Local-only Spaces kept: ${count}`,
+  signOutPendingEditsCount: (count: number) =>
+    count === 1 ? '1 pending edit' : `${count} pending edits`,
+  signOutPendingPublishesCount: (count: number) =>
+    count === 1 ? '1 interrupted publish' : `${count} interrupted publishes`,
+  signOutConflictsCount: (count: number) => (count === 1 ? '1 open conflict' : `${count} open conflicts`),
+  signOutFailedUploadsCount: (count: number) =>
+    count === 1 ? '1 unsent edit' : `${count} unsent edits`,
+  signOutExportBackup: 'Export backup',
+  signOutSyncBefore: 'Sync before signing out',
+  signOutSyncingLabel: 'Syncing changes…',
+  signOutSyncCleanNotice: 'All cloud changes are up to date.',
+  signOutSyncIncompleteWarning:
+    'Some pending edits, conflicts, or unsent changes remain. Review them before signing out.',
+  signOutTypeToConfirmLabel: 'Type SIGN OUT to discard unsynced changes',
+  signOutTypeToConfirmToken: 'SIGN OUT',
+  signOutConfirmReset: 'Sign out',
+  signOutSuccess: 'Signed out of Cloud Account.',
+  devicesTitle: 'Connected devices',
+  devicesEmpty: 'No connected devices found.',
+  thisDeviceBadge: 'This device',
+  deviceLastSeen: (formatted: string) => `Last active ${formatted}`,
+  revokeDevice: 'Remove',
+  revokeDeviceConfirmTitle: 'Remove device?',
+  revokeDeviceConfirmMessage: (name: string) =>
+    `"${name}" will no longer be able to sync until it signs in again.`,
+  revokeDeviceSuccess: 'Device removed from cloud sync.',
+  unknownDeviceName: 'Unnamed device',
+  dashboardConflictsTitle: (count: number) =>
+    count === 1 ? '1 sync conflict needs review' : `${count} sync conflicts need review`,
+  dashboardConflictsBody: 'Other edits keep syncing, but this record needs your choice.',
+  dashboardAuthTitle: 'Cloud sync paused — sign in required',
+  dashboardAuthBody: 'Sign in again to resume syncing this Space.',
+  dashboardErrorTitle: 'Cloud sync hit an error',
+  dashboardReviewAction: 'Review',
+  dashboardSignInAction: 'Sign in',
+  dashboardRetryAction: 'Retry',
+  setupCloudRestoreTitle: 'Sign in & restore from Cloud',
+  setupNameRequired: 'Return to setup and enter your name before downloading a Space.',
+  setupCloudRestoreSubtitle: 'Already have a Cloud Account? Sign in to download your Spaces.',
+  notConfigured: 'Cloud account is not configured for this build.',
+  confirmationRequired: 'Check your email to confirm your account before signing in.',
+  authRequiredError: 'Sign in to access your cloud account.',
+  deviceNotEnrolledError: 'This device is not enrolled. Try signing in again.',
+  accessDeniedError: 'You do not have permission to access these cloud spaces.',
+  disclosureRequiredError: 'Review and accept the cloud sync privacy notice first.',
+  alreadyPublishedError: 'This Space is already published to cloud sync.',
+  alreadyLocalError: 'This cloud Space is already on this device.',
+  error: 'Unable to access cloud account',
+};

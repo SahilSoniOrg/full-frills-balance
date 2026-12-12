@@ -14,12 +14,14 @@ export function DeviceSetupSlice({
   isCompleting,
   onContinue,
   onRestore,
+  onCloudRestore,
   onPrivacyNotice,
 }: {
   readonly initialName: string;
   readonly isCompleting: boolean;
   readonly onContinue: (output: DeviceSetupOutput) => void;
   readonly onRestore: (name: string) => void;
+  readonly onCloudRestore?: (name: string) => void;
   readonly onPrivacyNotice: () => void;
 }) {
   const [name, setName] = useState(initialName);
@@ -34,6 +36,7 @@ export function DeviceSetupSlice({
       setName={setName}
       onContinue={() => onContinue({ displayName: { value: name, source: 'user_entered' } })}
       onRestore={() => onRestore(name)}
+      onCloudRestore={onCloudRestore}
       onPrivacyNotice={onPrivacyNotice}
       onAcknowledgePrivacyPolicy={() => {
         acknowledgeCurrentPrivacyPolicy();

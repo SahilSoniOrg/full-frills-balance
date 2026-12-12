@@ -1,0 +1,171 @@
+import { useCloudAccountViewModel } from '@/src/features/settings/hooks/useCloudAccountViewModel';
+import { AppNavigation } from '@/src/navigation/AppNavigation';
+import { workplaceSnapshotSyncService } from '@/src/services/sync';
+import { workplaceService } from '@/src/services/WorkplaceService';
+import { asWorkplaceId } from '@/src/types/ids';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
+
+jest.mock('@/src/contexts/app-shell/AppRestartProvider', () => {
+  const React = jest.requireActual('react');
+  return { AppRestartContext: React.createContext(null) };
+});
+jest.mock('@/src/contexts/WorkplaceContext', () => ({
+  useOptionalWorkplace: () => ({ setWorkplaceId: jest.fn() }),
+}));
+jest.mock('@/src/hooks/useSyncStatus', () => ({
+  useGlobalSyncStatus: () => ({
+    byWorkplace: new Map(),
+    totalIssues: 0,
+    totalPendingEdits: 0,
+    hasAnySyncError: false,
+    isAnySyncing: false,
+    hasAnySyncedWorkplace: false,
+  }),
+}));
+jest.mock('@/src/navigation/AppNavigation', () => ({
+  AppNavigation: {
+    toDataManagementSettings: jest.fn(),
+    toDashboard: jest.fn(),
+    finishSetupToDashboard: jest.fn(),
+    toSyncConflicts: jest.fn(),
+    toWorkplaceManagement: jest.fn(),
+  },
+}));
+
+const mockSetupParams: { setupName?: string } = {};
+jest.mock('expo-router', () => ({ useLocalSearchParams: () => mockSetupParams }));
+jest.mock('@/src/services/analytics', () => ({ analytics: { track: jest.fn() } }));
+jest.mock('@/src/services/feedback/alerts', () => ({
+  confirm: { show: jest.fn() },
+  toast: { warning: jest.fn(), error: jest.fn(), success: jest.fn(), info: jest.fn() },
+}));
+jest.mock('@/src/services/WorkplaceService', () => ({
+  workplaceService: { publishActiveWorkplace: jest.fn() },
+}));
+
+jest.mock('@/src/services/sync', () => {
+  return {
+    listLocalWorkplacesWithSyncState: jest.fn().mockResolvedValue([]),
+    isSupabaseConfigured: () => true,
+    cloudAuthService: {
+      getSession: jest.fn().mockResolvedValue(null),
+      enrollCurrentDevice: jest.fn(),
+      resolveEnrollment: jest.fn(),
+      listCloudWorkplaces: jest.fn().mockResolvedValue({ workplaces: [] }),
+      listEnrolledDevices: jest.fn().mockResolvedValue([]),
+      signInWithEmail: jest.fn(),
+      signUpWithEmail: jest.fn(),
+      requestPasswordReset: jest.fn(),
+      revokeDevice: jest.fn(),
+    },
+    cloudSignOutService: {
+      inspectPreSignOutState: jest.fn(),
+      syncBeforeSignOut: jest.fn(),
+      confirmSignOutAndReset: jest.fn(),
+    },
+    workplaceSnapshotSyncService: {
+      downloadCloudWorkplace: jest.fn(),
+      publishLocalWorkplace: jest.fn(),
+    },
+    workplaceCloudDeletionService: {
+      restoreCloudWorkplace: jest.fn(),
+    },
+    workplaceSyncWorker: { syncNow: jest.fn() },
+    SyncError: class MockSyncError extends Error {
+      code = 'auth_required';
+    },
+    isSyncError: (error: unknown, ...codes: string[]) =>
+      error instanceof Error &&
+      'code' in error &&
+      (codes.length === 0 || codes.includes(String((error as { code?: unknown }).code))),
+  };
+});
+
+const WORKPLACE_ID = asWorkplaceId('44444444-4444-4444-8444-444444444444');
+const DOWNLOADED_LOCAL_WORKPLACE_ID = asWorkplaceId('55555555-5555-4555-8555-555555555555');
+
+describe('useCloudAccountViewModel download', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    delete mockSetupParams.setupName;
+  });
+
+  it('finishes the download before activating the new workplace when none exist locally', async () => {
+    let releaseDownload: () => void = () => {};
+    jest.mocked(workplaceSnapshotSyncService.downloadCloudWorkplace).mockImplementation(
+      () =>
+        new Promise(resolve => {
+          releaseDownload = () => resolve({ workplaceId: DOWNLOADED_LOCAL_WORKPLACE_ID } as never);
+        }),
+    );
+
+    const { result } = renderHook(() => useCloudAccountViewModel());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    act(() => {
+      void result.current.downloadCloudWorkplace(WORKPLACE_ID, 'Personal');
+    });
+
+    expect(workplaceSnapshotSyncService.downloadCloudWorkplace).toHaveBeenCalledWith(WORKPLACE_ID, {
+      activate: true,
+    });
+    expect(workplaceService.publishActiveWorkplace).not.toHaveBeenCalled();
+    expect(result.current.busyRow).toEqual({ id: WORKPLACE_ID, action: 'download' });
+
+    await act(async () => {
+      releaseDownload();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.busyRow).toBeNull());
+
+    await waitFor(() => expect(workplaceService.publishActiveWorkplace).toHaveBeenCalledTimes(1));
+    expect(workplaceService.publishActiveWorkplace).toHaveBeenCalledWith(
+      DOWNLOADED_LOCAL_WORKPLACE_ID,
+    );
+  });
+
+  it('does not activate a workplace when the download fails', async () => {
+    mockSetupParams.setupName = 'Alex';
+    jest
+      .mocked(workplaceSnapshotSyncService.downloadCloudWorkplace)
+      .mockRejectedValueOnce(new Error('offline'));
+
+    const { result } = renderHook(() => useCloudAccountViewModel());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    act(() => {
+      void result.current.downloadCloudWorkplace(WORKPLACE_ID, 'Personal');
+    });
+
+    await waitFor(() => expect(result.current.error).toBe('offline'));
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(workplaceService.publishActiveWorkplace).not.toHaveBeenCalled();
+    expect(AppNavigation.finishSetupToDashboard).not.toHaveBeenCalled();
+    expect(result.current.busyRow).toBeNull();
+  });
+
+  it('leaves setup available until its first cloud workplace download succeeds', async () => {
+    mockSetupParams.setupName = 'Alex';
+    let resolveDownload: () => void = () => {};
+    jest.mocked(workplaceSnapshotSyncService.downloadCloudWorkplace).mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          resolveDownload = () => resolve({ workplaceId: DOWNLOADED_LOCAL_WORKPLACE_ID } as never);
+        }),
+    );
+
+    const { result } = renderHook(() => useCloudAccountViewModel());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => {
+      void result.current.downloadCloudWorkplace(WORKPLACE_ID, 'Personal');
+    });
+    expect(AppNavigation.finishSetupToDashboard).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveDownload();
+    });
+    await waitFor(() => expect(AppNavigation.finishSetupToDashboard).toHaveBeenCalledTimes(1));
+  });
+});

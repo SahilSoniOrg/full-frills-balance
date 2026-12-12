@@ -1,13 +1,16 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb';
+import { SYNC_TABLES } from './workplaceSyncSchema';
 import { deviceSmsInboxTable } from './deviceSmsInboxSchema';
 import { CREATE_LEDGER_READ_INDEXES_SQL, DROP_LEDGER_READ_INDEXES_SQL } from './ledgerReadIndexes';
 
 export const schema = appSchema({
-  version: 41,
+  version: 42,
   unsafeSql: (sql, kind) =>
     `${sql}\n${kind === 'drop_indices' ? DROP_LEDGER_READ_INDEXES_SQL : CREATE_LEDGER_READ_INDEXES_SQL}`,
   tables: [
     deviceSmsInboxTable,
+    ...SYNC_TABLES.map(table => table.schema),
+
     tableSchema({
       name: 'accounts',
       columns: [
@@ -188,6 +191,8 @@ CREATE INDEX IF NOT EXISTS idx_transactions_account_date ON transactions (accoun
         { name: 'source', type: 'string', isOptional: true },
         { name: 'event_type', type: 'string', isOptional: true },
         { name: 'correlation_id', type: 'string', isOptional: true },
+        { name: 'acting_user_id', type: 'string', isOptional: true },
+        { name: 'origin_device_id', type: 'string', isOptional: true },
       ],
       unsafeSql: sql => `${sql};
 CREATE TRIGGER IF NOT EXISTS trg_audit_logs_workplace_id_check

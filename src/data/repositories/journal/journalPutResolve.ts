@@ -25,7 +25,7 @@ export interface ResolvedPut {
   status: JournalStatus;
 }
 
-export function resolveCreate(input: PutJournalRequest): ResolvedPut {
+function resolveCreate(input: PutJournalRequest): ResolvedPut {
   if (!input.transactions || input.journalDate === undefined || !input.currencyCode) {
     throw new Error('A new journal requires a date, currency, and transaction lines');
   }
@@ -44,7 +44,7 @@ export function resolveCreate(input: PutJournalRequest): ResolvedPut {
 }
 
 /** Sparse update: omitted fields keep persisted values; an explicit `undefined` text clears it. */
-export function resolveUpdate(
+function resolveUpdate(
   input: PutJournalRequest,
   existing: Journal,
   oldTransactions: readonly Transaction[],

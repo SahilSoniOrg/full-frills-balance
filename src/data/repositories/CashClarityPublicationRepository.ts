@@ -13,7 +13,7 @@ export interface CashClarityPublicationManifest {
   readonly budgetScopeIds: readonly string[];
 }
 
-export interface CashClarityBalanceRebuildImpact {
+interface CashClarityBalanceRebuildImpact {
   readonly accountIds: readonly string[];
   readonly fromDate: number | null;
 }
@@ -66,14 +66,12 @@ export class CashClarityPublicationRepository {
       .fetch();
     const transactions = await database
       .get<Transaction>('transactions')
-      .query(
-        Q.where('workplace_id', workplaceId),
-        Q.where('journal_id', Q.oneOf([...journalIds])),
-      )
+      .query(Q.where('workplace_id', workplaceId), Q.where('journal_id', Q.oneOf([...journalIds])))
       .fetch();
     return {
       accountIds: [...new Set(transactions.map(transaction => transaction.accountId))],
-      fromDate: journals.length > 0 ? Math.min(...journals.map(journal => journal.journalDate)) : null,
+      fromDate:
+        journals.length > 0 ? Math.min(...journals.map(journal => journal.journalDate)) : null,
     };
   }
 }

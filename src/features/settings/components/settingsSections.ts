@@ -17,13 +17,15 @@ export type SettingsActions = {
   onMaintenance: (target?: string) => void;
   onAbout: (target?: string) => void;
   onDeviceSettings: (target?: string) => void;
+  onCloudAccount: (target?: string) => void;
+  onSyncConflicts: (target?: string) => void;
 };
 
 /**
  * One settings destination. The same entry feeds settings search and, when it has a `hub`
  * block, a row on the main settings screen (under the entry's `section`).
  */
-export type SettingsEntry = {
+type SettingsEntry = {
   /** Search id; also the rendered focus target unless `focusId` is set. */
   id: string;
   focusId?: string;
@@ -54,14 +56,17 @@ export type SettingsSearchCapabilities = {
   gmailCaptureConnected: boolean;
   /** Account recognition help: flag on and Gmail connected. */
   gmailCaptureAccountHelp: boolean;
+  /** Cloud account search rows when this build has Supabase configured. */
+  cloudSync: boolean;
 };
 
-export const DEFAULT_SETTINGS_SEARCH_CAPABILITIES: SettingsSearchCapabilities = {
+const DEFAULT_SETTINGS_SEARCH_CAPABILITIES: SettingsSearchCapabilities = {
   smsReviewAlerts: Platform.OS === 'android',
   shortcutSmsControl: false,
   gmailCapture: false,
   gmailCaptureConnected: false,
   gmailCaptureAccountHelp: false,
+  cloudSync: false,
 };
 
 export type SettingsSearchItem = Omit<SettingsEntry, 'focusId' | 'action' | 'hub' | 'gate'> & {
@@ -93,12 +98,14 @@ const screen = (
 const ANDROID = { platform: 'android' } as const;
 const NATIVE = { platform: 'native' } as const;
 
-export function getSettingsEntries(copyTone?: CopyToneId): SettingsEntry[] {
+function getSettingsEntries(copyTone?: CopyToneId): SettingsEntry[] {
   const catalog = getCopyCatalog(copyTone);
   const s = catalog.ui.settings;
   const captureCopy = catalog.transactionCapture;
   const gmailCopy = catalog.gmailCapture;
   const privacyCopy = catalog.privacyNotice;
+  const cloudCopy = catalog.cloudAccount;
+  const conflictCopy = catalog.syncConflicts;
   const {
     sections: sec,
     hub,
@@ -116,6 +123,11 @@ export function getSettingsEntries(copyTone?: CopyToneId): SettingsEntry[] {
       row('profile', Icon.User, sec.profile, hub.profileDescription, [], { searchable: false, hub: { testID: 'settings-profile' } }),
       row('profile-name', Icon.User, me.yourName, me.yourNameDesc, ['account', 'name', 'profile', 'user']),
       row('devices', Icon.Settings, sec.devicesAndSessions, hub.devicesDescription, ['device', 'session', 'sms import', 'android'], { action: 'onDeviceSettings' }),
+      row('cloud-account', Icon.Refresh, cloudCopy.title, cloudCopy.searchDescription, ['cloud', 'account', 'sync', 'sign in', 'publish', 'download'], {
+        action: 'onCloudAccount',
+        gate: 'cloudSync',
+        hub: { testID: 'settings-cloud-account' },
+      }),
     ]),
     ...screen(hubSections.workplaces, 'onCurrentWorkplace', [
       row('workplace', Icon.Briefcase, hubSections.currentWorkplaceTitle, hubSections.currentWorkplaceDesc, ['workplace', 'space', 'books', 'records', 'rename', 'icon'], {
@@ -125,6 +137,7 @@ export function getSettingsEntries(copyTone?: CopyToneId): SettingsEntry[] {
       row('currency', Icon.Bank, s.currency.title, s.currency.description, ['workplace', 'space', 'money', 'currency code', 'default currency']),
       row('safe-to-spend-forecast', Icon.Safe, me.forecastTitle, me.forecastDesc, ['workplace', 'space', 'money', 'safe to spend', 'forecast', 'horizon', '30 days', '60 days', '90 days']),
       row('delete-workplace', Icon.Delete, hubSections.deleteWorkplaceTitle, hubSections.deleteWorkplaceDesc, ['workplace', 'space', 'delete', 'remove', 'danger']),
+      row('sync-conflicts', Icon.Alert, conflictCopy.reviewRowTitle, conflictCopy.reviewRowSubtitleEmpty, ['sync', 'conflict', 'conflicts', 'cloud', 'review'], { action: 'onSyncConflicts', gate: 'cloudSync' }),
     ]),
     ...screen(hubSections.transactions, 'onCaptureWorkspace', [
       row('capture-review', Icon.Zap, captureCopy.title, captureCopy.description, ['capture', 'review', 'transactions', 'automatic', 'matching'], {
@@ -256,16 +269,17 @@ const isOnPlatform = (entry: SettingsEntry) => {
 const isGateOpen = (entry: SettingsEntry, capabilities: SettingsSearchCapabilities) =>
   entry.gate === undefined || capabilities[entry.gate];
 
-export type SettingsHubRow = Pick<SettingsEntry, 'id' | 'action'> &
+type SettingsHubRow = Pick<SettingsEntry, 'id' | 'action'> &
   Required<Pick<SettingsEntry, 'icon' | 'title' | 'description'>> & { testID: string };
 
 /** Main settings screen sections, in entry order, resolved for the active Wording preference. */
 export function getSettingsHubSections(
   copyTone?: CopyToneId,
+  capabilities: SettingsSearchCapabilities = DEFAULT_SETTINGS_SEARCH_CAPABILITIES,
 ): { header: string; rows: SettingsHubRow[] }[] {
   const sections: { header: string; rows: SettingsHubRow[] }[] = [];
   for (const entry of getSettingsEntries(copyTone)) {
-    if (!entry.hub || !isOnPlatform(entry)) continue;
+    if (!entry.hub || !isOnPlatform(entry) || !isGateOpen(entry, capabilities)) continue;
     const { hub: h, section: header } = entry;
     const hubRow = {
       id: entry.id,

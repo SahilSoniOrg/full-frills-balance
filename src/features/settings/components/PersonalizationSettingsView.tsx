@@ -6,7 +6,9 @@ import {
   type PersonalizationViewModel,
 } from '@/src/features/settings/hooks/usePersonalizationViewModel';
 import { PRIVACY_NOTICE_STRINGS } from '@/src/constants/copy/domains/privacyNoticeStrings';
+import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
+import { isSupabaseConfigured } from '@/src/services/sync';
 import { View } from 'react-native';
 
 interface PersonalizationSettingsViewProps {
@@ -50,6 +52,16 @@ export function PersonalizationSettingsView({ vm }: PersonalizationSettingsViewP
       </ListGroup>
 
       <ListGroup variant="plain" header={AppConfig.strings.settings.sections.devicesAndSessions}>
+        {isSupabaseConfigured() && (
+          <ListRow
+            focusId="cloud-account"
+            icon={Icon.Refresh}
+            title={CLOUD_ACCOUNT_STRINGS.title}
+            subtitle={CLOUD_ACCOUNT_STRINGS.searchDescription}
+            onPress={AppNavigation.toCloudAccount}
+            testID="profile-cloud-account"
+          />
+        )}
         <ListRow
           focusId="devices"
           icon={Icon.Settings}

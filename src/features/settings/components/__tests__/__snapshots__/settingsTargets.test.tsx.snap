@@ -80,10 +80,8 @@ exports[`settings screens keep their e2e testIDs and search focus targets device
   "focusIds": [
     "devices",
     "local-device",
-    "other-devices",
   ],
   "testIDs": [
-    "device-other-devices-placeholder",
     "nav-back-button",
     "settings-scroll",
   ],
@@ -181,9 +179,13 @@ exports[`settings screens keep their e2e testIDs and search focus targets workpl
   ],
   "testIDs": [
     "auto-settle-people-toggle",
+    "cloud-delete-cancel-button",
+    "cloud-delete-confirm-button",
+    "cloud-delete-type-confirm-input",
     "nav-back-button",
     "safe-to-spend-horizon",
     "settings-scroll",
+    "workplace-cloud-delete-review",
     "workplace-delete-home",
     "workplace-edit-home",
   ],
