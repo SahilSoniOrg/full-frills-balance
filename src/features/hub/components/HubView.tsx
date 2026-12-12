@@ -16,6 +16,7 @@ import { ScreenWithChrome } from '@/src/components/layout';
 import type { ScreenNavChrome } from '@/src/components/layout/screenChrome';
 import { AppConfig, Shape, Size, Spacing } from '@/src/constants';
 import { Box } from '@/src/design-system';
+import { DeferredSetupSuggestions } from '@/src/features/hub/components/DeferredSetupSuggestions';
 import { CatchUp } from '@/src/features/hub/components/CatchUp';
 import { HubWidget } from '@/src/features/hub/components/HubWidget';
 import { insightTypePresentation } from '@/src/features/hub/helpers/insightTypePresentation';
@@ -231,6 +232,7 @@ export function HubView({
           </>
         ) : null}
 
+        {activeTab === 'active' ? <DeferredSetupSuggestions /> : null}
         {activeTab === 'active' ? (
           <HubActiveContent
             activeInsights={activeInsights}

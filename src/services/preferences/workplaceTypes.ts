@@ -15,6 +15,7 @@ export interface WorkplacePreferences extends SyncedWorkplaceSettings {
   lastUsedDestinationAccountId?: AccountId;
   accountMatcherRefreshPending?: boolean;
   catchUpSnoozedUntil?: number;
+  deferredSetupSections?: ('accounts' | 'income' | 'commitment' | 'budget')[];
 }
 
 export const DEFAULT_WORKPLACE_PREFERENCES: WorkplacePreferences = {
@@ -39,6 +40,7 @@ export const WORKPLACE_PREFERENCE_KEYS = [
   'accountMatcherSuppressions',
   'accountMatcherRefreshPending',
   'catchUpSnoozedUntil',
+  'deferredSetupSections',
   'safeToSpendDays',
 ] as const;
 

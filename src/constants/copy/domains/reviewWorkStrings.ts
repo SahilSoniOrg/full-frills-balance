@@ -25,3 +25,12 @@ export const CATCH_UP_STRINGS = {
   finish: 'Finish and return to dashboard',
   error: 'Could not save the balance check.',
 };
+
+export const SETUP_SUGGESTION_STRINGS = {
+  title: 'Optional setup',
+  accounts: 'Add an account',
+  income: 'Add income',
+  commitment: 'Add a bill',
+  budget: 'Add a monthly budget',
+  dismiss: 'Dismiss suggestion',
+};
