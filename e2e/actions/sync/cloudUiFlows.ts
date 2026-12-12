@@ -79,19 +79,16 @@ export async function startCloudRestoreFromWelcome(): Promise<void> {
 
 export async function signInOnCloudAccount(email: string, password: string): Promise<void> {
   await assertVisibleById('cloud-auth-email-input', LONG_TIMEOUT_MS);
-  await replaceById('cloud-auth-email-input', email);
-  await replaceById('cloud-auth-password-input', password);
-  await element(by.id('cloud-auth-password-input')).tapReturnKey();
-  try {
-    await waitFor(element(by.id('cloud-account-sign-out')))
-      .toBeVisible()
-      .withTimeout(8000);
-  } catch {
-    await tapById('cloud-auth-submit');
-    await waitFor(element(by.id('cloud-account-sign-out')))
-      .toBeVisible()
-      .withTimeout(LONG_TIMEOUT_MS);
-  }
+  await element(by.id('cloud-auth-email-input')).replaceText(email);
+  await element(by.id('cloud-auth-email-input')).tapReturnKey();
+  const passwordField = element(by.id('cloud-auth-password-input'));
+  await waitFor(passwordField)
+    .toBeVisible()
+    .whileElement(by.id('settings-scroll'))
+    .scroll(160, 'down');
+  await passwordField.replaceText(password);
+  await passwordField.tapReturnKey();
+  await assertVisibleById('cloud-account-sign-out', DEFAULT_TIMEOUT_MS);
 }
 
 export async function openSpaceSettingsFromDashboard(): Promise<void> {
