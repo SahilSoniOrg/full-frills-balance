@@ -9,6 +9,9 @@ import {
   ListRow,
   LoadingView,
 } from '@/src/components/core';
+import { SectionLabel } from '@/src/components/shared/SectionLabel';
+import { REVIEW_WORK_STRINGS as reviewCopy } from '@/src/constants/copy/domains/reviewWorkStrings';
+import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { ScreenWithChrome } from '@/src/components/layout';
 import type { ScreenNavChrome } from '@/src/components/layout/screenChrome';
 import { AppConfig, Shape, Size, Spacing } from '@/src/constants';
@@ -137,6 +140,7 @@ export function HubView({
   insightsError,
   retryInsights,
   unreadSmsCount,
+  requiredWork,
   currencyCode,
   strings,
   dismissInsight,
@@ -153,17 +157,72 @@ export function HubView({
       </Box>
 
       <Box padding="lg" flex={1}>
-        {unreadSmsCount > 0 && activeTab === 'active' ? (
-          <Box marginBottom="md">
-            <ListGroup>
-              <ListRow
-                onPress={onOpenInbox}
-                icon={Icon.Notifications}
-                title={strings.unreadSmsTitle(unreadSmsCount)}
-                subtitle={strings.unreadSmsSubtitle}
+        {activeTab === 'active' && requiredWork ? (
+          <>
+            {requiredWork.error ? (
+              <ErrorStateView
+                variant="inline"
+                message={reviewCopy.loadError}
+                onRetry={requiredWork.retry}
               />
-            </ListGroup>
-          </Box>
+            ) : requiredWork.loading ? (
+              <LoadingView loading variant="inline" text={AppConfig.strings.common.loading} />
+            ) : null}
+            {requiredWork.conflicts > 0 ||
+            requiredWork.failedImports ||
+            requiredWork.overdueAccounts > 0 ? (
+              <Box marginBottom="md">
+                <SectionLabel label={reviewCopy.needsAttention} marginTop="none" />
+                <ListGroup>
+                  {requiredWork.conflicts > 0 ? (
+                    <ListRow
+                      title={reviewCopy.conflicts}
+                      icon={Icon.Alert}
+                      onPress={AppNavigation.toSyncConflicts}
+                    />
+                  ) : null}
+                  {requiredWork.failedImports ? (
+                    <ListRow
+                      title={reviewCopy.failedImports}
+                      icon={Icon.Alert}
+                      onPress={onOpenInbox}
+                    />
+                  ) : null}
+                  {requiredWork.overdueAccounts > 0 ? (
+                    <ListRow
+                      title={reviewCopy.overdueAccounts}
+                      icon={Icon.Calendar}
+                      onPress={AppNavigation.toAccounts}
+                    />
+                  ) : null}
+                </ListGroup>
+              </Box>
+            ) : null}
+            {requiredWork.pendingImports > 0 || requiredWork.categorization > 0 ? (
+              <Box marginBottom="md">
+                <SectionLabel label={reviewCopy.toReview} marginTop="none" />
+                <ListGroup>
+                  {requiredWork.pendingImports > 0 ? (
+                    <ListRow
+                      title={reviewCopy.pendingImports}
+                      icon={Icon.Inbox}
+                      onPress={onOpenInbox}
+                    />
+                  ) : null}
+                  {requiredWork.categorization > 0 ? (
+                    <ListRow
+                      title={reviewCopy.categorization}
+                      icon={Icon.Tag}
+                      onPress={() => AppNavigation.toCaptureWorkspace()}
+                    />
+                  ) : null}
+                </ListGroup>
+              </Box>
+            ) : null}
+            {activeInsights.length > 0 ? (
+              <SectionLabel label={reviewCopy.insights} marginTop="none" />
+            ) : null}
+          </>
         ) : null}
 
         {activeTab === 'active' ? (
@@ -172,7 +231,13 @@ export function HubView({
             isInsightsLoading={isInsightsLoading}
             insightsError={insightsError}
             retryInsights={retryInsights}
-            unreadSmsCount={unreadSmsCount}
+            unreadSmsCount={
+              requiredWork
+                ? requiredWork.taskCount || requiredWork.loading || requiredWork.error
+                  ? 1
+                  : 0
+                : unreadSmsCount
+            }
             currencyCode={currencyCode}
             emptyStateTitle={strings.emptyState}
             dismissInsight={dismissInsight}

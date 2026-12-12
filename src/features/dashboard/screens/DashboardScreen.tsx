@@ -10,8 +10,7 @@ import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useProfilePrefs } from '@/src/hooks/useProfilePrefs';
 import { useSmsPrefs } from '@/src/hooks/useSmsPrefs';
 import { useShortcutSmsStatus } from '@/src/hooks/useShortcutSmsStatus';
-import { useInsightPatterns } from '@/src/hooks/useInsightPatterns';
-import { useSupplementalInsights } from '@/src/hooks/useSupplementalInsights';
+import { useRequiredWork } from '@/src/hooks/useRequiredWork';
 import { useUnreadSmsCount } from '@/src/hooks/useUnreadSmsCount';
 import {
   usePrimaryPageActive,
@@ -53,8 +52,7 @@ function DashboardScreen() {
   const { isAppReady } = useAppReady();
   const { isAutomaticSmsImportEnabled } = useSmsPrefs();
   const { isImportActive: isShortcutImportActive } = useShortcutSmsStatus(isActive);
-  const { data: insights } = useInsightPatterns(workplaceId, { enabled: isAppReady && isActive });
-  const supplementalInsights = useSupplementalInsights(workplaceId, false, isActive);
+  const requiredWork = useRequiredWork(workplaceId, isAppReady && isActive);
   const { data: unreadSmsCount } = useUnreadSmsCount(workplaceId, isActive);
   const listRef = useRef<JournalEntryListRef>(null);
   const isBlockingSheetOpen =
@@ -65,7 +63,7 @@ function DashboardScreen() {
     return () => setPageSwipeLock?.(lockId, false);
   }, [isBlockingSheetOpen, setPageSwipeLock]);
 
-  const insightCount = (insights?.length || 0) + supplementalInsights.length;
+  const insightCount = requiredWork.taskCount;
 
   const onSmsPress =
     (unreadSmsCount ?? 0) > 0 ||
