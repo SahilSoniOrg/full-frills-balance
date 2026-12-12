@@ -338,6 +338,50 @@ it('handles several conflicts owned by one multi-write outbox action', async () 
   });
 });
 
+it('preserves the local projection when an unsent writer is based on the pulled revision', async () => {
+  await workplaceRepository.create({
+    id: workplaceId,
+    name: 'Mine',
+    icon: 'briefcase',
+    defaultCurrencyCode: 'INR',
+  });
+  await linkWorkplaceToCloud(workplaceId);
+  const write = workplaceWrite(workplaceId, 'Mine', 1);
+  const action = await enqueueSyncWrite({ workplaceId, writes: [write] });
+
+  const applied = await syncPullApplyRepository.applyPulledPage({
+    workplaceId,
+    records: [
+      decodeSyncRecord({
+        recordKey: write.recordKey,
+        revision: 1,
+        serverSeq: 4,
+        deleted: false,
+        payload: workplaceWrite(workplaceId, 'Cloud').payload,
+      }),
+    ],
+    checkpoint: 4,
+    syncedAt: 100,
+  });
+
+  expect(applied).toMatchObject({
+    appliedRecordCount: 0,
+    conflictCount: 0,
+    nextCheckpoint: 4,
+  });
+  expect((await workplaceRepository.find(workplaceId))?.name).toBe('Mine');
+  expect(
+    await workplaceSyncStateRepository.getEntityRevisions(workplaceId, [write.recordKey]),
+  ).toEqual({
+    [write.recordKey]: 1,
+  });
+  expect((await workplaceSyncStateRepository.findState(workplaceId))?.lastAcceptedCheckpoint).toBe(
+    4,
+  );
+  expect(await findSyncAction(workplaceId, action.actionId)).toMatchObject({ status: 'pending' });
+  expect(await syncConflictRepository.listOpenConflicts(workplaceId)).toEqual([]);
+});
+
 it('does not convert an in-flight action into a conflict when its pushed record arrives first', async () => {
   await workplaceRepository.create({
     id: workplaceId,

@@ -345,6 +345,76 @@ it('catches up cleanly after a no-op pull followed by a later accepted change (S
   expect((await database.get<Workplace>('workplaces').find(workplaceId)).name).toBe('Later Remote');
 });
 
+it('applies committed pull-page effects when a later page fails', async () => {
+  const { snapshotService } = await import('@/src/data/cache/SnapshotService');
+  const clearSpy = jest.spyOn(snapshotService, 'clearSnapshotsForWorkplace');
+  const remote = workplaceWrite(workplaceId, 'Remote').payload;
+  const rpc = jest
+    .fn()
+    .mockResolvedValueOnce(
+      pull(3, true, [entry('418f7c20-0001-7000-8000-000000000001', 2, key, 2, remote)]),
+    )
+    .mockResolvedValueOnce({ data: null, error: { message: 'Pull page lost' } });
+  const service = new WorkplaceIncrementalSyncService({
+    rpc,
+    auth: { getSession: async () => ({ data: { session: {} }, error: null }) },
+  } as unknown as SupabaseClient);
+
+  const result = await service.syncWorkplace(workplaceId, { enrollment, nowMs: 1_000 });
+  expect(result.checkpoint).toBe(2);
+  expect((await database.get<Workplace>('workplaces').find(workplaceId)).name).toBe('Remote');
+  expect((await workplaceSyncStateRepository.findState(workplaceId))?.lastSyncError).toBe(
+    'Pull page lost',
+  );
+  expect(result.retryRequested).toBe(true);
+  expect(clearSpy).toHaveBeenCalledWith(workplaceId);
+  clearSpy.mockRestore();
+});
+
+it('pushes the next offline edit only after the earlier overlapping action is accepted', async () => {
+  const firstWrite = workplaceWrite(workplaceId, 'First', 1);
+  const secondWrite = workplaceWrite(workplaceId, 'Second', 1);
+  const first = await enqueueSyncWrite({ workplaceId, writes: [firstWrite] });
+  const second = await enqueueSyncWrite({ workplaceId, writes: [secondWrite] });
+  const pushedBases: (number | null)[] = [];
+  const rpc = jest.fn(async (name: string, args: Record<string, unknown>) => {
+    if (name === 'push_workplace_actions') {
+      const actions = args.p_actions as {
+        actionId: string;
+        writes: { recordKey: string; baseRevision: number | null }[];
+      }[];
+      expect(actions).toHaveLength(1);
+      pushedBases.push(actions[0]?.writes[0]?.baseRevision ?? null);
+      const isFirst = actions[0]?.actionId === first.actionId;
+      return {
+        data: {
+          workplaceId,
+          results: [
+            {
+              actionId: actions[0]?.actionId,
+              status: 'applied',
+              serverSeq: isFirst ? 2 : 3,
+              newRevisions: { [key]: isFirst ? 2 : 3 },
+              acceptedAuditIds: [],
+            },
+          ],
+        },
+        error: null,
+      };
+    }
+    return pull(3, false, []);
+  });
+  const service = new WorkplaceIncrementalSyncService({
+    rpc,
+    auth: { getSession: async () => ({ data: { session: {} }, error: null }) },
+  } as unknown as SupabaseClient);
+
+  await service.syncWorkplace(workplaceId, { enrollment });
+  expect(pushedBases).toEqual([1, 2]);
+  expect(await findSyncAction(workplaceId, first.actionId)).toBeNull();
+  expect(await findSyncAction(workplaceId, second.actionId)).toBeNull();
+});
+
 it('increments pullConflictCount when a pulled record conflicts with a local outbox write', async () => {
   const localWrite = workplaceWrite(workplaceId, 'Local Mine', 1);
   const action = await enqueueSyncWrite({ workplaceId, writes: [localWrite] });

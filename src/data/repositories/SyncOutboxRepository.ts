@@ -69,9 +69,10 @@ export function readOutboxAction(row: SyncOutboxAction): SyncOutboxActionRecord 
 
 /**
  * Selects up to `limit` eligible pending outbox actions while preserving strict
- * per-recordKey ordering (transitively). A conflicted, failed, in-flight, or
- * backoff-delayed action blocks only later actions that share any of its
- * recordKeys, allowing unrelated records in the same workplace to keep syncing.
+ * per-recordKey ordering (transitively). A selected, conflicted, failed, in-flight,
+ * or backoff-delayed action blocks later actions that share any of its recordKeys,
+ * so a later offline edit waits until the earlier write is accepted and rebased.
+ * Unrelated records in the same workplace keep syncing.
  */
 export function selectEligibleOutboxBatch(
   actionsToScan: readonly SyncOutboxActionRecord[],
@@ -93,6 +94,7 @@ export function selectEligibleOutboxBatch(
       continue;
     }
     batch.push(action);
+    for (const key of keys) blockedKeys.add(key);
     if (batch.length >= limit) break;
   }
   return batch;
@@ -277,7 +279,7 @@ export class SyncOutboxRepository {
       .pipe(map(rows => rows.map(readOutboxAction)));
   }
 
-  async findEarliestNextRetryAt(workplaceId: WorkplaceId, nowMs: number): Promise<number | null> {
+  async findEarliestNextRetryAt(workplaceId: WorkplaceId): Promise<number | null> {
     validateWorkplaceId(workplaceId);
     const row = (
       await syncOutboxActions()
@@ -285,7 +287,6 @@ export class SyncOutboxRepository {
           Q.where('workplace_id', workplaceId),
           Q.where('status', Q.oneOf(['pending', 'failed_validation'])),
           Q.where('next_retry_at', Q.notEq(null)),
-          Q.where('next_retry_at', Q.gt(nowMs)),
           Q.sortBy('next_retry_at', Q.asc),
           Q.take(1),
         )
