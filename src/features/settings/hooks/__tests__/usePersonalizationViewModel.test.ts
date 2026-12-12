@@ -1,10 +1,16 @@
-import { act, renderHook } from '@testing-library/react-native';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { analytics } from '@/src/services/analytics';
+import { cloudAuthService, isSupabaseConfigured } from '@/src/services/sync';
 import { useProfilePrefs } from '@/src/hooks/useProfilePrefs';
 import { usePersonalizationViewModel } from '../usePersonalizationViewModel';
 
 jest.mock('@/src/hooks/useProfilePrefs', () => ({
   useProfilePrefs: jest.fn(),
+}));
+
+jest.mock('@/src/services/sync', () => ({
+  isSupabaseConfigured: jest.fn(() => false),
+  cloudAuthService: { getSession: jest.fn(), updateDisplayName: jest.fn() },
 }));
 
 jest.mock('@/src/services/analytics', () => ({
@@ -22,6 +28,9 @@ let currentUserName = 'Alice';
 describe('usePersonalizationViewModel', () => {
   beforeEach(() => {
     currentUserName = 'Alice';
+    jest.mocked(isSupabaseConfigured).mockReturnValue(false);
+    jest.mocked(cloudAuthService.getSession).mockReset();
+    jest.mocked(cloudAuthService.updateDisplayName).mockReset();
     mockPersistUserName.mockReset();
     mockTrackFeatureUsage.mockReset();
     mockUseProfilePrefs.mockImplementation(() => ({
@@ -51,13 +60,13 @@ describe('usePersonalizationViewModel', () => {
     expect(result.current.draftName).toBe('Local edit');
   });
 
-  it('trims and persists a changed name once', () => {
+  it('trims and persists a changed name once', async () => {
     const { result } = renderHook(() => usePersonalizationViewModel());
 
     act(() => result.current.setDraftName('  New name  '));
     act(() => result.current.commitName());
 
-    expect(mockPersistUserName).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mockPersistUserName).toHaveBeenCalledTimes(1));
     expect(mockPersistUserName).toHaveBeenCalledWith('New name');
     expect(mockTrackFeatureUsage).toHaveBeenCalledWith('settings', 'change_name', {
       name_length: 8,
@@ -73,5 +82,18 @@ describe('usePersonalizationViewModel', () => {
 
     expect(mockPersistUserName).not.toHaveBeenCalled();
     expect(result.current.draftName).toBe('Alice');
+  });
+  it('shows a failed account name update and keeps the previous local name', async () => {
+    jest.mocked(isSupabaseConfigured).mockReturnValue(true);
+    jest
+      .mocked(cloudAuthService.getSession)
+      .mockResolvedValue({ user: { id: 'account', email: 'a@example.test' } } as never);
+    jest.mocked(cloudAuthService.updateDisplayName).mockRejectedValue(new Error('offline'));
+    const { result } = renderHook(() => usePersonalizationViewModel());
+    act(() => result.current.setDraftName('New name'));
+    act(() => result.current.commitName());
+    await waitFor(() => expect(result.current.profileError).toBe('offline'));
+    expect(mockPersistUserName).not.toHaveBeenCalled();
+    expect(result.current.draftName).toBe('New name');
   });
 });

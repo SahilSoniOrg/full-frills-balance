@@ -40,9 +40,14 @@ export class CloudAuthService {
   private get client(): SupabaseClient {
     return this.providedClient ?? getSupabaseClient();
   }
-  async signUpWithEmail(credentials: { email: string; password: string }) {
+  async signUpWithEmail(credentials: { email: string; password: string; displayName: string }) {
     clearDeviceEnrollment();
-    const { data, error } = await this.client.auth.signUp(credentials);
+    const { email, password, displayName } = credentials;
+    const { data, error } = await this.client.auth.signUp({
+      email,
+      password,
+      options: { data: { display_name: displayName.trim() } },
+    });
     if (error) throwSyncRpcError(error);
     return data;
   }
@@ -51,6 +56,16 @@ export class CloudAuthService {
     const { data, error } = await this.client.auth.signInWithPassword(credentials);
     if (error) throwSyncRpcError(error);
     return data;
+  }
+  async updateDisplayName(accountId: string, displayName: string): Promise<void> {
+    const name = displayName.trim();
+    if (!name) throw new Error('Display name is required');
+    if ((await this.getSession())?.user.id !== accountId)
+      throw new Error('Account changed. Try again.');
+    const { error } = await this.client.auth.updateUser({ data: { display_name: name } });
+    if (error) throwSyncRpcError(error);
+    if ((await this.getSession())?.user.id !== accountId)
+      throw new Error('Account changed. Try again.');
   }
   async requestPasswordReset(email: string): Promise<void> {
     const { error } = await this.client.auth.resetPasswordForEmail(email.trim(), {

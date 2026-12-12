@@ -1167,7 +1167,11 @@ export function OnboardingScreen() {
         onRestore={startRestore}
         onCloudRestore={
           isSupabaseConfigured()
-            ? () => AppNavigation.toCloudAccount({ setupName: session.draft.displayName.trim() })
+            ? () => {
+                if (session.draft.displayName.trim())
+                  preferences.setUserName(session.draft.displayName.trim());
+                AppNavigation.toCloudAccount({ restore: '1' });
+              }
             : undefined
         }
       />
@@ -1192,9 +1196,11 @@ export function OnboardingScreen() {
               <AppButton
                 variant="secondary"
                 size="md"
-                onPress={() =>
-                  AppNavigation.toCloudAccount({ setupName: session.draft.displayName.trim() })
-                }
+                onPress={() => {
+                  if (session.draft.displayName.trim())
+                    preferences.setUserName(session.draft.displayName.trim());
+                  AppNavigation.toCloudAccount({ restore: '1' });
+                }}
               >
                 {CLOUD_ACCOUNT_STRINGS.setupCloudRestoreTitle}
               </AppButton>

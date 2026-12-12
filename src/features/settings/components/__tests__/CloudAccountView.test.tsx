@@ -38,6 +38,18 @@ function makeVm(overrides: Partial<CloudAccountViewModel> = {}): CloudAccountVie
     unifiedWorkplaces: [],
     pendingDeletionWorkplaces: [],
     devices: [],
+    cloudError: null,
+    devicesError: null,
+    retryDevices: jest.fn(),
+    userName: 'Alex',
+    remoteName: 'Alex',
+    profileName: 'Alex',
+    setProfileName: jest.fn(),
+    profileChoice: false,
+    profileBusy: false,
+    profileError: null,
+    chooseProfileName: jest.fn(),
+    confirmationPending: false,
     isLoading: false,
     isAuthSubmitting: false,
     isResettingPassword: false,
@@ -307,4 +319,40 @@ test('shows pending cloud deletions section with Owner restore button and cloud 
 
   fireEvent.press(screen.getByTestId(`cloud-workplace-restore-${CLOUD_WP}`));
   expect(restoreCloudWorkplace).toHaveBeenCalledWith(CLOUD_WP);
+});
+
+test('shows both profile names and lets the user choose before overwriting', () => {
+  const chooseProfileName = jest.fn();
+  const vm = makeVm({
+    session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
+    userName: 'Device name',
+    remoteName: 'Account name',
+    profileChoice: true,
+    chooseProfileName,
+  });
+  const screen = render(<CloudAccountView vm={vm} />);
+  expect(screen.getByText('This device: Device name')).toBeTruthy();
+  expect(screen.getByText('Account: Account name')).toBeTruthy();
+  fireEvent.press(screen.getByText(CLOUD_ACCOUNT_STRINGS.profileUseAccount));
+  expect(chooseProfileName).toHaveBeenCalledWith('account');
+});
+
+test('device listing failures have a separate retry', () => {
+  const retryDevices = jest.fn();
+  const vm = makeVm({
+    session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
+    devicesError: 'offline',
+    retryDevices,
+  });
+  const screen = render(<CloudAccountView vm={vm} />);
+  expect(screen.getByText(/Could not load connected devices/)).toBeTruthy();
+});
+
+test('keeps email confirmation visible and explains the name disclosure', () => {
+  const screen = render(
+    <CloudAccountView vm={makeVm({ confirmationPending: true, authMode: 'signUp' })} />,
+  );
+  expect(screen.getByText(CLOUD_ACCOUNT_STRINGS.confirmationRequired)).toBeTruthy();
+  expect(screen.getByText(CLOUD_ACCOUNT_STRINGS.profileDisclosure)).toBeTruthy();
+  expect(screen.getByTestId('cloud-profile-signup-name')).toBeTruthy();
 });

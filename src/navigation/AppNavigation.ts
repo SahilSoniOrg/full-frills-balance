@@ -264,7 +264,7 @@ export const AppNavigation = {
     });
   },
 
-  toCloudAccount: (params?: { setupName?: string; publishWorkplaceId?: string }) => {
+  toCloudAccount: (params?: { restore?: string; publishWorkplaceId?: string }) => {
     router.push(params ? { pathname: '/cloud-account', params } : '/cloud-account');
   },
 

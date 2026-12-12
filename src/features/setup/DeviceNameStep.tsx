@@ -35,11 +35,13 @@ export function DeviceNameStep({
   isCompleting,
 }: DeviceNameStepProps) {
   const [isPrivacyPromptVisible, setPrivacyPromptVisible] = useState(false);
-  const [pendingAction, setPendingAction] = useState<'continue' | 'restore' | 'cloud_restore' | null>(null);
+  const [pendingAction, setPendingAction] = useState<
+    'continue' | 'restore' | 'cloud_restore' | null
+  >(null);
   const afterPrivacyDismiss = useAfterDismiss();
 
   const runAction = (action: 'continue' | 'restore' | 'cloud_restore') => {
-    if ((action === 'continue' || action === 'cloud_restore') && !name.trim()) return;
+    if (action === 'continue' && !name.trim()) return;
     Keyboard.dismiss();
     if (!isPrivacyPolicyAcknowledged) {
       afterPrivacyDismiss.cancel();
@@ -57,7 +59,8 @@ export function DeviceNameStep({
     const action = pendingAction;
     setPendingAction(null);
     if (action === 'restore') afterPrivacyDismiss.run(onRestore);
-    else if (action === 'cloud_restore' && onCloudRestore) afterPrivacyDismiss.run(() => onCloudRestore(name.trim()));
+    else if (action === 'cloud_restore' && onCloudRestore)
+      afterPrivacyDismiss.run(() => onCloudRestore(name.trim()));
     else if (action === 'continue') afterPrivacyDismiss.run(onContinue);
     setPrivacyPromptVisible(false);
   };
@@ -119,7 +122,7 @@ export function DeviceNameStep({
                       variant="secondary"
                       size="md"
                       onPress={() => runAction('cloud_restore')}
-                      disabled={isCompleting || !name.trim()}
+                      disabled={isCompleting}
                       accessibilityLabel={CLOUD_ACCOUNT_STRINGS.setupCloudRestoreTitle}
                       testID="onboarding-cloud-restore-button"
                     >

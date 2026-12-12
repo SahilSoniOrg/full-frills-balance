@@ -37,7 +37,7 @@ export function WelcomeScene({
   const trimmed = (name ?? '').trim();
 
   const run = (action: 'start' | 'restore' | 'cloud') => {
-    if ((action === 'start' || action === 'cloud') && !trimmed) {
+    if (action === 'start' && !trimmed) {
       setNameMissing(true);
       return;
     }

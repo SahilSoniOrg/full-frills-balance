@@ -22,13 +22,14 @@ export const FRIENDLY_CLOUD_ACCOUNT_STRINGS = {
   hidePassword: 'Hide password',
   accountSectionTitle: 'Account',
   signedInAs: 'Signed in as',
-  authSubtitle: 'Sync Spaces across devices. The cloud keeps the latest synced copy, not a history of backups.',
+  authSubtitle:
+    'Sync Spaces across devices. The cloud keeps the latest synced copy, not a history of backups.',
   allWorkplacesTitle: 'Spaces',
   workplaces: 'Cloud Spaces',
   noWorkplaces: 'No cloud spaces',
   localWorkplaces: 'Local Spaces',
   noLocalWorkplaces: 'No local-only spaces',
-  publish: 'Publish',
+  publish: 'Turn on sync',
   download: 'Download',
   syncNow: 'Sync now',
   retrySync: 'Retry sync',
@@ -63,7 +64,7 @@ export const FRIENDLY_CLOUD_ACCOUNT_STRINGS = {
   deletionPendingBannerNoDate:
     'Cloud deletion is pending. Sync is paused and your local copy and queued edits are preserved on this device until permanent deletion.',
   cloudExpiredStatusLabel: 'Cloud copy expired · Local-only',
-  publishing: 'Publishing…',
+  publishing: 'Turning on sync…',
   cloudExpiredBanner:
     'The cloud copy expired after the 30-day retention period and was permanently deleted. Your local Space is preserved on this device as local-only and will not auto-publish, merge, or erase.',
   pendingDeletionsHeader: 'Pending cloud deletions',
@@ -85,13 +86,14 @@ export const FRIENDLY_CLOUD_ACCOUNT_STRINGS = {
   removeFromDeviceConfirmButton: 'Remove from this Device',
   removeFromDeviceUnsyncedWarning: (edits: number, conflicts: number) =>
     `This device has ${edits} pending edits and ${conflicts} conflicts. They will be lost if removed before they sync. Cancel to sync, resolve conflicts, or export a backup first.`,
-  removeFromDeviceImpactChanged: 'Unsynced work changed. Review the removal again before continuing.',
+  removeFromDeviceImpactChanged:
+    'Unsynced work changed. Review the removal again before continuing.',
   removeFromDeviceWarning:
     'Removed from this device, but some local cleanup steps had problems. Cloud copy remains available.',
   removeFromDeviceError: (space: string) =>
     `Could not confirm whether the ${space} was removed from this device.`,
   resetCleanupWarning:
-    'Your data was reset, but some local cleanup could not finish. Restart the app to retry it.',
+    'Signed out, but some local cleanup could not finish. Restart the app to retry it.',
   removeFromDeviceSuccess: 'Space removed from this device. Cloud copy remains available.',
   deleteFromCloudAndDeviceTitle: 'Delete from cloud and this Device',
   deleteFromCloudAndDeviceDesc:
@@ -128,8 +130,7 @@ export const FRIENDLY_CLOUD_ACCOUNT_STRINGS = {
   openWorkplace: 'Open',
   downloadSuccessWithAction: (name: string) => `"${name}" downloaded to this device.`,
   enableCloudSyncTitle: 'Enable cloud sync',
-  enableCloudSyncDesc:
-    'Upload this Space to your Cloud Account to keep it in sync across devices.',
+  enableCloudSyncDesc: 'Upload this Space to your Cloud Account to keep it in sync across devices.',
   enableCloudSyncSignInDesc: 'Sign in to Cloud Account to sync this Space across devices.',
   enableCloudSyncButton: 'Enable cloud sync',
   signInToSyncButton: 'Sign in to sync',
@@ -139,7 +140,7 @@ export const FRIENDLY_CLOUD_ACCOUNT_STRINGS = {
   privacyPolicyLink: 'Read privacy policy',
   confirmPublish: 'Turn on cloud sync',
   cancel: 'Cancel',
-  publishSuccess: 'Space published to cloud sync.',
+  publishSuccess: 'Space is now synced.',
   downloadSuccess: 'Cloud Space downloaded to this device.',
   signOutReviewTitle: 'Sign out of Cloud Account?',
   signOutReviewBody:
@@ -160,8 +161,9 @@ export const FRIENDLY_CLOUD_ACCOUNT_STRINGS = {
   signOutPendingEditsCount: (count: number) =>
     count === 1 ? '1 pending edit' : `${count} pending edits`,
   signOutPendingPublishesCount: (count: number) =>
-    count === 1 ? '1 interrupted publish' : `${count} interrupted publishes`,
-  signOutConflictsCount: (count: number) => (count === 1 ? '1 open conflict' : `${count} open conflicts`),
+    count === 1 ? '1 interrupted sync setup' : `${count} interrupted sync setupes`,
+  signOutConflictsCount: (count: number) =>
+    count === 1 ? '1 open conflict' : `${count} open conflicts`,
   signOutFailedUploadsCount: (count: number) =>
     count === 1 ? '1 unsent edit' : `${count} unsent edits`,
   signOutExportBackup: 'Export backup',
@@ -193,8 +195,29 @@ export const FRIENDLY_CLOUD_ACCOUNT_STRINGS = {
   dashboardReviewAction: 'Review',
   dashboardSignInAction: 'Sign in',
   dashboardRetryAction: 'Retry',
+  profileStatusFailed: 'Could not check account status. Try again when online.',
+  profileSaveFailed: 'Could not save your name. Try again.',
+  profileNameRequired: 'Enter a display name to continue.',
+  profileAccountChanged: 'The signed-in account changed. Try again.',
+  profileNameLabel: 'Display name',
+  profileDisclosure:
+    'Your display name will be saved with your cloud account. Your local Spaces stay on this device until you turn on sync for each one.',
+  profileConflict: 'Choose the name to use on this device and your account.',
+  profileDeviceName: (name: string) => `This device: ${name}`,
+  profileAccountName: (name: string) => `Account: ${name}`,
+  profileUseDevice: 'Use this device name everywhere',
+  profileUseAccount: 'Use account name on this device',
+  profileMissing:
+    'Your account has no display name. Choose one to save to your account and this device.',
+  profileSave: 'Save display name',
+  profileConnected: 'Connected profile',
+  profileLocal: 'Local profile on this device',
+  spacesStayLocal:
+    'Signing in does not sync your local Spaces. Turn on sync for each Space you want to upload.',
+  devicesLoadFailed: 'Could not load connected devices.',
+  cloudLoadFailed: 'Could not load cloud Spaces.',
   setupCloudRestoreTitle: 'Sign in & restore from Cloud',
-  setupNameRequired: 'Return to setup and enter your name before downloading a Space.',
+  setupNameRequired: 'Choose a display name above before downloading a Space.',
   setupCloudRestoreSubtitle: 'Already have a Cloud Account? Sign in to download your Spaces.',
   notConfigured: 'Cloud account is not configured for this build.',
   confirmationRequired: 'Check your email to confirm your account before signing in.',
@@ -202,7 +225,7 @@ export const FRIENDLY_CLOUD_ACCOUNT_STRINGS = {
   deviceNotEnrolledError: 'This device is not enrolled. Try signing in again.',
   accessDeniedError: 'You do not have permission to access these cloud spaces.',
   disclosureRequiredError: 'Review and accept the cloud sync privacy notice first.',
-  alreadyPublishedError: 'This Space is already published to cloud sync.',
+  alreadyPublishedError: 'This Space is already is now synced.',
   alreadyLocalError: 'This cloud Space is already on this device.',
   error: 'Unable to access cloud account',
 };

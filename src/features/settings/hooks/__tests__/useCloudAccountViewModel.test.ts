@@ -1,6 +1,6 @@
 import { useCloudAccountViewModel } from '@/src/features/settings/hooks/useCloudAccountViewModel';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
-import { workplaceSnapshotSyncService } from '@/src/services/sync';
+import { cloudAuthService, workplaceSnapshotSyncService } from '@/src/services/sync';
 import { workplaceService } from '@/src/services/WorkplaceService';
 import { asWorkplaceId } from '@/src/types/ids';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
@@ -32,7 +32,10 @@ jest.mock('@/src/navigation/AppNavigation', () => ({
   },
 }));
 
-const mockSetupParams: { setupName?: string } = {};
+const mockSetupParams: { restore?: string } = {};
+jest.mock('@/src/hooks/useProfilePrefs', () => ({
+  useProfilePrefs: () => ({ userName: 'Alex', setUserName: jest.fn() }),
+}));
 jest.mock('expo-router', () => ({ useLocalSearchParams: () => mockSetupParams }));
 jest.mock('@/src/services/analytics', () => ({ analytics: { track: jest.fn() } }));
 jest.mock('@/src/services/feedback/alerts', () => ({
@@ -87,7 +90,7 @@ const DOWNLOADED_LOCAL_WORKPLACE_ID = asWorkplaceId('55555555-5555-4555-8555-555
 describe('useCloudAccountViewModel download', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    delete mockSetupParams.setupName;
+    delete mockSetupParams.restore;
   });
 
   it('finishes the download before activating the new workplace when none exist locally', async () => {
@@ -125,7 +128,7 @@ describe('useCloudAccountViewModel download', () => {
   });
 
   it('does not activate a workplace when the download fails', async () => {
-    mockSetupParams.setupName = 'Alex';
+    mockSetupParams.restore = '1';
     jest
       .mocked(workplaceSnapshotSyncService.downloadCloudWorkplace)
       .mockRejectedValueOnce(new Error('offline'));
@@ -147,7 +150,7 @@ describe('useCloudAccountViewModel download', () => {
   });
 
   it('leaves setup available until its first cloud workplace download succeeds', async () => {
-    mockSetupParams.setupName = 'Alex';
+    mockSetupParams.restore = '1';
     let resolveDownload: () => void = () => {};
     jest.mocked(workplaceSnapshotSyncService.downloadCloudWorkplace).mockImplementationOnce(
       () =>
@@ -168,4 +171,28 @@ describe('useCloudAccountViewModel download', () => {
     });
     await waitFor(() => expect(AppNavigation.finishSetupToDashboard).toHaveBeenCalledTimes(1));
   });
+});
+
+test('keeps a successful sign-in visible when device enrollment fails', async () => {
+  const session = {
+    user: { id: 'account', email: 'a@example.test', user_metadata: { display_name: 'Alex' } },
+  } as never;
+  jest.mocked(cloudAuthService.getSession).mockResolvedValue(null);
+  jest.mocked(cloudAuthService.signInWithEmail).mockImplementation(async () => {
+    jest.mocked(cloudAuthService.getSession).mockResolvedValue(session);
+    return { session, user: { id: 'account' } } as never;
+  });
+  jest.mocked(cloudAuthService.resolveEnrollment).mockRejectedValue(new Error('offline'));
+  const { result } = renderHook(() => useCloudAccountViewModel());
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  act(() => {
+    result.current.setEmail('a@example.test');
+    result.current.setPassword('password');
+  });
+  await act(async () => {
+    await result.current.submitAuth();
+  });
+  expect(result.current.session).toEqual(session);
+  expect(result.current.cloudError).toBe('offline');
+  expect(result.current.devicesError).toBe('offline');
 });

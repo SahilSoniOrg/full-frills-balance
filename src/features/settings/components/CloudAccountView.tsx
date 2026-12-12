@@ -73,6 +73,23 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
                   {strings.authSubtitle}
                 </AppText>
 
+                {vm.confirmationPending && (
+                  <AppText variant="bodySmall" color="secondary">
+                    {strings.confirmationRequired}
+                  </AppText>
+                )}
+                <AppText variant="bodySmall" color="secondary">
+                  {strings.profileDisclosure}
+                </AppText>
+                {vm.authMode === 'signUp' && (
+                  <AppInput
+                    label={strings.profileNameLabel}
+                    value={vm.profileName}
+                    onChangeText={vm.setProfileName}
+                    error={vm.profileError ?? undefined}
+                    testID="cloud-profile-signup-name"
+                  />
+                )}
                 <AppSegmentedControl
                   options={AUTH_MODE_OPTIONS}
                   value={vm.authMode}
@@ -166,6 +183,9 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
                       {strings.signedInAs}
                     </AppText>
                     <AppText variant="subheading" numberOfLines={1}>
+                      {vm.userName || vm.remoteName}
+                    </AppText>
+                    <AppText variant="bodySmall" color="secondary" numberOfLines={1}>
                       {vm.session.user.email}
                     </AppText>
                   </Stack>
@@ -181,6 +201,80 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
                 </Box>
               </AppCard>
 
+              {!vm.profileChoice && vm.profileError && (
+                <AppText variant="bodySmall" color="error">
+                  {vm.profileError}
+                </AppText>
+              )}
+              {vm.profileChoice && (
+                <AppCard elevation="none" radius="lg" borderColor="borderSubtle">
+                  <Stack gap="sm">
+                    <AppText variant="bodySmall">
+                      {vm.remoteName ? strings.profileConflict : strings.profileMissing}
+                    </AppText>
+                    {vm.profileError && (
+                      <AppText variant="bodySmall" color="error">
+                        {vm.profileError}
+                      </AppText>
+                    )}
+                    {vm.remoteName ? (
+                      <>
+                        <AppText variant="bodySmall">
+                          {strings.profileDeviceName(vm.userName)}
+                        </AppText>
+                        <AppText variant="bodySmall">
+                          {strings.profileAccountName(vm.remoteName)}
+                        </AppText>
+                        <AppButton
+                          disabled={vm.profileBusy}
+                          onPress={() => void vm.chooseProfileName('device')}
+                        >
+                          {strings.profileUseDevice}
+                        </AppButton>
+                        <AppButton
+                          variant="secondary"
+                          disabled={vm.profileBusy}
+                          onPress={() => void vm.chooseProfileName('account')}
+                        >
+                          {strings.profileUseAccount}
+                        </AppButton>
+                      </>
+                    ) : (
+                      <>
+                        <AppInput
+                          label={strings.profileNameLabel}
+                          value={vm.profileName}
+                          onChangeText={vm.setProfileName}
+                          testID="cloud-profile-name"
+                        />
+                        <AppButton
+                          disabled={vm.profileBusy}
+                          onPress={() => void vm.chooseProfileName('entered')}
+                        >
+                          {strings.profileSave}
+                        </AppButton>
+                      </>
+                    )}
+                  </Stack>
+                </AppCard>
+              )}
+              <AppText variant="bodySmall" color="secondary">
+                {strings.spacesStayLocal}
+              </AppText>
+              {vm.cloudError && (
+                <ErrorStateView
+                  variant="inline"
+                  message={`${strings.cloudLoadFailed} ${vm.cloudError}`}
+                  onRetry={vm.retry}
+                />
+              )}
+              {vm.devicesError && (
+                <ErrorStateView
+                  variant="inline"
+                  message={`${strings.devicesLoadFailed} ${vm.devicesError}`}
+                  onRetry={() => void vm.retryDevices()}
+                />
+              )}
               <ListGroup variant="plain" header={strings.allWorkplacesTitle}>
                 {vm.unifiedWorkplaces.map(item => {
                   const summary = item.localSummary;
@@ -332,9 +426,12 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
                 })}
               </ListGroup>
 
-              {!vm.isLoading && !vm.error && vm.unifiedWorkplaces.length === 0 && (
-                <EmptyStateView icon={Icon.Briefcase} title={strings.noWorkplaces} />
-              )}
+              {!vm.isLoading &&
+                !vm.error &&
+                !vm.cloudError &&
+                vm.unifiedWorkplaces.length === 0 && (
+                  <EmptyStateView icon={Icon.Briefcase} title={strings.noWorkplaces} />
+                )}
 
               {pendingDeletions.length > 0 && (
                 <ListGroup variant="plain" header={strings.pendingDeletionsHeader}>

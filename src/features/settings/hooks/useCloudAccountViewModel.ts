@@ -6,9 +6,10 @@ import { AppRestartContext } from '@/src/contexts/app-shell/AppRestartProvider';
 import { useOptionalWorkplace } from '@/src/contexts/WorkplaceContext';
 import { clearSetupDraft, finishDeviceSetup } from '@/src/features/setup';
 import { syncOutcomeNotice } from '@/src/features/settings/utils/syncOutcomeNotice';
+import { useProfilePrefs } from '@/src/hooks/useProfilePrefs';
+import { storage } from '@/src/data/storage/storage';
 import { useGlobalSyncStatus, type WorkplaceSyncStatusSummary } from '@/src/hooks/useSyncStatus';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
-import { analytics } from '@/src/services/analytics';
 import { confirm, toast } from '@/src/services/feedback/alerts';
 import { preferences } from '@/src/services/preferences';
 import { workplaceService } from '@/src/services/WorkplaceService';
@@ -83,6 +84,8 @@ async function loadCloudSnapshot(configured: boolean): Promise<{
   pendingDeletionWorkplaces: PendingDeletionWorkplace[];
   localWorkplaces: LocalWorkplaceSummary[];
   devices: EnrolledDevice[];
+  cloudError: string | null;
+  devicesError: string | null;
 }> {
   if (!configured) {
     return {
@@ -92,6 +95,8 @@ async function loadCloudSnapshot(configured: boolean): Promise<{
       pendingDeletionWorkplaces: [],
       localWorkplaces: [],
       devices: [],
+      cloudError: null,
+      devicesError: null,
     };
   }
   const session = await cloudAuthService.getSession();
@@ -103,22 +108,36 @@ async function loadCloudSnapshot(configured: boolean): Promise<{
       pendingDeletionWorkplaces: [],
       localWorkplaces: [],
       devices: [],
+      cloudError: null,
+      devicesError: null,
     };
   }
-  const enrollment = await cloudAuthService.resolveEnrollment();
-  const [{ workplaces: cloudWorkplaces }, localWorkplaces, devices] = await Promise.all([
-    cloudAuthService.listCloudWorkplaces(enrollment),
-    listLocalWorkplacesWithSyncState(),
-    cloudAuthService.listEnrolledDevices(enrollment).catch(() => [] as EnrolledDevice[]),
-  ]);
+  let enrollment: DeviceEnrollment | null = null;
+  let cloudError: string | null = null;
+  let devicesError: string | null = null;
+  let cloudWorkplaces: (ActiveCloudWorkplace | PendingDeletionWorkplace)[] = [];
+  let localWorkplaces: LocalWorkplaceSummary[] = [];
+  let devices: EnrolledDevice[] = [];
+  try {
+    localWorkplaces = await listLocalWorkplacesWithSyncState();
+    enrollment = await cloudAuthService.resolveEnrollment();
+    const [cloudResult, deviceResult] = await Promise.allSettled([
+      cloudAuthService.listCloudWorkplaces(enrollment),
+      cloudAuthService.listEnrolledDevices(enrollment),
+    ]);
+    if (cloudResult.status === 'fulfilled') cloudWorkplaces = cloudResult.value.workplaces;
+    else cloudError = formatCloudAccountError(cloudResult.reason);
+    if (deviceResult.status === 'fulfilled') devices = deviceResult.value;
+    else devicesError = formatCloudAccountError(deviceResult.reason);
+  } catch (cause) {
+    cloudError = formatCloudAccountError(cause);
+    devicesError = formatCloudAccountError(cause);
+  }
   const workplaces: ActiveCloudWorkplace[] = [];
   const pendingDeletionWorkplaces: PendingDeletionWorkplace[] = [];
-  for (const workplace of cloudWorkplaces) {
-    if (workplace.lifecycleStatus === 'active') {
-      workplaces.push(workplace);
-    } else {
-      pendingDeletionWorkplaces.push(workplace);
-    }
+  for (const item of cloudWorkplaces) {
+    if (item.lifecycleStatus === 'active') workplaces.push(item);
+    else pendingDeletionWorkplaces.push(item);
   }
   return {
     session,
@@ -127,16 +146,26 @@ async function loadCloudSnapshot(configured: boolean): Promise<{
     pendingDeletionWorkplaces,
     localWorkplaces,
     devices,
+    cloudError,
+    devicesError,
   };
 }
 
 export function useCloudAccountViewModel() {
   const configured = isSupabaseConfigured();
-  const { setupName, publishWorkplaceId } = useLocalSearchParams<{
-    setupName?: string;
+  const { restore, publishWorkplaceId } = useLocalSearchParams<{
+    restore?: string;
     publishWorkplaceId?: string;
   }>();
   const workplace = useOptionalWorkplace();
+  const { userName, setUserName } = useProfilePrefs();
+  const [profileName, setProfileName] = useState(() => preferences.userName?.trim() ?? '');
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [confirmationPending, setConfirmationPending] = useState(
+    () => storage.getString('cloud_confirmation_pending') === '1',
+  );
+  const snapshotGeneration = useRef(0);
   const appRestart = useContext(AppRestartContext);
   const globalSync = useGlobalSyncStatus();
   const signOutLock = useRef(false);
@@ -157,6 +186,8 @@ export function useCloudAccountViewModel() {
   >([]);
   const [localWorkplaces, setLocalWorkplaces] = useState<LocalWorkplaceSummary[]>([]);
   const [devices, setDevices] = useState<EnrolledDevice[]>([]);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [devicesError, setDevicesError] = useState<string | null>(null);
 
   const [isLoading, setIsLoading] = useState(configured);
   const [isAuthSubmitting, setIsAuthSubmitting] = useState(false);
@@ -183,6 +214,8 @@ export function useCloudAccountViewModel() {
       pendingDeletionWorkplaces: PendingDeletionWorkplace[];
       localWorkplaces: LocalWorkplaceSummary[];
       devices: EnrolledDevice[];
+      cloudError: string | null;
+      devicesError: string | null;
     }) => {
       setSession(snapshot.session);
       setEnrollment(snapshot.enrollment);
@@ -190,6 +223,8 @@ export function useCloudAccountViewModel() {
       setPendingDeletionWorkplaces(snapshot.pendingDeletionWorkplaces);
       setLocalWorkplaces(snapshot.localWorkplaces);
       setDevices(snapshot.devices);
+      setCloudError(snapshot.cloudError);
+      setDevicesError(snapshot.devicesError);
       if (snapshot.session && publishWorkplaceId && !handledPublishIntent.current) {
         const target = snapshot.localWorkplaces.find(
           item => item.workplaceId === publishWorkplaceId,
@@ -204,16 +239,23 @@ export function useCloudAccountViewModel() {
   );
 
   const refreshSnapshot = useCallback(async () => {
-    applySnapshot(await loadCloudSnapshot(configured));
+    const generation = ++snapshotGeneration.current;
+    const snapshot = await loadCloudSnapshot(configured);
+    if (generation !== snapshotGeneration.current) return;
+    const current = configured ? await cloudAuthService.getSession() : null;
+    if (generation !== snapshotGeneration.current || current?.user.id !== snapshot.session?.user.id)
+      return;
+    if (current) {
+      storage.remove('cloud_confirmation_pending');
+      setConfirmationPending(false);
+    }
+    applySnapshot({ ...snapshot, session: current });
   }, [applySnapshot, configured]);
 
   useEffect(() => {
     if (!configured) return;
     let active = true;
-    void loadCloudSnapshot(true)
-      .then(snapshot => {
-        if (active) applySnapshot(snapshot);
-      })
+    void refreshSnapshot()
       .catch(cause => {
         if (active) setError(formatCloudAccountError(cause));
       })
@@ -222,16 +264,21 @@ export function useCloudAccountViewModel() {
       });
     return () => {
       active = false;
+      snapshotGeneration.current++;
     };
-  }, [applySnapshot, configured]);
+  }, [configured, refreshSnapshot]);
 
   const clearSnapshot = useCallback(() => {
+    snapshotGeneration.current++;
     setSession(null);
     setEnrollment(null);
     setWorkplaces([]);
     setPendingDeletionWorkplaces([]);
     setLocalWorkplaces([]);
     setDevices([]);
+    setCloudError(null);
+    setDevicesError(null);
+    setProfileError(null);
   }, []);
 
   const retry = useCallback(() => {
@@ -241,6 +288,19 @@ export function useCloudAccountViewModel() {
       .catch(cause => setError(formatCloudAccountError(cause)))
       .finally(() => setIsLoading(false));
   }, [refreshSnapshot]);
+
+  const retryDevices = useCallback(async () => {
+    const accountId = session?.user.id;
+    if (!accountId) return;
+    try {
+      const result = await cloudAuthService.listEnrolledDevices();
+      if ((await cloudAuthService.getSession())?.user.id !== accountId) return;
+      setDevices(result);
+      setDevicesError(null);
+    } catch (cause) {
+      setDevicesError(formatCloudAccountError(cause));
+    }
+  }, [session?.user.id]);
 
   const updateEmail = useCallback((value: string) => {
     setEmail(value);
@@ -275,27 +335,122 @@ export function useCloudAccountViewModel() {
 
   const submitAuth = useCallback(async () => {
     if (isAuthSubmitting || !validateAuthFields()) return;
+    const name = profileName.trim();
+    if (authMode === 'signUp' && (!name || name === 'User')) {
+      setProfileError(CLOUD_ACCOUNT_STRINGS.profileNameRequired);
+      return;
+    }
     setIsAuthSubmitting(true);
     setError(null);
+    setProfileError(null);
     try {
-      if (authMode === 'signIn') {
-        await cloudAuthService.signInWithEmail({ email: email.trim(), password });
-        setPassword('');
+      const result =
+        authMode === 'signIn'
+          ? await cloudAuthService.signInWithEmail({ email: email.trim(), password })
+          : await cloudAuthService.signUpWithEmail({
+              email: email.trim(),
+              password,
+              displayName: name,
+            });
+      setPassword('');
+      const currentSession = await cloudAuthService.getSession();
+      if (currentSession?.user.id !== result.session?.user.id)
+        throw new Error(CLOUD_ACCOUNT_STRINGS.profileAccountChanged);
+      if (authMode === 'signUp' && result.user) setUserName(name);
+      if (authMode === 'signUp' && result.user && !result.session) {
+        storage.set('cloud_confirmation_pending', '1');
+        setConfirmationPending(true);
+      }
+      if (result.session) {
+        storage.remove('cloud_confirmation_pending');
+        setConfirmationPending(false);
+        setSession(result.session);
         await refreshSnapshot();
-      } else {
-        const result = await cloudAuthService.signUpWithEmail({ email: email.trim(), password });
-        setPassword('');
-        await refreshSnapshot();
-        if (result.user && !result.session) {
-          toast.info(CLOUD_ACCOUNT_STRINGS.confirmationRequired);
-        }
       }
     } catch (cause) {
       setError(formatCloudAccountError(cause));
     } finally {
       setIsAuthSubmitting(false);
     }
-  }, [authMode, email, isAuthSubmitting, password, refreshSnapshot, validateAuthFields]);
+  }, [
+    authMode,
+    email,
+    isAuthSubmitting,
+    password,
+    profileName,
+    refreshSnapshot,
+    setUserName,
+    validateAuthFields,
+  ]);
+
+  const remoteName =
+    typeof session?.user.user_metadata?.display_name === 'string'
+      ? session.user.user_metadata.display_name.trim()
+      : '';
+  const localName = userName.trim() === 'User' ? '' : userName.trim();
+  const profileChoice = session && (!remoteName || (localName && localName !== remoteName));
+
+  useEffect(() => {
+    if (!session || !remoteName || localName) return;
+    const accountId = session.user.id;
+    let active = true;
+    void cloudAuthService
+      .getSession()
+      .then(current => {
+        if (
+          active &&
+          current?.user.id === accountId &&
+          (!(preferences.userName ?? '').trim() || preferences.userName?.trim() === 'User')
+        )
+          setUserName(remoteName);
+      })
+      .catch(cause => {
+        if (active) setProfileError(formatCloudAccountError(cause));
+      });
+    return () => {
+      active = false;
+    };
+  }, [session?.user.id, remoteName, localName, setUserName]);
+
+  const chooseProfileName = useCallback(
+    async (choice: 'device' | 'account' | 'entered') => {
+      if (!session || profileBusy) return;
+      const accountId = session.user.id;
+      const chosen =
+        choice === 'account' ? remoteName : choice === 'device' ? localName : profileName.trim();
+      if (!chosen || chosen === 'User') {
+        setProfileError(CLOUD_ACCOUNT_STRINGS.profileNameRequired);
+        return;
+      }
+      setProfileBusy(true);
+      setProfileError(null);
+      try {
+        if (choice !== 'account' && chosen !== remoteName)
+          await cloudAuthService.updateDisplayName(accountId, chosen);
+        if ((await cloudAuthService.getSession())?.user.id !== accountId)
+          throw new Error(CLOUD_ACCOUNT_STRINGS.profileAccountChanged);
+        snapshotGeneration.current++;
+        setUserName(chosen);
+        setProfileName(chosen);
+        setSession(current =>
+          current?.user.id === accountId
+            ? {
+                ...current,
+                user: {
+                  ...current.user,
+                  user_metadata: { ...current.user.user_metadata, display_name: chosen },
+                },
+              }
+            : current,
+        );
+      } catch (cause) {
+        setProfileError(formatCloudAccountError(cause));
+      } finally {
+        setProfileBusy(false);
+      }
+    },
+    [session, profileBusy, remoteName, localName, profileName, setUserName],
+  );
 
   const requestPasswordReset = useCallback(async () => {
     if (isResettingPassword) return;
@@ -363,8 +518,8 @@ export function useCloudAccountViewModel() {
     async (workplaceId: WorkplaceId, name: string) => {
       if (busyRow) return;
       const hadNoLocalWorkplaces = localWorkplaces.length === 0;
-      const isSetupRestore = hadNoLocalWorkplaces && Boolean(setupName?.trim());
-      if (hadNoLocalWorkplaces && !workplace && !setupName?.trim()) {
+      const isSetupRestore = hadNoLocalWorkplaces && restore === '1';
+      if (isSetupRestore && (!localName || profileChoice)) {
         setError(CLOUD_ACCOUNT_STRINGS.setupNameRequired);
         return;
       }
@@ -372,20 +527,19 @@ export function useCloudAccountViewModel() {
       setError(null);
       try {
         const downloaded = await workplaceSnapshotSyncService.downloadCloudWorkplace(workplaceId, {
-          activate: hadNoLocalWorkplaces && !setupName,
+          activate: hadNoLocalWorkplaces && !isSetupRestore,
         });
-        if (hadNoLocalWorkplaces && setupName) {
-          const trimmedSetupName = setupName.trim();
+        if (isSetupRestore) {
+          const trimmedSetupName = localName;
           if (!trimmedSetupName) throw new Error('Display name is required');
           finishDeviceSetup({ displayName: { value: trimmedSetupName, source: 'user_entered' } });
           clearSetupDraft();
-          workplaceService.publishActiveWorkplace(downloaded.workplaceId);
         }
         if (!isSetupRestore) await refreshSnapshot();
         if (hadNoLocalWorkplaces) {
           workplaceService.publishActiveWorkplace(downloaded.workplaceId);
           toast.success(CLOUD_ACCOUNT_STRINGS.downloadSuccess);
-          if (setupName) AppNavigation.finishSetupToDashboard();
+          if (isSetupRestore) AppNavigation.finishSetupToDashboard();
           else AppNavigation.toDashboard();
         } else {
           toast.success(CLOUD_ACCOUNT_STRINGS.downloadSuccessWithAction(name), {
@@ -411,7 +565,15 @@ export function useCloudAccountViewModel() {
         setBusyRow(null);
       }
     },
-    [busyRow, localWorkplaces.length, refreshSnapshot, setupName, workplace],
+    [
+      busyRow,
+      localWorkplaces.length,
+      refreshSnapshot,
+      restore,
+      localName,
+      profileChoice,
+      workplace,
+    ],
   );
 
   const syncWorkplaceNow = useCallback(
@@ -562,7 +724,6 @@ export function useCloudAccountViewModel() {
     setError(null);
     const hadNoLocalOnly = (signOutSummary?.localOnlyWorkplaceCount ?? 0) === 0;
     if (hadNoLocalOnly) {
-      analytics.track('factory_reset');
       appRestart?.beginReset();
     }
     try {
@@ -655,6 +816,18 @@ export function useCloudAccountViewModel() {
     unifiedWorkplaces,
     pendingDeletionWorkplaces,
     devices,
+    cloudError,
+    devicesError,
+    retryDevices,
+    userName: localName,
+    remoteName,
+    profileName,
+    setProfileName,
+    profileChoice,
+    profileBusy,
+    profileError,
+    chooseProfileName,
+    confirmationPending,
     isLoading,
     isAuthSubmitting,
     isResettingPassword,

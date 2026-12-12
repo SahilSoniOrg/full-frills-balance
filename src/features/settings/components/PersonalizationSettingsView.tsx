@@ -23,7 +23,11 @@ export function PersonalizationSettingsView({ vm }: PersonalizationSettingsViewP
           focusId="profile-name"
           icon={Icon.User}
           title={AppConfig.strings.settings.personalization.yourName}
-          subtitle={AppConfig.strings.settings.personalization.yourNameDesc}
+          subtitle={
+            vm.profileError ||
+            vm.profileStatus ||
+            AppConfig.strings.settings.personalization.yourNameDesc
+          }
           trailing={
             <View style={{ width: 140 }}>
               <AppInput

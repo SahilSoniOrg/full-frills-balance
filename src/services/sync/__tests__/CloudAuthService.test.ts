@@ -65,6 +65,7 @@ const auth = {
     error: null,
   })),
   signUp: jest.fn(async () => ({ data: {}, error: null })),
+  updateUser: jest.fn(async () => ({ data: {}, error: null })),
   signInWithPassword: jest.fn(async () => ({ data: {}, error: null })),
   signOut: jest.fn(async () => ({ error: null })),
 };
@@ -97,7 +98,16 @@ test('resolveEnrollment reuses the cached device without calling enroll_device a
 });
 
 test('authentication and enrollment only call identity and enrollment APIs', async () => {
-  await service.signUpWithEmail({ email: 'a@example.test', password: 'password' });
+  await service.signUpWithEmail({
+    email: 'a@example.test',
+    password: 'password',
+    displayName: 'Alex',
+  });
+  expect(auth.signUp).toHaveBeenCalledWith({
+    email: 'a@example.test',
+    password: 'password',
+    options: { data: { display_name: 'Alex' } },
+  });
   await service.signInWithEmail({ email: 'a@example.test', password: 'password' });
   await service.enrollCurrentDevice();
   expect(rpc.mock.calls.map(([name]) => name)).toEqual(['enroll_device']);
@@ -159,4 +169,25 @@ test('maps cross-user and foreign-device errors at the boundary', async () => {
     name: 'SyncError',
     code: 'device_not_enrolled',
   });
+});
+
+test('writes the display name only for the account that initiated the edit', async () => {
+  await service.updateDisplayName('auth-id', '  Alex  ');
+  expect(auth.updateUser).toHaveBeenCalledWith({ data: { display_name: 'Alex' } });
+  await expect(service.updateDisplayName('another-account', 'Alex')).rejects.toThrow(
+    'Account changed',
+  );
+  expect(auth.updateUser).toHaveBeenCalledTimes(1);
+});
+
+test('rejects a name edit if the account changes while the request is in flight', async () => {
+  auth.getSession.mockResolvedValueOnce({
+    data: { session: { user: { id: 'auth-id' } } },
+    error: null,
+  });
+  auth.getSession.mockResolvedValueOnce({
+    data: { session: { user: { id: 'other-id' } } },
+    error: null,
+  });
+  await expect(service.updateDisplayName('auth-id', 'Alex')).rejects.toThrow('Account changed');
 });
