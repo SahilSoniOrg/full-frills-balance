@@ -30,9 +30,10 @@ create table public.workplaces (
   deletion_expires_at_ms bigint,
   updated_at_ms bigint not null,
   -- Allow revoking a device without blocking on historical published_by_device_id attribution.
-  foreign key (owner_user_id, published_by_device_id)
+  constraint workplaces_published_by_device_fkey
+    foreign key (owner_user_id, published_by_device_id)
     references public.devices(user_id, id)
-    on delete set null
+    on delete set null (published_by_device_id)
     deferrable initially deferred,
   check (
     (deletion_requested_at_ms is null and deletion_expires_at_ms is null)
@@ -97,10 +98,11 @@ create table sync_internal.publish_staging_records (
   workplace_id uuid not null,
   owner_user_id uuid not null references auth.users(id) on delete cascade,
   origin_device_id uuid not null,
+  attempt_id uuid not null,
   record_key text not null,
   payload jsonb,
   created_at timestamptz not null default now(),
-  primary key (workplace_id, owner_user_id, record_key)
+  primary key (workplace_id, owner_user_id, attempt_id, record_key)
 );
 
 create index idx_publish_staging_created_at
@@ -607,7 +609,8 @@ $$;
 create function public.stage_workplace_publish_chunk(
   p_workplace_id uuid,
   p_origin_device_id uuid,
-  p_records jsonb default '[]'::jsonb
+  p_records jsonb,
+  p_attempt_id uuid
 )
 returns jsonb
 language plpgsql
@@ -625,6 +628,7 @@ begin
   v_user_id := sync_internal.require_enrolled_device(p_origin_device_id);
 
   if p_workplace_id is null
+     or p_attempt_id is null
      or jsonb_typeof(v_records) <> 'array'
      or jsonb_array_length(v_records) > 500 then
     raise exception using errcode = '22023', message = 'INVALID_PUBLISH_REQUEST';
@@ -686,6 +690,7 @@ begin
     workplace_id,
     owner_user_id,
     origin_device_id,
+    attempt_id,
     record_key,
     payload
   )
@@ -693,10 +698,11 @@ begin
     p_workplace_id,
     v_user_id,
     p_origin_device_id,
+    p_attempt_id,
     rec ->> 'recordKey',
     rec -> 'payload'
   from jsonb_array_elements(v_records) as rec
-  on conflict (workplace_id, owner_user_id, record_key) do update
+  on conflict (workplace_id, owner_user_id, attempt_id, record_key) do update
   set payload = excluded.payload,
       origin_device_id = excluded.origin_device_id,
       created_at = now();
@@ -714,7 +720,9 @@ $$;
 create function public.publish_workplace(
   p_workplace_id uuid,
   p_origin_device_id uuid,
-  p_records jsonb default '[]'::jsonb
+  p_records jsonb,
+  p_attempt_id uuid,
+  p_expected_record_keys jsonb
 )
 returns jsonb
 language plpgsql
@@ -734,11 +742,19 @@ declare
   v_invalid_record boolean := false;
   v_invalid_key boolean := false;
   v_has_duplicates boolean := false;
+  v_merged_keys text[];
+  v_expected_keys text[];
 begin
   v_user_id := sync_internal.require_enrolled_device(p_origin_device_id);
 
-  if p_workplace_id is null or jsonb_typeof(v_records) <> 'array' then
+  if p_workplace_id is null
+     or p_attempt_id is null
+     or jsonb_typeof(v_records) <> 'array' then
     raise exception using errcode = '22023', message = 'INVALID_PUBLISH_REQUEST';
+  end if;
+  if p_expected_record_keys is null
+     or jsonb_typeof(p_expected_record_keys) <> 'array' then
+    raise exception using errcode = '22023', message = 'INVALID_PUBLISH_MANIFEST';
   end if;
 
   perform pg_catalog.pg_advisory_xact_lock(
@@ -828,6 +844,28 @@ begin
     from sync_internal.publish_staging_records
     where workplace_id = p_workplace_id
       and owner_user_id = v_user_id
+      and attempt_id = p_attempt_id
+    union all
+    select rec ->> 'recordKey' as record_key, rec -> 'payload' as payload
+    from jsonb_array_elements(v_records) as rec
+  )
+  select coalesce(array_agg(distinct record_key collate "C" order by record_key collate "C"), '{}')
+  into v_merged_keys
+  from combined;
+
+  select coalesce(array_agg(distinct key collate "C" order by key collate "C"), '{}')
+  into v_expected_keys
+  from jsonb_array_elements_text(p_expected_record_keys) as keys(key);
+  if v_merged_keys is distinct from v_expected_keys then
+    raise exception using errcode = '22023', message = 'INVALID_PUBLISH_MANIFEST';
+  end if;
+
+  with combined as (
+    select record_key, payload
+    from sync_internal.publish_staging_records
+    where workplace_id = p_workplace_id
+      and owner_user_id = v_user_id
+      and attempt_id = p_attempt_id
     union all
     select rec ->> 'recordKey' as record_key, rec -> 'payload' as payload
     from jsonb_array_elements(v_records) as rec
@@ -900,6 +938,7 @@ begin
       from sync_internal.publish_staging_records
       where workplace_id = p_workplace_id
         and owner_user_id = v_user_id
+        and attempt_id = p_attempt_id
     ) merged
     order by record_key, priority asc
   ) final_records;
@@ -1394,8 +1433,8 @@ revoke all on function
   public.request_workplace_deletion(uuid, uuid),
   public.restore_workplace(uuid, uuid),
   public.purge_expired_workplaces(integer),
-  public.stage_workplace_publish_chunk(uuid, uuid, jsonb),
-  public.publish_workplace(uuid, uuid, jsonb),
+  public.stage_workplace_publish_chunk(uuid, uuid, jsonb, uuid),
+  public.publish_workplace(uuid, uuid, jsonb, uuid, jsonb),
   public.get_workplace_snapshot(uuid, uuid, text, integer),
   public.push_workplace_actions(uuid, uuid, jsonb),
   public.pull_workplace_changes(uuid, uuid, bigint, integer)
@@ -1408,8 +1447,8 @@ grant execute on function
   public.list_cloud_workplaces(uuid),
   public.request_workplace_deletion(uuid, uuid),
   public.restore_workplace(uuid, uuid),
-  public.stage_workplace_publish_chunk(uuid, uuid, jsonb),
-  public.publish_workplace(uuid, uuid, jsonb),
+  public.stage_workplace_publish_chunk(uuid, uuid, jsonb, uuid),
+  public.publish_workplace(uuid, uuid, jsonb, uuid, jsonb),
   public.get_workplace_snapshot(uuid, uuid, text, integer),
   public.push_workplace_actions(uuid, uuid, jsonb),
   public.pull_workplace_changes(uuid, uuid, bigint, integer)

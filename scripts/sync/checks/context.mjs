@@ -101,6 +101,8 @@ export function createVerifyContext() {
     const finalized = await rpc(user.session, 'publish_workplace', {
       p_workplace_id: workplaceId,
       p_origin_device_id: device.deviceId,
+      p_attempt_id: randomUUID(),
+      p_expected_record_keys: records.map(record => record.recordKey),
       p_records: records,
     });
     assert.equal(finalized.status, 200, JSON.stringify(finalized.value));

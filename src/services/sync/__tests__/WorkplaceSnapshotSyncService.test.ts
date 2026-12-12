@@ -459,6 +459,10 @@ it('holds the shared write lock for the publish RPC and releases it after commit
     sentPayloads.push({ p_records: records });
 
     expect(isWorkplacePublishInFlight(WP_ID)).toBe(true);
+    const pendingRow = await database.get<WorkplaceSyncState>('workplace_sync_states').find(WP_ID);
+    expect(JSON.parse(pendingRow.pendingPublishSnapshotJson ?? '{}')).toMatchObject({
+      phase: 'frozen',
+    });
 
     return {
       error: null,
@@ -487,6 +491,9 @@ it('holds the shared write lock for the publish RPC and releases it after commit
       .findState(WP_ID)
       .then(state => Boolean(state?.hasPendingPublish)),
   ).toBe(false);
+  const committedRow = await database.get<WorkplaceSyncState>('workplace_sync_states').find(WP_ID);
+  expect(committedRow.pendingPublishId).toBeFalsy();
+  expect(committedRow.pendingPublishSnapshotJson).toBeFalsy();
 });
 
 it('reuses the pending cloud ID on lost-response retry after offline edits', async () => {
@@ -769,6 +776,136 @@ it('clears leftover conflicted proposals during republish', async () => {
   expect(await findSyncAction(WP_ID, conflictedOutbox.actionId)).toBeNull();
   const pending = await syncOutboxRepository.listActions(WP_ID, { statuses: ['pending'] });
   expect(pending).toHaveLength(0);
+});
+
+it('refreshes an interrupted staging snapshot but freezes it before final publication', async () => {
+  await seedLocalWorkplace();
+  const first = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID, 1);
+  expect(first.phase).toBe('staging');
+  const workplace = await database.get<Workplace>('workplaces').find(WP_ID);
+  await workplaceRepository.update(workplace, { name: 'After interrupted staging' });
+  const retry = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID, 1);
+  expect(retry.pendingPublishId).toBe(first.pendingPublishId);
+  expect(retry.phase).toBe('staging');
+  expect(retry.snapshot.records).not.toEqual(first.snapshot.records);
+  await workplaceSnapshotRepository.freezeStagedPublish(WP_ID, retry);
+  await workplaceRepository.update(workplace, { name: 'After final request' });
+  const replay = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID, 1);
+  expect(replay.phase).toBe('frozen');
+  expect(
+    replay.snapshot.records.find(record => record.entityType === 'workplace')?.payload,
+  ).toMatchObject({ name: 'After interrupted staging' });
+});
+
+it.each([true, false])(
+  'queues edits after a publication retry, alreadyPublished = %s',
+  async alreadyPublished => {
+    await seedLocalWorkplace();
+    const { snapshot } = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID);
+    let attempt = 0;
+    const rpc = jest.fn(async (name: string, params: Record<string, unknown>) => {
+      if (name !== 'publish_workplace') throw new Error(name);
+      attempt += 1;
+      if (attempt === 1) return { error: { message: 'Lost response' }, data: null };
+      expect(params.p_attempt_id).not.toBe(params.p_workplace_id);
+      expect(params.p_expected_record_keys).toEqual(
+        snapshot.records.map(record => record.recordKey),
+      );
+      return {
+        error: null,
+        data: publishReceipt({
+          workplaceId: String(params.p_workplace_id),
+          alreadyPublished,
+          recordCount: snapshot.records.length,
+        }),
+      };
+    });
+    const service = makeSyncService(rpc);
+    const options = { enrollment: ENROLLMENT_A, disclosureAccepted: true };
+    await expect(service.publishLocalWorkplace(WP_ID, options)).rejects.toThrow('Lost response');
+    const workplace = await database.get<Workplace>('workplaces').find(WP_ID);
+    await workplaceRepository.update(workplace, { name: 'Edited After Lost Reply' });
+    await service.publishLocalWorkplace(WP_ID, options);
+    expect((await database.get<Workplace>('workplaces').find(WP_ID)).name).toBe(
+      'Edited After Lost Reply',
+    );
+    const pending = await syncOutboxRepository.listActions(WP_ID, { statuses: ['pending'] });
+    expect(
+      pending.some(action =>
+        action.writes.some(write => write.recordKey === formatRecordKey('workplace', WP_ID)),
+      ),
+    ).toBe(true);
+    expect((await workplaceSyncStateRepository.findState(WP_ID))?.cloudWorkplaceId).toBeTruthy();
+  },
+);
+
+it.each([undefined, '{not-json', '{"phase":"frozen","records":[]}'])(
+  'rejects missing or corrupt publication state before sending another request (%s)',
+  async raw => {
+    await seedLocalWorkplace();
+    const rpc = jest.fn(async (name: string) => {
+      if (name !== 'publish_workplace') throw new Error(name);
+      return { error: { message: 'Lost response' }, data: null };
+    });
+    const service = makeSyncService(rpc);
+    const options = { enrollment: ENROLLMENT_A, disclosureAccepted: true };
+    await expect(service.publishLocalWorkplace(WP_ID, options)).rejects.toThrow('Lost response');
+    const pending = await database.get<WorkplaceSyncState>('workplace_sync_states').find(WP_ID);
+    await database.write(async () => {
+      await pending.update(row => {
+        row.pendingPublishSnapshotJson = raw;
+      });
+    });
+    await expect(service.publishLocalWorkplace(WP_ID, options)).rejects.toBeInstanceOf(
+      SyncContractValidationError,
+    );
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(await workplaceSyncStateRepository.findState(WP_ID)).toMatchObject({
+      hasPendingPublish: true,
+      cloudWorkplaceId: null,
+    });
+  },
+);
+
+it('skips snapshot download on a confirmed own frozen publish retry', async () => {
+  await seedLocalWorkplace();
+  let attempt = 0;
+  const rpc = jest.fn(async (name: string, params: Record<string, unknown>) => {
+    if (name !== 'publish_workplace') throw new Error(name);
+    attempt += 1;
+    if (attempt === 1) return { error: { message: 'Lost response' }, data: null };
+    const records = params.p_records as UploadedWorkplaceRecord[];
+    return {
+      error: null,
+      data: publishReceipt({
+        workplaceId: String(params.p_workplace_id),
+        alreadyPublished: true,
+        currentCheckpoint: 3,
+        recordCount: records.length,
+      }),
+    };
+  });
+  const service = makeSyncService(rpc);
+  const options = { enrollment: ENROLLMENT_A, disclosureAccepted: true };
+  await expect(service.publishLocalWorkplace(WP_ID, options)).rejects.toThrow('Lost response');
+  await expect(service.publishLocalWorkplace(WP_ID, options)).resolves.toMatchObject({
+    currentCheckpoint: 3,
+  });
+  expect(rpc.mock.calls.map(([name]) => name)).toEqual(['publish_workplace', 'publish_workplace']);
+  expect((await workplaceSyncStateRepository.findState(WP_ID))?.cloudWorkplaceId).toBeTruthy();
+  expect((await workplaceSyncStateRepository.findState(WP_ID))?.lastAcceptedCheckpoint).toBe(1);
+});
+
+it('clears pending publish columns together when a publish is aborted', async () => {
+  await seedLocalWorkplace();
+  const pending = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID);
+  const pendingRow = await database.get<WorkplaceSyncState>('workplace_sync_states').find(WP_ID);
+  expect(pendingRow.pendingPublishId).toBe(pending.pendingPublishId);
+  expect(pendingRow.pendingPublishSnapshotJson).toBeTruthy();
+  await workplaceSnapshotRepository.abortPendingPublish(WP_ID, pending.pendingPublishId);
+  const cleared = await database.get<WorkplaceSyncState>('workplace_sync_states').find(WP_ID);
+  expect(cleared.pendingPublishId).toBeFalsy();
+  expect(cleared.pendingPublishSnapshotJson).toBeFalsy();
 });
 
 it('requires disclosure before publishing', async () => {

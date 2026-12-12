@@ -104,19 +104,22 @@ test.describe('Two-context web workplace sync (WEB-01..WEB-05)', () => {
 
       // WEB-02: Publish from Device A, download snapshot from Device B.
       const cloudWorkplaceId = randomUUID();
+      const publishRecords = [
+        {
+          recordKey: `workplace:${cloudWorkplaceId}`,
+          payload: { name: 'Web E2E Books', icon: 'briefcase', defaultCurrencyCode: 'INR' },
+        },
+        {
+          recordKey: 'account:cash',
+          payload: { name: 'Cash', balance: 100 },
+        },
+      ];
       const publishRes = await clientA.rpc('publish_workplace', {
         p_workplace_id: cloudWorkplaceId,
         p_origin_device_id: enrollA.data.deviceId,
-        p_records: [
-          {
-            recordKey: `workplace:${cloudWorkplaceId}`,
-            payload: { name: 'Web E2E Books', icon: 'briefcase', defaultCurrencyCode: 'INR' },
-          },
-          {
-            recordKey: 'account:cash',
-            payload: { name: 'Cash', balance: 100 },
-          },
-        ],
+        p_attempt_id: randomUUID(),
+        p_expected_record_keys: publishRecords.map(record => record.recordKey),
+        p_records: publishRecords,
       });
       expect(publishRes.error).toBeNull();
       expect(publishRes.data.currentCheckpoint).toBe(1);

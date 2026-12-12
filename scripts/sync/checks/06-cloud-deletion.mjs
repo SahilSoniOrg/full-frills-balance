@@ -107,6 +107,8 @@ export async function runCloudDeletionChecks(ctx) {
   const blockedRepublish = await ctx.rpc(user.session, 'publish_workplace', {
     p_workplace_id: restorableId,
     p_origin_device_id: device.deviceId,
+    p_attempt_id: ctx.randomUUID(),
+    p_expected_record_keys: [],
     p_records: [],
   });
   assert.notEqual(blockedRepublish.status, 200);

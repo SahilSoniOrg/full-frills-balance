@@ -34,6 +34,8 @@ export async function runSnapshotChecks(ctx) {
     const res = await ctx.rpc(user.session, 'publish_workplace', {
       p_workplace_id: rejectedId,
       p_origin_device_id: firstDevice.deviceId,
+      p_attempt_id: ctx.randomUUID(),
+      p_expected_record_keys: invalidCase.records.map(record => record.recordKey).filter(Boolean),
       p_records: invalidCase.records,
     });
     assert.ok(
@@ -52,6 +54,66 @@ export async function runSnapshotChecks(ctx) {
       `Failed publish (${invalidCase.label}) must not leave partial Workplace.`,
     );
   }
+
+  const staleWorkplaceId = ctx.randomUUID();
+  const staleAttempt = ctx.randomUUID();
+  const staleStage = await ctx.rpc(user.session, 'stage_workplace_publish_chunk', {
+    p_workplace_id: staleWorkplaceId,
+    p_origin_device_id: firstDevice.deviceId,
+    p_attempt_id: staleAttempt,
+    p_records: [
+      {
+        recordKey: `workplace:${staleWorkplaceId}`,
+        payload: { name: 'Stale publish', defaultCurrencyCode: 'INR' },
+      },
+      { recordKey: 'account:deleted-later', payload: { name: 'Should not resurrect' } },
+    ],
+  });
+  assert.equal(staleStage.status, 200, JSON.stringify(staleStage.value));
+  const stalePublish = await ctx.rpc(user.session, 'publish_workplace', {
+    p_workplace_id: staleWorkplaceId,
+    p_origin_device_id: firstDevice.deviceId,
+    p_attempt_id: staleAttempt,
+    p_expected_record_keys: [`workplace:${staleWorkplaceId}`],
+    p_records: [
+      {
+        recordKey: `workplace:${staleWorkplaceId}`,
+        payload: { name: 'Stale publish', defaultCurrencyCode: 'INR' },
+      },
+    ],
+  });
+  assert.ok(stalePublish.status >= 400, JSON.stringify(stalePublish.value));
+  assert.match(JSON.stringify(stalePublish.value), /INVALID_PUBLISH_MANIFEST/);
+  const { data: staleRow, error: staleRowError } = await ctx.admin
+    .from('workplaces')
+    .select('id')
+    .eq('id', staleWorkplaceId)
+    .maybeSingle();
+  assert.ifError(staleRowError);
+  assert.equal(staleRow, null, 'Manifest mismatch must not commit a partial publication.');
+
+  const isolatedAttempt = ctx.randomUUID();
+  const isolatedPublish = await ctx.rpc(user.session, 'publish_workplace', {
+    p_workplace_id: staleWorkplaceId,
+    p_origin_device_id: firstDevice.deviceId,
+    p_attempt_id: isolatedAttempt,
+    p_expected_record_keys: [`workplace:${staleWorkplaceId}`],
+    p_records: [
+      {
+        recordKey: `workplace:${staleWorkplaceId}`,
+        payload: { name: 'Isolated publish', defaultCurrencyCode: 'INR' },
+      },
+    ],
+  });
+  assert.equal(isolatedPublish.status, 200, JSON.stringify(isolatedPublish.value));
+  const { data: resurrected, error: resurrectedError } = await ctx.admin
+    .from('workplace_records')
+    .select('record_key')
+    .eq('workplace_id', staleWorkplaceId)
+    .eq('record_key', 'account:deleted-later')
+    .maybeSingle();
+  assert.ifError(resurrectedError);
+  assert.equal(resurrected, null, 'A later attempt must not merge leftover staged records.');
 
   const workplaceId = ctx.randomUUID();
   const records = [
@@ -156,6 +218,20 @@ export async function runSnapshotChecks(ctx) {
   assert.equal(cardRecord.deleted, true);
   assert.equal(cardRecord.revision, 2);
   assert.deepEqual(cardRecord.payload, { summary: 'Card archived' });
+
+  const revokePublisher = await ctx.rpc(user.session, 'revoke_device', {
+    p_origin_device_id: secondDevice.deviceId,
+    p_target_device_id: firstDevice.deviceId,
+  });
+  assert.equal(revokePublisher.status, 200, JSON.stringify(revokePublisher.value));
+  const { data: revokedWorkplace, error: revokedWorkplaceError } = await ctx.admin
+    .from('workplaces')
+    .select('owner_user_id, published_by_device_id')
+    .eq('id', workplaceId)
+    .maybeSingle();
+  assert.ifError(revokedWorkplaceError);
+  assert.equal(revokedWorkplace?.owner_user_id, user.userId);
+  assert.equal(revokedWorkplace?.published_by_device_id, null);
 
   return { user, firstDevice, secondDevice, workplaceId, checkpoint };
 }
