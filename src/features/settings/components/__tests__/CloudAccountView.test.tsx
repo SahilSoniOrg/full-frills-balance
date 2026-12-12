@@ -46,6 +46,7 @@ function makeVm(overrides: Partial<CloudAccountViewModel> = {}): CloudAccountVie
     profileName: 'Alex',
     setProfileName: jest.fn(),
     profileChoice: false,
+    profileUnavailable: false,
     profileBusy: false,
     profileError: null,
     chooseProfileName: jest.fn(),
