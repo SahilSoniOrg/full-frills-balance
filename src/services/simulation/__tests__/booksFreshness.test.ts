@@ -75,3 +75,14 @@ describe('spendable account evidence', () => {
     ]);
   });
 });
+
+it('does not count a future reconciliation as evidence', () => {
+  expect(
+    spendableAccountFreshness(
+      [{ id: 'a', name: 'A', reconciledAt: new Date(now + 1000) }],
+      [],
+      [],
+      now,
+    )[0].latestEvidenceAt,
+  ).toBeNull();
+});

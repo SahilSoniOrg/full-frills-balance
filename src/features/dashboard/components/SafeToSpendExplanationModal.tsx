@@ -170,23 +170,6 @@ export const SafeToSpendExplanationModal = ({
               {notice.message}
             </AppText>
           ))}
-          {viewModel.accountFreshness?.some(account => {
-            const age = booksGapDays(account.latestEvidenceAt, asOf ?? 0);
-            return age !== null && age >= 7;
-          }) ? (
-            <AppButton
-              variant="ghost"
-              onPress={() => {
-                onClose();
-                AppNavigation.toHub();
-              }}
-            >
-              {CATCH_UP_STRINGS.title}
-            </AppButton>
-          ) : null}
-          {asOf !== undefined || viewModel.snapshotAgeMs !== undefined ? (
-            <SafeToSpendForecastDetails viewModel={viewModel} />
-          ) : null}
           {viewModel.hasUnvaluedEntries ? (
             <IncompleteFxWarning
               testID="safe-to-spend-incomplete-warning"
@@ -209,6 +192,23 @@ export const SafeToSpendExplanationModal = ({
                 });
               }}
             />
+          ) : null}
+          {viewModel.accountFreshness?.some(account => {
+            const age = booksGapDays(account.latestEvidenceAt, asOf ?? 0);
+            return age !== null && age >= 7;
+          }) ? (
+            <AppButton
+              variant="ghost"
+              onPress={() => {
+                onClose();
+                AppNavigation.toHubCatchUp();
+              }}
+            >
+              {CATCH_UP_STRINGS.title}
+            </AppButton>
+          ) : null}
+          {asOf !== undefined || viewModel.snapshotAgeMs !== undefined ? (
+            <SafeToSpendForecastDetails viewModel={viewModel} />
           ) : null}
         </View>
       ) : null}

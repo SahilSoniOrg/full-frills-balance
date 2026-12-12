@@ -15,8 +15,8 @@ import { workplaceService } from '@/src/services/WorkplaceService';
 import { WorkplaceId } from '@/src/types/ids';
 import { logger } from '@/src/services/observability/logger';
 import { Platform } from 'react-native';
-import { firstValueFrom, Observable, of } from 'rxjs';
-import { catchError, map, switchMap, take, tap } from 'rxjs/operators';
+import { firstValueFrom, Observable, of, Subject } from 'rxjs';
+import { catchError, filter, map, startWith, switchMap, take, tap } from 'rxjs/operators';
 import type { SafeToSpendDashboard } from '@/src/services/simulation/safeToSpendDashboardProjection';
 import { observeForecastDateBasis } from '@/src/services/simulation/forecastDateBasis';
 
@@ -69,6 +69,12 @@ function toHeadline(result: SafeToSpendDashboard): SafeToSpendHeadline {
 }
 
 export class SafeToSpendReadModel {
+  private readonly refreshRequests = new Subject<WorkplaceId>();
+
+  refresh(workplaceId: WorkplaceId): void {
+    this.refreshRequests.next(workplaceId);
+  }
+
   clearCache(): void {
     reactiveCacheCoordinator.clearNamespace(REACTIVE_CACHE_NAMESPACES.safeToSpend);
   }
@@ -109,7 +115,12 @@ export class SafeToSpendReadModel {
       namespace: REACTIVE_CACHE_NAMESPACES.safeToSpend,
       key: workplaceId,
       workplaceId,
-      createSource: () => this.observeWorkplaceProjection(workplaceId),
+      createSource: () =>
+        this.refreshRequests.pipe(
+          filter(id => id === workplaceId),
+          startWith(workplaceId),
+          switchMap(() => this.observeWorkplaceProjection(workplaceId)),
+        ),
     });
   }
 

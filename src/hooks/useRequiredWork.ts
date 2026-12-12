@@ -64,7 +64,7 @@ export function useRequiredWork(workplaceId: WorkplaceId, enabled = true): Requi
           ]).pipe(
             map(([conflicts, failed, pendingImports, categorization, forecast]) => {
               const overdueAccounts = (forecast.accountFreshness ?? []).filter(account => {
-                const age = booksGapDays(account.latestEvidenceAt, Date.now());
+                const age = booksGapDays(account.latestEvidenceAt, forecast.asOf);
                 return age !== null && age >= 7;
               }).length;
               return {
@@ -102,6 +102,9 @@ export function useRequiredWork(workplaceId: WorkplaceId, enabled = true): Requi
     taskCount: value ? countRequiredTasks(value) : 0,
     loading: state.isLoading || (!!value && value.forecastQuality !== 'ready' && !error),
     error,
-    retry: state.retry,
+    retry: () => {
+      if (value?.forecastError) safeToSpendReadModel.refresh(workplaceId);
+      state.retry();
+    },
   };
 }

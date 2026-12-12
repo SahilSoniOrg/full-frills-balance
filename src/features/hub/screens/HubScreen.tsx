@@ -5,9 +5,11 @@ import { useHubViewModel } from '@/src/features/hub/hooks/useHubViewModel';
 import { withPrivacyScope } from '@/src/contexts/PrivacyScope';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { useMemo } from 'react';
+import { useLocalSearchParams } from 'expo-router';
 
 function HubScreen() {
   const vm = useHubViewModel();
+  const { catchUp } = useLocalSearchParams<{ catchUp?: string }>();
   const title = vm.strings.title;
 
   const chrome = useMemo<ScreenNavChrome>(
@@ -15,7 +17,7 @@ function HubScreen() {
     [title],
   );
 
-  return <HubView {...vm} chrome={chrome} />;
+  return <HubView {...vm} chrome={chrome} startCatchUp={catchUp === '1'} />;
 }
 
 export default withPrivacyScope(HubScreen);

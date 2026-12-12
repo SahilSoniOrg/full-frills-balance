@@ -151,7 +151,8 @@ export function HubView({
   onOpenInsight,
   onCreateEmergencyAccount,
   chrome,
-}: HubViewModel & { chrome: ScreenNavChrome }) {
+  startCatchUp,
+}: HubViewModel & { chrome: ScreenNavChrome; startCatchUp?: boolean }) {
   return (
     <ScreenWithChrome chrome={chrome} withPadding={false} scrollable>
       <Box marginTop="md">
@@ -161,7 +162,7 @@ export function HubView({
       <Box padding="lg" flex={1}>
         {activeTab === 'active' && requiredWork ? (
           <Box marginBottom="md">
-            <CatchUp work={requiredWork} />
+            <CatchUp work={requiredWork} startOpen={startCatchUp} />
           </Box>
         ) : null}
         {activeTab === 'active' && requiredWork ? (

@@ -13,9 +13,9 @@ import { booksGapDays } from '@/src/services/simulation/booksFreshness';
 import { asAccountId } from '@/src/types/ids';
 import { useState } from 'react';
 
-export function CatchUp({ work }: { work: RequiredWork }) {
+export function CatchUp({ work, startOpen = false }: { work: RequiredWork; startOpen?: boolean }) {
   const { workplaceId } = useWorkplace();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   const [saving, setSaving] = useState<string | null>(null);
   const { data: snoozedUntil } = useObservable(
     () => preferences.workplace.observe(workplaceId, 'catchUpSnoozedUntil'),
@@ -43,7 +43,7 @@ export function CatchUp({ work }: { work: RequiredWork }) {
       <Stack gap="md">
         <AppText variant="subheading">{copy.title}</AppText>
         <AppText color="secondary">{copy.intro}</AppText>
-        {work.pendingImports > 0 ? (
+        {work.loading || work.error ? null : work.pendingImports > 0 ? (
           <AppButton onPress={AppNavigation.toTransactionInbox}>{copy.imports}</AppButton>
         ) : (
           <>
