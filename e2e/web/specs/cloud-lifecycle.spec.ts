@@ -127,7 +127,7 @@ const test = base.extend<{ lab: Lab }>({
 });
 
 test.skip(!url || !serviceKey, 'Requires local E2E_SUPABASE_URL and E2E_SUPABASE_SERVICE_ROLE_KEY');
-test.use({ trace: 'off', video: 'off', screenshot: 'off' });
+test.use({ actionTimeout: 12000, trace: 'off', video: 'off', screenshot: 'off' });
 
 async function seed(
   page: Page,
@@ -168,6 +168,35 @@ async function publish(page: Page, name = E2E_DEFAULT_WORKPLACE_LABEL) {
   await expect(row.getByTestId(/^cloud-workplace-sync-/)).toBeVisible();
 }
 
+// A full web navigation recreates Loki. Wait for its incremental save before leaving.
+async function waitForWebSave(page: Page, text: string) {
+  await expect
+    .poll(() =>
+      page.evaluate(async needle => {
+        return new Promise<boolean>((resolve, reject) => {
+          const name = 'full-frills-balance';
+          const request = indexedDB.open(name);
+          request.onupgradeneeded = () => request.transaction?.abort();
+          request.onerror = () => reject(request.error);
+          request.onsuccess = () => {
+            const db = request.result;
+            const store = 'LokiIncrementalData';
+            if (!db.objectStoreNames.contains(store)) {
+              db.close();
+              resolve(false);
+              return;
+            }
+            const rows = db.transaction(store).objectStore(store).getAll();
+            rows.onsuccess = () => resolve(JSON.stringify(rows.result).includes(needle));
+            rows.onerror = () => reject(rows.error);
+            db.close();
+          };
+        });
+      }, text),
+    )
+    .toBe(true);
+}
+
 async function restore(page: Page, login: Login) {
   await page.goto('/');
   await expect(page.getByTestId('onboarding-name-input')).toHaveValue('');
@@ -177,6 +206,7 @@ async function restore(page: Page, login: Login) {
   await expect(page.getByText(E2E_DEFAULT_SEED_USER_NAME, { exact: true })).toBeVisible();
   await page.getByTestId(/^cloud-workplace-download-/).click();
   await expect(page.getByTestId('dashboard-screen')).toBeVisible();
+  await waitForWebSave(page, firstEntry);
 }
 
 async function renameProfile(page: Page, name: string) {
@@ -223,7 +253,6 @@ async function openEditor(page: Page) {
     .filter({ hasText: firstEntry, visible: true })
     .first()
     .click();
-  await page.getByTestId('detail-more-actions').click();
   await page.getByTestId('edit-button').click();
   await expect(page.getByTestId('journal-description-input')).toHaveValue(firstEntry);
 }
@@ -235,6 +264,7 @@ async function saveOffline(page: Page, description: string) {
   await field.blur();
   await page.getByTestId('submit-footer-button').filter({ visible: true }).click();
   await expect(field).toBeHidden();
+  await waitForWebSave(page, description);
   await expect(
     page.getByText(description, { exact: true }).filter({ visible: true }).first(),
   ).toBeVisible();
@@ -246,8 +276,10 @@ async function checkBooks(page: Page, description: string) {
     page.getByTestId('journal-entry-card-title').filter({ hasText: description, visible: true }),
   ).toHaveCount(1);
   await page.goto('/accounts');
-  await page.getByText('Bank', { exact: true }).first().click();
-  await expect(page.getByTestId('account-balance')).toHaveText(/[-−][^0-9]*72(?:\.00)?(?![0-9.])/);
+  const bank = page
+    .getByTestId('account-card')
+    .filter({ has: page.getByText('Bank', { exact: true }) });
+  await expect(bank.getByTestId('account-card-amount-row')).toContainText('-$72.00');
 }
 
 test('two offline edits to one transaction converge after Keep mine, reload, and a fresh restore', async ({
@@ -310,6 +342,7 @@ test('sign-out backup includes the paused Space even when a local-only Space is 
   await page.getByTestId('workplace-editor-name-input').fill(queuedName);
   await page.getByTestId('workplace-editor-save-button').click();
   await expect(page.getByTestId(/^workplace-edit-/)).toContainText(queuedName);
+  await waitForWebSave(page, queuedName);
   await page.goto('/cloud-account');
   await space(page, secondSpace)
     .getByTestId(/^cloud-workplace-open-/)
@@ -329,6 +362,7 @@ test('sign-out backup includes the paused Space even when a local-only Space is 
   await page.goto('/cloud-account');
   await page.getByTestId('cloud-account-sign-out').click();
   await page.getByTestId('sign-out-cancel-button').click();
+  await expect(page.getByTestId('sign-out-cancel-button')).toBeHidden();
   await expect(space(page, queuedName)).toBeVisible();
 });
 
@@ -342,7 +376,7 @@ test('switching identities removes downloaded books, preserves local-only books 
   await page.getByTestId('cloud-account-sign-out').click();
   await expect(page.getByTestId('sign-out-local-preserved-notice')).toBeVisible();
   await page.getByTestId('sign-out-confirm-button').click();
-  await expect(page.getByTestId('cloud-auth-email-input')).toBeVisible();
+  await expect(page.getByTestId('dashboard-screen')).toBeVisible();
   const second = await lab.register(page, 'Second E2E User');
   await expect(space(page, secondSpace)).toBeVisible();
   await expect(space(page, E2E_DEFAULT_WORKPLACE_LABEL)).toHaveCount(0);
@@ -353,6 +387,8 @@ test('switching identities removes downloaded books, preserves local-only books 
   await page.goto('/cloud-account');
   await page.getByTestId('cloud-account-sign-out').click();
   await page.getByTestId('sign-out-confirm-button').click();
+  await expect(page.getByTestId('sign-out-confirm-button')).toBeHidden();
+  await page.goto('/cloud-account');
   await signIn(page, first);
   await page.getByText(useCloud, { exact: true }).click();
   await expect(page.getByText(useCloud, { exact: true })).toBeHidden();
