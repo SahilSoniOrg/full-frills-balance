@@ -10,6 +10,7 @@ jest.mock('expo-router', () => ({
     canGoBack: jest.fn(() => true),
     push: jest.fn(),
     replace: jest.fn(),
+    dismissAll: jest.fn(),
     dismissTo: jest.fn(),
     navigate: jest.fn(),
   },
@@ -25,10 +26,23 @@ const { router } = jest.requireMock('expo-router') as {
     canGoBack: jest.Mock;
     push: jest.Mock;
     replace: jest.Mock;
+    dismissAll: jest.Mock;
     dismissTo: jest.Mock;
     navigate: jest.Mock;
   };
 };
+
+describe('setup completion navigation', () => {
+  it('drops all setup routes before replacing the current route with the dashboard', () => {
+    router.dismissAll.mockClear();
+    router.replace.mockClear();
+
+    AppNavigation.finishSetupToDashboard();
+
+    expect(router.dismissAll).toHaveBeenCalledTimes(1);
+    expect(router.replace).toHaveBeenCalledWith('/(tabs)');
+  });
+});
 
 describe('People navigation', () => {
   it('navigates to People, person details, journal split, repayment, and settle up', () => {

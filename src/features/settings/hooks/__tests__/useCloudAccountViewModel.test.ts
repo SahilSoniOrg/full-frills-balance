@@ -1,4 +1,5 @@
 import { useCloudAccountViewModel } from '@/src/features/settings/hooks/useCloudAccountViewModel';
+import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { workplaceSnapshotSyncService } from '@/src/services/sync';
 import { workplaceService } from '@/src/services/WorkplaceService';
 import { asWorkplaceId } from '@/src/types/ids';
@@ -25,10 +26,14 @@ jest.mock('@/src/navigation/AppNavigation', () => ({
   AppNavigation: {
     toDataManagementSettings: jest.fn(),
     toDashboard: jest.fn(),
+    finishSetupToDashboard: jest.fn(),
     toSyncConflicts: jest.fn(),
     toWorkplaceManagement: jest.fn(),
   },
 }));
+
+const mockSetupParams: { setupName?: string } = {};
+jest.mock('expo-router', () => ({ useLocalSearchParams: () => mockSetupParams }));
 jest.mock('@/src/services/analytics', () => ({ analytics: { track: jest.fn() } }));
 jest.mock('@/src/services/feedback/alerts', () => ({
   confirm: { show: jest.fn() },
@@ -82,6 +87,7 @@ const DOWNLOADED_LOCAL_WORKPLACE_ID = asWorkplaceId('55555555-5555-4555-8555-555
 describe('useCloudAccountViewModel download', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    delete mockSetupParams.setupName;
   });
 
   it('finishes the download before activating the new workplace when none exist locally', async () => {
@@ -119,6 +125,7 @@ describe('useCloudAccountViewModel download', () => {
   });
 
   it('does not activate a workplace when the download fails', async () => {
+    mockSetupParams.setupName = 'Alex';
     jest
       .mocked(workplaceSnapshotSyncService.downloadCloudWorkplace)
       .mockRejectedValueOnce(new Error('offline'));
@@ -135,6 +142,30 @@ describe('useCloudAccountViewModel download', () => {
       await new Promise(resolve => setTimeout(resolve, 0));
     });
     expect(workplaceService.publishActiveWorkplace).not.toHaveBeenCalled();
+    expect(AppNavigation.finishSetupToDashboard).not.toHaveBeenCalled();
     expect(result.current.busyRow).toBeNull();
+  });
+
+  it('leaves setup available until its first cloud workplace download succeeds', async () => {
+    mockSetupParams.setupName = 'Alex';
+    let resolveDownload: () => void = () => {};
+    jest.mocked(workplaceSnapshotSyncService.downloadCloudWorkplace).mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          resolveDownload = () => resolve({ workplaceId: DOWNLOADED_LOCAL_WORKPLACE_ID } as never);
+        }),
+    );
+
+    const { result } = renderHook(() => useCloudAccountViewModel());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => {
+      void result.current.downloadCloudWorkplace(WORKPLACE_ID, 'Personal');
+    });
+    expect(AppNavigation.finishSetupToDashboard).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveDownload();
+    });
+    await waitFor(() => expect(AppNavigation.finishSetupToDashboard).toHaveBeenCalledTimes(1));
   });
 });

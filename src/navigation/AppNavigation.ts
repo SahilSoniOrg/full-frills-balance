@@ -123,6 +123,12 @@ export const AppNavigation = {
     router.replace('/(tabs)');
   },
 
+  /** Finish setup without leaving its routes underneath the dashboard. */
+  finishSetupToDashboard: () => {
+    router.dismissAll();
+    router.replace('/(tabs)');
+  },
+
   /** Select a canonical primary page without adding an outer Stack destination. */
   toPrimaryPage: (routeName: string) => {
     if (!primaryPageFromRouteName(routeName)) return;
