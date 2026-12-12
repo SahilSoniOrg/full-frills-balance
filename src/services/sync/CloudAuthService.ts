@@ -58,20 +58,13 @@ export class CloudAuthService {
     });
     if (error) throwSyncRpcError(error);
   }
-  async signOut(): Promise<void> {
-    try {
-      const { error } = await this.client.auth.signOut();
-      if (error) throwSyncRpcError(error);
-    } finally {
-      clearDeviceEnrollment();
-    }
-  }
   async signOutLocal(): Promise<void> {
     try {
-      await this.client.auth.signOut({ scope: 'local' });
-    } catch {
-      // Best-effort local session cleanup.
+      const { error } = await this.client.auth.signOut({ scope: 'local' });
+      if (error) throwSyncRpcError(error);
     } finally {
+      // Device sign-out must drop this install's cloud identity even when the
+      // local Supabase session cannot be cleared (offline / storage errors).
       clearCloudSyncIdentity();
     }
   }

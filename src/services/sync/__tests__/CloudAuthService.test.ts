@@ -127,16 +127,21 @@ test('requires an active session before calling workplace RPCs even with a cache
   });
 });
 
-test('clears cached device enrollment on sign-in switch and sign-out even if remote sign-out fails', async () => {
-  await service.enrollCurrentDevice();
-  expect(getCachedDeviceEnrollment()).not.toBeNull();
-  auth.signOut.mockResolvedValueOnce({ error: { message: 'network' } } as never);
-  await expect(service.signOut()).rejects.toThrow('network');
-  expect(getCachedDeviceEnrollment()).toBeNull();
-
+test('clears cached device enrollment on sign-in switch', async () => {
   await service.enrollCurrentDevice();
   expect(getCachedDeviceEnrollment()).not.toBeNull();
   await service.signInWithEmail({ email: 'b@example.test', password: 'password' });
+  expect(getCachedDeviceEnrollment()).toBeNull();
+});
+
+test('device sign-out uses explicit local scope and still clears identity when the local session call fails', async () => {
+  await service.enrollCurrentDevice();
+  expect(getCachedDeviceEnrollment()).not.toBeNull();
+  auth.signOut.mockResolvedValueOnce({ error: { message: 'offline' } } as never);
+
+  await expect(service.signOutLocal()).rejects.toThrow('offline');
+  expect(auth.signOut).toHaveBeenCalledTimes(1);
+  expect(auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
   expect(getCachedDeviceEnrollment()).toBeNull();
 });
 

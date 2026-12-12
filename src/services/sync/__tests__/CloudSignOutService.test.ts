@@ -142,7 +142,38 @@ function makeAccountUpsertPayload(workplaceId: typeof WP_SYNCED_PUB) {
   };
 }
 
-describe('CloudSignOutService (PR 9a)', () => {
+async function deleteLocalWorkplace(id: string) {
+  await database.write(async () => {
+    const wp = await database.get<Workplace>('workplaces').find(id);
+    const states = await database.get<WorkplaceSyncState>('workplace_sync_states').query().fetch();
+    const accounts = await database.get<Account>('accounts').query().fetch();
+    await database.batch(
+      wp.prepareDestroyPermanently(),
+      ...states.filter(s => s.workplaceId === id).map(s => s.prepareDestroyPermanently()),
+      ...accounts.filter(a => a.workplaceId === id).map(a => a.prepareDestroyPermanently()),
+    );
+  });
+  return { status: 'committed' as const, warnings: [] };
+}
+
+function createSignOutFixture() {
+  const signOut = jest.fn(async () => ({ error: null }));
+  const client = {
+    auth: {
+      getSession: jest.fn(async () => ({
+        data: { session: { user: { id: USER_ID } } },
+        error: null,
+      })),
+      signOut,
+    },
+    rpc: jest.fn(),
+  } as unknown as SupabaseClient;
+
+  const worker = new WorkplaceSyncWorker(client);
+  return { signOut, worker, client };
+}
+
+describe('CloudSignOutService', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     clearCloudSyncIdentity();
@@ -350,72 +381,177 @@ describe('CloudSignOutService (PR 9a)', () => {
     expect(successResult.summary.localOnlyWorkplaceCount).toBe(1);
   });
 
-  it('confirmed sign-out removes synced workplaces and cached identity while preserving local-only workplaces — even when remote Supabase sign-out fails', async () => {
-    const rpc = jest.fn();
-    const signOut = jest.fn(async (options?: { scope?: string }) => {
-      if (options?.scope === 'local') return { error: null };
-      return { error: { message: 'Remote Supabase unreachable' } };
-    });
-    const client = {
-      auth: {
-        getSession: jest.fn(async () => ({
-          data: { session: { user: { id: USER_ID } } },
-          error: null,
-        })),
-        signOut,
-      },
-      rpc,
-    } as unknown as SupabaseClient;
-
-    const auth = new CloudAuthService(client);
-    const worker = new WorkplaceSyncWorker(client);
-    const stopSpy = jest.spyOn(worker, 'stop');
-    const startSpy = jest.spyOn(worker, 'start').mockReturnValue(() => {});
-    const deleteLocalWorkplace = jest.fn(async (id: string) => {
-      await database.write(async () => {
-        const wp = await database.get<Workplace>('workplaces').find(id);
-        const states = await database.get<WorkplaceSyncState>('workplace_sync_states').query().fetch();
-        const accounts = await database.get<Account>('accounts').query().fetch();
-        await database.batch(
-          wp.prepareDestroyPermanently(),
-          ...states.filter(s => s.workplaceId === id).map(s => s.prepareDestroyPermanently()),
-          ...accounts.filter(a => a.workplaceId === id).map(a => a.prepareDestroyPermanently()),
-        );
+  it.each([true, false])(
+    'only completes offline sign-out if the local session is gone, session remains = %s',
+    async sessionRemains => {
+      const rpc = jest.fn();
+      const signOut = jest.fn(async (options?: { scope?: string }) => {
+        if (options?.scope === 'local') {
+          return { error: { message: 'Remote revocation failed offline' } };
+        }
+        return { error: { message: 'Global sign-out should not run on device sign-out' } };
       });
-      return { status: 'committed' as const, warnings: [] };
+      const client = {
+        auth: {
+          getSession: jest.fn(async () => ({
+            data: { session: sessionRemains ? { user: { id: USER_ID } } : null },
+            error: null,
+          })),
+          signOut,
+        },
+        rpc,
+      } as unknown as SupabaseClient;
+
+      const auth = new CloudAuthService(client);
+      const worker = new WorkplaceSyncWorker(client);
+      const stopSpy = jest.spyOn(worker, 'stop');
+      const startSpy = jest.spyOn(worker, 'start').mockReturnValue(() => {});
+      const signOutService = new CloudSignOutService({
+        auth,
+        worker,
+        deleteLocalWorkplace,
+      });
+
+      const installKeyBefore = getInstallationKey();
+      expect(getCachedDeviceEnrollment()).toEqual(ENROLLMENT);
+      expect(hasAcceptedPlaintextUploadDisclosure()).toBe(true);
+
+      if (sessionRemains) {
+        await expect(signOutService.confirmSignOutAndReset()).rejects.toThrow(
+          'Remote revocation failed offline',
+        );
+        expect(startSpy).toHaveBeenCalledTimes(1);
+        return;
+      }
+      const result = await signOutService.confirmSignOutAndReset();
+
+      expect(stopSpy).toHaveBeenCalledTimes(1);
+      expect(startSpy).toHaveBeenCalledTimes(1);
+      expect(result.remoteSignOutSucceeded).toBe(false);
+      expect(result.remoteSignOutError).toContain('Remote revocation failed offline');
+      expect(result.removedSyncedWorkplaceCount).toBe(2);
+      expect(result.remainingLocalWorkplaceCount).toBe(1);
+      expect(result.resetStatus).toBe('committed');
+
+      expect(signOut).toHaveBeenCalledTimes(1);
+      expect(signOut).toHaveBeenCalledWith({ scope: 'local' });
+      expect(rpc).not.toHaveBeenCalled();
+
+      const remainingWorkplaces = await database.get<Workplace>('workplaces').query().fetch();
+      expect(remainingWorkplaces.map(w => w.id)).toEqual([WP_LOCAL]);
+      const remainingAccounts = await database.get<Account>('accounts').query().fetch();
+      expect(remainingAccounts.map(a => a.id)).toEqual([ACC_LOCAL]);
+      expect(await workplaceSyncStateRepository.listSyncedStates()).toHaveLength(0);
+      expect(getCachedDeviceEnrollment()).toBeNull();
+      expect(hasAcceptedPlaintextUploadDisclosure()).toBe(false);
+      expect(getInstallationKey()).not.toBe(installKeyBefore);
+    },
+  );
+
+  it('clears pendingPublishId on local-only workplaces during confirmed sign-out', async () => {
+    await workplaceSyncStateRepository.upsertState(WP_LOCAL, {
+      pendingPublishId: 'pending-local-publish',
+      pendingPublishSnapshotJson: JSON.stringify({ phase: 'staging' }),
+      lastSyncError: 'publish interrupted',
+      syncPausedReason: null,
     });
+
+    const { signOut, worker, client } = createSignOutFixture();
+    jest.spyOn(worker, 'start').mockReturnValue(() => {});
     const signOutService = new CloudSignOutService({
-      auth,
+      auth: new CloudAuthService(client),
       worker,
       deleteLocalWorkplace,
     });
 
-    const installKeyBefore = getInstallationKey();
-    expect(getCachedDeviceEnrollment()).toEqual(ENROLLMENT);
-    expect(hasAcceptedPlaintextUploadDisclosure()).toBe(true);
+    const summary = await signOutService.inspectPreSignOutState();
+    expect(summary.pendingPublishCount).toBe(1);
+    expect(summary.localOnlyWorkplaceCount).toBe(1);
 
     const result = await signOutService.confirmSignOutAndReset();
+    expect(result.resetStatus).toBe('committed');
+    expect(result.remainingLocalWorkplaceCount).toBe(1);
+    expect(signOut).toHaveBeenCalledWith({ scope: 'local' });
+
+    const localState = await workplaceSyncStateRepository.findState(WP_LOCAL);
+    expect(localState?.hasPendingPublish).toBe(false);
+    const row = await database.get<WorkplaceSyncState>('workplace_sync_states').find(WP_LOCAL);
+    expect(row.pendingPublishSnapshotJson).toBeFalsy();
+    expect(localState?.lastSyncError).toBeNull();
+    const remainingWorkplaces = await database.get<Workplace>('workplaces').query().fetch();
+    expect(remainingWorkplaces.map(w => w.id)).toEqual([WP_LOCAL]);
+  });
+
+  it('keeps the current session and restarts the worker when a synced workplace is not actually removed', async () => {
+    const { signOut, worker, client } = createSignOutFixture();
+    const stopSpy = jest.spyOn(worker, 'stop');
+    const startSpy = jest.spyOn(worker, 'start').mockReturnValue(() => {});
+    const signOutService = new CloudSignOutService({
+      auth: new CloudAuthService(client),
+      worker,
+      deleteLocalWorkplace: jest.fn(async () => {
+        throw new Error('database write failed');
+      }),
+    });
+
+    await expect(signOutService.confirmSignOutAndReset()).rejects.toThrow(
+      'Could not remove synced workplaces from this device',
+    );
 
     expect(stopSpy).toHaveBeenCalledTimes(1);
     expect(startSpy).toHaveBeenCalledTimes(1);
-    expect(result.remoteSignOutSucceeded).toBe(false);
-    expect(result.remoteSignOutError).toContain('Remote Supabase unreachable');
+    expect(signOut).not.toHaveBeenCalled();
+    expect(getCachedDeviceEnrollment()).toEqual(ENROLLMENT);
+    expect(hasAcceptedPlaintextUploadDisclosure()).toBe(true);
+
+    const remainingWorkplaces = await database.get<Workplace>('workplaces').query().fetch();
+    expect(remainingWorkplaces.map(w => w.id).sort()).toEqual(
+      [WP_LOCAL, WP_SYNCED_PUB, WP_SYNCED_DL].sort(),
+    );
+    expect(await workplaceSyncStateRepository.listSyncedStates()).toHaveLength(2);
+  });
+
+  it('treats post-commit deletion warnings as a successful reset and reports committed_with_warnings', async () => {
+    const { signOut, worker, client } = createSignOutFixture();
+    jest.spyOn(worker, 'start').mockReturnValue(() => {});
+    const signOutService = new CloudSignOutService({
+      auth: new CloudAuthService(client),
+      worker,
+      deleteLocalWorkplace: async id => {
+        await deleteLocalWorkplace(id);
+        return { status: 'committed_with_warnings', warnings: ['Widget cleanup failed'] };
+      },
+    });
+
+    const result = await signOutService.confirmSignOutAndReset();
+
+    expect(result.resetStatus).toBe('committed_with_warnings');
+    expect(result.resetWarnings).toEqual(['Widget cleanup failed', 'Widget cleanup failed']);
     expect(result.removedSyncedWorkplaceCount).toBe(2);
     expect(result.remainingLocalWorkplaceCount).toBe(1);
-    expect(result.resetStatus).toBe('committed');
-
-    // Local sign-out fallback was invoked, and NO cloud delete RPC was ever called
+    expect(signOut).toHaveBeenCalledTimes(1);
     expect(signOut).toHaveBeenCalledWith({ scope: 'local' });
-    expect(rpc).not.toHaveBeenCalled();
 
-    // Synced workplaces and cached identity are cleared, while local-only workplace and its accounts stay intact
     const remainingWorkplaces = await database.get<Workplace>('workplaces').query().fetch();
     expect(remainingWorkplaces.map(w => w.id)).toEqual([WP_LOCAL]);
-    const remainingAccounts = await database.get<Account>('accounts').query().fetch();
-    expect(remainingAccounts.map(a => a.id)).toEqual([ACC_LOCAL]);
-    expect(await workplaceSyncStateRepository.listSyncedStates()).toHaveLength(0);
-    expect(getCachedDeviceEnrollment()).toBeNull();
-    expect(hasAcceptedPlaintextUploadDisclosure()).toBe(false);
-    expect(getInstallationKey()).not.toBe(installKeyBefore);
+  });
+
+  it('does not complete sign-out or report inflated removal counts when a deleted workplace row remains', async () => {
+    const { signOut, worker, client } = createSignOutFixture();
+    jest.spyOn(worker, 'start').mockReturnValue(() => {});
+    const signOutService = new CloudSignOutService({
+      auth: new CloudAuthService(client),
+      worker,
+      deleteLocalWorkplace: jest
+        .fn()
+        .mockResolvedValue({ status: 'committed' as const, warnings: [] }),
+    });
+
+    await expect(signOutService.confirmSignOutAndReset()).rejects.toThrow(
+      'Could not remove synced workplaces from this device',
+    );
+    expect(signOut).not.toHaveBeenCalled();
+    expect(getCachedDeviceEnrollment()).toEqual(ENROLLMENT);
+    expect(await database.get<Workplace>('workplaces').query().fetch()).toHaveLength(3);
   });
 });

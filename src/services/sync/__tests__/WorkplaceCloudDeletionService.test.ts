@@ -428,9 +428,20 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
     });
     const worker = new WorkplaceSyncWorker(client);
     jest.spyOn(worker, 'start').mockReturnValue(() => {});
-    const deleteLocalWorkplace = jest
-      .fn()
-      .mockResolvedValue({ status: 'committed' as const, warnings: [] });
+    const deleteLocalWorkplace = jest.fn(async (id: typeof TEST_WP_ID) => {
+      await database.write(async () => {
+        const wp = await database.get<Workplace>('workplaces').find(id);
+        const states = await database
+          .get<WorkplaceSyncState>('workplace_sync_states')
+          .query()
+          .fetch();
+        await database.batch(
+          wp.prepareDestroyPermanently(),
+          ...states.filter(s => s.workplaceId === id).map(s => s.prepareDestroyPermanently()),
+        );
+      });
+      return { status: 'committed' as const, warnings: [] };
+    });
     const signOutService = new CloudSignOutService({
       auth: new CloudAuthService(client),
       worker,
