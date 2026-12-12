@@ -350,7 +350,7 @@ export function observeSafeToSpendInputSnapshot(
 
       const spotRateUpdates$ = exchangeRateService.observeSpotRateUpdates().pipe(startWith(''));
       return combineLatest([budgetUsage$, history$, spotRateUpdates$, freshnessTransactions$]).pipe(
-        switchMap(async ([usages, transactions, freshnessTransactions]) => {
+        switchMap(async ([usages, transactions, , freshnessTransactions]) => {
           const uniqueBaseCurrencies = new Set<string>();
 
           for (const a of mapped.liquidAssets) {
