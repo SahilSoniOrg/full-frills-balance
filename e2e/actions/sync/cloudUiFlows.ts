@@ -1,19 +1,19 @@
 import { execFileSync } from 'node:child_process';
-import { by, device, element, waitFor } from 'detox';
+import { by, device, element, expect, system, waitFor } from 'detox';
 import {
   DEFAULT_TIMEOUT_MS,
   LONG_TIMEOUT_MS,
   ONBOARDING_TIMEOUT_MS,
 } from '../../constants/timeouts';
-import { accounts, contextualAdd, onboarding as setupIds } from '../../screens';
-import { assertTextVisible, assertVisibleById } from '../assertions';
 import {
-  replaceById,
-  tapById,
-  tapByText,
-  typeById,
-  waitForEnabledById,
-} from '../mobile/elementActions';
+  accounts,
+  contextualAdd,
+  dashboard,
+  navigation,
+  onboarding as setupIds,
+} from '../../screens';
+import { assertTextVisible, assertVisibleById } from '../assertions';
+import { tapById, tapByText, typeById, waitForEnabledById } from '../mobile/elementActions';
 import { assertAccountNameOnList, openAccountsTab, openSettingsFromDrawer } from '../mobile/flows';
 
 export async function settleUiTransition(ms = 600): Promise<void> {
@@ -23,6 +23,14 @@ export async function settleUiTransition(ms = 600): Promise<void> {
 export async function openDeepLink(url: string): Promise<void> {
   if (device.getPlatform() === 'ios') {
     execFileSync('xcrun', ['simctl', 'openurl', String(device.id), url]);
+    await settleUiTransition();
+    const open = system.element(by.system.label('Open'));
+    try {
+      await expect(open).toExist();
+    } catch {
+      return;
+    }
+    await open.tap();
     return;
   }
   await device.openURL({ url });
@@ -37,6 +45,8 @@ export async function createAssetAccountForSync(name: string): Promise<void> {
   await settleUiTransition();
   await typeById('hero-name-input', name);
   await element(by.id('hero-name-input')).tapReturnKey();
+  await settleUiTransition();
+  await waitForEnabledById(accounts.submitFooter, LONG_TIMEOUT_MS);
   await tapById(accounts.submitFooter, LONG_TIMEOUT_MS);
   await waitFor(element(by.id('hero-name-input')))
     .not.toBeVisible()
@@ -94,7 +104,12 @@ export async function signInOnCloudAccount(email: string, password: string): Pro
 }
 
 export async function openSpaceSettingsFromDashboard(): Promise<void> {
-  await openSettingsFromDrawer();
+  if (device.getPlatform() === 'android') {
+    await element(by.id(dashboard.screen)).swipe('right', 'slow', 0.7, 0.15, 0.6);
+    await tapById(navigation.allSettings, LONG_TIMEOUT_MS);
+  } else {
+    await openSettingsFromDrawer();
+  }
   await tapById('settings-current-workplace', LONG_TIMEOUT_MS);
   await assertVisibleById('settings-scroll', LONG_TIMEOUT_MS);
 }
@@ -108,7 +123,8 @@ export async function openCloudAccountFromDashboard(): Promise<void> {
 export async function navigateBack(times = 1): Promise<void> {
   for (let i = 0; i < times; i += 1) {
     await settleUiTransition();
-    await tapById('nav-back-button', LONG_TIMEOUT_MS);
+    if (device.getPlatform() === 'android') await device.pressBack();
+    else await tapById('nav-back-button', LONG_TIMEOUT_MS);
   }
 }
 
@@ -151,13 +167,14 @@ export async function renameActiveWorkplaceInSpaceSettings(
 export async function confirmTypedDialog(confirmationValue: string): Promise<void> {
   await assertVisibleById('confirmation-value-input', DEFAULT_TIMEOUT_MS);
   await settleUiTransition();
-  await replaceById('confirmation-value-input', confirmationValue);
+  await element(by.id('confirmation-value-input')).replaceText(confirmationValue);
   await element(by.id('confirmation-value-input')).tapReturnKey();
   await settleUiTransition();
   await tapById('confirmation-primary-action', DEFAULT_TIMEOUT_MS);
 }
 
 export async function cancelConfirmDialog(): Promise<void> {
+  await element(by.id('confirmation-value-input')).tapReturnKey();
   await tapByText('Cancel', DEFAULT_TIMEOUT_MS);
 }
 

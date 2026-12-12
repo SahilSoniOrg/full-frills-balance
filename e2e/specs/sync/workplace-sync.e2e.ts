@@ -205,7 +205,6 @@ describeSync('Workplace cloud sync UX journeys', () => {
     await openDashboardTab();
     await openSpaceSettingsFromDashboard();
     await setSyncModeOnSpaceSettings('automatic');
-    await tapSyncNowOnSpaceSettings();
 
     await pollUntil(
       () => syncCtx.pullChanges(seeded.workplaceId, 0),
@@ -237,7 +236,6 @@ describeSync('Workplace cloud sync UX journeys', () => {
     });
 
     await setSyncModeOnSpaceSettings('automatic');
-    await tapSyncNowOnSpaceSettings();
 
     await waitFor(element(by.label('Review sync issues, 1 sync issue needs review')))
       .toBeVisible()
@@ -390,7 +388,7 @@ describeSync('Workplace cloud sync UX journeys', () => {
     await tapByText('Delete from cloud and this Device', DEFAULT_TIMEOUT_MS);
     await assertVisibleById('workplace-cloud-delete-review', DEFAULT_TIMEOUT_MS);
     await settleUiTransition();
-    await replaceById('cloud-delete-type-confirm-input', 'QA Deletion Books');
+    await element(by.id('cloud-delete-type-confirm-input')).replaceText('QA Deletion Books');
     await element(by.id('cloud-delete-type-confirm-input')).tapReturnKey();
     await settleUiTransition();
     await tapById('cloud-delete-confirm-button', DEFAULT_TIMEOUT_MS);
