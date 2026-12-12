@@ -82,7 +82,7 @@ export function PrimaryTabBar({
             key: 'navigation-help',
           });
         }}
-        accessibilityLabel={copy.label}
+        accessibilityLabel={AppConfig.strings.navigation.tabAccessibilityLabel(copy.label)}
         accessibilityHint={AppConfig.strings.navigation.tabDescriptions[copy.tab]}
         testID={`tab-${copy.tab}`}
         style={styles.tabItem}

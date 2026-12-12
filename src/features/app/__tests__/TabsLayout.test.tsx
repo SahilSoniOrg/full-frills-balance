@@ -153,6 +153,7 @@ describe('primary navigation', () => {
   it('renders four destinations and the contextual Add action', () => {
     renderTabs();
     expect(screen.getAllByRole('tab')).toHaveLength(4);
+    expect(screen.getByLabelText('Open Accounts')).toBeTruthy();
     expect(screen.getByTestId('contextual-add')).toBeTruthy();
     fireEvent.press(screen.getByTestId('tab-accounts'));
     expect(mockEmit).toHaveBeenCalledWith({

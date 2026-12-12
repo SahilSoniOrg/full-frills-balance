@@ -18,7 +18,7 @@ export const primaryNavigationPresentation: PrimaryNavigationPresentation = {
   pagePickerProps: { accessibilityRole: 'menu' },
   supportsPageSwipe: true,
   addMenuRole: 'menu',
-  addActionRole: 'menuitem',
+  addActionRole: 'button',
 };
 
 const footerKeyboardBehavior = Platform.select<'padding'>({ ios: 'padding' });

@@ -40,7 +40,7 @@ describe('ContextualAddMenu', () => {
     render(<ContextualAddMenu primaryTab="accounts" onAction={onAction} />);
 
     fireEvent.press(screen.getByTestId('contextual-add-trigger'));
-    fireEvent.press(screen.getByTestId('contextual-add-account'));
+    fireEvent.press(screen.getByRole('button', { name: 'Account' }));
 
     await waitFor(() => expect(onAction).toHaveBeenCalledWith('account'));
     expect(screen.queryByTestId('contextual-add-account')).toBeNull();
