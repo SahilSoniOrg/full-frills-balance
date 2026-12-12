@@ -471,16 +471,17 @@ export class SyncConflictRepository {
       const [old] = await syncOutboxActions()
         .query(Q.where('id', `${workplaceId}:${conflict.actionId}`))
         .fetch();
-      const siblings = old
-        ? readOutboxAction(old).writes.filter(
-            write => write.recordKey !== conflict.recordKey && !blocked.has(write.recordKey),
-          )
-        : [];
+      const oldWrites = old ? readOutboxAction(old).writes : [];
+      const siblings = oldWrites.filter(
+        write => write.recordKey !== conflict.recordKey && !blocked.has(write.recordKey),
+      );
+      const remainingBlockedWrites = oldWrites.filter(write => blocked.has(write.recordKey));
+      const rebasedBaseRevision = conflict.acceptedRevision > 0 ? conflict.acceptedRevision : null;
       const submission = recordWrite(
         conflict.recordKey,
         proposed.deleted,
         proposed.payload,
-        conflict.acceptedRevision,
+        rebasedBaseRevision,
       );
       const writes = [submission, ...siblings];
       const request = emptySyncLoadRequest();
@@ -510,10 +511,19 @@ export class SyncConflictRepository {
         context,
       );
       const prepareRebuilds = await balanceRebuildIntentRepository.prepareUpserts(applied.rebuilds);
+      const oldActionOp = old
+        ? remainingBlockedWrites.length > 0
+          ? old.prepareUpdate(item => {
+              item.actionPayloadJson = serializeOutboxActionPayload({
+                writes: remainingBlockedWrites,
+              });
+            })
+          : old.prepareDestroyPermanently()
+        : null;
       await batchPreparedModels([
         ...applied.ops,
         ...prepareRebuilds(),
-        ...(old ? [old.prepareDestroyPermanently()] : []),
+        ...(oldActionOp ? [oldActionOp] : []),
         ...replacement.operations(),
         row.prepareUpdate(item => {
           item.status = 'resolved_mine';
@@ -524,7 +534,7 @@ export class SyncConflictRepository {
         ...result,
         conflict: { ...conflict, status: 'resolved_mine', replacementActionId: replacementId },
         newActionId: replacementId,
-        rebasedBaseRevisions: { [conflict.recordKey]: conflict.acceptedRevision },
+        rebasedBaseRevisions: { [conflict.recordKey]: rebasedBaseRevision },
       };
     });
   }
@@ -594,10 +604,7 @@ export class SyncConflictRepository {
     const actions = await syncOutboxActions()
       .query(
         Q.where('workplace_id', workplaceId),
-        Q.where(
-          'id',
-          Q.oneOf(removed.map(actionId => `${workplaceId}:${actionId}`)),
-        ),
+        Q.where('id', Q.oneOf(removed.map(actionId => `${workplaceId}:${actionId}`))),
         Q.where('status', Q.oneOf(unappliedStatuses)),
       )
       .fetch();
