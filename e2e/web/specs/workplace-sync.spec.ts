@@ -117,7 +117,6 @@ test.describe('Two-context web workplace sync (WEB-01..WEB-05)', () => {
             payload: { name: 'Cash', balance: 100 },
           },
         ],
-        p_audit_events: [],
       });
       expect(publishRes.error).toBeNull();
       expect(publishRes.data.currentCheckpoint).toBe(1);
@@ -257,7 +256,6 @@ test.describe('Two-context web workplace sync (WEB-01..WEB-05)', () => {
       expect(pullA.error).toBeNull();
       expect(pullA.data.checkpoint).toBe(5);
       expect(pullA.data.records).toHaveLength(3);
-      expect(pullA.data.auditEvents).toEqual([]);
 
       expect(errorsA, 'Uncaught browser errors in Context A').toEqual([]);
       expect(errorsB, 'Uncaught browser errors in Context B').toEqual([]);

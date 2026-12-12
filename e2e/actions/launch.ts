@@ -50,11 +50,26 @@ export async function launchAppToleratingIdleTimeout(
   }
 }
 
-function e2eLaunchArgs(seedProfile?: E2eSeedProfile, backupPath?: string): Record<string, string> {
-  const args: Record<string, string> = {
-    e2eAuth: E2E_AUTH_TOKEN,
-    e2eReset: '1',
+function e2eSupabaseArgs(): Record<string, string> {
+  const url = process.env.E2E_SUPABASE_URL?.trim();
+  const anonKey = process.env.E2E_SUPABASE_ANON_KEY?.trim();
+  if (!url || !anonKey) return {};
+  return {
+    e2eSupabaseUrl: url,
+    e2eSupabaseAnonKey: anonKey,
   };
+}
+
+function baseE2eLaunchArgs(extra: Record<string, string> = {}): Record<string, string> {
+  return {
+    e2eAuth: E2E_AUTH_TOKEN,
+    ...e2eSupabaseArgs(),
+    ...extra,
+  };
+}
+
+function e2eLaunchArgs(seedProfile?: E2eSeedProfile, backupPath?: string): Record<string, string> {
+  const args = baseE2eLaunchArgs({ e2eReset: '1' });
   if (seedProfile) {
     args.e2eSeedProfile = seedProfile;
   }
@@ -74,10 +89,7 @@ export async function launchFreshApp(
     newInstance: true,
     ...dataResetOptions(),
     permissions: { notifications: 'YES' },
-    launchArgs: {
-      e2eAuth: E2E_AUTH_TOKEN,
-      e2eReset: '1',
-    },
+    launchArgs: baseE2eLaunchArgs({ e2eReset: '1' }),
   });
   if (options.disableSynchronization) await device.disableSynchronization();
   if (!options.disableSynchronization) {
@@ -119,13 +131,12 @@ export async function launchWithUpdateGate(
     newInstance: true,
     ...dataResetOptions(),
     permissions: { notifications: 'YES' },
-    launchArgs: {
-      e2eAuth: E2E_AUTH_TOKEN,
+    launchArgs: baseE2eLaunchArgs({
       e2eReset: '1',
       e2eSeedProfile: options.seedProfile ?? 'onboarded',
       e2eUpdateGateMode: mode,
       ...(options.flow ? { e2eUpdateFlow: options.flow } : {}),
-    },
+    }),
   });
 }
 
@@ -195,7 +206,7 @@ export async function relaunchPreservingData(): Promise<void> {
     newInstance: true,
     delete: false,
     permissions: { notifications: 'YES' },
-    launchArgs: { e2eAuth: E2E_AUTH_TOKEN },
+    launchArgs: baseE2eLaunchArgs(),
   });
   // Startup can legitimately keep native work pending; callers explicitly wait for their slice.
   await device.disableSynchronization();
@@ -205,7 +216,7 @@ export async function relaunchSameInstance(): Promise<void> {
   await device.terminateApp();
   await launchAppToleratingIdleTimeout({
     newInstance: false,
-    launchArgs: { e2eAuth: E2E_AUTH_TOKEN },
+    launchArgs: baseE2eLaunchArgs(),
   });
 }
 

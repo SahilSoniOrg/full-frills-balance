@@ -119,6 +119,7 @@ export default function ResetPasswordScreen() {
         {error && !ready && (
           <AppButton
             variant="secondary"
+            testID="reset-password-error-continue"
             onPress={() => {
               clearRecoveryLink();
               router.replace('/');
@@ -129,8 +130,11 @@ export default function ResetPasswordScreen() {
         )}
         {done ? (
           <>
-            <AppText>{strings.resetPasswordSuccess}</AppText>
-            <AppButton onPress={() => router.replace('/')}>
+            <AppText testID="reset-password-success">{strings.resetPasswordSuccess}</AppText>
+            <AppButton
+              testID="reset-password-continue"
+              onPress={() => router.replace('/')}
+            >
               {strings.resetPasswordContinue}
             </AppButton>
           </>
@@ -142,11 +146,13 @@ export default function ResetPasswordScreen() {
               textContentType="newPassword"
               value={password}
               onChangeText={setPassword}
+              testID="reset-password-input"
             />
             <AppButton
               disabled={password.length < 6 || busy}
               loading={busy}
               onPress={() => void submit()}
+              testID="reset-password-save"
             >
               {strings.resetPasswordSave}
             </AppButton>
