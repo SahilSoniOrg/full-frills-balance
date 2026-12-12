@@ -125,7 +125,8 @@ export const CLOUD_ACCOUNT_STRINGS = {
   syncValidationStatus: 'Unsent edits need review',
   syncErrorStatus: 'Sync error',
   pendingEditsBadge: (count: number) => (count === 1 ? '1 pending edit' : `${count} pending edits`),
-  failedEditsBadge: (count: number) => count === 1 ? '1 unsent edit needs review' : `${count} unsent edits need review`,
+  failedEditsBadge: (count: number) =>
+    count === 1 ? '1 unsent edit needs review' : `${count} unsent edits need review`,
   conflictsBadge: (count: number) => (count === 1 ? '1 conflict' : `${count} conflicts`),
   openWorkplace: 'Open',
   downloadSuccessWithAction: (name: string) => `"${name}" downloaded to this device.`,
@@ -206,8 +207,8 @@ export const CLOUD_ACCOUNT_STRINGS = {
   profileConflict: 'Choose the name to use on this device and your account.',
   profileDeviceName: (name: string) => `This device: ${name}`,
   profileAccountName: (name: string) => `Account: ${name}`,
-  profileUseDevice: 'Use this device name everywhere',
-  profileUseAccount: 'Use account name on this device',
+  profileUseDevice: 'Save local name to account',
+  profileUseAccount: 'Use account name here',
   profileMissing:
     'Your account has no display name. Choose one to save to your account and this device.',
   profileSave: 'Save display name',

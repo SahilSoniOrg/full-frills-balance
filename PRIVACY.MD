@@ -2,13 +2,13 @@ Privacy Policy for Full Frills Balance
 
 Effective Date: December 4, 2026
 
-Last Updated: December 4, 2026
+Last Updated: December 12, 2026
 
 Public copy: https://fullfrills.sahilsoni.in/privacy.html
 
 Welcome to Full Frills Balance. This Privacy Policy explains how Full Frills Balance handles your information and protects your privacy.
 
-Policy update (December 4, 2026): This update documents optional Phase 1 cloud sync for explicitly selected Workplaces. Phase 1 cloud sync uploads synced financial records without client-side encryption, meaning the service can read synced books. It also identifies synced Person contact email addresses (`Person.email`), confirms that Gmail messages, email inbox records, and raw email content stay excluded from cloud sync, and documents per-Device pause controls, full local Factory Reset on explicit cloud sign-out, and cloud Workplace deletion with a 30-day locked retention and Owner restore window before permanent server deletion.
+Policy update (December 12, 2026). This update explains how your display name connects to an optional cloud account and which local records remain after sign-out.
 
 1. Overview
 
@@ -212,6 +212,8 @@ Permissions are optional where possible and used only for app functionality.
 
 Full Frills Balance offers optional Phase 1 multi-device cloud sync for Workplaces you explicitly choose to publish or download. Declining cloud sync keeps local-only use available. Signing in and enrolling a device do not upload any local books until you explicitly publish a Workplace after reviewing the first-upload disclosure.
 
+**Profile name.** When you create a cloud account, Supabase Auth stores your email and the display name shown at signup. If the local and cloud names differ at sign-in, you choose which to use. Choosing your local name updates the cloud profile. Choosing the cloud name updates this device. When signed in, edits to your display name also update your cloud profile. This choice does not turn on sync for local-only Workplaces.
+
 **Unencrypted client-side storage (readable by the service):** Phase 1 cloud sync does **not** use client-side encryption. Synced financial records are transmitted over HTTPS and stored in our Supabase backend in plaintext form, which means the service and its operators can read your synced books. Client-side encryption is not part of Phase 1.
 
 **What Phase 1 cloud sync uploads (explicit allowlist):** When you enable cloud sync for a Workplace, only allowlisted records for that Workplace leave your device:
@@ -235,7 +237,7 @@ Full Frills Balance offers optional Phase 1 multi-device cloud sync for Workplac
 
 **Pausing sync on a device:** Each synced Workplace has a per-Device **Automatic** and **Off** control. Switching a Workplace to **Off** stops both uploads and downloads on that device while allowing offline edits and preserving the local sync checkpoint and pending outbox. Switching back to **Automatic** resumes catch-up in both directions.
 
-**Signing out and Factory Reset:** Explicit cloud-account sign-out runs the app's full local Factory Reset on this device. Before resetting, the app shows counts of local-only Workplaces, pending edits, conflicts, and failed uploads, offers backup export and **Sync before signing out**, and requires explicit confirmation. Canceling preserves all local data. Confirming sign-out clears downloaded cloud Workplaces, local books, pending edits, conflicts, sync state, and cached cloud identity from this device. Signing out does **not** delete your accepted cloud Workplaces from the server, so you can download them again after signing back in.
+**Signing out.** Signing out removes the local copies of synced Workplaces and their sync state from this device. It keeps local-only Workplaces and the copies already accepted by the cloud. Before sign-out, the app offers to sync or export a backup if changes are outstanding. Unsent changes in removed Workplaces can be lost. A separate Factory Reset removes local-only Workplaces too.
 
 **Removing a synced Workplace or requesting cloud deletion:** Synced Workplaces offer two distinct removal choices. **Remove from this Device** deletes only the local copy and local sync state on this device while leaving the cloud Workplace and other devices untouched. **Delete from cloud and this Device** requires explicit confirmation after showing the 30-day deletion deadline and local pending edit/conflict counts; it immediately locks cloud uploads and downloads for that Workplace, hides it from normal new-device selection, removes this device's local copy once confirmed by the server, and pauses sync on other devices while preserving their local copies. As the Owner, you can restore a pending-deletion cloud Workplace from an enrolled device before the 30-day server deadline. At or after the exact 30-day server deadline, restoration and sync are immediately blocked and an automated hourly server purge permanently deletes the cloud Workplace and all Workplace-owned cloud data after expiry; any offline device that reconnects after expiry keeps its local copy as local-only without automatically republishing, merging, or erasing it.
 
@@ -264,6 +266,8 @@ sscsps@gmail.com
 This Privacy Policy may be updated when app features or data practices change. When an update materially changes how data is handled, we will update the effective and last-updated dates and provide an in-app or other appropriate notice where practical.
 
 Update history:
+
+- December 12, 2026 — explained display name storage and corrected the description of sign-out.
 
 - December 4, 2026 — documented optional Phase 1 cloud sync via Supabase, stating that synced financial records are not encrypted client-side and are readable by the service; named synced Person contact email addresses (`Person.email`); confirmed Gmail messages, email inbox records, and raw email content remain excluded from cloud sync; documented per-Device Automatic/Off controls, full local Factory Reset on explicit cloud sign-out, and cloud Workplace deletion with a 30-day locked retention and Owner restore window before permanent server deletion.
 - November 12, 2026 — disclosed possible Apple server processing of iOS speech audio, Android system speech-provider processing, local storage of an applied transcript, and PostHog's IP-based approximate location; clarified Gmail data protection and retention.
