@@ -61,13 +61,9 @@ export async function acknowledgePrivacySheet(): Promise<void> {
   await waitFor(fullPolicyButton).not.toExist().withTimeout(10000);
 }
 
-export async function startCloudRestoreFromWelcome(
-  userName: string,
-  options: { expectPrivacySheet?: boolean; expectSignedIn?: boolean } = {},
-): Promise<void> {
+export async function startCloudRestoreFromWelcome(): Promise<void> {
   const nameInput = element(by.id(setupIds.nameInput));
   await waitFor(nameInput).toBeVisible().withTimeout(ONBOARDING_TIMEOUT_MS);
-  await nameInput.replaceText(userName);
   const restoreButton = element(by.id('onboarding-cloud-restore-button'));
   try {
     await waitFor(restoreButton).toBeVisible().withTimeout(5000);
@@ -77,13 +73,8 @@ export async function startCloudRestoreFromWelcome(
     await waitFor(restoreButton).toBeVisible().withTimeout(5000);
     await restoreButton.tap();
   }
-  if (options.expectPrivacySheet !== false) {
-    await acknowledgePrivacySheet();
-  }
-  await assertVisibleById(
-    options.expectSignedIn ? 'cloud-account-sign-out' : 'cloud-auth-email-input',
-    LONG_TIMEOUT_MS,
-  );
+  await acknowledgePrivacySheet();
+  await assertVisibleById('cloud-auth-email-input', LONG_TIMEOUT_MS);
 }
 
 export async function signInOnCloudAccount(email: string, password: string): Promise<void> {

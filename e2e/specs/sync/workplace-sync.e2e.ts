@@ -1,21 +1,13 @@
 import assert from 'node:assert/strict';
 import { by, device, element, expect, waitFor } from 'detox';
-import {
-  assertTextVisible,
-  assertVisibleById,
-} from '../../actions/assertions';
+import { assertTextVisible, assertVisibleById } from '../../actions/assertions';
 import {
   launchFreshApp,
   launchOnboardedApp,
   relaunchPreservingData,
   waitForDashboard,
 } from '../../actions/launch';
-import {
-  replaceById,
-  tapById,
-  tapByLabel,
-  tapByText,
-} from '../../actions/mobile/elementActions';
+import { replaceById, tapById, tapByText } from '../../actions/mobile/elementActions';
 import {
   assertAccountNameOnList,
   openAccountsTab,
@@ -37,11 +29,12 @@ import {
   startCloudRestoreFromWelcome,
   tapSyncNowOnSpaceSettings,
 } from '../../actions/sync/cloudUiFlows';
+import { getLocalSupabaseSyncEnv, SyncTestContext } from '../../actions/sync/supabaseSyncHarness';
 import {
-  getLocalSupabaseSyncEnv,
-  SyncTestContext,
-} from '../../actions/sync/supabaseSyncHarness';
-import { DEFAULT_TIMEOUT_MS, LONG_TIMEOUT_MS, ONBOARDING_TIMEOUT_MS } from '../../constants/timeouts';
+  DEFAULT_TIMEOUT_MS,
+  LONG_TIMEOUT_MS,
+  ONBOARDING_TIMEOUT_MS,
+} from '../../constants/timeouts';
 import { onboarding as setupIds, tabs } from '../../screens';
 import { E2E_DEFAULT_WORKPLACE_LABEL } from '@/src/testing/e2eConstants';
 
@@ -105,7 +98,7 @@ describeSync('Workplace cloud sync UX journeys', () => {
       .withTimeout(DEFAULT_TIMEOUT_MS);
     assert.deepEqual(await syncCtx.listCloudWorkplaces(), []);
 
-    await tapByText('Publish', DEFAULT_TIMEOUT_MS);
+    await tapByText('Turn on sync', DEFAULT_TIMEOUT_MS);
     await assertVisibleById('publish-disclosure-sheet', DEFAULT_TIMEOUT_MS);
     await settleUiTransition();
     await tapById('publish-disclosure-confirm', DEFAULT_TIMEOUT_MS);
@@ -121,7 +114,10 @@ describeSync('Workplace cloud sync UX journeys', () => {
     assert.equal(cloudSpaces[0].name, E2E_DEFAULT_WORKPLACE_LABEL);
 
     const snapshot = await syncCtx.getSnapshot(cloudSpaces[0].workplaceId);
-    assert.equal(snapshot.records.some(r => r.recordKey.startsWith('workplace:')), true);
+    assert.equal(
+      snapshot.records.some(r => r.recordKey.startsWith('workplace:')),
+      true,
+    );
   });
 
   it('restores a cloud space on a fresh install and survives relaunch without restarting setup', async () => {
@@ -135,7 +131,7 @@ describeSync('Workplace cloud sync UX journeys', () => {
     });
 
     await launchFreshApp({ disableSynchronization: true });
-    await startCloudRestoreFromWelcome('QA Restore User');
+    await startCloudRestoreFromWelcome();
     await signInOnCloudAccount(syncCtx.email, syncCtx.password);
 
     await assertTextVisible('QA Restore Books', DEFAULT_TIMEOUT_MS);
@@ -164,7 +160,7 @@ describeSync('Workplace cloud sync UX journeys', () => {
     });
 
     await launchFreshApp({ disableSynchronization: true });
-    await startCloudRestoreFromWelcome('QA Sync User');
+    await startCloudRestoreFromWelcome();
     await signInOnCloudAccount(syncCtx.email, syncCtx.password);
     await tapById(`cloud-workplace-download-${seeded.workplaceId}`, LONG_TIMEOUT_MS);
     await waitForDashboard(LONG_TIMEOUT_MS);
@@ -200,7 +196,10 @@ describeSync('Workplace cloud sync UX journeys', () => {
 
     await createAssetAccountForSync('Offline Queued Cash');
     const preResume = await syncCtx.pullChanges(seeded.workplaceId, 0);
-    assert.equal(preResume.records.some(r => r.payload?.name === 'Offline Queued Cash'), false);
+    assert.equal(
+      preResume.records.some(r => r.payload?.name === 'Offline Queued Cash'),
+      false,
+    );
 
     // Resume sync: queued edit reaches cloud.
     await openDashboardTab();
@@ -270,7 +269,7 @@ describeSync('Workplace cloud sync UX journeys', () => {
     });
 
     await launchFreshApp({ disableSynchronization: true });
-    await startCloudRestoreFromWelcome('QA Removal User');
+    await startCloudRestoreFromWelcome();
     await signInOnCloudAccount(syncCtx.email, syncCtx.password);
     await tapById(`cloud-workplace-download-${seeded.workplaceId}`, LONG_TIMEOUT_MS);
     await waitForDashboard(LONG_TIMEOUT_MS);
@@ -290,7 +289,10 @@ describeSync('Workplace cloud sync UX journeys', () => {
     // Removing the only local space returns to Setup while preserving the cloud copy.
     await waitForRegisteredEmptySetup();
     const cloudSpaces = await syncCtx.listCloudWorkplaces();
-    assert.equal(cloudSpaces.some(w => w.workplaceId === seeded.workplaceId), true);
+    assert.equal(
+      cloudSpaces.some(w => w.workplaceId === seeded.workplaceId),
+      true,
+    );
   });
 
   it('reviews unsynced work on Sign Out and keeps local-only spaces untouched', async () => {
@@ -312,7 +314,7 @@ describeSync('Workplace cloud sync UX journeys', () => {
     await assertTextVisible('QA Cloud Signed Space', DEFAULT_TIMEOUT_MS);
 
     // Open downloaded space to queue an offline edit on it.
-    await tapByLabel(/^QA Cloud Signed Space,.*/, DEFAULT_TIMEOUT_MS);
+    await tapById(`cloud-workplace-open-${seeded.workplaceId}`, DEFAULT_TIMEOUT_MS);
     await assertVisibleById('workplace-sync-mode-control', DEFAULT_TIMEOUT_MS);
     await setSyncModeOnSpaceSettings('off');
     await renameActiveWorkplaceInSpaceSettings('Queued Cloud Space');
@@ -359,7 +361,7 @@ describeSync('Workplace cloud sync UX journeys', () => {
     });
 
     await launchFreshApp({ disableSynchronization: true });
-    await startCloudRestoreFromWelcome('QA Deletion User');
+    await startCloudRestoreFromWelcome();
     await signInOnCloudAccount(syncCtx.email, syncCtx.password);
     await tapById(`cloud-workplace-download-${seeded.workplaceId}`, LONG_TIMEOUT_MS);
     await waitForDashboard(LONG_TIMEOUT_MS);
@@ -394,7 +396,10 @@ describeSync('Workplace cloud sync UX journeys', () => {
     await tapByText('Sign in & restore from Cloud', DEFAULT_TIMEOUT_MS);
     await assertVisibleById('cloud-account-sign-out', LONG_TIMEOUT_MS);
 
-    await assertVisibleById(`cloud-workplace-pending-deletion-${seeded.workplaceId}`, DEFAULT_TIMEOUT_MS);
+    await assertVisibleById(
+      `cloud-workplace-pending-deletion-${seeded.workplaceId}`,
+      DEFAULT_TIMEOUT_MS,
+    );
     await tapById(`cloud-workplace-restore-${seeded.workplaceId}`, DEFAULT_TIMEOUT_MS);
     await assertVisibleById(`cloud-workplace-download-${seeded.workplaceId}`, LONG_TIMEOUT_MS);
   });

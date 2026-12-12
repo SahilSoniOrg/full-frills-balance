@@ -1,3 +1,4 @@
+import { E2E_DEFAULT_SEED_USER_NAME } from '@/src/testing/e2eConstants';
 import { randomUUID } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
@@ -12,6 +13,13 @@ export function getLocalSupabaseSyncEnv(): SyncEnvConfig | null {
   const anonKey = process.env.E2E_SUPABASE_ANON_KEY?.trim();
   const serviceRoleKey = process.env.E2E_SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!url || !anonKey || !serviceRoleKey) return null;
+  const api = new URL(url);
+  if (
+    !['127.0.0.1', 'localhost', '[::1]'].includes(api.hostname) ||
+    api.origin !== url.replace(/\/$/, '')
+  ) {
+    throw new Error('Detox sync tests require a loopback Supabase origin');
+  }
   return { url, anonKey, serviceRoleKey };
 }
 
@@ -79,7 +87,11 @@ export class SyncTestContext {
     this.deviceBId = params.deviceBId;
   }
 
-  static async create(env: SyncEnvConfig, label = 'ios-sync'): Promise<SyncTestContext> {
+  static async create(
+    env: SyncEnvConfig,
+    label = 'detox-sync',
+    displayName = E2E_DEFAULT_SEED_USER_NAME,
+  ): Promise<SyncTestContext> {
     const admin = createClient(env.url, env.serviceRoleKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
@@ -90,6 +102,7 @@ export class SyncTestContext {
       email,
       password,
       email_confirm: true,
+      user_metadata: { display_name: displayName },
     });
     if (created.error || !created.data.user) {
       throw new Error(`Failed to create synthetic sync user: ${created.error?.message}`);
@@ -130,6 +143,12 @@ export class SyncTestContext {
     if (error && !error.message.toLowerCase().includes('not found')) {
       throw new Error(`Failed to delete synthetic sync user ${this.userId}: ${error.message}`);
     }
+  }
+
+  async cloudName(): Promise<string | undefined> {
+    const { data, error } = await this.admin.auth.admin.getUserById(this.userId);
+    if (error) throw error;
+    return data.user.user_metadata.display_name;
   }
 
   async listCloudWorkplaces(): Promise<CloudWorkplaceListItem[]> {
