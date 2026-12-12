@@ -62,11 +62,11 @@ create index idx_workplaces_deletion_expires
 
 create table public.workplace_records (
   workplace_id uuid not null references public.workplaces(id) on delete cascade,
-  record_key text not null,
+  record_key text collate "C" not null,
   revision integer not null check (revision >= 1),
   server_seq bigint not null check (server_seq >= 1),
   deleted boolean not null default false,
-  acting_user_id uuid references auth.users(id) on delete set null,
+  acting_user_id uuid,
   origin_device_id uuid,
   updated_at_ms bigint not null,
   payload jsonb,
@@ -972,14 +972,14 @@ begin
     from public.workplace_records
     where workplace_id = p_workplace_id
       and server_seq <= v_checkpoint
-      and (p_after_key is null or record_key > p_after_key)
-    order by record_key asc
+      and (p_after_key is null or record_key collate "C" > p_after_key collate "C")
+    order by record_key collate "C" asc
     limit v_limit + 1
   ),
   trimmed as (
     select *
     from paged
-    order by record_key asc
+    order by record_key collate "C" asc
     limit v_limit
   )
   select
@@ -995,14 +995,14 @@ begin
           'updatedAt', updated_at_ms,
           'payload', payload
         )
-        order by record_key asc
+        order by record_key collate "C" asc
       ),
       '[]'::jsonb
     ),
     (select count(*) from paged) > v_limit,
     case
       when (select count(*) from paged) > v_limit
-        then (select record_key from trimmed order by record_key desc limit 1)
+        then (select record_key from trimmed order by record_key collate "C" desc limit 1)
       else null
     end
   into v_records, v_has_more, v_next_key
@@ -1363,7 +1363,7 @@ begin
         'originDeviceId', r.origin_device_id,
         'updatedAt', r.updated_at_ms,
         'payload', r.payload
-      ) order by r.server_seq asc, r.record_key asc)
+      ) order by r.server_seq asc, r.record_key collate "C" asc)
       from public.workplace_records r
       where r.workplace_id = p_workplace_id
         and r.server_seq in (select server_seq from selected_seqs)
