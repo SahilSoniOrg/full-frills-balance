@@ -2,7 +2,7 @@ import { workplaceRepository } from '@/src/data/repositories/WorkplaceRepository
 import { syncPullApplyRepository } from '@/src/data/repositories/SyncPullApplyRepository';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
 import { decodeSyncRecord } from '@/src/domain/sync/recordCodec';
-import { asWorkplaceId } from '@/src/types/ids';
+import { asAccountId, asWorkplaceId } from '@/src/types/ids';
 import { resetDatabase } from '@/src/testing/resetDatabase';
 import {
   accountWrite,
@@ -18,6 +18,7 @@ import {
 } from '@/src/data/repositories/SyncOutboxRepository';
 import { formatRecordKey } from '@/src/domain/sync/keys';
 import { workplaceSnapshotRepository } from '@/src/data/repositories/WorkplaceSnapshotRepository';
+import { accountQueryRepository } from '@/src/data/repositories/account/AccountQueryRepository';
 
 const workplaceId = asWorkplaceId('pull-workplace');
 
@@ -136,6 +137,152 @@ it('records acceptance of a Keep Mine replacement action', async () => {
     status: 'resolved_mine',
     replacementActionId: replacementId,
   });
+  expect(await syncConflictRepository.listOpenConflicts(workplaceId)).toEqual([]);
+});
+
+it('reopens a conflict when cloud changes again before a Keep Mine replacement is pushed', async () => {
+  await workplaceRepository.create({
+    id: workplaceId,
+    name: 'Local',
+    icon: 'briefcase',
+    defaultCurrencyCode: 'INR',
+  });
+  await linkWorkplaceToCloud(workplaceId);
+  const write = workplaceWrite(workplaceId, 'Mine', 1);
+  await enqueueSyncWrite({ workplaceId, writes: [write] });
+  const firstPull = await syncPullApplyRepository.applyPulledPage({
+    workplaceId,
+    records: [
+      decodeSyncRecord({
+        recordKey: write.recordKey,
+        revision: 2,
+        serverSeq: 2,
+        deleted: false,
+        payload: workplaceWrite(workplaceId, 'Cloud v2').payload,
+      }),
+    ],
+    checkpoint: 2,
+    syncedAt: 100,
+  });
+  expect(firstPull.conflictCount).toBe(1);
+  const [firstConflict] = await syncConflictRepository.listOpenConflicts(workplaceId);
+  expect(firstConflict).toBeDefined();
+
+  const keptMine = await syncConflictRepository.applyKeepMine(
+    workplaceId,
+    firstConflict!.conflictId,
+  );
+  expect(keptMine.newActionId).toBeTruthy();
+
+  const secondPull = await syncPullApplyRepository.applyPulledPage({
+    workplaceId,
+    records: [
+      decodeSyncRecord({
+        recordKey: write.recordKey,
+        revision: 3,
+        serverSeq: 3,
+        deleted: false,
+        payload: workplaceWrite(workplaceId, 'Cloud v3').payload,
+      }),
+    ],
+    checkpoint: 3,
+    syncedAt: 200,
+  });
+
+  expect(secondPull.conflictCount).toBe(1);
+  expect(await workplaceRepository.find(workplaceId)).toMatchObject({ name: 'Cloud v3' });
+  expect(await syncConflictRepository.listOpenConflicts(workplaceId)).toEqual([
+    expect.objectContaining({
+      actionId: keptMine.newActionId,
+      acceptedRevision: 3,
+      acceptedDeleted: false,
+      acceptedPayloadJson: expect.stringContaining('Cloud v3'),
+      proposed: expect.objectContaining({
+        deleted: false,
+        payload: expect.objectContaining({ name: 'Mine' }),
+      }),
+    }),
+  ]);
+  expect(await findSyncAction(workplaceId, keptMine.newActionId!)).toMatchObject({
+    status: 'conflicted',
+  });
+});
+
+it('keeps a cloud-deleted account removed and drops the local edit when choosing Keep Cloud', async () => {
+  await workplaceRepository.create({
+    id: workplaceId,
+    name: 'Local',
+    icon: 'briefcase',
+    defaultCurrencyCode: 'INR',
+  });
+  await linkWorkplaceToCloud(workplaceId);
+  const accountId = asAccountId('conflicted-account');
+  const original = accountWrite({
+    id: accountId,
+    workplaceId,
+    name: 'Cloud original',
+    accountType: 'ASSET',
+    currencyCode: 'INR',
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  await syncPullApplyRepository.applyPulledPage({
+    workplaceId,
+    records: [
+      decodeSyncRecord({
+        recordKey: original.recordKey,
+        revision: 1,
+        serverSeq: 1,
+        deleted: false,
+        payload: original.payload,
+      }),
+    ],
+    checkpoint: 1,
+    syncedAt: 50,
+  });
+  const write = accountWrite(
+    {
+      id: accountId,
+      workplaceId,
+      name: 'Local edit',
+      accountType: 'ASSET',
+      currencyCode: 'INR',
+      createdAt: 1,
+      updatedAt: 2,
+    },
+    1,
+  );
+  const action = await enqueueSyncWrite({ workplaceId, writes: [write] });
+
+  const applied = await syncPullApplyRepository.applyPulledPage({
+    workplaceId,
+    records: [
+      decodeSyncRecord({
+        recordKey: write.recordKey,
+        revision: 2,
+        serverSeq: 2,
+        deleted: true,
+        payload: null,
+      }),
+    ],
+    checkpoint: 2,
+    syncedAt: 100,
+  });
+
+  expect(applied.conflictCount).toBe(1);
+  expect(await accountQueryRepository.find(workplaceId, accountId)).toBeNull();
+  const [conflict] = await syncConflictRepository.listOpenConflicts(workplaceId);
+  expect(conflict).toMatchObject({
+    acceptedDeleted: true,
+    proposed: {
+      deleted: false,
+      payload: expect.objectContaining({ name: 'Local edit' }),
+    },
+  });
+
+  await syncConflictRepository.applyKeepCloud(workplaceId, conflict!.conflictId);
+  expect(await accountQueryRepository.find(workplaceId, accountId)).toBeNull();
+  expect(await findSyncAction(workplaceId, action.actionId)).toBeNull();
   expect(await syncConflictRepository.listOpenConflicts(workplaceId)).toEqual([]);
 });
 
