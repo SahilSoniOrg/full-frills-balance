@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { snapshotService } from '@/src/data/cache/SnapshotService';
 import { database } from '@/src/data/database/Database';
 import Workplace from '@/src/data/models/Workplace';
 import Budget from '@/src/data/models/Budget';
@@ -346,7 +347,6 @@ it('catches up cleanly after a no-op pull followed by a later accepted change (S
 });
 
 it('applies committed pull-page effects when a later page fails', async () => {
-  const { snapshotService } = await import('@/src/data/cache/SnapshotService');
   const clearSpy = jest.spyOn(snapshotService, 'clearSnapshotsForWorkplace');
   const remote = workplaceWrite(workplaceId, 'Remote').payload;
   const rpc = jest
