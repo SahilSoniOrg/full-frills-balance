@@ -32,3 +32,19 @@ export function getSupabaseClient(): SupabaseClient {
   });
   return client;
 }
+
+// updateUser reads the active session again. Pin this request to the account that began the edit.
+export async function saveProfileName(accessToken: string, displayName: string): Promise<void> {
+  const config = getSupabaseConfig();
+  if (!config) throw new SyncError('not_configured', 'Cloud account is not configured');
+  const response = await fetch(config.url.replace(/\/$/, '') + '/auth/v1/user', {
+    method: 'PUT',
+    headers: {
+      apikey: config.anonKey,
+      Authorization: 'Bearer ' + accessToken,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ data: { display_name: displayName } }),
+  });
+  if (!response.ok) throw new Error('Could not save your display name. Try again.');
+}

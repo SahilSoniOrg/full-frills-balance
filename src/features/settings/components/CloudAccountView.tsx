@@ -183,7 +183,7 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
                       {strings.signedInAs}
                     </AppText>
                     <AppText variant="subheading" numberOfLines={1}>
-                      {vm.userName || vm.remoteName}
+                      {vm.remoteName || vm.userName}
                     </AppText>
                     <AppText variant="bodySmall" color="secondary" numberOfLines={1}>
                       {vm.session.user.email}
@@ -201,6 +201,13 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
                 </Box>
               </AppCard>
 
+              {vm.profileUnavailable && (
+                <ErrorStateView
+                  variant="inline"
+                  message={strings.profileStatusFailed}
+                  onRetry={vm.retry}
+                />
+              )}
               {!vm.profileChoice && vm.profileError && (
                 <AppText variant="bodySmall" color="error">
                   {vm.profileError}

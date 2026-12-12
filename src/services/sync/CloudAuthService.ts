@@ -9,7 +9,7 @@ import {
   getCachedDeviceEnrollment,
   getInstallationKey,
 } from './deviceEnrollmentStore';
-import { getSupabaseClient } from './supabaseClient';
+import { getSupabaseClient, saveProfileName } from './supabaseClient';
 import {
   parseDeviceEnrollmentResponse,
   parseEnrolledDevicesResponse,
@@ -57,13 +57,22 @@ export class CloudAuthService {
     if (error) throwSyncRpcError(error);
     return data;
   }
+  async getProfileUser(session: Session) {
+    const { data, error } = await this.client.auth.getUser(session.access_token);
+    if (error) throwSyncRpcError(error);
+    if (data.user?.id !== session.user.id) throw new Error('Account changed. Try again.');
+    return data.user;
+  }
   async updateDisplayName(accountId: string, displayName: string): Promise<void> {
     const name = displayName.trim();
     if (!name) throw new Error('Display name is required');
+    const session = await this.getSession();
+    if (!session?.access_token || session.user.id !== accountId)
+      throw new Error('Account changed. Try again.');
+    await this.getProfileUser(session);
     if ((await this.getSession())?.user.id !== accountId)
       throw new Error('Account changed. Try again.');
-    const { error } = await this.client.auth.updateUser({ data: { display_name: name } });
-    if (error) throwSyncRpcError(error);
+    await saveProfileName(session.access_token, name);
     if ((await this.getSession())?.user.id !== accountId)
       throw new Error('Account changed. Try again.');
   }

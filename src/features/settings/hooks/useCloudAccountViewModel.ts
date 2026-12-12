@@ -163,6 +163,7 @@ export function useCloudAccountViewModel() {
     const name = preferences.userName?.trim() ?? '';
     return name === 'User' ? '' : name;
   });
+  const [profileUnavailable, setProfileUnavailable] = useState(false);
   const [profileBusy, setProfileBusy] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [confirmationPending, setConfirmationPending] = useState(
@@ -210,16 +211,12 @@ export function useCloudAccountViewModel() {
   const [isSigningOut, setIsSigningOut] = useState(false);
 
   const applySnapshot = useCallback(
-    (snapshot: {
-      session: Session | null;
-      enrollment: DeviceEnrollment | null;
-      workplaces: ActiveCloudWorkplace[];
-      pendingDeletionWorkplaces: PendingDeletionWorkplace[];
-      localWorkplaces: LocalWorkplaceSummary[];
-      devices: EnrolledDevice[];
-      cloudError: string | null;
-      devicesError: string | null;
-    }) => {
+    (snapshot: Awaited<ReturnType<typeof loadCloudSnapshot>> & { profileUnavailable: boolean }) => {
+      if (snapshot.session) {
+        storage.remove('cloud_confirmation_pending');
+        setConfirmationPending(false);
+      }
+      setProfileUnavailable(snapshot.profileUnavailable);
       setSession(snapshot.session);
       setEnrollment(snapshot.enrollment);
       setWorkplaces(snapshot.workplaces);
@@ -241,24 +238,37 @@ export function useCloudAccountViewModel() {
     [publishWorkplaceId],
   );
 
-  const refreshSnapshot = useCallback(async () => {
+  const readSnapshot = useCallback(async () => {
     const generation = ++snapshotGeneration.current;
     const snapshot = await loadCloudSnapshot(configured);
+    let unavailable = false;
+    if (snapshot.session) {
+      try {
+        const user = await cloudAuthService.getProfileUser(snapshot.session);
+        snapshot.session = { ...snapshot.session, user };
+      } catch {
+        unavailable = true;
+      }
+    }
     if (generation !== snapshotGeneration.current) return;
     const current = configured ? await cloudAuthService.getSession() : null;
     if (generation !== snapshotGeneration.current || current?.user.id !== snapshot.session?.user.id)
       return;
-    if (current) {
-      storage.remove('cloud_confirmation_pending');
-      setConfirmationPending(false);
-    }
-    applySnapshot({ ...snapshot, session: current });
-  }, [applySnapshot, configured]);
+    return { ...snapshot, profileUnavailable: unavailable };
+  }, [configured]);
+
+  const refreshSnapshot = useCallback(async () => {
+    const snapshot = await readSnapshot();
+    if (snapshot) applySnapshot(snapshot);
+  }, [applySnapshot, readSnapshot]);
 
   useEffect(() => {
     if (!configured) return;
     let active = true;
-    void refreshSnapshot()
+    void readSnapshot()
+      .then(snapshot => {
+        if (active && snapshot) applySnapshot(snapshot);
+      })
       .catch(cause => {
         if (active) setError(formatCloudAccountError(cause));
       })
@@ -267,13 +277,13 @@ export function useCloudAccountViewModel() {
       });
     return () => {
       active = false;
-      snapshotGeneration.current++;
     };
-  }, [configured, refreshSnapshot]);
+  }, [configured, readSnapshot, applySnapshot]);
 
   const clearSnapshot = useCallback(() => {
     snapshotGeneration.current++;
     setSession(null);
+    setProfileUnavailable(false);
     setEnrollment(null);
     setWorkplaces([]);
     setPendingDeletionWorkplaces([]);
@@ -391,10 +401,12 @@ export function useCloudAccountViewModel() {
       ? session.user.user_metadata.display_name.trim()
       : '';
   const localName = userName.trim() === 'User' && remoteName !== 'User' ? '' : userName.trim();
-  const profileChoice = session && (!remoteName || (localName && localName !== remoteName));
+  const profileChoice = Boolean(
+    session && !profileUnavailable && (!remoteName || (localName && localName !== remoteName)),
+  );
 
   useEffect(() => {
-    if (!session || !remoteName || localName) return;
+    if (!session || profileUnavailable || !remoteName || localName) return;
     const accountId = session.user.id;
     let active = true;
     void cloudAuthService
@@ -413,7 +425,7 @@ export function useCloudAccountViewModel() {
     return () => {
       active = false;
     };
-  }, [session?.user.id, remoteName, localName, setUserName]);
+  }, [session, profileUnavailable, remoteName, localName, setUserName]);
 
   const chooseProfileName = useCallback(
     async (choice: 'device' | 'account' | 'entered') => {
@@ -522,6 +534,10 @@ export function useCloudAccountViewModel() {
       if (busyRow) return;
       const hadNoLocalWorkplaces = localWorkplaces.length === 0;
       const isSetupRestore = hadNoLocalWorkplaces && restore === '1';
+      if (isSetupRestore && profileUnavailable) {
+        setError(CLOUD_ACCOUNT_STRINGS.profileStatusFailed);
+        return;
+      }
       if (isSetupRestore && (!localName || profileChoice)) {
         setError(CLOUD_ACCOUNT_STRINGS.setupNameRequired);
         return;
@@ -575,6 +591,7 @@ export function useCloudAccountViewModel() {
       restore,
       localName,
       profileChoice,
+      profileUnavailable,
       workplace,
     ],
   );
@@ -827,6 +844,7 @@ export function useCloudAccountViewModel() {
     profileName,
     setProfileName,
     profileChoice,
+    profileUnavailable,
     profileBusy,
     profileError,
     chooseProfileName,

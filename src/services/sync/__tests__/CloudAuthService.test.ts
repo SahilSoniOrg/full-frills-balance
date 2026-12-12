@@ -1,7 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { asWorkplaceId } from '@/src/types/ids';
+import { saveProfileName } from '../supabaseClient';
 import { CloudAuthService } from '../CloudAuthService';
 import { clearCloudSyncIdentity, getCachedDeviceEnrollment } from '../deviceEnrollmentStore';
+jest.mock('../supabaseClient', () => ({ saveProfileName: jest.fn() }));
 
 const userId = '11111111-1111-4111-8111-111111111111';
 const workplaceId = asWorkplaceId('44444444-4444-4444-8444-444444444444');
@@ -61,11 +63,11 @@ const rpc = jest.fn(
 );
 const auth = {
   getSession: jest.fn(async () => ({
-    data: { session: { user: { id: 'auth-id' } } },
+    data: { session: { access_token: 'original-token', user: { id: 'auth-id' } } },
     error: null,
   })),
   signUp: jest.fn(async () => ({ data: {}, error: null })),
-  updateUser: jest.fn(async () => ({ data: {}, error: null })),
+  getUser: jest.fn(async () => ({ data: { user: { id: 'auth-id' } }, error: null })),
   signInWithPassword: jest.fn(async () => ({ data: {}, error: null })),
   signOut: jest.fn(async () => ({ error: null })),
 };
@@ -173,21 +175,20 @@ test('maps cross-user and foreign-device errors at the boundary', async () => {
 
 test('writes the display name only for the account that initiated the edit', async () => {
   await service.updateDisplayName('auth-id', '  Alex  ');
-  expect(auth.updateUser).toHaveBeenCalledWith({ data: { display_name: 'Alex' } });
+  expect(saveProfileName).toHaveBeenCalledWith('original-token', 'Alex');
   await expect(service.updateDisplayName('another-account', 'Alex')).rejects.toThrow(
     'Account changed',
   );
-  expect(auth.updateUser).toHaveBeenCalledTimes(1);
+  expect(saveProfileName).toHaveBeenCalledTimes(1);
 });
 
 test('rejects a name edit if the account changes while the request is in flight', async () => {
-  auth.getSession.mockResolvedValueOnce({
-    data: { session: { user: { id: 'auth-id' } } },
-    error: null,
-  });
-  auth.getSession.mockResolvedValueOnce({
-    data: { session: { user: { id: 'other-id' } } },
-    error: null,
+  jest.mocked(saveProfileName).mockImplementationOnce(async () => {
+    auth.getSession.mockResolvedValueOnce({
+      data: { session: { access_token: 'second-token', user: { id: 'other-id' } } },
+      error: null,
+    });
   });
   await expect(service.updateDisplayName('auth-id', 'Alex')).rejects.toThrow('Account changed');
+  expect(saveProfileName).toHaveBeenCalledWith('original-token', 'Alex');
 });

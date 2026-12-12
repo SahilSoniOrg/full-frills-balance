@@ -4,6 +4,8 @@ import { cloudAuthService, isSupabaseConfigured } from '@/src/services/sync';
 import { useProfilePrefs } from '@/src/hooks/useProfilePrefs';
 import { usePersonalizationViewModel } from '../usePersonalizationViewModel';
 
+jest.mock('expo-router', () => ({ useFocusEffect: jest.requireActual('react').useEffect }));
+
 jest.mock('@/src/hooks/useProfilePrefs', () => ({
   useProfilePrefs: jest.fn(),
 }));
@@ -95,5 +97,18 @@ describe('usePersonalizationViewModel', () => {
     await waitFor(() => expect(result.current.profileError).toBe('offline'));
     expect(mockPersistUserName).not.toHaveBeenCalled();
     expect(result.current.draftName).toBe('New name');
+  });
+  it('does not send a draft to a different account after switching', async () => {
+    jest.mocked(isSupabaseConfigured).mockReturnValue(true);
+    jest
+      .mocked(cloudAuthService.getSession)
+      .mockResolvedValueOnce({ user: { id: 'first' } } as never)
+      .mockResolvedValue({ user: { id: 'second' } } as never);
+    const { result } = renderHook(() => usePersonalizationViewModel());
+    act(() => result.current.setDraftName('New name'));
+    act(() => result.current.commitName());
+    await waitFor(() => expect(result.current.profileError).toBeTruthy());
+    expect(cloudAuthService.updateDisplayName).not.toHaveBeenCalled();
+    expect(mockPersistUserName).not.toHaveBeenCalled();
   });
 });

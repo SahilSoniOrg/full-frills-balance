@@ -1,3 +1,4 @@
+import { useFocusEffect } from 'expo-router';
 import { useProfilePrefs } from '@/src/hooks/useProfilePrefs';
 import { cloudAuthService, isSupabaseConfigured } from '@/src/services/sync';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
@@ -22,26 +23,33 @@ export function usePersonalizationViewModel(): PersonalizationViewModel {
   const [profileError, setProfileError] = useState<string | null>(null);
   const saving = useRef(false);
 
-  useEffect(() => {
-    if (!isSupabaseConfigured()) return;
-    let active = true;
-    void cloudAuthService
-      .getSession()
-      .then(session => {
-        if (active)
-          setProfileStatus(
-            session
-              ? `${CLOUD_ACCOUNT_STRINGS.profileConnected} · ${session.user.email ?? ''}`
-              : CLOUD_ACCOUNT_STRINGS.profileLocal,
-          );
-      })
-      .catch(() => {
-        if (active) setProfileError(CLOUD_ACCOUNT_STRINGS.profileStatusFailed);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const account = useRef<Promise<string | null | undefined>>(Promise.resolve(null));
+  useFocusEffect(
+    useCallback(() => {
+      if (!isSupabaseConfigured()) return;
+      let active = true;
+      account.current = cloudAuthService
+        .getSession()
+        .then(session => {
+          if (active) {
+            setProfileStatus(
+              session
+                ? `${CLOUD_ACCOUNT_STRINGS.profileConnected} · ${session.user.email ?? ''}`
+                : CLOUD_ACCOUNT_STRINGS.profileLocal,
+            );
+            setProfileError(null);
+          }
+          return session?.user.id ?? null;
+        })
+        .catch(() => {
+          if (active) setProfileError(CLOUD_ACCOUNT_STRINGS.profileStatusFailed);
+          return undefined;
+        });
+      return () => {
+        active = false;
+      };
+    }, []),
+  );
   const previousUserNameRef = useRef(userName);
 
   useEffect(() => {
@@ -52,8 +60,11 @@ export function usePersonalizationViewModel(): PersonalizationViewModel {
     }
   }, [draftName, isDraftDirty, userName]);
 
+  const draftAccount = useRef<typeof account.current | null>(null);
   const setDraftName = useCallback(
     (value: string) => {
+      if (value.trim() === userName) draftAccount.current = null;
+      else draftAccount.current ??= account.current;
       setDraftNameState(value);
       setIsDraftDirty(value.trim() !== userName);
     },
@@ -63,6 +74,7 @@ export function usePersonalizationViewModel(): PersonalizationViewModel {
   const commitName = useCallback(() => {
     const normalizedName = draftName.trim();
     if (!normalizedName) {
+      draftAccount.current = null;
       setDraftNameState(userName);
       setIsDraftDirty(false);
       return;
@@ -73,11 +85,16 @@ export function usePersonalizationViewModel(): PersonalizationViewModel {
     void (async () => {
       try {
         if (isSupabaseConfigured()) {
+          const expectedId = await (draftAccount.current ?? account.current);
+          if (expectedId === undefined) throw new Error(CLOUD_ACCOUNT_STRINGS.profileStatusFailed);
           const session = await cloudAuthService.getSession();
+          if ((session?.user.id ?? null) !== expectedId)
+            throw new Error(CLOUD_ACCOUNT_STRINGS.profileAccountChanged);
           if (session) await cloudAuthService.updateDisplayName(session.user.id, normalizedName);
           if ((await cloudAuthService.getSession())?.user.id !== session?.user.id)
             throw new Error(CLOUD_ACCOUNT_STRINGS.profileAccountChanged);
         }
+        draftAccount.current = null;
         persistUserName(normalizedName);
         analytics.trackFeatureUsage('settings', 'change_name', {
           name_length: normalizedName.length,

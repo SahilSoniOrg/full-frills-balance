@@ -52,6 +52,7 @@ jest.mock('@/src/services/sync', () => {
     isSupabaseConfigured: () => true,
     cloudAuthService: {
       getSession: jest.fn().mockResolvedValue(null),
+      getProfileUser: jest.fn(async session => session.user),
       enrollCurrentDevice: jest.fn(),
       resolveEnrollment: jest.fn(),
       listCloudWorkplaces: jest.fn().mockResolvedValue({ workplaces: [] }),
