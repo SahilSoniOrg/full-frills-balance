@@ -6,6 +6,8 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
   const publishedRetry = await ctx.rpc(owner.session, 'publish_workplace', {
     p_workplace_id: workplaceId,
     p_origin_device_id: ownerDevice.deviceId,
+    p_attempt_id: ctx.randomUUID(),
+    p_expected_record_keys: [],
     p_records: [],
   });
   assert.equal(publishedRetry.status, 200, JSON.stringify(publishedRetry.value));
@@ -17,6 +19,8 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
   const secondDeviceRetry = await ctx.rpc(owner.session, 'publish_workplace', {
     p_workplace_id: workplaceId,
     p_origin_device_id: secondDevice.deviceId,
+    p_attempt_id: ctx.randomUUID(),
+    p_expected_record_keys: ['account:ignored'],
     p_records: [{ recordKey: 'account:ignored', payload: { amount: 999 } }],
   });
   assert.equal(secondDeviceRetry.status, 200, JSON.stringify(secondDeviceRetry.value));
@@ -36,6 +40,8 @@ export async function runProtocolAndRealtimeChecks(ctx, state) {
   const otherPublish = await ctx.rpc(other.session, 'publish_workplace', {
     p_workplace_id: workplaceId,
     p_origin_device_id: otherDevice.deviceId,
+    p_attempt_id: ctx.randomUUID(),
+    p_expected_record_keys: [],
     p_records: [],
   });
   assert.equal(otherPublish.status, 403);

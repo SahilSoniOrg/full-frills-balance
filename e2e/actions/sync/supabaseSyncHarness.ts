@@ -172,7 +172,9 @@ export class SyncTestContext {
     };
   }
 
-  async seedCloudWorkplace(options: DeviceBSeedWorkplaceOptions = {}): Promise<SeededCloudWorkplace> {
+  async seedCloudWorkplace(
+    options: DeviceBSeedWorkplaceOptions = {},
+  ): Promise<SeededCloudWorkplace> {
     const now = Date.now();
     const workplaceId = randomUUID();
     const accountId = randomUUID();
@@ -188,130 +190,134 @@ export class SyncTestContext {
     const journalDescription = options.journalDescription ?? 'Cloud Coffee';
     const amount = options.amount ?? 250;
 
+    const publishRecords = [
+      {
+        recordKey: `workplace:${workplaceId}`,
+        payload: {
+          id: workplaceId,
+          name,
+          icon: 'briefcase',
+          defaultCurrencyCode: currencyCode,
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      {
+        recordKey: `workplace_settings:${workplaceId}`,
+        payload: {
+          workplaceId,
+          autoSettlePeopleBalances: false,
+          automaticTransactionCapture: null,
+          openCaptureMerchants: [],
+          captureDescriptionDefaults: {},
+          captureCategoryDefaults: {},
+          dismissedPatternIds: [],
+          accountMatcherSuppressions: [],
+          safeToSpendDays: 30,
+        },
+      },
+      {
+        recordKey: `account:${accountId}`,
+        payload: {
+          id: accountId,
+          workplaceId,
+          name: accountName,
+          accountType: 'ASSET',
+          accountSubtype: null,
+          currencyCode,
+          parentAccountId: null,
+          description: null,
+          icon: 'wallet',
+          color: null,
+          orderNum: 1,
+          reconciledAt: null,
+          archivedAt: null,
+          createdAt: now,
+          updatedAt: now,
+          deletedAt: null,
+          metadata: null,
+        },
+      },
+      {
+        recordKey: `account:${expenseAccountId}`,
+        payload: {
+          id: expenseAccountId,
+          workplaceId,
+          name: expenseCategoryName,
+          accountType: 'EXPENSE',
+          accountSubtype: null,
+          currencyCode,
+          parentAccountId: null,
+          description: null,
+          icon: 'tag',
+          color: null,
+          orderNum: 2,
+          reconciledAt: null,
+          archivedAt: null,
+          createdAt: now,
+          updatedAt: now,
+          deletedAt: null,
+          metadata: null,
+        },
+      },
+      {
+        recordKey: `journal:${journalId}`,
+        payload: {
+          id: journalId,
+          workplaceId,
+          journalDate: now,
+          description: journalDescription,
+          notes: null,
+          currencyCode,
+          status: 'POSTED',
+          originalJournalId: null,
+          reversingJournalId: null,
+          plannedPaymentId: null,
+          totalAmount: amount,
+          transactionCount: 2,
+          displayType: 'EXPENSE',
+          createdAt: now,
+          updatedAt: now,
+          deletedAt: null,
+          metadata: null,
+          transactions: [
+            {
+              id: txExpenseId,
+              accountId: expenseAccountId,
+              amount,
+              transactionType: 'DEBIT',
+              currencyCode,
+              transactionDate: now,
+              notes: null,
+              exchangeRate: null,
+              createdAt: now,
+              updatedAt: now,
+              deletedAt: null,
+            },
+            {
+              id: txAssetId,
+              accountId,
+              amount,
+              transactionType: 'CREDIT',
+              currencyCode,
+              transactionDate: now,
+              notes: null,
+              exchangeRate: null,
+              createdAt: now,
+              updatedAt: now,
+              deletedAt: null,
+            },
+          ],
+        },
+      },
+    ];
+
     const { data, error } = await this.deviceB.rpc('publish_workplace', {
       p_workplace_id: workplaceId,
       p_origin_device_id: this.deviceBId,
-      p_records: [
-        {
-          recordKey: `workplace:${workplaceId}`,
-          payload: {
-            id: workplaceId,
-            name,
-            icon: 'briefcase',
-            defaultCurrencyCode: currencyCode,
-            createdAt: now,
-            updatedAt: now,
-          },
-        },
-        {
-          recordKey: `workplace_settings:${workplaceId}`,
-          payload: {
-            workplaceId,
-            autoSettlePeopleBalances: false,
-            automaticTransactionCapture: null,
-            openCaptureMerchants: [],
-            captureDescriptionDefaults: {},
-            captureCategoryDefaults: {},
-            dismissedPatternIds: [],
-            accountMatcherSuppressions: [],
-            safeToSpendDays: 30,
-          },
-        },
-        {
-          recordKey: `account:${accountId}`,
-          payload: {
-            id: accountId,
-            workplaceId,
-            name: accountName,
-            accountType: 'ASSET',
-            accountSubtype: null,
-            currencyCode,
-            parentAccountId: null,
-            description: null,
-            icon: 'wallet',
-            color: null,
-            orderNum: 1,
-            reconciledAt: null,
-            archivedAt: null,
-            createdAt: now,
-            updatedAt: now,
-            deletedAt: null,
-            metadata: null,
-          },
-        },
-        {
-          recordKey: `account:${expenseAccountId}`,
-          payload: {
-            id: expenseAccountId,
-            workplaceId,
-            name: expenseCategoryName,
-            accountType: 'EXPENSE',
-            accountSubtype: null,
-            currencyCode,
-            parentAccountId: null,
-            description: null,
-            icon: 'tag',
-            color: null,
-            orderNum: 2,
-            reconciledAt: null,
-            archivedAt: null,
-            createdAt: now,
-            updatedAt: now,
-            deletedAt: null,
-            metadata: null,
-          },
-        },
-        {
-          recordKey: `journal:${journalId}`,
-          payload: {
-            id: journalId,
-            workplaceId,
-            journalDate: now,
-            description: journalDescription,
-            notes: null,
-            currencyCode,
-            status: 'POSTED',
-            originalJournalId: null,
-            reversingJournalId: null,
-            plannedPaymentId: null,
-            totalAmount: amount,
-            transactionCount: 2,
-            displayType: 'EXPENSE',
-            createdAt: now,
-            updatedAt: now,
-            deletedAt: null,
-            metadata: null,
-            transactions: [
-              {
-                id: txExpenseId,
-                accountId: expenseAccountId,
-                amount,
-                transactionType: 'DEBIT',
-                currencyCode,
-                transactionDate: now,
-                notes: null,
-                exchangeRate: null,
-                createdAt: now,
-                updatedAt: now,
-                deletedAt: null,
-              },
-              {
-                id: txAssetId,
-                accountId,
-                amount,
-                transactionType: 'CREDIT',
-                currencyCode,
-                transactionDate: now,
-                notes: null,
-                exchangeRate: null,
-                createdAt: now,
-                updatedAt: now,
-                deletedAt: null,
-              },
-            ],
-          },
-        },
-      ],
+      p_attempt_id: randomUUID(),
+      p_expected_record_keys: publishRecords.map(record => record.recordKey),
+      p_records: publishRecords,
     });
 
     if (error) throw new Error(`publish_workplace failed: ${error.message}`);
@@ -406,7 +412,8 @@ export class SyncTestContext {
         },
       ],
     });
-    if (error) throw new Error(`push_workplace_actions (updateWorkplaceName) failed: ${error.message}`);
+    if (error)
+      throw new Error(`push_workplace_actions (updateWorkplaceName) failed: ${error.message}`);
     const status = data?.results?.[0]?.status;
     if (status !== 'applied') {
       throw new Error(`Expected applied status updating workplace on Device B, got ${status}`);

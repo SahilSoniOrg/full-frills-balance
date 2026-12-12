@@ -15,6 +15,7 @@ import { map, type Observable } from 'rxjs';
 type WorkplaceSyncStatePatch = Partial<{
   cloudWorkplaceId: string | null;
   pendingPublishId: string | null;
+  pendingPublishSnapshotJson: string | null;
   syncMode: SyncMode;
   lastAcceptedCheckpoint: number;
   lastSyncedAt: number | null;
@@ -51,6 +52,9 @@ function applyPatch(row: WorkplaceSyncState, patch: WorkplaceSyncStatePatch): vo
     row.cloudWorkplaceId = patch.cloudWorkplaceId ?? undefined;
   if (patch.pendingPublishId !== undefined)
     row.pendingPublishId = patch.pendingPublishId ?? undefined;
+  if (patch.pendingPublishId === null) row.pendingPublishSnapshotJson = undefined;
+  else if (patch.pendingPublishSnapshotJson !== undefined)
+    row.pendingPublishSnapshotJson = patch.pendingPublishSnapshotJson ?? undefined;
   if (patch.syncMode !== undefined) row.syncMode = patch.syncMode;
   if (patch.lastAcceptedCheckpoint !== undefined)
     row.lastAcceptedCheckpoint = patch.lastAcceptedCheckpoint;
@@ -261,7 +265,11 @@ export class WorkplaceSyncStateRepository {
     return this.prepareEntityRevisionChanges(id, {}, 'replace');
   }
 
-  async prepareBeginPendingPublish(id: WorkplaceId, pendingPublishId: string) {
+  async prepareBeginPendingPublish(
+    id: WorkplaceId,
+    pendingPublishId: string,
+    pendingPublishSnapshotJson: string,
+  ) {
     const [prepareRevisionOps, existing] = await Promise.all([
       this.prepareClearEntityRevisions(id),
       this.findRow(id),
@@ -269,7 +277,11 @@ export class WorkplaceSyncStateRepository {
     return {
       prepareRevisionOps,
       prepareStateOp: () =>
-        this.prepareState(id, existing, { pendingPublishId, lastSyncError: null }),
+        this.prepareState(id, existing, {
+          pendingPublishId,
+          lastSyncError: null,
+          pendingPublishSnapshotJson,
+        }),
     };
   }
 
@@ -314,7 +326,10 @@ export class WorkplaceSyncStateRepository {
     if (!existing || existing.cloudWorkplaceId || existing.pendingPublishId !== pendingPublishId)
       return null;
     return {
-      prepareStateOp: () => this.prepareState(id, existing, { pendingPublishId: null }),
+      prepareStateOp: () =>
+        this.prepareState(id, existing, {
+          pendingPublishId: null,
+        }),
     };
   }
 

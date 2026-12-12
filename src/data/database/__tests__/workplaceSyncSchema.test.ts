@@ -37,7 +37,11 @@ test('v42 creates the compact sync tables and audit attribution columns', () => 
     expect.arrayContaining(['last_attempt_at', 'server_accepted_at', 'client_edited_at']),
   );
   expect(syncStateColumns).toEqual(
-    expect.arrayContaining(['cloud_deletion_expires_at', 'pending_publish_id']),
+    expect.arrayContaining([
+      'cloud_deletion_expires_at',
+      'pending_publish_id',
+      'pending_publish_snapshot_json',
+    ]),
   );
   expect(syncStateColumns).not.toEqual(
     expect.arrayContaining([
@@ -91,6 +95,7 @@ print(json.dumps(dict(
   );
   expect(data.outbox_columns).not.toContain('action_id');
   expect(data.sync_columns).toContain('pending_publish_id');
+  expect(data.sync_columns).toContain('pending_publish_snapshot_json');
   expect(data.sync_columns).not.toContain('cloud_incarnation_id');
   expect(data.sync_columns).not.toContain('pending_publish_json');
   expect(data.conflict_columns).toContain('proposed_payload_json');

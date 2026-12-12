@@ -145,7 +145,11 @@ print(json.dumps(dict(names=names, workplace_columns=workplace_columns, audit_co
       workplace_columns: expect.arrayContaining(['settings_json']),
       audit_columns: expect.arrayContaining(['acting_user_id', 'origin_device_id']),
       people: [['p1', 'Pri']],
-      sync_columns: expect.arrayContaining(['cloud_deletion_expires_at', 'pending_publish_id']),
+      sync_columns: expect.arrayContaining([
+        'cloud_deletion_expires_at',
+        'pending_publish_id',
+        'pending_publish_snapshot_json',
+      ]),
     });
     const columns = JSON.parse(result.stdout);
     expect(columns.outbox_columns).toEqual(expect.arrayContaining(['action_payload_json']));

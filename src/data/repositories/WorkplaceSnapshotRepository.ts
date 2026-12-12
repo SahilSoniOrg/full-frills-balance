@@ -5,6 +5,7 @@ import WorkplaceSyncState from '@/src/data/models/WorkplaceSyncState';
 import { applySyncRecords } from '@/src/data/repositories/applySyncEntityBundle';
 import { balanceRebuildIntentRepository } from '@/src/data/repositories/BalanceRebuildIntentRepository';
 import { batchPreparedModels } from '@/src/data/repositories/persistBatch';
+import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import { syncConflictRepository } from '@/src/data/repositories/SyncConflictRepository';
 import {
   encodeAccountMatcherRecord,
@@ -20,6 +21,7 @@ import {
   encodeWorkplaceRecord,
   encodeWorkplaceSettingsRecord,
   isSyncedAuditEntityType,
+  recordWrite,
 } from '@/src/data/repositories/syncEntities';
 import {
   emptyLoadedSyncRecords,
@@ -31,13 +33,14 @@ import {
 } from '@/src/data/repositories/workplaceSettingsRow';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
 import { formatRecordKey, splitRecordKey, type SyncRecordKey } from '@/src/domain/sync/keys';
+import type { SyncRecordWrite } from '@/src/domain/sync/actions';
 import {
   isSyncPausedReason,
   type SyncMode,
   type SyncPausedReason,
 } from '@/src/domain/sync/outboxState';
-import type { SyncRecord } from '@/src/domain/sync/recordCodec';
-import { SyncError } from '@/src/domain/sync/wire';
+import { decodeSyncRecord, type SyncRecord } from '@/src/domain/sync/recordCodec';
+import { SyncContractValidationError, SyncError } from '@/src/domain/sync/wire';
 import type { SyncWorkplaceSnapshot } from '@/src/services/import/validateSyncSnapshot';
 import { WORKPLACE_DATA_TABLES } from '@/src/services/workplace/workplaceDataTables';
 import type { AccountId, WorkplaceId } from '@/src/types/ids';
@@ -74,7 +77,78 @@ function publishedRecord(recordKey: SyncRecordKey, payload: SyncRecord['payload'
 interface BeginLocalPublishResult {
   pendingPublishId: string;
   isRetry: boolean;
+  phase: 'staging' | 'frozen';
   snapshot: SyncWorkplaceSnapshot;
+}
+
+function snapshotRecordPayloadKey(record: Pick<SyncRecord, 'deleted' | 'payload'>): string {
+  return `${record.deleted ? '1' : '0'}:${stableJson(record.payload)}`;
+}
+
+function diffSnapshotWrites(
+  baseline: readonly SyncRecord[],
+  current: readonly SyncRecord[],
+): SyncRecordWrite[] {
+  const baselineByKey = new Map(baseline.map(record => [record.recordKey, record]));
+  const currentByKey = new Map(current.map(record => [record.recordKey, record]));
+  const writes: SyncRecordWrite[] = [];
+  for (const record of current) {
+    const previous = baselineByKey.get(record.recordKey);
+    if (!previous) {
+      writes.push(recordWrite(record.recordKey, record.deleted, record.payload, null));
+      continue;
+    }
+    if (snapshotRecordPayloadKey(previous) !== snapshotRecordPayloadKey(record)) {
+      writes.push(recordWrite(record.recordKey, record.deleted, record.payload, previous.revision));
+    }
+  }
+  for (const record of baseline) {
+    if (!currentByKey.has(record.recordKey)) {
+      writes.push(recordWrite(record.recordKey, true, null, record.revision));
+    }
+  }
+  return writes;
+}
+
+function stableJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, nested]) => nested !== undefined)
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+  return `{${entries.map(([key, nested]) => `${JSON.stringify(key)}:${stableJson(nested)}`).join(',')}}`;
+}
+
+const STAGING_MARKER = JSON.stringify({ phase: 'staging' });
+
+function serializeFrozenPublishSnapshot(snapshot: SyncWorkplaceSnapshot): string {
+  return JSON.stringify({ phase: 'frozen', records: snapshot.records });
+}
+
+function parsePendingPublishSnapshot(
+  raw: string | undefined,
+): { phase: 'staging' } | { phase: 'frozen'; snapshot: SyncWorkplaceSnapshot } {
+  if (!raw) {
+    throw new SyncContractValidationError('Pending publish snapshot is missing');
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new SyncContractValidationError('Pending publish snapshot is corrupt');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new SyncContractValidationError('Pending publish snapshot is corrupt');
+  }
+  const record = parsed as { phase?: unknown; records?: unknown };
+  if (record.phase === 'staging') return { phase: 'staging' };
+  if (record.phase === 'frozen' && Array.isArray(record.records)) {
+    return {
+      phase: 'frozen',
+      snapshot: { records: record.records.map(decodeSyncRecord) },
+    };
+  }
+  throw new SyncContractValidationError('Pending publish snapshot is corrupt');
 }
 
 export class WorkplaceSnapshotRepository {
@@ -112,8 +186,11 @@ export class WorkplaceSnapshotRepository {
     return rows.length > 0;
   }
 
-  async beginLocalPublishSnapshot(workplaceId: WorkplaceId): Promise<BeginLocalPublishResult> {
-    return database.write(async () => {
+  async beginLocalPublishSnapshot(
+    workplaceId: WorkplaceId,
+    chunkSize = Infinity,
+  ): Promise<BeginLocalPublishResult> {
+    return database.write(async (): Promise<BeginLocalPublishResult> => {
       if (!(await this.existsLocally(workplaceId))) {
         throw new Error(`Local Workplace not found: ${workplaceId}`);
       }
@@ -125,32 +202,70 @@ export class WorkplaceSnapshotRepository {
         );
       }
 
-      const snapshot = await this.readSnapshotData(workplaceId);
       const isRetry = existingState?.hasPendingPublish ?? false;
-      const pendingPublishId = isRetry ? await this.findPendingPublishId(workplaceId) : generator();
+      const pendingRow = isRetry
+        ? (
+            await database
+              .get<WorkplaceSyncState>('workplace_sync_states')
+              .query(Q.where('workplace_id', workplaceId))
+              .fetch()
+          )[0]
+        : undefined;
+      const pendingPublishId = isRetry ? pendingRow?.pendingPublishId : generator();
+      if (!pendingPublishId) throw new Error('Pending publish id disappeared');
+
+      const saved = isRetry
+        ? parsePendingPublishSnapshot(pendingRow?.pendingPublishSnapshotJson)
+        : null;
+      if (saved?.phase === 'frozen') {
+        const keys = new Set(saved.snapshot.records.map(record => record.recordKey));
+        if (
+          keys.size !== saved.snapshot.records.length ||
+          !keys.has(formatRecordKey('workplace', workplaceId))
+        ) {
+          throw new SyncContractValidationError('Invalid frozen workplace snapshot');
+        }
+        return { pendingPublishId, isRetry, phase: saved.phase, snapshot: saved.snapshot };
+      }
+
+      const snapshot = await this.readSnapshotData(workplaceId);
+      const phase = snapshot.records.length > chunkSize ? 'staging' : 'frozen';
+      const snapshotJson =
+        phase === 'staging' ? STAGING_MARKER : serializeFrozenPublishSnapshot(snapshot);
       const prepared = await workplaceSyncStateRepository.prepareBeginPendingPublish(
         workplaceId,
         pendingPublishId,
+        snapshotJson,
       );
       await batchPreparedModels([...prepared.prepareRevisionOps(), prepared.prepareStateOp()]);
-      return { pendingPublishId, isRetry, snapshot };
+      return {
+        pendingPublishId,
+        isRetry,
+        phase,
+        snapshot,
+      };
     });
   }
 
-  private async findPendingPublishId(workplaceId: WorkplaceId): Promise<string> {
-    const row = (
-      await database
-        .get<WorkplaceSyncState>('workplace_sync_states')
-        .query(Q.where('workplace_id', workplaceId))
-        .fetch()
-    )[0];
-    if (!row?.pendingPublishId) throw new Error('Pending publish id disappeared');
-    return row.pendingPublishId;
+  async freezeStagedPublish(
+    workplaceId: WorkplaceId,
+    pending: BeginLocalPublishResult,
+  ): Promise<void> {
+    await database.write(async () => {
+      const row = await database.get<WorkplaceSyncState>('workplace_sync_states').find(workplaceId);
+      if (row.pendingPublishId !== pending.pendingPublishId) {
+        throw new Error('Publication was cancelled while staging');
+      }
+      const parsed = parsePendingPublishSnapshot(row.pendingPublishSnapshotJson);
+      if (parsed.phase !== 'staging') {
+        throw new Error('Publication was cancelled while staging');
+      }
+      await row.update(state => {
+        state.pendingPublishSnapshotJson = serializeFrozenPublishSnapshot(pending.snapshot);
+      });
+    });
   }
 
-  /**
-   * Clears the lightweight pending publish identity after an interrupted request.
-   */
   async abortPendingPublish(workplaceId: WorkplaceId, pendingPublishId: string): Promise<void> {
     await database.write(async () => {
       const prepared = await workplaceSyncStateRepository.prepareAbortPendingPublishState(
@@ -265,6 +380,7 @@ export class WorkplaceSnapshotRepository {
       recordKeys: readonly SyncRecordKey[];
       checkpoint: number;
       serverAcceptedAt: number;
+      recoveryBaseline?: readonly SyncRecord[];
     },
   ): Promise<boolean> {
     const committed = await database.write(async () => {
@@ -291,10 +407,21 @@ export class WorkplaceSnapshotRepository {
           .fetch(),
         syncConflictRepository.prepareDestroyWorkplaceConflicts(workplaceId),
       ]);
+      const recoveryWrites = params.recoveryBaseline
+        ? diffSnapshotWrites(
+            params.recoveryBaseline,
+            (await this.readSnapshotData(workplaceId)).records,
+          )
+        : [];
+      const recovery = syncOutboxRepository.prepareEnqueueBatchSync(
+        recoveryWrites.length ? [{ workplaceId, writes: recoveryWrites }] : [],
+        new Map(),
+      );
       await batchPreparedModels([
         ...prepared.prepareRevisionOps(),
         ...destroyConflicts,
         ...outbox.map(row => row.prepareDestroyPermanently()),
+        ...recovery.operations(),
         prepared.prepareStateOp(),
       ]);
       return true;

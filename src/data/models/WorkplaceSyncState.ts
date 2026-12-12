@@ -14,6 +14,7 @@ export default class WorkplaceSyncState extends Model {
   @field('sync_paused_reason') syncPausedReason?: string;
   @field('cloud_deletion_expires_at') cloudDeletionExpiresAt?: number;
   @field('pending_publish_id') pendingPublishId?: string;
+  @field('pending_publish_snapshot_json') pendingPublishSnapshotJson?: string;
   @readonly @date('created_at') createdAt!: Date;
   @readonly @date('updated_at') updatedAt!: Date;
 }

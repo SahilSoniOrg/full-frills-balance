@@ -85,6 +85,7 @@ const workplaceSyncStates = defineSyncTable({
     { name: 'sync_paused_reason', type: 'string', isOptional: true },
     { name: 'cloud_deletion_expires_at', type: 'number', isOptional: true },
     { name: 'pending_publish_id', type: 'string', isOptional: true },
+    { name: 'pending_publish_snapshot_json', type: 'string', isOptional: true },
     { name: 'created_at', type: 'number' },
     { name: 'updated_at', type: 'number' },
   ],

@@ -15,6 +15,7 @@ import {
   type SyncWorkplaceSnapshot,
 } from '@/src/services/import/validateSyncSnapshot';
 import { preferences } from '@/src/services/preferences';
+import { generator } from '@/src/utils/idGenerator';
 import type { WorkplaceId } from '@/src/types/ids';
 import { CloudAuthService, cloudAuthService } from './CloudAuthService';
 import {
@@ -107,12 +108,17 @@ export class WorkplaceSnapshotSyncService {
       );
     }
     const enrollment = await this.auth.resolveEnrollment(options.enrollment);
-    const pending = await workplaceSnapshotRepository.beginLocalPublishSnapshot(workplaceId);
+    const pending = await workplaceSnapshotRepository.beginLocalPublishSnapshot(
+      workplaceId,
+      DOWNLOAD_PAGE_SIZE,
+    );
     const cloudWorkplaceId = pending.pendingPublishId as WorkplaceId;
 
     const allRecords = pending.snapshot.records;
     const chunkSize = DOWNLOAD_PAGE_SIZE;
     let finalRecords = allRecords;
+    const expectedRecordKeys = allRecords.map(record => record.recordKey);
+    const attemptId = generator();
     if (allRecords.length > chunkSize) {
       const stagedCount = allRecords.length - chunkSize;
       for (let offset = 0; offset < stagedCount; offset += chunkSize) {
@@ -121,6 +127,7 @@ export class WorkplaceSnapshotSyncService {
           p_workplace_id: cloudWorkplaceId,
           p_origin_device_id: enrollment.deviceId,
           p_records: chunk,
+          p_attempt_id: attemptId,
         });
         if (stageRes.error) {
           const error = classifySyncRpcError(stageRes.error);
@@ -131,11 +138,16 @@ export class WorkplaceSnapshotSyncService {
       }
       finalRecords = allRecords.slice(stagedCount);
     }
+    if (pending.phase === 'staging') {
+      await workplaceSnapshotRepository.freezeStagedPublish(workplaceId, pending);
+    }
 
     const publishRes = await this.client.rpc('publish_workplace', {
       p_workplace_id: cloudWorkplaceId,
       p_origin_device_id: enrollment.deviceId,
       p_records: finalRecords,
+      p_attempt_id: attemptId,
+      p_expected_record_keys: expectedRecordKeys,
     });
     if (publishRes.error) {
       const error = classifySyncRpcError(publishRes.error);
@@ -200,11 +212,13 @@ export class WorkplaceSnapshotSyncService {
       throw error;
     }
 
+    const baselineRecords = pending.snapshot.records;
     const committed = await workplaceSnapshotRepository.commitPublishedWorkplaceState(workplaceId, {
       pendingPublishId: pending.pendingPublishId,
-      recordKeys: pending.snapshot.records.map(record => record.recordKey),
+      recordKeys: baselineRecords.map(record => record.recordKey),
       checkpoint: 1,
       serverAcceptedAt: published.serverAcceptedAt,
+      recoveryBaseline: pending.isRetry ? baselineRecords : undefined,
     });
     if (!committed) {
       throw new Error('Publish finished after its local Workplace was removed or changed');
