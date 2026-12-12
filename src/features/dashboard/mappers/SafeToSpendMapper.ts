@@ -20,6 +20,7 @@ interface SafeToSpendMapperInput {
   quality?: SafeToSpendDashboard['quality'];
   staleReason?: SafeToSpendDashboard['staleReason'];
   latestActiveJournalAt?: number | null;
+  accountFreshness?: SafeToSpendDashboard['accountFreshness'];
   snapshotAgeMs?: number;
   summary: SafeToSpendDashboard['summary'];
   report: SafeToSpendDashboard['report'];
@@ -117,6 +118,7 @@ export function mapSafeToSpendViewModel(
     quality: result.quality,
     staleReason: result.staleReason,
     latestActiveJournalAt: result.latestActiveJournalAt,
+    accountFreshness: result.accountFreshness,
     snapshotAgeMs: result.snapshotAgeMs,
     safeToSpend,
     shortfall,

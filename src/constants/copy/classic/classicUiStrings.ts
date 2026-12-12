@@ -286,6 +286,10 @@ export const CLASSIC_UI_STRINGS = {
       incompleteEstimateWarning:
         'Some amounts could not be included. This estimate may be incomplete.',
     },
+    accountRecordsOld: (days: number) =>
+      `Some account records are ${days} days old. Recent activity may be missing.`,
+    accountRecordsMissing: (count: number) =>
+      `${count === 1 ? 'One account has' : `${count} accounts have`} no transaction or balance check on record.`,
     lowConfidenceWarning: (days: number) =>
       `Last transaction ${days} ${days === 1 ? 'day' : 'days'} ago, so this number may be missing recent activity.`,
     safeToSpendProvenance: {

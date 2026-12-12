@@ -1,3 +1,4 @@
+import type { SpendableAccountFreshness } from '@/src/services/simulation/booksFreshness';
 import type { AccountFields } from '@/src/types/plainDtos';
 import { DailyDelta } from '@/src/data/repositories/TransactionTypes';
 import { AccountId, WorkplaceId } from '@/src/types/ids';
@@ -61,6 +62,7 @@ export interface SafeToSpendDashboard {
   staleReason?: SafeToSpendStaleReason;
   /** Newest posted or reversed journal date included in this calculation. */
   latestActiveJournalAt?: number | null;
+  accountFreshness?: SpendableAccountFreshness[];
   projectionError?: string;
   workplaceId: WorkplaceId;
   asOf: number;
@@ -229,6 +231,7 @@ export function assembleSafeToSpendDashboard(input: {
   hasUnvaluedEntries?: boolean;
   unvaluedStartingBalances?: UnvaluedStartingBalance[];
   latestActiveJournalAt?: number | null;
+  accountFreshness?: SpendableAccountFreshness[];
 }): SafeToSpendDashboard {
   const {
     runResult,
@@ -244,11 +247,13 @@ export function assembleSafeToSpendDashboard(input: {
     hasUnvaluedEntries = false,
     unvaluedStartingBalances = [],
     latestActiveJournalAt = null,
+    accountFreshness,
   } = input;
 
   return {
     quality: 'ready',
     latestActiveJournalAt,
+    accountFreshness,
     workplaceId,
     asOf,
     generatedAt,
@@ -372,6 +377,7 @@ export async function projectSafeToSpendDashboardFromSnapshot(
     hasUnvaluedEntries,
     unvaluedStartingBalances,
     latestActiveJournalAt: snapshot.latestActiveJournalAt,
+    accountFreshness: snapshot.accountFreshness,
   });
 }
 

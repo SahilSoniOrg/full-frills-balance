@@ -28,7 +28,11 @@ import { preferences } from '@/src/services/preferences';
 import { getCurrencyPrecision } from '@/src/domain/money/currencyPrecision';
 import { roundToPrecision } from '@/src/domain/money/money';
 import type { UnvaluedStartingBalance } from './types';
-import { latestActiveJournalAt } from '@/src/services/simulation/booksFreshness';
+import {
+  latestActiveJournalAt,
+  spendableAccountFreshness,
+  type SpendableAccountFreshness,
+} from '@/src/services/simulation/booksFreshness';
 import { observeForecastDateBasis, type ForecastDateBasis } from './forecastDateBasis';
 import { firstFastDebounce } from '@/src/utils/rxjs-operators';
 import dayjs from 'dayjs';
@@ -68,6 +72,7 @@ export type SafeToSpendInputSnapshot = {
    * can still change the number, in which case the full pass always runs.
    */
   reuseKey: string | null;
+  accountFreshness: SpendableAccountFreshness[];
 };
 
 export type SafeToSpendInputOutcome =
@@ -326,6 +331,15 @@ export function observeSafeToSpendInputSnapshot(
         ),
       );
 
+      const freshnessTransactions$ = from(
+        transactionQueryRepository.findByAccountsAndDateRange(
+          workplaceId,
+          mapped.liquidAssetIds,
+          0,
+          asOf,
+        ),
+      );
+
       const budgetUsageObservables = mapped.budgets.map(b =>
         budgetReadService.observeBudgetUsage(workplaceId, b.id, asOf),
       );
@@ -335,8 +349,8 @@ export function observeSafeToSpendInputSnapshot(
           : of([] as BudgetUsage[]);
 
       const spotRateUpdates$ = exchangeRateService.observeSpotRateUpdates().pipe(startWith(''));
-      return combineLatest([budgetUsage$, history$, spotRateUpdates$]).pipe(
-        switchMap(async ([usages, transactions]) => {
+      return combineLatest([budgetUsage$, history$, spotRateUpdates$, freshnessTransactions$]).pipe(
+        switchMap(async ([usages, transactions, freshnessTransactions]) => {
           const uniqueBaseCurrencies = new Set<string>();
 
           for (const a of mapped.liquidAssets) {
@@ -475,6 +489,12 @@ export function observeSafeToSpendInputSnapshot(
             lookbackDate,
             asOf,
             latestActiveJournalAt: taggedJournalAt,
+            accountFreshness: spendableAccountFreshness(
+              mapped.liquidAssets,
+              freshnessTransactions,
+              mapped.journals,
+              asOf,
+            ),
             reuseKey,
           };
 

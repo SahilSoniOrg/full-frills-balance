@@ -27,6 +27,8 @@ interface SafeToSpendHeaderProps {
   incomplete?: boolean;
   /** Hero color. Callers decide this once; the header does not learn each reason. */
   tone?: SafeToSpendAmountTone;
+  notice?: string;
+  warningKind?: 'stale' | 'unvalued';
   currencyCode: string;
   loading?: boolean;
   infoDisabled?: boolean;
@@ -39,6 +41,8 @@ export const SafeToSpendHeader = ({
   amount,
   incomplete = false,
   tone = 'neutral',
+  notice,
+  warningKind,
   currencyCode,
   loading = false,
   infoDisabled = false,
@@ -81,7 +85,13 @@ export const SafeToSpendHeader = ({
           {isOverCommitted ? strings.shortfall : strings.safeToSpendTitle}
         </AppText>
         <IconButton
-          name={Icon.HelpCircle}
+          name={
+            warningKind === 'stale'
+              ? Icon.Alert
+              : warningKind === 'unvalued'
+                ? Icon.Error
+                : Icon.HelpCircle
+          }
           variant="clear"
           size={Size.sm}
           iconColor={
@@ -114,12 +124,15 @@ export const SafeToSpendHeader = ({
           {strings.shortfallUnit}
         </AppText>
       ) : null}
-      <AppText variant="caption" color="secondary" numberOfLines={isOverCommitted ? 1 : 3}>
+      <AppText variant="caption" color="secondary" numberOfLines={3}>
         {isOverCommitted
-          ? strings.shortfallSubtitle
-          : forecastDays > 0
-            ? strings.afterCommitmentsForDays(forecastDays)
-            : strings.afterObligations}
+          ? [strings.shortfallSubtitle, notice].filter(Boolean).join(' · ')
+          : (notice ??
+            (warningKind === 'unvalued'
+              ? strings.safeToSpendUi.incompleteEstimateWarning
+              : forecastDays > 0
+                ? strings.afterCommitmentsForDays(forecastDays)
+                : strings.afterObligations))}
       </AppText>
     </Stack>
   );

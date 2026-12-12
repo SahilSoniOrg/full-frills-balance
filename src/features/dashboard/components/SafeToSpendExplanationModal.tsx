@@ -80,6 +80,7 @@ export const SafeToSpendExplanationModal = ({
     quality: viewModel.quality ?? 'ready',
     staleReason,
     latestActiveJournalAt: viewModel.latestActiveJournalAt,
+    accountFreshness: viewModel.accountFreshness,
   });
   const formatSts = useStsMoneyFormat(isLoading);
   const formatMoney = useMoneyFormat({ loading: isLoading });

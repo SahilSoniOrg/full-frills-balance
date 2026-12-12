@@ -49,12 +49,14 @@ export const SafeToSpendCard = (props: SafeToSpendCardProps) => {
     quality,
     staleReason: viewModel.staleReason,
     latestActiveJournalAt: viewModel.latestActiveJournalAt,
+    accountFreshness: viewModel.accountFreshness,
   });
   const amountTone = safeToSpendAmountTone({
     isOverCommitted,
     isPositiveSafeToSpend,
     quality,
     latestActiveJournalAt: viewModel.latestActiveJournalAt,
+    accountFreshness: viewModel.accountFreshness,
     incomplete: Boolean(viewModel.hasUnvaluedEntries),
   });
 
@@ -111,6 +113,15 @@ export const SafeToSpendCard = (props: SafeToSpendCardProps) => {
         amount={isOverCommitted ? shortfall : safeToSpend}
         incomplete={Boolean(viewModel.hasUnvaluedEntries)}
         tone={amountTone}
+        notice={notices[0]?.message}
+        warningKind={
+          quality === 'stale' ||
+          notices.some(notice => notice.id === 'safe-to-spend-low-confidence')
+            ? 'stale'
+            : viewModel.hasUnvaluedEntries
+              ? 'unvalued'
+              : undefined
+        }
         currencyCode={currencyCode}
         loading={loading}
         infoDisabled={infoDisabled}
