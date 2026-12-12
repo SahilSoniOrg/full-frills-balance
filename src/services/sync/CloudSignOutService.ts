@@ -8,10 +8,7 @@ import { preferences } from '@/src/services/preferences';
 import { workplaceService } from '@/src/services/WorkplaceService';
 import type { WorkplaceId } from '@/src/types/ids';
 import { CloudAuthService, cloudAuthService } from './CloudAuthService';
-import {
-  clearCloudSyncIdentity,
-  clearPlaintextUploadDisclosureAccepted,
-} from './deviceEnrollmentStore';
+import { clearPlaintextUploadDisclosureAccepted } from './deviceEnrollmentStore';
 import type { IncrementalSyncOptions } from './WorkplaceIncrementalSyncService';
 import { WorkplaceSyncWorker, workplaceSyncWorker } from './WorkplaceSyncWorker';
 
@@ -56,9 +53,10 @@ interface CloudSignOutDependencies {
  * Coordinates explicit cloud-account sign-out:
  * 1. Inspects synced Workplaces, pending edits, open conflicts, and failed uploads.
  * 2. Offers Sync before signing out and returns refreshed post-sync counts.
- * 3. On explicit confirmation, stops background sync, attempts remote Supabase sign-out
- *    (never deleting cloud Workplaces), clears cached cloud identity, and removes ONLY
- *    cloud-synced Workplaces from this Device — keeping local-only Workplaces intact.
+ * 3. On explicit confirmation, stops background sync, removes ONLY cloud-synced
+ *    Workplaces from this Device while the current session is still intact, verifies
+ *    those rows are gone, then signs this Device out of Supabase with local scope.
+ *    Cloud Workplaces are never deleted. Local-only Workplaces stay on the Device.
  */
 export class CloudSignOutService {
   private readonly auth: CloudAuthService;
@@ -165,70 +163,81 @@ export class CloudSignOutService {
    * - Never deletes cloud Workplaces.
    * - Removes only cloud-synced Workplaces (and their local sync state/outbox/conflicts)
    *   from this Device, keeping all local-only Workplaces intact.
+   * - Verifies those database rows are gone before dropping auth, so a failed removal
+   *   stays recoverable on the same account instead of exposing leftover books later.
+   * - Distinguishes post-commit cleanup warnings from a failed deletion.
    * - If the active Workplace was removed and a local-only Workplace remains, activates it.
    */
   async confirmSignOutAndReset(): Promise<CloudSignOutResult> {
-    await this.worker.stop();
-
-    let remoteSignOutSucceeded = true;
-    let remoteSignOutError: string | null = null;
     try {
-      await this.auth.signOut();
-    } catch (cause) {
-      remoteSignOutSucceeded = false;
-      remoteSignOutError = cause instanceof Error ? cause.message : 'Remote cloud sign-out failed';
-      logger.warn('[CloudSignOutService] Remote Supabase sign-out failed; continuing local sign-out', {
-        error: cause,
-      });
-      await this.auth.signOutLocal();
-    }
+      await this.worker.stop();
+      const workplaces = await workplaceSnapshotRepository.listLocalWorkplacesWithSyncState();
+      const syncedWorkplaces = workplaces.filter(wp => wp.cloudWorkplaceId !== null);
 
-    clearPlaintextUploadDisclosureAccepted();
-    clearCloudSyncIdentity();
-
-    const workplaces = await workplaceSnapshotRepository.listLocalWorkplacesWithSyncState();
-    const syncedWorkplaces = workplaces.filter(wp => wp.cloudWorkplaceId !== null);
-    const localOnlyWorkplaces = workplaces.filter(wp => wp.cloudWorkplaceId === null);
-
-    const warnings: string[] = [];
-    for (const wp of syncedWorkplaces) {
-      try {
-        const res = await this.deleteLocalWorkplace(wp.workplaceId);
-        if (res.warnings.length > 0) warnings.push(...res.warnings);
-      } catch (cause) {
-        logger.warn('[CloudSignOutService] Failed removing synced workplace on sign-out', {
-          workplaceId: wp.workplaceId,
-          error: cause,
+      const warnings: string[] = [];
+      const syncedIds = new Set(syncedWorkplaces.map(wp => wp.workplaceId));
+      for (const wp of syncedWorkplaces) {
+        try {
+          const result = await this.deleteLocalWorkplace(wp.workplaceId);
+          warnings.push(...result.warnings);
+        } catch (cause) {
+          logger.warn('[CloudSignOutService] Workplace removal failed', { error: cause });
+          throw new Error(`Could not remove synced workplaces from this device: ${wp.name}`);
+        }
+      }
+      for (const wp of workplaces) {
+        if (wp.cloudWorkplaceId !== null || !wp.hasPendingPublish) continue;
+        await workplaceSyncStateRepository.upsertState(wp.workplaceId, {
+          pendingPublishId: null,
+          lastSyncError: null,
+          syncPausedReason: null,
         });
-        warnings.push(`Could not remove "${wp.name}" cleanly`);
       }
-    }
-
-    // Clear any leftover pending_publish_id on local-only workplaces so they stay cleanly local.
-    for (const wp of localOnlyWorkplaces) {
-      if (wp.hasPendingPublish) {
-        await workplaceSyncStateRepository
-          .upsertState(wp.workplaceId, { lastSyncError: null, syncPausedReason: null })
-          .catch(() => {});
+      const remainingAfterCleanup =
+        await workplaceSnapshotRepository.listLocalWorkplacesWithSyncState();
+      if (
+        remainingAfterCleanup.some(
+          wp => wp.cloudWorkplaceId !== null || syncedIds.has(wp.workplaceId),
+        )
+      ) {
+        throw new Error('Could not remove synced workplaces from this device');
       }
+      if (remainingAfterCleanup.some(wp => wp.hasPendingPublish)) {
+        throw new Error('Could not clear pending publication on this device');
+      }
+
+      if (!preferences.device.activeWorkplaceId && remainingAfterCleanup.length > 0) {
+        workplaceService.publishActiveWorkplace(remainingAfterCleanup[0].workplaceId);
+      }
+
+      let remoteSignOutSucceeded = true;
+      let remoteSignOutError: string | null = null;
+      try {
+        await this.auth.signOutLocal();
+      } catch (cause) {
+        if (await this.auth.getSession()) throw cause;
+        remoteSignOutSucceeded = false;
+        remoteSignOutError =
+          cause instanceof Error ? cause.message : 'Device cloud sign-out failed';
+        logger.warn(
+          '[CloudSignOutService] Device Supabase sign-out failed; local identity was still cleared',
+          { error: cause },
+        );
+      }
+
+      clearPlaintextUploadDisclosureAccepted();
+
+      return {
+        remoteSignOutSucceeded,
+        remoteSignOutError,
+        removedSyncedWorkplaceCount: syncedWorkplaces.length,
+        remainingLocalWorkplaceCount: remainingAfterCleanup.length,
+        resetStatus: warnings.length > 0 ? 'committed_with_warnings' : 'committed',
+        resetWarnings: warnings,
+      };
+    } finally {
+      this.worker.start();
     }
-
-    // If active workplace was removed and local-only spaces remain, switch to the first local one.
-    if (!preferences.device.activeWorkplaceId && localOnlyWorkplaces.length > 0) {
-      workplaceService.publishActiveWorkplace(localOnlyWorkplaces[0].workplaceId);
-    }
-
-    // Restart worker cleanly (idle when signed out, ready for next sign-in).
-    this.worker.start();
-
-    return {
-      remoteSignOutSucceeded,
-      remoteSignOutError,
-      removedSyncedWorkplaceCount: syncedWorkplaces.length,
-      remainingLocalWorkplaceCount: localOnlyWorkplaces.length,
-      resetStatus: warnings.length > 0 ? 'committed_with_warnings' : 'committed',
-      resetWarnings: warnings,
-    };
   }
 }
 

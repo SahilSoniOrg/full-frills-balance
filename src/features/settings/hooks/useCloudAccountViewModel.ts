@@ -581,8 +581,7 @@ export function useCloudAccountViewModel() {
       }
     } catch (cause) {
       if (hadNoLocalOnly) appRestart?.cancelReset();
-      setError(formatCloudAccountError(cause));
-      setSignOutSheetOpen(false);
+      setSignOutWarning(formatCloudAccountError(cause));
     } finally {
       signOutLock.current = false;
       setIsSigningOut(false);
