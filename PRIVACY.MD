@@ -1,6 +1,6 @@
 Privacy Policy for Full Frills Balance
 
-Effective Date: December 4, 2026
+Effective Date: December 12, 2026
 
 Last Updated: December 12, 2026
 

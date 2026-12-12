@@ -136,7 +136,7 @@ export const AppConfig = {
 
   // Legal document versions used for local acknowledgement records
   legal: {
-    privacyPolicyVersion: '2026-12-04',
+    privacyPolicyVersion: '2026-12-12',
   },
 
   // Business Logic Constants

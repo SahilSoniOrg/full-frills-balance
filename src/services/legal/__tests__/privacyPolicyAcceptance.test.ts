@@ -25,14 +25,14 @@ describe('privacy policy acknowledgement', () => {
     preferences.privacy.clearPrivacyPolicyAcknowledgement();
   });
 
-  it('tracks the Phase 1 cloud sync privacy policy version and matches PRIVACY.MD', () => {
-    expect(AppConfig.legal.privacyPolicyVersion).toBe('2026-12-04');
-    expect(formatPrivacyPolicyEffectiveDate()).toBe('December 4, 2026');
+  it('tracks the cloud profile privacy policy version and matches PRIVACY.MD', () => {
+    expect(AppConfig.legal.privacyPolicyVersion).toBe('2026-12-12');
+    expect(formatPrivacyPolicyEffectiveDate()).toBe('December 12, 2026');
 
     const policyText = fs.readFileSync(path.join(process.cwd(), 'PRIVACY.MD'), 'utf8');
-    expect(policyText).toContain('Effective Date: December 4, 2026');
-    expect(policyText).toContain('Last Updated: December 4, 2026');
-    expect(policyText).toContain('- December 4, 2026 —');
+    expect(policyText).toContain('Effective Date: December 12, 2026');
+    expect(policyText).toContain('Last Updated: December 12, 2026');
+    expect(policyText).toContain('- December 12, 2026 —');
     expect(policyText).toMatch(/not.*encrypted client-side|without client-side encryption/i);
     expect(policyText).toMatch(/readable by the service/i);
     expect(policyText).toMatch(/Person\.email/);
@@ -42,14 +42,14 @@ describe('privacy policy acknowledgement', () => {
   it('accepts only the current policy version and invalidates prior versions', () => {
     preferences.privacy.setPrivacyPolicyAcknowledgement({
       version: AppConfig.legal.privacyPolicyVersion,
-      acknowledgedAt: '2026-12-04T00:00:00.000Z',
+      acknowledgedAt: '2026-12-12T00:00:00.000Z',
     });
 
     expect(hasAcknowledgedCurrentPrivacyPolicy()).toBe(true);
 
     preferences.privacy.setPrivacyPolicyAcknowledgement({
-      version: '2026-11-12',
-      acknowledgedAt: '2026-11-12T00:00:00.000Z',
+      version: '2026-12-04',
+      acknowledgedAt: '2026-12-04T00:00:00.000Z',
     });
 
     expect(hasAcknowledgedCurrentPrivacyPolicy()).toBe(false);
@@ -63,16 +63,16 @@ describe('privacy policy acknowledgement', () => {
   });
 
   it('formats the effective date from the policy version', () => {
-    expect(formatPrivacyPolicyEffectiveDate('2026-12-04')).toBe('December 4, 2026');
+    expect(formatPrivacyPolicyEffectiveDate('2026-12-12')).toBe('December 12, 2026');
     expect(formatPrivacyPolicyEffectiveDate('invalid')).toBe('invalid');
   });
 
   it('writes the current version and acknowledgement timestamp', () => {
-    acknowledgeCurrentPrivacyPolicy(new Date('2026-12-04T12:34:56.000Z'));
+    acknowledgeCurrentPrivacyPolicy(new Date('2026-12-12T12:34:56.000Z'));
 
     expect(readPrivacyPolicyAcknowledgement()).toEqual({
       version: AppConfig.legal.privacyPolicyVersion,
-      acknowledgedAt: '2026-12-04T12:34:56.000Z',
+      acknowledgedAt: '2026-12-12T12:34:56.000Z',
     });
     expect(preferences.device.getSnapshot()).not.toHaveProperty('privacyPolicyAcknowledgement');
   });
