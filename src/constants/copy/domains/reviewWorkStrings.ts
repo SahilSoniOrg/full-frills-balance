@@ -9,3 +9,19 @@ export const REVIEW_WORK_STRINGS = {
   overdueAccounts: 'Check account balances',
   loadError: 'Could not load all review tasks.',
 };
+
+export const CATCH_UP_STRINGS = {
+  title: 'Catch up on your accounts',
+  intro: 'Review imports first, then check the recorded balances against your accounts.',
+  imports: 'Review pending imports',
+  accounts: 'Recorded balances',
+  noBalance: 'Balance unavailable',
+  confirm: 'Balance is correct',
+  correct: 'Correct balance',
+  adjustment:
+    'A balance adjustment updates the recorded amount. It does not recreate missing transactions.',
+  snooze: 'Remind me later',
+  close: 'Close',
+  finish: 'Finish and return to dashboard',
+  error: 'Could not save the balance check.',
+};

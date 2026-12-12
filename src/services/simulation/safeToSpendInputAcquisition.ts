@@ -494,7 +494,11 @@ export function observeSafeToSpendInputSnapshot(
               freshnessTransactions,
               mapped.journals,
               asOf,
-            ),
+            ).map((item, index) => ({
+              ...item,
+              recordedBalance: balancesMapByAccountId.get(mapped.liquidAssets[index].id) ?? 0,
+              currencyCode: mapped.liquidAssets[index].currencyCode || mapped.defaultCurrencyCode,
+            })),
             reuseKey,
           };
 

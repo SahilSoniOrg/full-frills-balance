@@ -16,6 +16,7 @@ import { ScreenWithChrome } from '@/src/components/layout';
 import type { ScreenNavChrome } from '@/src/components/layout/screenChrome';
 import { AppConfig, Shape, Size, Spacing } from '@/src/constants';
 import { Box } from '@/src/design-system';
+import { CatchUp } from '@/src/features/hub/components/CatchUp';
 import { HubWidget } from '@/src/features/hub/components/HubWidget';
 import { insightTypePresentation } from '@/src/features/hub/helpers/insightTypePresentation';
 import type { HubViewModel } from '@/src/features/hub/hooks/useHubViewModel';
@@ -157,6 +158,11 @@ export function HubView({
       </Box>
 
       <Box padding="lg" flex={1}>
+        {activeTab === 'active' && requiredWork ? (
+          <Box marginBottom="md">
+            <CatchUp work={requiredWork} />
+          </Box>
+        ) : null}
         {activeTab === 'active' && requiredWork ? (
           <>
             {requiredWork.error ? (

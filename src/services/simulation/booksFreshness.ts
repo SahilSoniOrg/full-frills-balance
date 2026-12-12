@@ -30,6 +30,8 @@ export interface SpendableAccountFreshness {
   accountId: string;
   accountName: string;
   latestEvidenceAt: number | null;
+  recordedBalance?: number;
+  currencyCode?: string;
 }
 
 /** Evidence belongs to a single account and must exist as of the calculation. */

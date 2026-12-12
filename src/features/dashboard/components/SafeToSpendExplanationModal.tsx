@@ -1,8 +1,11 @@
 import { InfoSheet } from '@/src/components/overlays/InfoSheet';
 import { IncompleteFxWarning } from '@/src/components/shared/IncompleteFxWarning';
 import { useMoneyFormat, useStsMoneyFormat } from '@/src/components/shared/moneyFormat';
-import { AppCard, AppText, ListGroup, ListRow } from '@/src/components/core';
+import { AppButton, AppCard, AppText, ListGroup, ListRow } from '@/src/components/core';
 import { AppConfig, Shape, Spacing, Typography } from '@/src/constants';
+import { AppNavigation } from '@/src/navigation/AppNavigation';
+import { booksGapDays } from '@/src/services/simulation/booksFreshness';
+import { CATCH_UP_STRINGS } from '@/src/constants/copy/domains/reviewWorkStrings';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { safeToSpendNotices } from '@/src/features/dashboard/safeToSpendNotices';
 import { formatDate } from '@/src/utils/dateFormatting';
@@ -167,6 +170,20 @@ export const SafeToSpendExplanationModal = ({
               {notice.message}
             </AppText>
           ))}
+          {viewModel.accountFreshness?.some(account => {
+            const age = booksGapDays(account.latestEvidenceAt, asOf ?? 0);
+            return age !== null && age >= 7;
+          }) ? (
+            <AppButton
+              variant="ghost"
+              onPress={() => {
+                onClose();
+                AppNavigation.toHub();
+              }}
+            >
+              {CATCH_UP_STRINGS.title}
+            </AppButton>
+          ) : null}
           {asOf !== undefined || viewModel.snapshotAgeMs !== undefined ? (
             <SafeToSpendForecastDetails viewModel={viewModel} />
           ) : null}

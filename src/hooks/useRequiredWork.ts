@@ -1,5 +1,8 @@
 import { useObservable } from '@/src/hooks/useObservable';
-import { booksGapDays } from '@/src/services/simulation/booksFreshness';
+import {
+  booksGapDays,
+  type SpendableAccountFreshness,
+} from '@/src/services/simulation/booksFreshness';
 import { safeToSpendReadModel } from '@/src/services/simulation/SafeToSpendReadModel';
 import { smsService } from '@/src/services/sms-service';
 import { workplaceConflictResolutionService } from '@/src/services/sync';
@@ -17,6 +20,8 @@ export interface RequiredWork {
   pendingImports: number;
   categorization: number;
   overdueAccounts: number;
+  accounts: SpendableAccountFreshness[];
+  asOf: number;
   taskCount: number;
   loading: boolean;
   error: Error | null;
@@ -68,6 +73,8 @@ export function useRequiredWork(workplaceId: WorkplaceId, enabled = true): Requi
                 pendingImports,
                 categorization,
                 overdueAccounts,
+                accounts: forecast.accountFreshness ?? [],
+                asOf: forecast.asOf,
                 forecastQuality: forecast.quality ?? 'ready',
                 forecastError:
                   forecast.staleReason === 'failed' ||
@@ -90,6 +97,8 @@ export function useRequiredWork(workplaceId: WorkplaceId, enabled = true): Requi
     pendingImports: value?.pendingImports ?? 0,
     categorization: value?.categorization ?? 0,
     overdueAccounts: value?.overdueAccounts ?? 0,
+    accounts: value?.accounts ?? [],
+    asOf: value?.asOf ?? 0,
     taskCount: value ? countRequiredTasks(value) : 0,
     loading: state.isLoading || (!!value && value.forecastQuality !== 'ready' && !error),
     error,
