@@ -16,12 +16,21 @@ import { SettingsLayout } from './SettingsLayout';
 
 export default function ResetPasswordScreen() {
   const link = useSyncExternalStore(subscribeRecoveryLink, getRecoveryLink, getRecoveryLink);
-  const [ready, setReady] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [authState, setAuthState] = useState<{
+    link: string | null;
+    ready: boolean;
+    loading: boolean;
+    error: string | null;
+  }>({ link: null, ready: false, loading: true, error: null });
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+
+  const isCurrentLink = authState.link === link;
+  const ready = isCurrentLink ? authState.ready : false;
+  const loading = isCurrentLink ? authState.loading : true;
+  const error = submitError ?? (isCurrentLink ? authState.error : null);
 
   useEffect(() => {
     if (link) return;
@@ -30,14 +39,22 @@ export default function ResetPasswordScreen() {
       .then(url => {
         captureRecoveryLink(url);
         if (active && !getRecoveryLink()) {
-          setLoading(false);
-          setError(strings.resetPasswordInvalidLink);
+          setAuthState({
+            link: null,
+            ready: false,
+            loading: false,
+            error: strings.resetPasswordInvalidLink,
+          });
         }
       })
       .catch(() => {
         if (active) {
-          setLoading(false);
-          setError(strings.resetPasswordInvalidLink);
+          setAuthState({
+            link: null,
+            ready: false,
+            loading: false,
+            error: strings.resetPasswordInvalidLink,
+          });
         }
       });
     return () => {
@@ -48,9 +65,6 @@ export default function ResetPasswordScreen() {
   useEffect(() => {
     if (!link) return;
     let active = true;
-    setError(null);
-    setReady(false);
-    setLoading(true);
     const authenticate = async () => {
       const url = new URL(link);
       const fragment = new URLSearchParams(url.hash.slice(1));
@@ -80,14 +94,17 @@ export default function ResetPasswordScreen() {
     };
     void authenticate()
       .then(() => {
-        if (active) setReady(true);
+        if (active) setAuthState({ link, ready: true, loading: false, error: null });
       })
       .catch(cause => {
-        if (active)
-          setError(cause instanceof Error ? cause.message : strings.resetPasswordInvalidLink);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+        if (active) {
+          setAuthState({
+            link,
+            ready: false,
+            loading: false,
+            error: cause instanceof Error ? cause.message : strings.resetPasswordInvalidLink,
+          });
+        }
       });
     return () => {
       active = false;
@@ -97,7 +114,7 @@ export default function ResetPasswordScreen() {
   const submit = async () => {
     if (busy || password.length < 6) return;
     setBusy(true);
-    setError(null);
+    setSubmitError(null);
     try {
       const { error: updateError } = await getSupabaseClient().auth.updateUser({ password });
       if (updateError) throw updateError;
@@ -105,7 +122,7 @@ export default function ResetPasswordScreen() {
       clearRecoveryLink();
       setDone(true);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : strings.error);
+      setSubmitError(cause instanceof Error ? cause.message : strings.error);
     } finally {
       setBusy(false);
     }
@@ -131,10 +148,7 @@ export default function ResetPasswordScreen() {
         {done ? (
           <>
             <AppText testID="reset-password-success">{strings.resetPasswordSuccess}</AppText>
-            <AppButton
-              testID="reset-password-continue"
-              onPress={() => router.replace('/')}
-            >
+            <AppButton testID="reset-password-continue" onPress={() => router.replace('/')}>
               {strings.resetPasswordContinue}
             </AppButton>
           </>
