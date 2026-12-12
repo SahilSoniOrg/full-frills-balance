@@ -181,9 +181,9 @@ export const CLASSIC_UI_STRINGS = {
     debts: 'Upcoming Bills & Cards',
     budgets: 'Money Set Aside',
     bills: 'Bills',
-    shortfall: 'Holding Back for Bills',
-    shortfallUnit: 'on hold',
-    shortfallSubtitle: 'Bills due exceed cash. Spending paused until payday.',
+    shortfall: 'Projected shortfall',
+    shortfallUnit: 'short',
+    shortfallSubtitle: 'The forecast reaches a negative balance.',
     neededForObligations: 'Set aside',
     afterObligations: 'Guilt-free to spend',
     afterCommitmentsForDays: (days: number) => `After commitments over ${days} days`,
@@ -202,22 +202,22 @@ export const CLASSIC_UI_STRINGS = {
       },
     },
     noDataForBreakdown:
-      'Spending money is on hold to protect upcoming bills, so there is no extra cushion right now. Tap info to see how upcoming bills are counted.',
+      'The forecast falls below zero, so no amount is available. Tap info to see what is included.',
     safeToSpendExplanation: {
       title: 'How Safe to Spend Works',
       intro:
-        'Safe to Spend is the lower of your cash today and the lowest dated liquid balance in the forecast. If that low point is below zero, it shows as Holding Back for Bills. Income only helps from the day it arrives.',
+        'Safe to Spend is the lower of your cash today and the lowest projected balance over the forecast. It is zero if the forecast falls below zero. Income counts from its expected date.',
       unlocks:
-        'The number is cautious on purpose. If money is spoken for soon, it won’t show up as free to spend. Even if your bank balance looks high, upcoming bills are quietly protected.',
+        'Money needed for upcoming bills is accounted for in the estimate, even if your bank balance looks high.',
       formulaTitle: 'Forecast inputs',
       formulaItems: [
-        'Cash you have: money in your everyday checking and wallet.',
+        'Cash accounts: balances in cash, wallet, checking, savings, money market, and emergency-fund accounts.',
         (days: number) =>
           `Money coming in: expected paychecks and deposits in the next ${days} days.`,
         (days: number) =>
           `Money set aside: bills, rent, subscriptions, and budgets over the next ${days} days.`,
-        'Card balances: money owed soon that is already protected in your reserves.',
-        'Safe to Spend: the lowest your balance is projected to reach.',
+        'Card balances: money owed soon that is already included in money set aside.',
+        'Safe to Spend: the lower of cash today and the lowest projected balance, with a floor of zero.',
       ],
       bucketTitle: 'Forecast inputs (dated, not a simple sum)',
       exampleTitle: 'Current Picture',
@@ -234,7 +234,8 @@ export const CLASSIC_UI_STRINGS = {
     },
     legendDetails: {
       safeTitle: 'Safe to Spend',
-      safeDesc: (days: number) => `What you can comfortably spend over the next ${days} days.`,
+      safeDesc: (days: number) =>
+        `The lower of cash today and the lowest projected balance over ${days} days, with a floor of zero.`,
       committedTitle: 'Money Set Aside',
       committedDesc: (days: number) =>
         `Money reserved for bills, upcoming payments, and category budgets in the next ${days} days.`,
