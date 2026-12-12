@@ -26,11 +26,6 @@ function isActivityIdleTimeout(error: unknown): boolean {
   return message.includes('within 45000 milliseconds') || message.includes('has not gone idle');
 }
 
-function isAndroidWindowFocusLoss(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
-  return message.includes('has-window-focus=false');
-}
-
 /**
  * AndroidX startActivitySync gives the main thread 45s to go idle.
  * Software emulation can miss that on a cold start even when the next
@@ -106,25 +101,20 @@ export async function launchFreshApp(
 
 export async function waitForDashboard(timeoutMs = 120000): Promise<void> {
   const screen = element(by.id('dashboard-screen'));
+  const dashboardTab = element(by.id('tab-dashboard'));
+  await waitFor(screen).toExist().withTimeout(timeoutMs);
+
   try {
-    await waitFor(screen).toBeVisible().withTimeout(15000);
-    return;
-  } catch {
-    // RN New Arch: root testID can report visible in hierarchy but fail Detox visibility (overlays/animations).
-    try {
-      await waitFor(screen).toExist().withTimeout(timeoutMs);
-    } catch (error) {
-      if (device.getPlatform() !== 'android' || !isAndroidWindowFocusLoss(error)) {
-        throw error;
-      }
-      // Google Password Manager can show its save prompt after the auth screen leaves the stack.
-      // Detox cannot query that system window, so dismiss it with Android Back and retry.
-      await device.pressBack();
-      await waitFor(screen).toBeVisible().withTimeout(timeoutMs);
-    }
-    await waitFor(element(by.id('tab-dashboard')))
-      .toBeVisible()
-      .withTimeout(30000);
+    // The root can remain visible behind Android system sheets such as Google Password Manager.
+    // Requiring the bottom tab to be visible verifies that the app window is actually usable.
+    await waitFor(dashboardTab).toBeVisible().withTimeout(15000);
+  } catch (error) {
+    if (device.getPlatform() !== 'android') throw error;
+
+    // Detox cannot query the system password-save sheet, but Android Back dismisses it.
+    // This branch is reached only when the expected Dashboard tab remains obscured.
+    await device.pressBack();
+    await waitFor(dashboardTab).toBeVisible().withTimeout(timeoutMs);
   }
 }
 
