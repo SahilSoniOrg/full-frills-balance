@@ -4,7 +4,9 @@ import { cloudAuthService, isSupabaseConfigured } from '@/src/services/sync';
 import { useProfilePrefs } from '@/src/hooks/useProfilePrefs';
 import { usePersonalizationViewModel } from '../usePersonalizationViewModel';
 
-jest.mock('expo-router', () => ({ useFocusEffect: jest.requireActual('react').useEffect }));
+jest.mock('expo-router', () => ({
+  useFocusEffect: (effect: () => void) => jest.requireActual('react').useEffect(effect, [effect]),
+}));
 
 jest.mock('@/src/hooks/useProfilePrefs', () => ({
   useProfilePrefs: jest.fn(),
