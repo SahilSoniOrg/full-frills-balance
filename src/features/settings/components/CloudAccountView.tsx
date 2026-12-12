@@ -12,6 +12,7 @@ import {
   ListGroup,
   ListRow,
   LoadingView,
+  PressScaleTouchable,
 } from '@/src/components/core';
 import { CLOUD_ACCOUNT_STRINGS as strings } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { Box, Stack } from '@/src/design-system';
@@ -196,18 +197,38 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
                   const lastSyncError = live?.lastSyncError ?? summary?.lastSyncError ?? null;
                   const syncMode = live?.syncMode ?? summary?.syncMode ?? 'off';
                   const isRowBusy = vm.busyRow?.id === item.id;
-                  const isLiveSyncing = Boolean(live?.isSyncing) || (isRowBusy && vm.busyRow?.action === 'sync');
+                  const isLiveSyncing =
+                    Boolean(live?.isSyncing) || (isRowBusy && vm.busyRow?.action === 'sync');
                   const pendingEdits = live?.pendingEditCount ?? 0;
                   const issueCount = live?.totalIssueCount ?? 0;
-                  const canSyncNow = item.isOnThisDevice && item.isSynced && syncMode === 'automatic';
+                  const canSyncNow =
+                    item.isOnThisDevice && item.isSynced && syncMode === 'automatic';
+                  const subtitle = formatWorkplaceSubtitle(item);
+                  const rowTitle = item.isOnThisDevice ? (
+                    <PressScaleTouchable
+                      pressScale="subtle"
+                      onPress={() => vm.openLocalWorkplace(item)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${item.name}, ${subtitle}`}
+                      testID={`cloud-workplace-open-${item.id}`}
+                    >
+                      <AppText variant="body" weight="semibold">
+                        {item.name}
+                      </AppText>
+                      <AppText variant="caption" color="secondary" weight="medium">
+                        {subtitle}
+                      </AppText>
+                    </PressScaleTouchable>
+                  ) : (
+                    item.name
+                  );
 
                   return (
                     <ListRow
                       key={item.id}
                       icon={item.icon}
-                      title={item.name}
-                      subtitle={formatWorkplaceSubtitle(item)}
-                      onPress={item.isOnThisDevice ? () => vm.openLocalWorkplace(item) : undefined}
+                      title={rowTitle}
+                      subtitle={item.isOnThisDevice ? undefined : subtitle}
                       trailing={
                         !item.isOnThisDevice ? (
                           <AppButton
@@ -246,7 +267,8 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
                             loading={isLiveSyncing}
                             disabled={vm.busyRow !== null || !canSyncNow}
                             onPress={() =>
-                              item.localWorkplaceId && void vm.syncWorkplaceNow(item.localWorkplaceId)
+                              item.localWorkplaceId &&
+                              void vm.syncWorkplaceNow(item.localWorkplaceId)
                             }
                             testID={`cloud-workplace-sync-${item.id}`}
                           >

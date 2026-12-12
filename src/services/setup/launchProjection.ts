@@ -19,3 +19,8 @@ export function notifySetupDraftChanged(): void {
 export function readSetupDraftSnapshot(): string | undefined {
   return storage.getString(SETUP_DRAFT_KEY);
 }
+
+export function clearSetupDraftSnapshot(): void {
+  storage.remove(SETUP_DRAFT_KEY);
+  notifySetupDraftChanged();
+}

@@ -5,8 +5,10 @@ import type { SetupDraft } from '../../setupTypes';
 import { OnboardingScreen } from '../OnboardingScreen';
 import { createCreationSession } from '../creationSession';
 import { asWorkplaceId } from '@/src/types/ids';
+import { preferences } from '@/src/services/preferences';
 
 const mockSetupStore: { value: SetupDraft | undefined } = { value: undefined };
+const mockRouteParams: { journey?: string } = {};
 let mockLaunchEntry: CreationLaunchEntry = {
   intent: 'first_run',
   context: 'unregistered_device',
@@ -18,6 +20,7 @@ jest.mock('@/src/contexts/CreationLaunchContext', () => ({
     entry: mockLaunchEntry,
   }),
 }));
+jest.mock('expo-router', () => ({ useLocalSearchParams: () => mockRouteParams }));
 jest.mock('../../SetupDraftStore', () => ({
   loadSetupDraft: () => mockSetupStore.value,
   saveSetupDraft: (value: SetupDraft) => {
@@ -139,6 +142,9 @@ jest.mock('../scenes', () => {
 describe('OnboardingScreen durable parent session', () => {
   beforeEach(() => {
     mockSetupStore.value = undefined;
+    delete mockRouteParams.journey;
+    preferences.device.setDeviceRegistered(false);
+    preferences.device.setActiveWorkplaceId(undefined);
     mockLaunchEntry = {
       intent: 'first_run',
       context: 'unregistered_device',
@@ -151,6 +157,8 @@ describe('OnboardingScreen durable parent session', () => {
   afterEach(() => {
     jest.useRealTimers();
     jest.restoreAllMocks();
+    preferences.device.setDeviceRegistered(false);
+    preferences.device.setActiveWorkplaceId(undefined);
   });
 
   it('starts registered empty devices at currency with add-workplace intent', () => {
@@ -167,6 +175,21 @@ describe('OnboardingScreen durable parent session', () => {
     expect(saved.intent).toBe('add_workplace');
     expect(saved.context).toBe('registered_empty_device');
     expect(saved.entryPolicy).toBe('blocking');
+  });
+
+  it('does not persist a retained first-run route after a cloud restore opens a Workplace', () => {
+    mockRouteParams.journey = 'first_run';
+    preferences.device.setDeviceRegistered(true);
+    preferences.device.setActiveWorkplaceId(asWorkplaceId('active-workplace'));
+    mockLaunchEntry = {
+      intent: 'add_workplace',
+      context: 'existing_workplace_entry',
+      entryPolicy: 'optional',
+    };
+
+    render(<OnboardingScreen />);
+
+    expect(mockSetupStore.value).toBeUndefined();
   });
 
   it('composes amount text, account changes, and the following transition against the latest session', () => {

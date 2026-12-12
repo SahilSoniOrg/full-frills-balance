@@ -60,7 +60,12 @@ export function WelcomeScene({
             {welcome.restorePrompt}
           </AppText>
           {onCloudRestore && (
-            <AppButton variant="secondary" size="md" onPress={() => run('cloud')} testID="onboarding-cloud-restore-button">
+            <AppButton
+              variant="secondary"
+              size="md"
+              onPress={() => run('cloud')}
+              testID="onboarding-cloud-restore-button"
+            >
               {CLOUD_ACCOUNT_STRINGS.setupCloudRestoreTitle}
             </AppButton>
           )}
@@ -95,6 +100,7 @@ export function WelcomeScene({
     <>
       <Box flex={1} testID="onboarding-welcome">
         <KeyboardAwareScrollView
+          testID="onboarding-welcome-scroll"
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}

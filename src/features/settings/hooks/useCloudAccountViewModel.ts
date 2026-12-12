@@ -4,8 +4,7 @@ import { AppConfig } from '@/src/constants/app-config';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { AppRestartContext } from '@/src/contexts/app-shell/AppRestartProvider';
 import { useOptionalWorkplace } from '@/src/contexts/WorkplaceContext';
-import { clearSetupDraft } from '@/src/features/setup/SetupDraftStore';
-import { finishDeviceSetup } from '@/src/features/setup/setupFinishers';
+import { clearSetupDraft, finishDeviceSetup } from '@/src/features/setup';
 import { syncOutcomeNotice } from '@/src/features/settings/utils/syncOutcomeNotice';
 import { useGlobalSyncStatus, type WorkplaceSyncStatusSummary } from '@/src/hooks/useSyncStatus';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
@@ -133,7 +132,10 @@ async function loadCloudSnapshot(configured: boolean): Promise<{
 
 export function useCloudAccountViewModel() {
   const configured = isSupabaseConfigured();
-  const { setupName, publishWorkplaceId } = useLocalSearchParams<{ setupName?: string; publishWorkplaceId?: string }>();
+  const { setupName, publishWorkplaceId } = useLocalSearchParams<{
+    setupName?: string;
+    publishWorkplaceId?: string;
+  }>();
   const workplace = useOptionalWorkplace();
   const appRestart = useContext(AppRestartContext);
   const globalSync = useGlobalSyncStatus();
@@ -189,7 +191,9 @@ export function useCloudAccountViewModel() {
       setLocalWorkplaces(snapshot.localWorkplaces);
       setDevices(snapshot.devices);
       if (snapshot.session && publishWorkplaceId && !handledPublishIntent.current) {
-        const target = snapshot.localWorkplaces.find(item => item.workplaceId === publishWorkplaceId);
+        const target = snapshot.localWorkplaces.find(
+          item => item.workplaceId === publishWorkplaceId,
+        );
         if (target && !target.cloudWorkplaceId) {
           handledPublishIntent.current = true;
           setPublishTarget({ workplaceId: target.workplaceId, name: target.name });
@@ -359,6 +363,7 @@ export function useCloudAccountViewModel() {
     async (workplaceId: WorkplaceId, name: string) => {
       if (busyRow) return;
       const hadNoLocalWorkplaces = localWorkplaces.length === 0;
+      const isSetupRestore = hadNoLocalWorkplaces && Boolean(setupName?.trim());
       if (hadNoLocalWorkplaces && !workplace && !setupName?.trim()) {
         setError(CLOUD_ACCOUNT_STRINGS.setupNameRequired);
         return;
@@ -370,26 +375,32 @@ export function useCloudAccountViewModel() {
           activate: hadNoLocalWorkplaces && !setupName,
         });
         if (hadNoLocalWorkplaces && setupName) {
-          finishDeviceSetup({ displayName: { value: setupName, source: 'user_entered' } });
-          workplaceService.publishActiveWorkplace(downloaded.workplaceId);
+          const trimmedSetupName = setupName.trim();
+          if (!trimmedSetupName) throw new Error('Display name is required');
+          finishDeviceSetup({ displayName: { value: trimmedSetupName, source: 'user_entered' } });
           clearSetupDraft();
+          workplaceService.publishActiveWorkplace(downloaded.workplaceId);
         }
-        await refreshSnapshot();
+        if (!isSetupRestore) await refreshSnapshot();
         if (hadNoLocalWorkplaces) {
           workplaceService.publishActiveWorkplace(downloaded.workplaceId);
           toast.success(CLOUD_ACCOUNT_STRINGS.downloadSuccess);
-          AppNavigation.toDashboard();
+          if (setupName) AppNavigation.finishSetupToDashboard();
+          else AppNavigation.toDashboard();
         } else {
           toast.success(CLOUD_ACCOUNT_STRINGS.downloadSuccessWithAction(name), {
             action: {
               label: CLOUD_ACCOUNT_STRINGS.openWorkplace,
               onPress: () => {
                 if (!workplace) return;
-                void workplace.setWorkplaceId(downloaded.workplaceId).then(() => {
-                  if (preferences.device.activeWorkplaceId === downloaded.workplaceId) {
-                    AppNavigation.toDashboard();
-                  }
-                }).catch(cause => toast.error(formatCloudAccountError(cause)));
+                void workplace
+                  .setWorkplaceId(downloaded.workplaceId)
+                  .then(() => {
+                    if (preferences.device.activeWorkplaceId === downloaded.workplaceId) {
+                      AppNavigation.toDashboard();
+                    }
+                  })
+                  .catch(cause => toast.error(formatCloudAccountError(cause)));
               },
             },
           });
@@ -469,14 +480,20 @@ export function useCloudAccountViewModel() {
     [busyRow, enrollment, refreshSnapshot],
   );
 
-  const openLocalWorkplace = useCallback((item: UnifiedCloudWorkplace) => {
-    if (!item.localWorkplaceId || !workplace) return;
-    void workplace.setWorkplaceId(item.localWorkplaceId).then(() => {
-      if (preferences.device.activeWorkplaceId !== item.localWorkplaceId) return;
-      if ((item.liveStatus?.totalIssueCount ?? 0) > 0) AppNavigation.toSyncConflicts();
-      else AppNavigation.toWorkplaceManagement();
-    }).catch(cause => toast.error(formatCloudAccountError(cause)));
-  }, [workplace]);
+  const openLocalWorkplace = useCallback(
+    (item: UnifiedCloudWorkplace) => {
+      if (!item.localWorkplaceId || !workplace) return;
+      void workplace
+        .setWorkplaceId(item.localWorkplaceId)
+        .then(() => {
+          if (preferences.device.activeWorkplaceId !== item.localWorkplaceId) return;
+          if ((item.liveStatus?.totalIssueCount ?? 0) > 0) AppNavigation.toSyncConflicts();
+          else AppNavigation.toWorkplaceManagement();
+        })
+        .catch(cause => toast.error(formatCloudAccountError(cause)));
+    },
+    [workplace],
+  );
 
   const requestSignOut = useCallback(async () => {
     if (signOutLock.current || isSigningOut) return;
