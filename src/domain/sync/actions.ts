@@ -92,11 +92,13 @@ const zPushActionResult = z.discriminatedUnion('status', [
 ]);
 
 const zPushActionsResponse = z.object({
+  protocolVersion: z.literal(1).optional(),
   workplaceId: zWorkplaceId,
   results: z.array(zPushActionResult),
 });
 
 const zPullChangesResponse = z.object({
+  protocolVersion: z.literal(1).optional(),
   workplaceId: zWorkplaceId,
   checkpoint: zPositiveInt,
   hasMore: z.boolean(),

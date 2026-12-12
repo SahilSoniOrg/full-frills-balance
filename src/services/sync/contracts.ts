@@ -81,7 +81,10 @@ export function throwSyncRpcError(error: { message: string }): never {
   throw classifySyncRpcError(error);
 }
 
+const zProtocolVersion = z.literal(1).optional();
+
 const zDeviceEnrollment = z.object({
+  protocolVersion: zProtocolVersion,
   userId: zAuthUserId,
   deviceId: zDeviceEnrollmentId,
   installationKey: zNonEmptyString,
@@ -99,10 +102,12 @@ const zEnrolledDevice = z.object({
 });
 
 const zEnrolledDevicesResponse = z.object({
+  protocolVersion: zProtocolVersion,
   devices: z.array(zEnrolledDevice),
 });
 
 const zRevokeDeviceResponse = z.object({
+  protocolVersion: zProtocolVersion,
   revokedDeviceId: zDeviceEnrollmentId,
 });
 
@@ -128,10 +133,12 @@ const zCloudWorkplace = z.discriminatedUnion('lifecycleStatus', [
 ]);
 
 const zCloudWorkplacesResponse = z.object({
+  protocolVersion: zProtocolVersion,
   workplaces: z.array(zCloudWorkplace),
 });
 
 const zPublishWorkplaceResponse = z.object({
+  protocolVersion: zProtocolVersion,
   workplaceId: zWorkplaceId,
   ownerUserId: zAuthUserId,
   publishedByDeviceId: zDeviceEnrollmentId.nullable(),
@@ -142,6 +149,7 @@ const zPublishWorkplaceResponse = z.object({
 });
 
 const zGetWorkplaceSnapshotResponse = z.object({
+  protocolVersion: zProtocolVersion,
   workplaceId: zWorkplaceId,
   checkpoint: zPositiveInt,
   records: z.array(z.unknown()),
@@ -150,12 +158,14 @@ const zGetWorkplaceSnapshotResponse = z.object({
 });
 
 const zRequestWorkplaceDeletionResponse = z.object({
+  protocolVersion: zProtocolVersion,
   workplaceId: zWorkplaceId,
   lifecycleStatus: z.literal('deletion_pending'),
   deletionExpiresAt: zTimestamp,
 });
 
 const zRestoreWorkplaceResponse = z.object({
+  protocolVersion: zProtocolVersion,
   workplaceId: zWorkplaceId,
   lifecycleStatus: z.literal('active'),
 });

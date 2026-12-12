@@ -74,7 +74,7 @@ create table public.workplace_records (
   check (origin_device_id is null or acting_user_id is not null),
   foreign key (acting_user_id, origin_device_id)
     references public.devices(user_id, id)
-    on delete set null
+    on delete set null (origin_device_id)
     deferrable initially deferred,
   primary key (workplace_id, record_key)
 );
@@ -472,7 +472,13 @@ begin
   end if;
 
   if v_workplace.deletion_requested_at_ms is not null then
+    if v_workplace.deletion_expires_at_ms <= v_now_ms then
+      raise exception using errcode = 'P0001',
+        message = 'WORKPLACE_DELETION_EXPIRED:' || v_workplace.deletion_expires_at_ms::text;
+    end if;
+
     return jsonb_build_object(
+      'protocolVersion', 1,
       'workplaceId', v_workplace.id,
       'lifecycleStatus', 'deletion_pending',
       'deletionExpiresAt', v_workplace.deletion_expires_at_ms
@@ -488,6 +494,7 @@ begin
   where id = p_workplace_id;
 
   return jsonb_build_object(
+    'protocolVersion', 1,
     'workplaceId', p_workplace_id,
     'lifecycleStatus', 'deletion_pending',
     'deletionExpiresAt', v_expires_at_ms
@@ -523,6 +530,7 @@ begin
 
   if v_workplace.deletion_requested_at_ms is null then
     return jsonb_build_object(
+      'protocolVersion', 1,
       'workplaceId', v_workplace.id,
       'lifecycleStatus', 'active'
     );
@@ -540,6 +548,7 @@ begin
   where id = p_workplace_id;
 
   return jsonb_build_object(
+    'protocolVersion', 1,
     'workplaceId', p_workplace_id,
     'lifecycleStatus', 'active'
   );
