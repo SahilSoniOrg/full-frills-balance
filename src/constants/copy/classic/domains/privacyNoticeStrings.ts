@@ -1,18 +1,23 @@
+export const privacySyncNotice = (space: 'Space' | 'Workplace') =>
+  ({
+    onboardingSummaryBullets: [
+      `Financial records stay on this device unless you turn on cloud sync for a ${space}. Local storage and exported backups have no separate app-level encryption; device backups may retain copies.`,
+      'Exchange rates and limited analytics use the network. Analytics requests send your IP address, but not your financial records.',
+      'Bank-text capture and voice are optional. Voice may use speech services; review the full policy before enabling them.',
+    ],
+    acknowledgementPromptCalloutBody: `No bank connection. Your financial records stay on this device unless you choose to export, share, or turn on cloud sync for a ${space}.`,
+    heroCalloutBody: `Your financial records stay on this device unless you export, share, or turn on cloud sync for a ${space}. Optional bank-text capture checks matching alerts on your device and saves selected transaction details locally for review.`,
+  }) as const;
+
 export const PRIVACY_NOTICE_STRINGS = {
   title: 'Privacy & data',
   onboardingSummary: 'Before you begin, review how your data is handled.',
   onboardingAction: 'Review privacy policy',
-  onboardingSummaryBullets: [
-    'Financial records stay on this device unless you turn on cloud sync for a Workplace. Local storage and exported backups have no separate app-level encryption; device backups may retain copies.',
-    'Exchange rates and limited analytics use the network. Analytics requests send your IP address, but not your financial records.',
-    'Bank-text capture and voice are optional. Voice may use speech services; review the full policy before enabling them.',
-  ],
+  ...privacySyncNotice('Workplace'),
   acknowledgementPromptTitle: 'Before you continue',
   acknowledgementPromptBody:
     'Before you start, review the basics of how your information is handled.',
   acknowledgementPromptCalloutTitle: 'Local by default',
-  acknowledgementPromptCalloutBody:
-    'No bank connection. Your financial records stay on this device unless you choose to export, share, or turn on cloud sync for a Workplace.',
   acknowledgementPromptDetails:
     'If you enable SMS import on Android, messages are checked on your device and original transaction texts remain there until you clear app data. You can also connect Gmail. Google’s gmail.readonly permission can read messages across your whole mailbox, while the app checks only new Inbox messages received after connection, including unrelated Inbox messages it may inspect while matching. Unmatched messages and full email bodies are not retained. Selected details from matches stay locally without automatic expiry; dismissing an item or disconnecting Gmail does not delete them. Use Factory Reset, clear app data, or uninstall to remove local copies. Google Sign-In components manage access credentials; the app does not write tokens to records, logs, analytics, or exported backups. The local database has no separate app-level encryption. Optional App Lock gates in-app access but does not encrypt stored files. Use a device screen lock and protect exported ZIP backups, which are not encrypted. Enabled Apple or Android device backups may retain copies. Automatic capture and Android background checks are separate optional settings. Voice entry is optional: on iOS, Apple Speech Recognition may send captured audio to Apple servers for processing; on Android, the selected speech service may process audio online. The transcript is parsed on your device and, if you apply the draft, saved in its local transaction note. The app does not store audio recordings, and analytics does not receive audio or transcript content. Analytics does not receive email bodies, Gmail sender details, transaction amounts, merchants, balances, notes, or SMS text. PostHog receives the network IP address for analytics requests; the current project retains IP addresses and may infer approximate location such as country, region, and city. The app uses information from Google APIs only for transaction capture and bookkeeping under Google’s API Services User Data Policy and its Limited Use requirements.',
   acknowledgementPromptClose: 'Close privacy acknowledgement',
@@ -20,8 +25,6 @@ export const PRIVACY_NOTICE_STRINGS = {
   subtitle: 'A plain-language summary of what Full Frills Balance stores and sends.',
   heroTitle: 'Your money stays yours.',
   heroCalloutTitle: 'Private by design',
-  heroCalloutBody:
-    'Your financial records stay on this device unless you export, share, or turn on cloud sync for a Workplace. Optional bank-text capture checks matching alerts on your device and saves selected transaction details locally for review.',
   dataSectionTitle: 'What happens to your data',
   controlsSectionTitle: 'Keep control',
   supportSectionTitle: 'Need the full text?',
