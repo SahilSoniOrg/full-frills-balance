@@ -1,6 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { by, device, element, waitFor } from 'detox';
-import { DEFAULT_TIMEOUT_MS, LONG_TIMEOUT_MS, ONBOARDING_TIMEOUT_MS } from '../../constants/timeouts';
+import {
+  DEFAULT_TIMEOUT_MS,
+  LONG_TIMEOUT_MS,
+  ONBOARDING_TIMEOUT_MS,
+} from '../../constants/timeouts';
 import { accounts, contextualAdd, onboarding as setupIds } from '../../screens';
 import { assertTextVisible, assertVisibleById } from '../assertions';
 import {
@@ -10,11 +14,7 @@ import {
   typeById,
   waitForEnabledById,
 } from '../mobile/elementActions';
-import {
-  assertAccountNameOnList,
-  openAccountsTab,
-  openSettingsFromDrawer,
-} from '../mobile/flows';
+import { assertAccountNameOnList, openAccountsTab, openSettingsFromDrawer } from '../mobile/flows';
 
 export async function settleUiTransition(ms = 600): Promise<void> {
   await new Promise(resolve => setTimeout(resolve, ms));
@@ -33,9 +33,7 @@ export async function createAssetAccountForSync(name: string): Promise<void> {
   await waitForEnabledById(contextualAdd.trigger, LONG_TIMEOUT_MS);
   await tapById(contextualAdd.trigger);
   await settleUiTransition();
-  const accountAction = element(by.label('Account'));
-  await waitFor(accountAction).toBeVisible().withTimeout(DEFAULT_TIMEOUT_MS);
-  await accountAction.tap();
+  await tapById(contextualAdd.account, DEFAULT_TIMEOUT_MS);
   await settleUiTransition();
   await typeById('hero-name-input', name);
   await element(by.id('hero-name-input')).tapReturnKey();
@@ -76,9 +74,7 @@ export async function startCloudRestoreFromWelcome(
     await restoreButton.tap();
   } catch {
     await element(by.id('onboarding-welcome-scroll')).scroll(250, 'down');
-    await waitFor(restoreButton)
-      .toBeVisible()
-      .withTimeout(5000);
+    await waitFor(restoreButton).toBeVisible().withTimeout(5000);
     await restoreButton.tap();
   }
   if (options.expectPrivacySheet !== false) {
