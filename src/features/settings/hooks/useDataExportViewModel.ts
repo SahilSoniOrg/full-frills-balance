@@ -1,6 +1,7 @@
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { useObservable } from '@/src/hooks/useObservable';
 import { useShareable } from '@/src/hooks/useShareable';
+import { useGlobalSyncStatus } from '@/src/hooks/useSyncStatus';
 import { analytics } from '@/src/services/analytics';
 import { createBackupShareable } from '@/src/services/sharing/backupShareable';
 import { workplaceService } from '@/src/services/WorkplaceService';
@@ -45,22 +46,26 @@ function useSortedWorkplaces() {
   return [...workplaces].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function useDataExportViewModel(): DataExportViewModel {
+export function useDataExportViewModel(signOutBackup = false): DataExportViewModel {
   const { workplaceId } = useWorkplace();
   const workplaces = useSortedWorkplaces();
+  const syncStatus = useGlobalSyncStatus();
   const [isNamingExport, setIsNamingExport] = useState(false);
   const [exportFilename, setExportFilename] = useState('');
   const [defaultTimestamp, setDefaultTimestamp] = useState(() => formatBackupTimestamp());
-  const [backupScope, setBackupScope] = useState<BackupScope>('active');
-  const [selectedWorkplaceIds, setSelectedWorkplaceIds] = useState<string[]>([workplaceId]);
+  const [backupScope, setBackupScope] = useState<BackupScope>(signOutBackup ? 'selected' : 'active');
+  const [selection, setSelectedWorkplaceIds] = useState<string[] | null>(signOutBackup ? null : [workplaceId]);
+  const selectedWorkplaceIds = selection ?? workplaces
+    .filter(workplace => syncStatus.byWorkplace.get(workplace.id)?.isSynced)
+    .map(workplace => workplace.id);
   const [isScopePickerVisible, setIsScopePickerVisible] = useState(false);
 
   const workplaceIds = useMemo<WorkplaceId[]>(() => {
     if (backupScope === 'all') return workplaces.map(workplace => workplace.id);
     if (backupScope === 'active') return [workplaceId];
-    return [...selectedWorkplaceIds] as WorkplaceId[];
+    return workplaces.filter(workplace => selectedWorkplaceIds.includes(workplace.id)).map(workplace => workplace.id);
   }, [backupScope, selectedWorkplaceIds, workplaceId, workplaces]);
-  const canConfirmExport = backupScope !== 'selected' || selectedWorkplaceIds.length > 0;
+  const canConfirmExport = workplaceIds.length > 0;
   const sanitizedName = exportFilename
     .trim()
     .replace(/[^a-z0-9-_]/gi, '-')

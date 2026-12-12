@@ -16,9 +16,15 @@ jest.mock('@/src/services/SharingService', () => ({
 jest.mock('@/src/contexts/WorkplaceContext', () => ({
   useWorkplace: () => ({ workplaceId: 'home' }),
 }));
+const mockWorkplaces = [{ id: 'home', name: 'Home' }];
 jest.mock('@/src/hooks/useObservable', () => ({
-  useObservable: () => ({ data: [{ id: 'home', name: 'Home' }] }),
+  useObservable: () => ({ data: mockWorkplaces }),
 }));
+const mockSyncSpaces = new Map<string, { isSynced: boolean }>();
+jest.mock('@/src/hooks/useSyncStatus', () => ({
+  useGlobalSyncStatus: () => ({ byWorkplace: mockSyncSpaces }),
+}));
+
 jest.mock('@/src/hooks/useSharePrefs', () => ({
   useSharePrefs: () => ({ defaultShareFormat: 'ZIP' }),
 }));
@@ -124,4 +130,24 @@ it('disables confirmation when selected scope has no workplaces', () => {
   });
 
   expect(viewModel.result.current.canConfirmExport).toBe(false);
+});
+
+
+it('selects synced Spaces for sign-out backups and fails closed when none match', () => {
+  const runtime = new SharingRuntime(new PlatformShareTransport());
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <SharingProvider runtime={runtime}>{children}</SharingProvider>
+  );
+  mockSyncSpaces.clear();
+  mockWorkplaces.push({ id: 'other', name: 'Other' }, { id: 'local', name: 'Local' });
+  const viewModel = renderHook(() => useDataExportViewModel(true), { wrapper });
+  expect(viewModel.result.current.backupScope).toBe('selected');
+  expect(viewModel.result.current.canConfirmExport).toBe(false);
+  mockSyncSpaces.set('home', { isSynced: true });
+  mockSyncSpaces.set('other', { isSynced: true });
+  viewModel.rerender({});
+  expect(viewModel.result.current.selectedWorkplaceIds).toEqual(['home', 'other']);
+  expect(viewModel.result.current.canConfirmExport).toBe(true);
+  mockSyncSpaces.clear();
+  mockWorkplaces.splice(1);
 });

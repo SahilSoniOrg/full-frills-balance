@@ -321,7 +321,7 @@ export function useCloudAccountViewModel() {
   }, []);
 
   const openExportBackup = useCallback(() => {
-    AppNavigation.toDataManagementSettings('data-export');
+    AppNavigation.toDataManagementSettings('data-export', 'sign-out-backup');
   }, []);
 
   const requestPublishWorkplace = useCallback(

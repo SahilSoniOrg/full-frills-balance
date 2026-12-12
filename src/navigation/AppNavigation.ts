@@ -525,8 +525,8 @@ export const AppNavigation = {
   /**
    * Navigate to data management settings.
    */
-  toDataManagementSettings: (focus?: string) => {
-    router.push(buildRoute('/data-management-settings', { focus }));
+  toDataManagementSettings: (focus?: string, intent?: 'sign-out-backup') => {
+    router.push(buildRoute('/data-management-settings', { focus, intent }));
   },
 
   /**

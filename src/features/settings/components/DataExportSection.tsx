@@ -11,10 +11,11 @@ import { useDataExportViewModel } from '@/src/features/settings/hooks/useDataExp
 
 type DataExportSectionProps = {
   onImport: () => void;
+  signOutBackup?: boolean;
 };
 
-export function DataExportSection({ onImport }: DataExportSectionProps) {
-  const vm = useDataExportViewModel();
+export function DataExportSection({ onImport, signOutBackup = false }: DataExportSectionProps) {
+  const vm = useDataExportViewModel(signOutBackup);
   const afterNamingDismiss = useAfterDismiss();
   const afterScopeDismiss = useAfterDismiss();
   const scopeLabel =
@@ -23,6 +24,14 @@ export function DataExportSection({ onImport }: DataExportSectionProps) {
       : vm.backupScope === 'all'
         ? AppConfig.strings.update.exportScopeAll
         : AppConfig.strings.update.exportScopeSelected;
+
+  const included = vm.workplaces.filter(workplace =>
+    vm.backupScope === 'all' ||
+    (vm.backupScope === 'active' ? workplace.id === vm.activeWorkplaceId : vm.selectedWorkplaceIds.includes(workplace.id)),
+  );
+  const includedLabel = included.length
+    ? `${scopeLabel} · ${included.length}: ${included.map(workplace => workplace.name).join(', ')}`
+    : `${scopeLabel} · No Spaces selected`;
 
   return (
     <Stack gap="xxl">
@@ -107,7 +116,7 @@ export function DataExportSection({ onImport }: DataExportSectionProps) {
         <ListRow
           testID="data-export-scope"
           title={AppConfig.strings.update.exportScopeTitle}
-          subtitle={scopeLabel}
+          subtitle={includedLabel}
           onPress={() => {
             afterNamingDismiss.run(() => vm.setIsScopePickerVisible(true));
             vm.setIsNamingExport(false);

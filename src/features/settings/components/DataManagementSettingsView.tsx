@@ -7,9 +7,11 @@ import { useAppStrings } from '@/src/hooks/useCopyTone';
 import { useSharePrefs } from '@/src/hooks/useSharePrefs';
 import { ShareFormat } from '@/src/types/sharing';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
+import { useLocalSearchParams } from 'expo-router';
 
 function DataManagementSettingsView() {
   const strings = useAppStrings();
+  const { intent } = useLocalSearchParams<{ intent?: string }>();
   const { defaultShareFormat, setDefaultShareFormat } = useSharePrefs();
   const shareFormatOptions = [
     { id: ShareFormat.TEXT, label: strings.settings.data.shareFormats.TEXT },
@@ -19,7 +21,7 @@ function DataManagementSettingsView() {
 
   return (
     <SettingsLayout title={strings.settings.sections.dataManagement}>
-      <DataExportSection onImport={() => AppNavigation.toSetupJourney('settings_restore')} />
+      <DataExportSection signOutBackup={intent === 'sign-out-backup'} onImport={() => AppNavigation.toSetupJourney('settings_restore')} />
 
       <Stack gap="xxl">
         <ListGroup variant="plain" header="Sharing">
