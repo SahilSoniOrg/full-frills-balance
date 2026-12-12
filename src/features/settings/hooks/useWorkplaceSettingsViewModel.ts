@@ -98,21 +98,23 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
   const [isPublishing, setIsPublishing] = useState(false);
   const [cloudDeleteImpact, setCloudDeleteImpact] = useState<WorkplaceRemovalImpact | null>(null);
 
-  useFocusEffect(useCallback(() => {
-    if (!isCloudConfigured) return;
-    let active = true;
-    void cloudAuthService
-      .getSession()
-      .then(session => {
-        if (active) setIsCloudSignedIn(Boolean(session));
-      })
-      .catch(() => {
-        if (active) setIsCloudSignedIn(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [isCloudConfigured, syncStatus?.isSynced]));
+  useFocusEffect(
+    useCallback(() => {
+      if (!isCloudConfigured) return;
+      let active = true;
+      void cloudAuthService
+        .getSession()
+        .then(session => {
+          if (active) setIsCloudSignedIn(Boolean(session));
+        })
+        .catch(() => {
+          if (active) setIsCloudSignedIn(false);
+        });
+      return () => {
+        active = false;
+      };
+    }, [isCloudConfigured]),
+  );
 
   const runSyncAction = useCallback(
     async (setBusy: (busy: boolean) => void, task: () => Promise<void>) => {
@@ -309,7 +311,8 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
     }
     confirm.show({
       title: CLOUD_ACCOUNT_STRINGS.removeFromDeviceConfirmTitle,
-      message: CLOUD_ACCOUNT_STRINGS.removeFromDeviceConfirmMessage(activeWorkplace.name, isLast) +
+      message:
+        CLOUD_ACCOUNT_STRINGS.removeFromDeviceConfirmMessage(activeWorkplace.name, isLast) +
         (impact.pendingEditCount || impact.conflictCount
           ? `\n\n${CLOUD_ACCOUNT_STRINGS.removeFromDeviceUnsyncedWarning(impact.pendingEditCount, impact.conflictCount)}`
           : ''),
@@ -319,8 +322,13 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
       onConfirm: async () => {
         setDeletingWorkplaceId(activeWorkplace.id);
         try {
-          const latest = await workplaceCloudDeletionService.inspectRemovalImpact(activeWorkplace.id);
-          if (latest.pendingEditCount > impact.pendingEditCount || latest.conflictCount > impact.conflictCount) {
+          const latest = await workplaceCloudDeletionService.inspectRemovalImpact(
+            activeWorkplace.id,
+          );
+          if (
+            latest.pendingEditCount > impact.pendingEditCount ||
+            latest.conflictCount > impact.conflictCount
+          ) {
             toast.warning(CLOUD_ACCOUNT_STRINGS.removeFromDeviceImpactChanged);
             return;
           }
