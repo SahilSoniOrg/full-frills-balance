@@ -555,6 +555,7 @@ export const FRIENDLY_UI_CORE = {
     transactionsSection: 'Transactions',
     personalSection: 'Personal',
     deviceSection: 'This device',
+    tabAccessibilityLabel: (tabLabel: string) => `Open ${tabLabel}`,
     tabDescriptions: {
       dashboard: 'Dashboard: your balance overview and recent activity.',
       accounts: 'Accounts: manage your accounts and categories.',

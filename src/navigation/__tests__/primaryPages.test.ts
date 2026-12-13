@@ -1,19 +1,12 @@
 import {
-  clearRememberedPrimaryGroupRoutes,
   normalizeLegacyPrimaryRoute,
   PRIMARY_GROUP_DEFAULT_ROUTE,
   PRIMARY_PAGES,
   primaryPageFromRouteName,
   primaryPageIndex,
-  primaryRouteForGroup,
-  rememberPrimaryGroupRoute,
 } from '@/src/navigation/primaryPages';
 
 describe('primaryPages', () => {
-  beforeEach(() => {
-    clearRememberedPrimaryGroupRoutes();
-  });
-
   it('orders the canonical primary routes', () => {
     expect(PRIMARY_PAGES.map(page => page.routeName)).toEqual([
       'index',
@@ -52,23 +45,12 @@ describe('primaryPages', () => {
     });
   });
 
-  it('remembers the last committed page per group for the session', () => {
-    expect(primaryRouteForGroup('accounts')).toBe(PRIMARY_GROUP_DEFAULT_ROUTE.accounts);
-
-    rememberPrimaryGroupRoute('categories');
-    expect(primaryRouteForGroup('accounts')).toBe('categories');
-
-    rememberPrimaryGroupRoute('planned-payments');
-    expect(primaryRouteForGroup('commitments')).toBe('planned-payments');
-    expect(primaryRouteForGroup('accounts')).toBe('categories');
-
-    clearRememberedPrimaryGroupRoutes();
-    expect(primaryRouteForGroup('accounts')).toBe(PRIMARY_GROUP_DEFAULT_ROUTE.accounts);
-    expect(primaryRouteForGroup('commitments')).toBe(PRIMARY_GROUP_DEFAULT_ROUTE.commitments);
-  });
-
-  it('ignores remember calls for unknown routes', () => {
-    rememberPrimaryGroupRoute('not-a-primary-page');
-    expect(primaryRouteForGroup('dashboard')).toBe(PRIMARY_GROUP_DEFAULT_ROUTE.dashboard);
+  it('defines each group’s default route', () => {
+    expect(PRIMARY_GROUP_DEFAULT_ROUTE).toEqual({
+      dashboard: 'index',
+      accounts: 'accounts',
+      commitments: 'commitments',
+      activity: 'activity',
+    });
   });
 });

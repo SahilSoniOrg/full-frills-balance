@@ -37,6 +37,7 @@ jest.mock('@/src/features/navigation/PrimaryPagerNavigator', () => {
           'index',
           'accounts',
           'categories',
+          'people',
           'commitments',
           'planned-payments',
           'activity',
@@ -153,6 +154,7 @@ describe('primary navigation', () => {
   it('renders four destinations and the contextual Add action', () => {
     renderTabs();
     expect(screen.getAllByRole('tab')).toHaveLength(4);
+    expect(screen.getByLabelText('Open Accounts')).toBeTruthy();
     expect(screen.getByTestId('contextual-add')).toBeTruthy();
     fireEvent.press(screen.getByTestId('tab-accounts'));
     expect(mockEmit).toHaveBeenCalledWith({
@@ -161,6 +163,33 @@ describe('primary navigation', () => {
       canPreventDefault: true,
     });
     expect(mockNavigateToTab).toHaveBeenCalledWith('accounts');
+  });
+
+  it.each([
+    ['categories', 'accounts', 'accounts'],
+    ['people', 'accounts', 'accounts'],
+    ['planned-payments', 'commitments', 'commitments'],
+  ])(
+    'returns from %s to its group default when the selected tab is pressed',
+    (page, tab, target) => {
+      renderTabs();
+      act(() => mockNavigation.focus?.(page));
+      fireEvent.press(screen.getByTestId(`tab-${tab}`));
+      expect(mockEmit).toHaveBeenCalledWith({ type: 'tabPress', target, canPreventDefault: true });
+      expect(mockNavigateToTab).toHaveBeenCalledWith(target);
+    },
+  );
+
+  it('emits a root tab retap without navigating', () => {
+    renderTabs();
+    act(() => mockNavigation.focus?.('accounts'));
+    fireEvent.press(screen.getByTestId('tab-accounts'));
+    expect(mockEmit).toHaveBeenCalledWith({
+      type: 'tabPress',
+      target: 'accounts',
+      canPreventDefault: true,
+    });
+    expect(mockNavigateToTab).not.toHaveBeenCalled();
   });
 
   it.each([0, 24, 34, 48])('owns the bottom safe area exactly once (%s)', bottom => {
