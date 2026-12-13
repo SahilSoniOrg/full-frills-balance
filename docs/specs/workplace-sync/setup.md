@@ -35,6 +35,8 @@ Confirm the `purge-expired-cloud-workplaces` pg_cron job is active and `workplac
 
 Use a dedicated, booted simulator or emulator. Detox reinstalls Balance and clears its local data. Start the local Supabase stack with migrations applied and build the E2E release app for the target platform. On iOS, install the locked pods first so SecureStore is linked.
 
+Use the Detox build commands for QA. If invoking Gradle or Xcode directly, set both `EXPO_PUBLIC_E2E=1` and `SENTRY_DISABLE_AUTO_UPLOAD=true` in the build environment. The checked-in native projects also disable Sentry uploads whenever `EXPO_PUBLIC_E2E=1`.
+
 Run the command for your target from the repository root. Replace the example identifier with the QA device identifier.
 
 ```sh
