@@ -50,6 +50,14 @@ export function spendableAccountFreshness(
     if (!Number.isFinite(date) || date > now || transaction.transactionDate > now) continue;
     dates.set(transaction.accountId, Math.max(dates.get(transaction.accountId) ?? -Infinity, date));
   }
+  return accountFreshnessFromEvidence(accounts, dates, now);
+}
+
+export function accountFreshnessFromEvidence(
+  accounts: readonly { id: string; name: string; reconciledAt?: Date | null }[],
+  dates: ReadonlyMap<string, number>,
+  now: number,
+): SpendableAccountFreshness[] {
   return accounts.map(account => {
     const checked = account.reconciledAt?.getTime();
     const validCheck =

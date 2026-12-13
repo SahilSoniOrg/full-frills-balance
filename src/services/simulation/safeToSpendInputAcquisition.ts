@@ -8,6 +8,7 @@ import { journalQueryRepository } from '@/src/data/repositories/journal/journalQ
 import { journalObserveQueries } from '@/src/data/repositories/journal/JournalObserveQueries';
 import { plannedPaymentRepository } from '@/src/data/repositories/PlannedPaymentRepository';
 import { transactionQueryRepository } from '@/src/data/repositories/transaction';
+import { findLatestAccountEvidence } from '@/src/data/repositories/transaction/freshnessEvidence';
 import { DailyDelta } from '@/src/data/repositories/TransactionTypes';
 import { balanceReadService } from '@/src/services/balance/balanceReadService';
 import { budgetReadService } from '@/src/services/budget/budgetReadService';
@@ -29,6 +30,7 @@ import { getCurrencyPrecision } from '@/src/domain/money/currencyPrecision';
 import { roundToPrecision } from '@/src/domain/money/money';
 import type { UnvaluedStartingBalance } from './types';
 import {
+  accountFreshnessFromEvidence,
   latestActiveJournalAt,
   spendableAccountFreshness,
   type SpendableAccountFreshness,
@@ -331,13 +333,28 @@ export function observeSafeToSpendInputSnapshot(
         ),
       );
 
-      const freshnessTransactions$ = from(
-        transactionQueryRepository.findByAccountsAndDateRange(
-          workplaceId,
-          mapped.liquidAssetIds,
-          0,
-          asOf,
-        ),
+      const freshness$ = from(
+        (async () => {
+          const evidence = await findLatestAccountEvidence(
+            workplaceId,
+            mapped.liquidAssetIds,
+            asOf,
+          );
+          if (evidence !== null)
+            return accountFreshnessFromEvidence(mapped.liquidAssets, evidence, asOf);
+          const transactions = await transactionQueryRepository.findByAccountsAndDateRange(
+            workplaceId,
+            mapped.liquidAssetIds,
+            0,
+            asOf,
+          );
+          return spendableAccountFreshness(
+            mapped.liquidAssets,
+            transactions,
+            mapped.journals,
+            asOf,
+          );
+        })(),
       );
 
       const budgetUsageObservables = mapped.budgets.map(b =>
@@ -349,8 +366,8 @@ export function observeSafeToSpendInputSnapshot(
           : of([] as BudgetUsage[]);
 
       const spotRateUpdates$ = exchangeRateService.observeSpotRateUpdates().pipe(startWith(''));
-      return combineLatest([budgetUsage$, history$, spotRateUpdates$, freshnessTransactions$]).pipe(
-        switchMap(async ([usages, transactions, , freshnessTransactions]) => {
+      return combineLatest([budgetUsage$, history$, spotRateUpdates$, freshness$]).pipe(
+        switchMap(async ([usages, transactions, , freshness]) => {
           const uniqueBaseCurrencies = new Set<string>();
 
           for (const a of mapped.liquidAssets) {
@@ -489,12 +506,7 @@ export function observeSafeToSpendInputSnapshot(
             lookbackDate,
             asOf,
             latestActiveJournalAt: taggedJournalAt,
-            accountFreshness: spendableAccountFreshness(
-              mapped.liquidAssets,
-              freshnessTransactions,
-              mapped.journals,
-              asOf,
-            ).map((item, index) => ({
+            accountFreshness: freshness.map((item, index) => ({
               ...item,
               recordedBalance: balancesMapByAccountId.get(mapped.liquidAssets[index].id) ?? 0,
               currencyCode: mapped.liquidAssets[index].currencyCode || mapped.defaultCurrencyCode,
