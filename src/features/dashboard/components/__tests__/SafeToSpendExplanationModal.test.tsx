@@ -188,10 +188,7 @@ describe('SafeToSpendExplanationModal dated explanation', () => {
   it('shows a negative low point as a shortfall, not floored to zero', () => {
     const viewModel = renderExplanation(500);
     expect(viewModel.shortfall).toBe(300);
-    expect(screen.getByText(AppConfig.strings.dashboard.shortfall)).toBeTruthy();
+    expect(screen.getAllByText(AppConfig.strings.dashboard.shortfall)).toHaveLength(2);
     expect(screen.getAllByText('− USD 300.00').length).toBeGreaterThan(0);
-    expect(
-      screen.getByText(AppConfig.strings.dashboard.safeToSpendConstraint.projectedShortfall),
-    ).toBeTruthy();
   });
 });

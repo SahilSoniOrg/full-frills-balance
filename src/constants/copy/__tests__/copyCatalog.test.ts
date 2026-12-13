@@ -221,15 +221,34 @@ describe('copyCatalog 4-tone system', () => {
     expect(ONBOARDING_STRINGS.projectedRoom).toBe('Cash left at the end of the forecast');
   });
 
+  it('uses consistent Safe to Spend and shortfall wording across tones', () => {
+    const classic = getCopyCatalog('classic').ui.dashboard;
+    for (const tone of COPY_TONE_ORDER) {
+      const dashboard = getCopyCatalog(tone).ui.dashboard;
+      expect(dashboard.shortfall).toBe('Projected shortfall');
+      expect(dashboard.shortfallUnit).toBe('short');
+      expect(dashboard.shortfallSubtitle).toBe('The forecast reaches a negative balance.');
+      expect(dashboard.noDataForBreakdown).toBe(classic.noDataForBreakdown);
+      expect(dashboard.safeToSpendExplanation.intro).toBe(classic.safeToSpendExplanation.intro);
+      expect(dashboard.safeToSpendExplanation.formulaItems[4]).toBe(
+        classic.safeToSpendExplanation.formulaItems[4],
+      );
+      expect(dashboard.legendDetails.safeDesc(30)).toBe(classic.legendDetails.safeDesc(30));
+      expect(dashboard.safeToSpendConstraint.projectedShortfall).toBe('Projected shortfall');
+    }
+  });
+
   it('recomputes memoized copy when the Wording preference changes', () => {
     act(() => preferences.clearPreferences());
     render(React.createElement(MemoizedCopyToneProbe));
-    expect(screen.getByTestId('memoized-copy-tone').props.children).toBe('friendly:Below zero');
+    expect(screen.getByTestId('memoized-copy-tone').props.children).toBe(
+      'friendly:Projected shortfall',
+    );
 
     fireEvent.press(screen.getByTestId('switch-copy-tone'));
     expect(preferences.getSnapshot().copyTone).toBe('classic');
     expect(screen.getByTestId('memoized-copy-tone').props.children).toBe(
-      'classic:Holding Back for Bills',
+      'classic:Projected shortfall',
     );
     cleanup();
     act(() => preferences.clearPreferences());

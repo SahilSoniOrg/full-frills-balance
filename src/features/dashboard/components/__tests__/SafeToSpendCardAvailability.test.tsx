@@ -91,7 +91,7 @@ describe('SafeToSpendCard availability', () => {
     expect(
       screen.queryByText(AppConfig.strings.dashboard.safeToSpendConstraint.staleNote),
     ).toBeNull();
-    expect(screen.queryByText(AppConfig.strings.dashboard.lowConfidenceWarning(5))).toBeNull();
+    expect(screen.getByText(AppConfig.strings.dashboard.lowConfidenceWarning(5))).toBeTruthy();
     expect(screen.queryByText(/Based on/)).toBeNull();
     expect(
       screen.queryByRole('button', {
@@ -103,7 +103,7 @@ describe('SafeToSpendCard availability', () => {
     expect(onInfoPress).toHaveBeenCalled();
   });
 
-  it('leaves the card quiet when the newest transaction is at least three days old', () => {
+  it('shows the confidence warning when the newest transaction is five days old', () => {
     render(
       <SafeToSpendCard
         projection={projection}
@@ -115,8 +115,7 @@ describe('SafeToSpendCard availability', () => {
         onLegendPress={jest.fn()}
       />,
     );
-    expect(screen.queryByText(AppConfig.strings.dashboard.lowConfidenceWarning(5))).toBeNull();
-    expect(screen.queryByTestId('safe-to-spend-low-confidence')).toBeNull();
+    expect(screen.getByText(AppConfig.strings.dashboard.lowConfidenceWarning(5))).toBeTruthy();
     expect(
       screen.getByRole('button', { name: 'Open safe-to-spend calculation info' }),
     ).toBeTruthy();
@@ -134,10 +133,10 @@ describe('SafeToSpendCard availability', () => {
         onLegendPress={jest.fn()}
       />,
     );
-    expect(screen.queryByTestId('safe-to-spend-low-confidence')).toBeNull();
+    expect(screen.queryByText(AppConfig.strings.dashboard.lowConfidenceWarning(2))).toBeNull();
   });
 
-  it('keeps a failed refresh off the card and leaves info open', () => {
+  it('shows a failed refresh and keeps info available', () => {
     const onInfoPress = jest.fn();
     render(
       <SafeToSpendCard
@@ -148,7 +147,7 @@ describe('SafeToSpendCard availability', () => {
         onLegendPress={jest.fn()}
       />,
     );
-    expect(screen.queryByText(AppConfig.strings.dashboard.safeToSpendUi.forecastStale)).toBeNull();
+    expect(screen.getByText(AppConfig.strings.dashboard.safeToSpendUi.forecastStale)).toBeTruthy();
     fireEvent.press(screen.getByRole('button', { name: 'Open safe-to-spend calculation info' }));
     expect(onInfoPress).toHaveBeenCalled();
   });

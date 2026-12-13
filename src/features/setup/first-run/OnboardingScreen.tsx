@@ -1,3 +1,4 @@
+import { preferences } from '@/src/services/preferences';
 import { AppButton, AppText, LoadingView } from '@/src/components/core';
 import { PrivacyAcknowledgementSheet } from '@/src/components/legal/PrivacyAcknowledgementSheet';
 import { Box, Stack } from '@/src/design-system';
@@ -19,7 +20,6 @@ import { useLocalSearchParams } from 'expo-router';
 import { getLocales } from 'expo-localization';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useCreationLaunch, type CreationLaunchEntry } from '@/src/contexts/CreationLaunchContext';
-import { preferences } from '@/src/services/preferences';
 import { finishDeviceSetup } from '../setupFinishers';
 import {
   clearSetupDraft,
@@ -769,6 +769,17 @@ export function OnboardingScreen() {
     const published = current.publication;
     if (!published) return;
     await recoverCashClarityPublication(published.workplaceId);
+    if (
+      current.intent === 'first_run' &&
+      preferences.workplace.getSnapshot(published.workplaceId).deferredSetupSections === undefined
+    ) {
+      const sections = prepareCashClarityInput(
+        current.draft,
+        current.editableInput,
+        locale,
+      ).deferredCollections;
+      preferences.workplace.update(published.workplaceId, { deferredSetupSections: [...sections] });
+    }
     if (current.intent === 'first_run') {
       finishDeviceSetup({
         displayName: { value: current.draft.displayName.trim(), source: 'user_entered' },

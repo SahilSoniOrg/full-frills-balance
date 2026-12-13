@@ -123,6 +123,7 @@ export function DashboardScreenView({
           quality: safeToSpendData?.quality,
           staleReason: safeToSpendData?.staleReason,
           latestActiveJournalAt: safeToSpendData?.latestActiveJournalAt,
+          accountFreshness: safeToSpendData?.accountFreshness,
           snapshotAgeMs: safeToSpendData?.snapshotAgeMs,
           totalLiquidAssets: safeToSpendData?.totalLiquidAssets ?? 0,
           report: displayReport,

@@ -8,6 +8,7 @@ import { journalQueryRepository } from '@/src/data/repositories/journal/journalQ
 import { journalObserveQueries } from '@/src/data/repositories/journal/JournalObserveQueries';
 import { plannedPaymentRepository } from '@/src/data/repositories/PlannedPaymentRepository';
 import { transactionQueryRepository } from '@/src/data/repositories/transaction';
+import { findLatestAccountEvidence } from '@/src/data/repositories/transaction/freshnessEvidence';
 import { DailyDelta } from '@/src/data/repositories/TransactionTypes';
 import { balanceReadService } from '@/src/services/balance/balanceReadService';
 import { budgetReadService } from '@/src/services/budget/budgetReadService';
@@ -28,7 +29,12 @@ import { preferences } from '@/src/services/preferences';
 import { getCurrencyPrecision } from '@/src/domain/money/currencyPrecision';
 import { roundToPrecision } from '@/src/domain/money/money';
 import type { UnvaluedStartingBalance } from './types';
-import { latestActiveJournalAt } from '@/src/services/simulation/booksFreshness';
+import {
+  accountFreshnessFromEvidence,
+  latestActiveJournalAt,
+  spendableAccountFreshness,
+  type SpendableAccountFreshness,
+} from '@/src/services/simulation/booksFreshness';
 import { observeForecastDateBasis, type ForecastDateBasis } from './forecastDateBasis';
 import { firstFastDebounce } from '@/src/utils/rxjs-operators';
 import dayjs from 'dayjs';
@@ -68,6 +74,7 @@ export type SafeToSpendInputSnapshot = {
    * can still change the number, in which case the full pass always runs.
    */
   reuseKey: string | null;
+  accountFreshness: SpendableAccountFreshness[];
 };
 
 export type SafeToSpendInputOutcome =
@@ -326,6 +333,30 @@ export function observeSafeToSpendInputSnapshot(
         ),
       );
 
+      const freshness$ = from(
+        (async () => {
+          const evidence = await findLatestAccountEvidence(
+            workplaceId,
+            mapped.liquidAssetIds,
+            asOf,
+          );
+          if (evidence !== null)
+            return accountFreshnessFromEvidence(mapped.liquidAssets, evidence, asOf);
+          const transactions = await transactionQueryRepository.findByAccountsAndDateRange(
+            workplaceId,
+            mapped.liquidAssetIds,
+            0,
+            asOf,
+          );
+          return spendableAccountFreshness(
+            mapped.liquidAssets,
+            transactions,
+            mapped.journals,
+            asOf,
+          );
+        })(),
+      );
+
       const budgetUsageObservables = mapped.budgets.map(b =>
         budgetReadService.observeBudgetUsage(workplaceId, b.id, asOf),
       );
@@ -335,8 +366,8 @@ export function observeSafeToSpendInputSnapshot(
           : of([] as BudgetUsage[]);
 
       const spotRateUpdates$ = exchangeRateService.observeSpotRateUpdates().pipe(startWith(''));
-      return combineLatest([budgetUsage$, history$, spotRateUpdates$]).pipe(
-        switchMap(async ([usages, transactions]) => {
+      return combineLatest([budgetUsage$, history$, spotRateUpdates$, freshness$]).pipe(
+        switchMap(async ([usages, transactions, , freshness]) => {
           const uniqueBaseCurrencies = new Set<string>();
 
           for (const a of mapped.liquidAssets) {
@@ -475,6 +506,11 @@ export function observeSafeToSpendInputSnapshot(
             lookbackDate,
             asOf,
             latestActiveJournalAt: taggedJournalAt,
+            accountFreshness: freshness.map((item, index) => ({
+              ...item,
+              recordedBalance: balancesMapByAccountId.get(mapped.liquidAssets[index].id) ?? 0,
+              currencyCode: mapped.liquidAssets[index].currencyCode || mapped.defaultCurrencyCode,
+            })),
             reuseKey,
           };
 

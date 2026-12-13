@@ -9,10 +9,15 @@ import {
   ListRow,
   LoadingView,
 } from '@/src/components/core';
+import { SectionLabel } from '@/src/components/shared/SectionLabel';
+import { REVIEW_WORK_STRINGS as reviewCopy } from '@/src/constants/copy/domains/reviewWorkStrings';
+import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { ScreenWithChrome } from '@/src/components/layout';
 import type { ScreenNavChrome } from '@/src/components/layout/screenChrome';
 import { AppConfig, Shape, Size, Spacing } from '@/src/constants';
 import { Box } from '@/src/design-system';
+import { DeferredSetupSuggestions } from '@/src/features/hub/components/DeferredSetupSuggestions';
+import { CatchUp } from '@/src/features/hub/components/CatchUp';
 import { HubWidget } from '@/src/features/hub/components/HubWidget';
 import { insightTypePresentation } from '@/src/features/hub/helpers/insightTypePresentation';
 import type { HubViewModel } from '@/src/features/hub/hooks/useHubViewModel';
@@ -137,6 +142,7 @@ export function HubView({
   insightsError,
   retryInsights,
   unreadSmsCount,
+  requiredWork,
   currencyCode,
   strings,
   dismissInsight,
@@ -145,7 +151,8 @@ export function HubView({
   onOpenInsight,
   onCreateEmergencyAccount,
   chrome,
-}: HubViewModel & { chrome: ScreenNavChrome }) {
+  startCatchUp,
+}: HubViewModel & { chrome: ScreenNavChrome; startCatchUp?: boolean }) {
   return (
     <ScreenWithChrome chrome={chrome} withPadding={false} scrollable>
       <Box marginTop="md">
@@ -153,26 +160,96 @@ export function HubView({
       </Box>
 
       <Box padding="lg" flex={1}>
-        {unreadSmsCount > 0 && activeTab === 'active' ? (
+        {activeTab === 'active' && requiredWork ? (
           <Box marginBottom="md">
+            <CatchUp work={requiredWork} startOpen={startCatchUp} />
+          </Box>
+        ) : null}
+        {activeTab === 'active' && requiredWork ? (
+          <>
+            {requiredWork.error ? (
+              <ErrorStateView
+                variant="inline"
+                message={reviewCopy.loadError}
+                onRetry={requiredWork.retry}
+              />
+            ) : requiredWork.loading ? (
+              <LoadingView loading variant="inline" text={AppConfig.strings.common.loading} />
+            ) : null}
+            {requiredWork.failedImports || requiredWork.overdueAccounts > 0 ? (
+              <Box marginBottom="md">
+                <SectionLabel label={reviewCopy.needsAttention} marginTop="none" />
+                <ListGroup>
+                  {requiredWork.failedImports ? (
+                    <ListRow
+                      title={reviewCopy.failedImports}
+                      icon={Icon.Alert}
+                      onPress={onOpenInbox}
+                    />
+                  ) : null}
+                  {requiredWork.overdueAccounts > 0 ? (
+                    <ListRow
+                      title={reviewCopy.overdueAccounts}
+                      icon={Icon.Calendar}
+                      onPress={AppNavigation.toAccounts}
+                    />
+                  ) : null}
+                </ListGroup>
+              </Box>
+            ) : null}
+            {requiredWork.pendingImports > 0 || requiredWork.categorization > 0 ? (
+              <Box marginBottom="md">
+                <SectionLabel label={reviewCopy.toReview} marginTop="none" />
+                <ListGroup>
+                  {requiredWork.pendingImports > 0 ? (
+                    <ListRow
+                      title={reviewCopy.pendingImports}
+                      icon={Icon.Inbox}
+                      onPress={onOpenInbox}
+                    />
+                  ) : null}
+                  {requiredWork.categorization > 0 ? (
+                    <ListRow
+                      title={reviewCopy.categorization}
+                      icon={Icon.Tag}
+                      onPress={AppNavigation.toCategorizationReview}
+                    />
+                  ) : null}
+                </ListGroup>
+              </Box>
+            ) : null}
+            {activeInsights.length > 0 ? (
+              <SectionLabel label={reviewCopy.insights} marginTop="none" />
+            ) : null}
+          </>
+        ) : null}
+
+        {activeTab === 'active' ? (
+          <Box marginBottom="md">
+            <SectionLabel label={reviewCopy.optional} marginTop="none" />
             <ListGroup>
               <ListRow
-                onPress={onOpenInbox}
-                icon={Icon.Notifications}
-                title={strings.unreadSmsTitle(unreadSmsCount)}
-                subtitle={strings.unreadSmsSubtitle}
+                title={reviewCopy.matching}
+                icon={Icon.Zap}
+                onPress={AppNavigation.toCaptureSuggestions}
               />
             </ListGroup>
           </Box>
         ) : null}
-
+        {activeTab === 'active' ? <DeferredSetupSuggestions /> : null}
         {activeTab === 'active' ? (
           <HubActiveContent
             activeInsights={activeInsights}
             isInsightsLoading={isInsightsLoading}
             insightsError={insightsError}
             retryInsights={retryInsights}
-            unreadSmsCount={unreadSmsCount}
+            unreadSmsCount={
+              requiredWork
+                ? requiredWork.taskCount || requiredWork.loading || requiredWork.error
+                  ? 1
+                  : 0
+                : unreadSmsCount
+            }
             currencyCode={currencyCode}
             emptyStateTitle={strings.emptyState}
             dismissInsight={dismissInsight}

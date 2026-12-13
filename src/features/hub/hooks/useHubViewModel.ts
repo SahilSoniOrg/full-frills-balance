@@ -3,6 +3,7 @@ import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useInsightPatterns, useDismissedInsightPatterns } from '@/src/hooks/useInsightPatterns';
 import { useSupplementalInsights } from '@/src/hooks/useSupplementalInsights';
+import { useRequiredWork, type RequiredWork } from '@/src/hooks/useRequiredWork';
 import { useUnreadSmsCount } from '@/src/hooks/useUnreadSmsCount';
 import { analytics } from '@/src/services/analytics';
 import { insightService } from '@/src/services/insight/InsightService';
@@ -29,6 +30,7 @@ export interface HubViewModel {
   insightsError?: Error | null;
   retryInsights?: () => void;
   unreadSmsCount: number;
+  requiredWork?: RequiredWork;
   currencyCode: string;
   strings: ReturnType<typeof getCopyCatalog>['ui']['dashboard']['hub'];
   dismissInsight: (id: string) => Promise<void>;
@@ -64,6 +66,7 @@ export function useHubViewModel(): HubViewModel {
   const supplementalInsights = useSupplementalInsights(workplaceId);
   const dismissedSupplementalInsights = useSupplementalInsights(workplaceId, true);
   const { data: unreadSmsCount } = useUnreadSmsCount(workplaceId);
+  const requiredWork = useRequiredWork(workplaceId);
 
   useFocusEffect(
     useCallback(() => {
@@ -158,10 +161,7 @@ export function useHubViewModel(): HubViewModel {
       {
         id: 'active' as const,
         label: hubStrings.activeTab,
-        badge:
-          (activeInsights?.length ?? 0) +
-          supplementalInsights.length +
-          ((unreadSmsCount ?? 0) > 0 ? 1 : 0),
+        badge: requiredWork.taskCount,
       },
       {
         id: 'dismissed' as const,
@@ -171,9 +171,7 @@ export function useHubViewModel(): HubViewModel {
     ],
     [
       hubStrings,
-      activeInsights?.length,
-      supplementalInsights.length,
-      unreadSmsCount,
+      requiredWork.taskCount,
       dismissedInsights?.length,
       dismissedSupplementalInsights.length,
     ],
@@ -190,6 +188,7 @@ export function useHubViewModel(): HubViewModel {
     insightsError: activeTab === 'active' ? activeInsightsError : dismissedInsightsError,
     retryInsights: activeTab === 'active' ? retryActiveInsights : retryDismissedInsights,
     unreadSmsCount: unreadSmsCount ?? 0,
+    requiredWork,
     currencyCode: defaultCurrencyCode,
     strings: hubStrings,
     dismissInsight,

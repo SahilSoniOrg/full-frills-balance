@@ -4,6 +4,10 @@ import { HubView } from '@/src/features/hub/components/HubView';
 import type { HubViewModel } from '@/src/features/hub/hooks/useHubViewModel';
 import { fireEvent, render, screen } from '@/src/testing/render';
 
+jest.mock('../DeferredSetupSuggestions', () => ({
+  DeferredSetupSuggestions: () => null,
+}));
+
 const chrome: ScreenNavChrome = {
   kind: 'nav',
   screenTitle: 'Review',

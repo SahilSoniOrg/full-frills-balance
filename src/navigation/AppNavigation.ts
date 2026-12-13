@@ -672,6 +672,10 @@ export const AppNavigation = {
     router.push('/hub' as Href);
   },
 
+  toHubCatchUp: () => {
+    router.push(buildRoute('/hub', { catchUp: '1' }));
+  },
+
   /**
    * Navigate to insight details with route params.
    */

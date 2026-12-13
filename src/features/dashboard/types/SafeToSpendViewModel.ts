@@ -1,3 +1,4 @@
+import type { SpendableAccountFreshness } from '@/src/services/simulation/booksFreshness';
 import { AppConfig } from '@/src/constants';
 import { AccountSubtype } from '@/src/types/enums';
 
@@ -31,6 +32,7 @@ export interface SafeToSpendViewModel {
   staleReason?: 'saved' | 'failed';
   /** Newest posted or reversed journal date included in this calculation. */
   latestActiveJournalAt?: number | null;
+  accountFreshness?: SpendableAccountFreshness[];
   snapshotAgeMs?: number;
   currencyCode: string;
   // Raw Totals

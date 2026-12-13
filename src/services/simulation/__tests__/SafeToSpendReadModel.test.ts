@@ -5,6 +5,8 @@ import { accountObserveQueries } from '@/src/data/repositories/account';
 import { budgetRepository } from '@/src/data/repositories/BudgetRepository';
 import { journalObserveQueries } from '@/src/data/repositories/journal/JournalObserveQueries';
 import { workplaceRepository } from '@/src/data/repositories/WorkplaceRepository';
+import { transactionQueryRepository } from '@/src/data/repositories/transaction';
+import { rawSqlExecutor } from '@/src/data/repositories/raw/RawSqlExecutor';
 import { balanceReadService } from '@/src/services/balance/balanceReadService';
 import { budgetReadService } from '@/src/services/budget/budgetReadService';
 import { convertAmount } from '@/src/services/currencyConversion';
@@ -106,6 +108,35 @@ describe('SafeToSpendReadModel', () => {
     ]);
     safeToSpendReadModel.clearCache();
     installStsMocks();
+  });
+
+  it('computes freshness through the model fallback when SQL is unavailable', async () => {
+    const now = Date.now();
+    const cash = { ...mockLiquidCashAsset(), name: 'Cash', reconciledAt: new Date(now - 3000) };
+    const journal = { id: 'j', status: JournalStatus.REVERSED, journalDate: now - 1000 };
+    const transaction = { accountId: 'cash', journalId: 'j', transactionDate: now - 2000 };
+    const raw = jest.spyOn(rawSqlExecutor, 'query').mockResolvedValue(null);
+    (accountObserveQueries.observeAll as jest.Mock).mockReturnValue(of([cash]));
+    (journalObserveQueries.observeStatusMeta as jest.Mock).mockReturnValue(of([journal]));
+    (transactionQueryRepository.findByAccountsAndDateRange as jest.Mock).mockImplementation(
+      async (_workplace, _accounts, start) => (start === 0 ? [transaction] : []),
+    );
+    try {
+      const outcome = await firstValueFrom(
+        observeSafeToSpendInputSnapshot(
+          STS_TEST_WORKPLACE,
+          'USD',
+          of({ asOf: now, startOfToday: dayjs(now).startOf('day').valueOf() }),
+        ).pipe(
+          filter(value => value.kind === 'ready'),
+          timeout({ first: 2000 }),
+        ),
+      );
+      if (outcome.kind !== 'ready') throw new Error('Expected ready snapshot');
+      expect(outcome.snapshot.accountFreshness[0].latestEvidenceAt).toBe(now - 1000);
+    } finally {
+      raw.mockRestore();
+    }
   });
 
   describe('forWorkplace().watch()', () => {
