@@ -8,7 +8,7 @@ import { isActiveJournalStatus } from '@/src/domain/journal/journalStatus';
 import { logger } from '@/src/services/observability/logger';
 import { roundToPrecision } from '@/src/domain/money/money';
 
-export type ImportBalancePatch = {
+type ImportBalancePatch = {
   transactionId: string;
   runningBalance: number;
   amount: number;

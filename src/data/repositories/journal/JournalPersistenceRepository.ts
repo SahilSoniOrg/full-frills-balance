@@ -45,7 +45,7 @@ import { AccountId, JournalId, PlannedPaymentId, WorkplaceId } from '@/src/types
 import type { BulkDeleteUndoToken } from '@/src/types/domainJournal';
 import type { AuditEventMetadata, AuditJsonObject } from '@/src/types/auditEvents';
 
-export type { BulkDeleteResult, PlanAttachInput, PlanAttachResult };
+export type { PlanAttachInput, PlanAttachResult };
 
 function stageImpact<T extends JournalRebuildImpact>(
   session: AccountingWriteSession,

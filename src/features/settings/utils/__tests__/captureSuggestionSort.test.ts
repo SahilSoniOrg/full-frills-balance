@@ -2,8 +2,6 @@ import { transactionCaptureStrings } from '@/src/constants/copy/domains/transact
 import {
   filterAndSortCaptureSuggestions,
   filterAndSortHistoricalPatterns,
-  sortHistoricalPatterns,
-  sortReviewRows,
 } from '@/src/features/settings/utils/captureSuggestionSort';
 import { descriptionScope } from '@/src/features/settings/utils/descriptionScope';
 import { captureDescriptionKey } from '@/src/domain/transaction-intelligence/descriptionDefaults';
@@ -51,19 +49,49 @@ describe('captureSuggestionSort', () => {
       merchantKey: 'Alpha',
       journalDate: 5,
     });
-    const title = (item: CaptureReviewItem) => item.merchantKey || '';
+    const sortedByName = filterAndSortCaptureSuggestions(
+      {
+        defaulted: [left, right],
+        categoryCandidates: [],
+        historicalCategorySuggestions: [],
+        mixedHistoricalCategoryPatterns: [],
+        descriptionCandidates: [],
+      },
+      '',
+      'alphabetical',
+    );
+    const sortedByDate = filterAndSortCaptureSuggestions(
+      {
+        defaulted: [left, right],
+        categoryCandidates: [],
+        historicalCategorySuggestions: [],
+        mixedHistoricalCategoryPatterns: [],
+        descriptionCandidates: [],
+      },
+      '',
+      'latest',
+    );
 
-    expect(sortReviewRows(left, right, 'alphabetical', title)).toBeGreaterThan(0);
-    expect(sortReviewRows(left, right, 'latest', title)).toBeLessThan(0);
+    expect(sortedByName.defaulted.map(item => item.journalId)).toEqual([
+      right.journalId,
+      left.journalId,
+    ]);
+    expect(sortedByDate.defaulted.map(item => item.journalId)).toEqual([
+      left.journalId,
+      right.journalId,
+    ]);
   });
 
   it('sorts historical patterns by latest, repeats, and alphabetical', () => {
     const older = pattern({ key: '1', merchant: 'Zebra', latestJournalDate: 1, journalCount: 9 });
     const newer = pattern({ key: '2', merchant: 'Apple', latestJournalDate: 9, journalCount: 2 });
 
-    expect(sortHistoricalPatterns(older, newer, 'latest')).toBeGreaterThan(0);
-    expect(sortHistoricalPatterns(older, newer, 'repeats')).toBeLessThan(0);
-    expect(sortHistoricalPatterns(older, newer, 'alphabetical')).toBeGreaterThan(0);
+    expect(filterAndSortHistoricalPatterns([older, newer], '', 'latest')).toEqual([newer, older]);
+    expect(filterAndSortHistoricalPatterns([older, newer], '', 'repeats')).toEqual([older, newer]);
+    expect(filterAndSortHistoricalPatterns([older, newer], '', 'alphabetical')).toEqual([
+      newer,
+      older,
+    ]);
   });
 
   it('filters historical patterns by search text', () => {

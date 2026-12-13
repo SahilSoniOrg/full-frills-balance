@@ -2,7 +2,7 @@ import { database } from '@/src/data/database/Database';
 import { Model } from '@nozbe/watermelondb';
 
 /** Result of a prepared-model batch with a source-supported durability signal. */
-export interface PreparedBatchResult {
+interface PreparedBatchResult {
   /**
    * True once WatermelonDB's `adapter.batch` resolved.
    * Per Database.batch: SQLite commits in adapter.batch, then cache apply +

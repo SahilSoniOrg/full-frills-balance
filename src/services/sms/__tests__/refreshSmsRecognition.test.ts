@@ -9,9 +9,16 @@ import { transactionInboxRepository } from '@/src/data/repositories/TransactionI
 import { deviceSmsInboxRepository } from '@/src/data/repositories/DeviceSmsInboxRepository';
 import { loadCaptureContext } from '@/src/services/transaction-intelligence/captureContext';
 import { projectRecognition } from '../pipeline/smsDecision';
-import { asWorkplaceId } from '@/src/types/ids';
+import { asWorkplaceId, type AccountId } from '@/src/types/ids';
 import { preferences } from '@/src/services/preferences';
-import type { SmsRecognitionReviewUpdate } from '@/src/data/repositories/DeviceSmsInboxRepository';
+import type { SmsRecognitionSummary } from '@/src/types/accountMatcher';
+
+interface SmsRecognitionReviewUpdate {
+  deviceInboxId: string;
+  recognition: SmsRecognitionSummary;
+  suggestedSourceAccountId?: AccountId;
+  suggestedCategoryAccountId?: AccountId;
+}
 
 const mockRunAccountingWriteSession = jest.fn((work: (session: never) => Promise<unknown>) =>
   work({} as never),

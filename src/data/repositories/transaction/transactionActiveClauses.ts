@@ -6,7 +6,7 @@ import { Q, Query } from '@nozbe/watermelondb';
 
 export const EDITOR_JOURNAL_STATUSES = [...ACTIVE_JOURNAL_STATUSES, JournalStatus.PLANNED] as const;
 
-export function activeJournalOnClauses(workplaceId: WorkplaceId): Q.Clause[] {
+function activeJournalOnClauses(workplaceId: WorkplaceId): Q.Clause[] {
   return [
     Q.on('journals', 'workplace_id', Q.eq(workplaceId)),
     Q.on('journals', 'status', Q.oneOf([...ACTIVE_JOURNAL_STATUSES])),

@@ -83,7 +83,7 @@ export function historicalCategoryColor(
 }
 
 /** Chart fill: same hue as the legend, softened so bars don't overpower actions. */
-export function historicalCategoryChartFill(
+function historicalCategoryChartFill(
   pattern: HistoricalCategoryPattern,
   accountId: string,
   theme: Theme,

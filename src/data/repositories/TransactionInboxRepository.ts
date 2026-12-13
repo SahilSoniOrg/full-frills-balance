@@ -5,10 +5,7 @@ import { AccountId, JournalId, WorkplaceId } from '@/src/types/ids';
 import type { AccountingWriteSession } from '@/src/data/repositories/AccountingWriteSession';
 import { Model, Q } from '@nozbe/watermelondb';
 import { Observable, combineLatest, filter, map, merge, startWith } from 'rxjs';
-import {
-  deviceSmsInboxRepository,
-  type DeviceSmsWriteOptions,
-} from './DeviceSmsInboxRepository';
+import { deviceSmsInboxRepository, type DeviceSmsWriteOptions } from './DeviceSmsInboxRepository';
 import { workplaceRepository } from './WorkplaceRepository';
 import type DeviceSmsInboxRecord from '@/src/data/models/DeviceSmsInboxRecord';
 import type { InboxRecordSnapshot, TransactionInboxRecordWriteData } from '@/src/types/smsInbox';
@@ -49,8 +46,6 @@ import {
   repairParsedSmsMerchants as repairSmsParsedMerchants,
   type ParsedMerchantRepair,
 } from './transactionInbox/inboxSmsPaging';
-
-export type { ParsedMerchantRepair };
 
 export class TransactionInboxRepository {
   /** Provider IDs are scoped to the source account and stored without message bodies. */

@@ -47,7 +47,7 @@ async function findExistingMetadata(
   return rows.find(row => readCaptureMetadata(row.metadataJson)) ?? rows[0] ?? null;
 }
 
-export interface StagePutCaptureMetadataArgs {
+interface StagePutCaptureMetadataArgs {
   session: AccountingWriteSession;
   workplaceId: WorkplaceId;
   journalId: JournalId;
@@ -167,7 +167,9 @@ export async function stagePutCaptureMetadata({
       };
       return [
         existingMetadata
-          ? queueModelUpdate(existingMetadata, record => assignMetadata(record, linkedMetadata, now))
+          ? queueModelUpdate(existingMetadata, record =>
+              assignMetadata(record, linkedMetadata, now),
+            )
           : journalTables.metadata.prepareCreate(record => {
               record.journalId = journalId;
               record.workplaceId = workplaceId;

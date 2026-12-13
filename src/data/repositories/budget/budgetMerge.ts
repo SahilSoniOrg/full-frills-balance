@@ -18,7 +18,7 @@ import { auditBudgetState } from './budgetAudit';
 import { budgetsCollection, budgetScopesCollection } from './budgetCollections';
 import type { BudgetMergeRecords } from './budgetTypes';
 
-export type BudgetMergeLoaders = {
+type BudgetMergeLoaders = {
   findAllScopesByAccountIds: (
     workplaceId: WorkplaceId,
     accountIds: AccountId[],

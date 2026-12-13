@@ -17,8 +17,6 @@ import { showErrorAlert } from '@/src/services/feedback/alerts';
 import { transactionCaptureStrings } from '@/src/constants/copy/domains/transactionCaptureStrings';
 import { useCallback } from 'react';
 
-export type { SmsInboxFilterStatus };
-
 export interface TransactionInboxViewModel extends TransactionInboxModals {
   workplaceId: WorkplaceId;
   filter: SmsInboxFilterStatus;

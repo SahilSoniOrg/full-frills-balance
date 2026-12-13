@@ -21,7 +21,7 @@ interface RawTransactionMetadataRow {
 }
 
 /** Typed transaction projections consumed by insight calculations. */
-export async function findActiveTransactionMetadata(
+async function findActiveTransactionMetadata(
   workplaceId: WorkplaceId,
   accountIds: readonly AccountId[],
   startDate: number,
