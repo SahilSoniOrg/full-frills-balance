@@ -28,6 +28,7 @@ export interface ToastAction {
 }
 
 export interface ToastOptions {
+  retainOnRemount?: boolean;
   /** Replace an existing notice about the same subject without treating it as dismissed. */
   key?: string;
   duration?: number; // milliseconds, default AppConfig.timing.toastDurationMs
@@ -88,9 +89,14 @@ export interface ConfirmPayload extends Omit<ConfirmOptions, 'onConfirm' | 'onCa
 // Event emitters for notifications
 type ToastListener = (payload: ToastPayload) => void;
 let toastListener: ToastListener | null = null;
+let transitionNotice: { payload: ToastPayload; expiresAt: number } | undefined;
 
 export const setToastListener = (listener: ToastListener) => {
   toastListener = listener;
+  if (!transitionNotice) return;
+  const remaining = transitionNotice.expiresAt - Date.now();
+  if (remaining > 0) listener({ ...transitionNotice.payload, duration: remaining });
+  else transitionNotice = undefined;
 };
 
 export const clearToastListener = () => {
@@ -122,79 +128,38 @@ export const clearConfirmListener = () => {
 // === TOAST API ===
 
 export const toast = {
-  success: (message: string, options?: ToastOptions) => {
-    showToast(
-      message,
-      'success',
-      options?.duration,
-      options?.action,
-      options?.onDismiss,
-      options?.dismissible,
-      options?.key,
-    );
-  },
-
-  error: (message: string, options?: ToastOptions) => {
-    showToast(
-      message,
-      'error',
-      options?.duration,
-      options?.action,
-      options?.onDismiss,
-      options?.dismissible,
-      options?.key,
-    );
-  },
-
-  warning: (message: string, options?: ToastOptions) => {
-    showToast(
-      message,
-      'warning',
-      options?.duration,
-      options?.action,
-      options?.onDismiss,
-      options?.dismissible,
-      options?.key,
-    );
-  },
-
-  info: (message: string, options?: ToastOptions) => {
-    showToast(
-      message,
-      'info',
-      options?.duration,
-      options?.action,
-      options?.onDismiss,
-      options?.dismissible,
-      options?.key,
-    );
-  },
+  success: (message: string, options?: ToastOptions) => showToast(message, 'success', options),
+  error: (message: string, options?: ToastOptions) => showToast(message, 'error', options),
+  warning: (message: string, options?: ToastOptions) => showToast(message, 'warning', options),
+  info: (message: string, options?: ToastOptions) => showToast(message, 'info', options),
 };
 
-function showToast(
-  message: string,
-  type: ToastType,
-  duration?: number,
-  action?: ToastAction,
-  onDismiss?: () => void,
-  dismissible?: boolean,
-  key?: string,
-) {
-  const resolvedDuration = duration ?? AppConfig.timing.toastDurationMs;
-
-  // Emit to registered listener (ToastProvider)
-  if (toastListener) {
-    toastListener({
-      key,
-      message,
-      type,
-      duration: resolvedDuration,
-      action,
-      onDismiss,
-      dismissible,
-    });
-  } else {
-    // Fallback to native alert if no toast provider (shouldn't happen in normal use)
+function showToast(message: string, type: ToastType, options: ToastOptions = {}) {
+  const {
+    duration = AppConfig.timing.toastDurationMs,
+    action,
+    onDismiss,
+    dismissible,
+    key,
+  } = options;
+  const payload: ToastPayload = { key, message, type, duration, action, onDismiss, dismissible };
+  if (options.retainOnRemount) {
+    // Removing the last Space can replace the toast host before the result is visible.
+    const notice = { payload, expiresAt: Date.now() + duration };
+    transitionNotice = notice;
+    const forget = () => {
+      if (transitionNotice === notice) transitionNotice = undefined;
+    };
+    setTimeout(forget, duration);
+    payload.onDismiss = () => {
+      forget();
+      onDismiss?.();
+    };
+    toastListener?.(payload);
+    return;
+  }
+  if (toastListener) toastListener(payload);
+  else {
     logger.warn('Toast listener not registered, falling back to Alert');
     Alert.alert(typeToTitle(type), message);
   }
