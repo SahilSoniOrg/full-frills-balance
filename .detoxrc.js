@@ -44,11 +44,12 @@ module.exports = {
       build:
         "SENTRY_DISABLE_AUTO_UPLOAD=true xcodebuild -workspace ios/FullFrillsBalance.xcworkspace -scheme FullFrillsBalance -configuration Debug -sdk iphonesimulator -derivedDataPath ios/build -destination 'platform=iOS Simulator,name=iPhone 17' ARCHS=arm64 EXCLUDED_ARCHS=x86_64",
     },
+    // SecureStore needs simulator signing to persist the cloud session in Keychain.
     'ios.release': {
       type: 'ios.app',
       binaryPath: 'ios/build/Build/Products/Release-iphonesimulator/FullFrillsBalance.app',
       build:
-        "EXPO_PUBLIC_E2E=1 SENTRY_DISABLE_AUTO_UPLOAD=true xcodebuild -workspace ios/FullFrillsBalance.xcworkspace -scheme FullFrillsBalance -configuration Release -sdk iphonesimulator -derivedDataPath ios/build -destination 'platform=iOS Simulator,name=iPhone 17' ARCHS=arm64 EXCLUDED_ARCHS=x86_64 CODE_SIGNING_ALLOWED=NO",
+        "EXPO_PUBLIC_E2E=1 SENTRY_DISABLE_AUTO_UPLOAD=true xcodebuild -workspace ios/FullFrillsBalance.xcworkspace -scheme FullFrillsBalance -configuration Release -sdk iphonesimulator -derivedDataPath ios/build -destination 'platform=iOS Simulator,name=iPhone 17' ARCHS=arm64 EXCLUDED_ARCHS=x86_64 CODE_SIGN_IDENTITY=-",
     },
     'ios.device.release': {
       type: 'ios.app',

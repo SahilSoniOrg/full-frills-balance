@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const projectRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -36,3 +36,32 @@ for (const [name, command, args] of checks) {
   if (result.signal) throw new Error(`${name} was terminated by ${result.signal}.`);
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
+
+console.log('\n==> Client credential isolation');
+const forbiddenClientPatterns = [
+  /EXPO_PUBLIC_[A-Z0-9_]*SERVICE_ROLE/i,
+  /SUPABASE_SERVICE_ROLE_KEY/,
+];
+function scanClientFiles(targetPath) {
+  if (!existsSync(targetPath)) return;
+  if (statSync(targetPath).isDirectory()) {
+    for (const child of readdirSync(targetPath)) {
+      if (child === '__tests__' || child === 'node_modules') continue;
+      scanClientFiles(join(targetPath, child));
+    }
+    return;
+  }
+  if (!/\.(ts|tsx|js|jsx|json)$/.test(targetPath)) return;
+  const content = readFileSync(targetPath, 'utf8');
+  for (const pattern of forbiddenClientPatterns) {
+    if (pattern.test(content)) {
+      throw new Error(
+        `Credential isolation violation: ${relative(projectRoot, targetPath)} matches ${pattern}`,
+      );
+    }
+  }
+}
+for (const entry of ['src', 'app', 'app.config.ts', 'eas.json']) {
+  scanClientFiles(join(projectRoot, entry));
+}
+console.log('Client credential isolation OK (zero service-role references in client bundle).');

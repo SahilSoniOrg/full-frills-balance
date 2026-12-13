@@ -76,7 +76,9 @@ export async function openSettingsFromDrawer(): Promise<void> {
 }
 
 export async function openAccountsTab(): Promise<void> {
-  await tapById(tabs.accounts, LONG_TIMEOUT_MS);
+  const accountsTab = element(by.label('Open Accounts'));
+  await waitFor(accountsTab).toBeVisible().withTimeout(LONG_TIMEOUT_MS);
+  await accountsTab.tap();
   await waitFor(element(by.label('Add to Accounts')))
     .toBeVisible()
     .withTimeout(LONG_TIMEOUT_MS);

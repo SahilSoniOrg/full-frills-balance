@@ -129,7 +129,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     supportsTablet: true,
     bundleIdentifier: appConfig.iosBundleIdentifier,
     infoPlist: {
-      CFBundleURLTypes: [{ CFBundleURLSchemes: googleIosUrlSchemes }],
+      CFBundleURLTypes: [
+        { CFBundleURLSchemes: ['fullfrillsbalance', appConfig.iosBundleIdentifier] },
+        { CFBundleURLSchemes: googleIosUrlSchemes },
+      ],
     },
   },
   android: {
@@ -155,6 +158,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     favicon: './assets/images/favicon.png',
   },
   plugins: [
+    'expo-secure-store',
     'expo-background-task',
     ...(process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.endsWith('.apps.googleusercontent.com')
       ? [

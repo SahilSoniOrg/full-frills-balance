@@ -249,6 +249,8 @@ PODS:
     - RNScreens
   - ExpoScreenCapture (58.0.6):
     - ExpoModulesCore
+  - ExpoSecureStore (58.0.4):
+    - ExpoModulesCore
   - ExpoSharing (58.0.24):
     - ExpoModulesCore
   - ExpoSmsInbox (1.0.0):
@@ -3886,6 +3888,7 @@ DEPENDENCIES:
   - ExpoNotifications (from `../node_modules/expo-notifications/ios`)
   - ExpoRouter (from `../node_modules/expo-router/ios`)
   - ExpoScreenCapture (from `../node_modules/expo-screen-capture/ios`)
+  - ExpoSecureStore (from `../node_modules/expo-secure-store/ios`)
   - ExpoSharing (from `../node_modules/expo-sharing/ios`)
   - ExpoSmsInbox (from `../modules/expo-sms-inbox/ios`)
   - ExpoSpeechRecognition (from `../node_modules/expo-speech-recognition/ios`)
@@ -4094,6 +4097,8 @@ EXTERNAL SOURCES:
     :path: "../node_modules/expo-router/ios"
   ExpoScreenCapture:
     :path: "../node_modules/expo-screen-capture/ios"
+  ExpoSecureStore:
+    :path: "../node_modules/expo-secure-store/ios"
   ExpoSharing:
     :path: "../node_modules/expo-sharing/ios"
   ExpoSmsInbox:
@@ -4366,6 +4371,7 @@ SPEC CHECKSUMS:
   ExpoNotifications: 4592dff05e4ac191784186917c0e6beee3eec43c
   ExpoRouter: 5c647d3dcd79d921709d8e3334de3a01a40ca6a3
   ExpoScreenCapture: 9d9d0f0ea42a137396791b9a91d5c5ff3bb3b7eb
+  ExpoSecureStore: d2b79661c39643665b44a2fb1369031badb9fccd
   ExpoSharing: 6a075312411fc3beaeb9a829b29f2656fd764411
   ExpoSmsInbox: eaefdc8f32208074e3b3472dbb53886afa49793e
   ExpoSpeechRecognition: c4191ef9dabf4aa1fd02a0316c1d69ed5c16fb33
