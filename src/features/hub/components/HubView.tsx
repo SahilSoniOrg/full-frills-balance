@@ -176,19 +176,10 @@ export function HubView({
             ) : requiredWork.loading ? (
               <LoadingView loading variant="inline" text={AppConfig.strings.common.loading} />
             ) : null}
-            {requiredWork.conflicts > 0 ||
-            requiredWork.failedImports ||
-            requiredWork.overdueAccounts > 0 ? (
+            {requiredWork.failedImports || requiredWork.overdueAccounts > 0 ? (
               <Box marginBottom="md">
                 <SectionLabel label={reviewCopy.needsAttention} marginTop="none" />
                 <ListGroup>
-                  {requiredWork.conflicts > 0 ? (
-                    <ListRow
-                      title={reviewCopy.conflicts}
-                      icon={Icon.Alert}
-                      onPress={AppNavigation.toSyncConflicts}
-                    />
-                  ) : null}
                   {requiredWork.failedImports ? (
                     <ListRow
                       title={reviewCopy.failedImports}

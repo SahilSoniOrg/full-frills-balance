@@ -5,7 +5,6 @@ import {
 } from '@/src/services/simulation/booksFreshness';
 import { safeToSpendReadModel } from '@/src/services/simulation/SafeToSpendReadModel';
 import { smsService } from '@/src/services/sms-service';
-import { workplaceConflictResolutionService } from '@/src/services/sync';
 import {
   countCaptureReviewItems,
   subscribeToCaptureChanges,
@@ -15,7 +14,6 @@ import { combineLatest, EMPTY, from, Observable } from 'rxjs';
 import { map, startWith, switchMap } from 'rxjs/operators';
 
 export interface RequiredWork {
-  conflicts: number;
   failedImports: boolean;
   pendingImports: number;
   categorization: number;
@@ -38,14 +36,12 @@ function observeCaptureCount(workplaceId: WorkplaceId) {
 }
 
 export function countRequiredTasks(input: {
-  conflicts: number;
   failedImports: boolean;
   pendingImports: number;
   categorization: number;
   overdueAccounts: number;
 }): number {
   return (
-    Number(input.conflicts > 0) +
     Number(input.failedImports || input.pendingImports > 0 || input.categorization > 0) +
     Number(input.overdueAccounts > 0)
   );
@@ -56,19 +52,17 @@ export function useRequiredWork(workplaceId: WorkplaceId, enabled = true): Requi
     () =>
       enabled
         ? combineLatest([
-            workplaceConflictResolutionService.observeOpenConflictCount(workplaceId),
             smsService.observeInbox(workplaceId, 1, { status: 'failed' }),
             smsService.observeUnprocessedCount(workplaceId),
             observeCaptureCount(workplaceId),
             safeToSpendReadModel.forWorkplace(workplaceId).watch(),
           ]).pipe(
-            map(([conflicts, failed, pendingImports, categorization, forecast]) => {
+            map(([failed, pendingImports, categorization, forecast]) => {
               const overdueAccounts = (forecast.accountFreshness ?? []).filter(account => {
                 const age = booksGapDays(account.latestEvidenceAt, forecast.asOf);
                 return age !== null && age >= 7;
               }).length;
               return {
-                conflicts,
                 failedImports: failed.length > 0,
                 pendingImports,
                 categorization,
@@ -92,7 +86,6 @@ export function useRequiredWork(workplaceId: WorkplaceId, enabled = true): Requi
   const error =
     state.error ?? (value?.forecastError ? new Error('Could not refresh account balances.') : null);
   return {
-    conflicts: value?.conflicts ?? 0,
     failedImports: value?.failedImports ?? false,
     pendingImports: value?.pendingImports ?? 0,
     categorization: value?.categorization ?? 0,
