@@ -283,6 +283,9 @@ describeSync('Workplace cloud sync UX journeys', () => {
 
     await tapByText('Remove from this Device', DEFAULT_TIMEOUT_MS);
     await confirmTypedDialog('Local Unsynced Books');
+    await waitFor(element(by.text('Space removed from this device. Cloud copy remains available.')))
+      .toBeVisible()
+      .withTimeout(DEFAULT_TIMEOUT_MS);
 
     // Removing the only local space returns to Setup while preserving the cloud copy.
     await waitForRegisteredEmptySetup();
