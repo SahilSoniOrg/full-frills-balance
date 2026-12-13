@@ -89,15 +89,20 @@ export async function launchFreshApp(
 
 export async function waitForDashboard(timeoutMs = 120000): Promise<void> {
   const screen = element(by.id('dashboard-screen'));
+  const dashboardTab = element(by.id('tab-dashboard'));
+  await waitFor(screen).toExist().withTimeout(timeoutMs);
+
   try {
-    await waitFor(screen).toBeVisible().withTimeout(15000);
-    return;
-  } catch {
-    // RN New Arch: root testID can report visible in hierarchy but fail Detox visibility (overlays/animations).
-    await waitFor(screen).toExist().withTimeout(timeoutMs);
-    await waitFor(element(by.id('tab-dashboard')))
-      .toBeVisible()
-      .withTimeout(30000);
+    // The root can remain visible behind Android system sheets such as Google Password Manager.
+    // Requiring the bottom tab to be visible verifies that the app window is actually usable.
+    await waitFor(dashboardTab).toBeVisible().withTimeout(15000);
+  } catch (error) {
+    if (device.getPlatform() !== 'android') throw error;
+
+    // Detox cannot query the system password-save sheet, but Android Back dismisses it.
+    // This branch is reached only when the expected Dashboard tab remains obscured.
+    await device.pressBack();
+    await waitFor(dashboardTab).toBeVisible().withTimeout(timeoutMs);
   }
 }
 

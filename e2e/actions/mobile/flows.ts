@@ -10,18 +10,36 @@ import {
 } from '../../screens';
 import { LONG_TIMEOUT_MS } from '../../constants/timeouts';
 import { assertVisibleById, assertTextVisible } from '../assertions';
-import { tapById, tapByLabel, tapByText, typeById } from './elementActions';
+import { tapById, tapByLabel, tapByText, typeById, waitForEnabledById } from './elementActions';
 
 export async function assertAccountNameOnList(
   name: string,
-  sectionFallback: RegExp = /Money you have section/,
+  sectionFallback: RegExp = /^Money you have(?:,|$)/,
 ): Promise<void> {
+  const accountCards = element(by.id('account-card-open'));
+  const readAccountLabels = async (): Promise<string[]> => {
+    const attributes = await accountCards.getAttributes();
+    const candidates = 'elements' in attributes ? attributes.elements : [attributes];
+    return candidates.map(candidate => candidate.label ?? candidate.text ?? '');
+  };
+
+  let labels: string[] = [];
   try {
-    await assertTextVisible(name, 15000);
-    return;
+    labels = await readAccountLabels();
   } catch {
+    // A collapsed account section may not have mounted its cards yet.
+  }
+
+  if (!labels.some(label => label.includes(name))) {
     await tapByLabel(sectionFallback);
-    await assertTextVisible(name, LONG_TIMEOUT_MS);
+    await waitFor(accountCards.atIndex(0)).toExist().withTimeout(LONG_TIMEOUT_MS);
+    labels = await readAccountLabels();
+  }
+
+  if (!labels.some(label => label.includes(name))) {
+    throw new Error(
+      `Account "${name}" was not found in account card labels: ${labels.join(' | ') || '(none)'}`,
+    );
   }
 }
 
@@ -49,7 +67,11 @@ export async function openDashboardTab(): Promise<void> {
 }
 
 export async function openSettingsFromDrawer(): Promise<void> {
+  await waitForEnabledById(navigation.headerTrigger, LONG_TIMEOUT_MS);
   await tapById(navigation.headerTrigger, LONG_TIMEOUT_MS);
+  await waitFor(element(by.id(navigation.drawerClose)))
+    .toBeVisible()
+    .withTimeout(10000);
   await tapById(navigation.allSettings, LONG_TIMEOUT_MS);
 }
 

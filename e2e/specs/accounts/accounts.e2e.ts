@@ -40,7 +40,7 @@ describe('Accounts', () => {
     await waitFor(element(by.id('hero-name-input')))
       .not.toExist()
       .withTimeout(LONG_TIMEOUT_MS);
-    await assertAccountNameOnList(name, /Money you owe section/);
+    await assertAccountNameOnList(name, /^Money you owe(?:,|$)/);
   });
 
   it('creates a new asset account', async () => {
