@@ -338,12 +338,18 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
             { deleteLocalWorkplace: deleteActiveWorkplace },
           );
           if (result.status === 'committed_with_warnings') {
-            toast.warning(CLOUD_ACCOUNT_STRINGS.removeFromDeviceWarning);
+            toast.warning(CLOUD_ACCOUNT_STRINGS.removeFromDeviceWarning, {
+              retainOnRemount: isLast,
+            });
           } else {
-            toast.success(CLOUD_ACCOUNT_STRINGS.removeFromDeviceSuccess);
+            toast.success(CLOUD_ACCOUNT_STRINGS.removeFromDeviceSuccess, {
+              retainOnRemount: isLast,
+            });
           }
         } catch {
-          toast.error(CLOUD_ACCOUNT_STRINGS.removeFromDeviceError(spaceLower));
+          toast.error(CLOUD_ACCOUNT_STRINGS.removeFromDeviceError(spaceLower), {
+            retainOnRemount: isLast,
+          });
         } finally {
           setDeletingWorkplaceId(null);
         }

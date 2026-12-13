@@ -3,7 +3,7 @@ import { BehaviorSubject } from 'rxjs';
 import { useWorkplaceSettingsViewModel } from '../useWorkplaceSettingsViewModel';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import type { WorkplaceSyncStatusSummary } from '@/src/hooks/useSyncStatus';
-import { workplaceSyncWorker } from '@/src/services/sync';
+import { workplaceCloudDeletionService, workplaceSyncWorker } from '@/src/services/sync';
 import { workplaceService } from '@/src/services/WorkplaceService';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { confirm, toast } from '@/src/services/feedback/alerts';
@@ -139,24 +139,36 @@ describe('workplace settings', () => {
     {
       outcome: { status: 'committed' as const, warnings: [] },
       severity: 'success' as const,
-      message: 'Space deleted.',
+      message: CLOUD_ACCOUNT_STRINGS.removeFromDeviceSuccess,
     },
     {
       outcome: { status: 'committed_with_warnings' as const, warnings: ['cleanup failed'] },
       severity: 'warning' as const,
-      message: 'Space deleted, but some follow-up steps had problems.',
+      message: CLOUD_ACCOUNT_STRINGS.removeFromDeviceWarning,
     },
     {
       outcome: new Error('database deletion failed'),
       severity: 'error' as const,
-      message: 'Could not confirm whether the space was deleted. Check your spaces.',
+      message: CLOUD_ACCOUNT_STRINGS.removeFromDeviceError('space'),
     },
-  ])('shows the $severity deletion outcome after settings unmounts', async testCase => {
+  ])('shows the $severity removal outcome after settings unmounts', async testCase => {
     jest
       .mocked(workplaceService.getAllWorkplaces)
-      .mockResolvedValueOnce(
-        [mockWorkplace] as Awaited<ReturnType<typeof workplaceService.getAllWorkplaces>>,
-      );
+      .mockResolvedValueOnce([mockWorkplace] as Awaited<
+        ReturnType<typeof workplaceService.getAllWorkplaces>
+      >);
+    jest.mocked(workplaceCloudDeletionService.inspectRemovalImpact).mockResolvedValue({
+      workplaceId: asWorkplaceId('home'),
+      isSynced: true,
+      syncPausedReason: null,
+      pendingEditCount: 2,
+      conflictCount: 0,
+      estimatedDeletionExpiresAt: 0,
+      cloudDeletionExpiresAt: null,
+    });
+    jest
+      .mocked(workplaceCloudDeletionService.removeFromThisDevice)
+      .mockImplementationOnce((id, options) => options!.deleteLocalWorkplace!(id));
     let finish!: (value: typeof testCase.outcome) => void;
     mockDelete.mockImplementationOnce(
       () =>
@@ -167,9 +179,10 @@ describe('workplace settings', () => {
 
     const { result, unmount } = renderHook(useWorkplaceSettingsViewModel);
     await act(async () => {
-      await result.current.deleteWorkplace();
+      await result.current.removeFromThisDevice();
     });
     const options = jest.mocked(confirm.show).mock.calls[0][0];
+    expect(options.message).toContain(CLOUD_ACCOUNT_STRINGS.removeFromDeviceUnsyncedWarning(2, 0));
     let confirmation!: Promise<void>;
     await act(async () => {
       confirmation = Promise.resolve(options.onConfirm?.());
