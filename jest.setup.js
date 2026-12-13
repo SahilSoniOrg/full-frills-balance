@@ -483,18 +483,16 @@ beforeEach(() => {
   }
 });
 
-// Flush rebuild queue and clear all mocks between tests
 afterEach(async () => {
   jest.clearAllMocks();
+  const queuePath = require.resolve('./src/services/RebuildQueueService');
+  if (!require.cache[queuePath]) return;
+  const { rebuildQueueService } = require(queuePath);
+  if (!rebuildQueueService?.flush || !rebuildQueueService?.stop) return;
   try {
-    // Only require if already loaded to avoid side effects in minimal tests
-    const { rebuildQueueService } = require('./src/services/RebuildQueueService');
-    if (rebuildQueueService) {
-      await rebuildQueueService.flush();
-      rebuildQueueService.stop();
-    }
-  } catch (_e) {
-    // Service may not be available in all test contexts
+    await rebuildQueueService.flush();
+  } finally {
+    rebuildQueueService.stop();
   }
 });
 
