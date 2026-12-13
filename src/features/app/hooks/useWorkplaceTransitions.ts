@@ -342,20 +342,20 @@ export function useWorkplaceTransitions(state: LaunchCoordinatorState) {
       try {
         const result = await workplaceService.deleteWorkplace(pendingDeletionId);
         evictWorkplaceReactiveCaches({ from: pendingDeletionId, to: pendingDeletionId });
-        if (!cancelled) deletionWaiterRef.current?.resolve(result);
+        deletionWaiterRef.current?.resolve(result);
         return result;
       } catch (error) {
         if (!cancelled) {
           setTransitionError(
             error instanceof Error ? error.message : 'Could not delete workplace.',
           );
-          deletionWaiterRef.current?.reject(error);
         }
+        deletionWaiterRef.current?.reject(error);
         throw error;
       } finally {
+        deletionWaiterRef.current = null;
+        deletionInFlightRef.current = null;
         if (!cancelled) {
-          deletionWaiterRef.current = null;
-          deletionInFlightRef.current = null;
           setPendingDeletionId(null);
           setIsTransitioning(false);
         }
@@ -367,11 +367,6 @@ export function useWorkplaceTransitions(state: LaunchCoordinatorState) {
     deletionInFlightRef.current = promise;
     return () => {
       cancelled = true;
-      if (deletionWaiterRef.current) {
-        deletionWaiterRef.current.reject(new Error('Workplace deletion was interrupted.'));
-        deletionWaiterRef.current = null;
-        deletionInFlightRef.current = null;
-      }
     };
   }, [pendingDeletionId]);
 

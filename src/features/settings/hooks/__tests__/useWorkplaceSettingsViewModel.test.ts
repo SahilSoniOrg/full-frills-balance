@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react-native';
 import { useWorkplaceSettingsViewModel } from '../useWorkplaceSettingsViewModel';
 import { workplaceService } from '@/src/services/WorkplaceService';
-import { confirm } from '@/src/services/feedback/alerts';
+import { confirm, toast } from '@/src/services/feedback/alerts';
 import { Icon } from '@/src/types/domainIcons';
 
 const mockWorkplace = { id: 'home', name: 'Home', icon: 'briefcase', defaultCurrencyCode: 'USD' };
@@ -58,6 +58,56 @@ describe('workplace settings', () => {
       await options.onConfirm?.();
     });
     expect(mockDelete).toHaveBeenCalledWith('home');
+  });
+
+  it.each([
+    {
+      outcome: { status: 'committed' as const, warnings: [] },
+      severity: 'success' as const,
+      message: 'Space deleted.',
+    },
+    {
+      outcome: { status: 'committed_with_warnings' as const, warnings: ['cleanup failed'] },
+      severity: 'warning' as const,
+      message: 'Space deleted, but some follow-up steps had problems.',
+    },
+    {
+      outcome: new Error('database deletion failed'),
+      severity: 'error' as const,
+      message: 'Could not confirm whether the space was deleted. Check your spaces.',
+    },
+  ])('shows the $severity deletion outcome after settings unmounts', async testCase => {
+    jest
+      .mocked(workplaceService.getAllWorkplaces)
+      .mockResolvedValueOnce(
+        [mockWorkplace] as Awaited<ReturnType<typeof workplaceService.getAllWorkplaces>>,
+      );
+    let finish!: (value: typeof testCase.outcome) => void;
+    mockDelete.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          finish = value => (value instanceof Error ? reject(value) : resolve(value));
+        }),
+    );
+
+    const { result, unmount } = renderHook(useWorkplaceSettingsViewModel);
+    await act(async () => {
+      await result.current.deleteWorkplace();
+    });
+    const options = jest.mocked(confirm.show).mock.calls[0][0];
+    let confirmation!: Promise<void>;
+    await act(async () => {
+      confirmation = Promise.resolve(options.onConfirm?.());
+    });
+    expect(mockDelete).toHaveBeenCalledWith('home');
+    unmount();
+    await act(async () => {
+      finish(testCase.outcome);
+      await confirmation;
+    });
+    expect(toast[testCase.severity]).toHaveBeenCalledWith(testCase.message, {
+      retainOnRemount: true,
+    });
   });
 
   it('reports a failed rename so the editor can retain the entered changes', async () => {
