@@ -80,10 +80,8 @@ exports[`settings screens keep their e2e testIDs and search focus targets device
   "focusIds": [
     "devices",
     "local-device",
-    "other-devices",
   ],
   "testIDs": [
-    "device-other-devices-placeholder",
     "nav-back-button",
     "settings-scroll",
   ],
