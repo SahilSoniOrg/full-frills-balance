@@ -1,8 +1,38 @@
 # Workplace sync setup
 
-Configure `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` in `.env.local` or the EAS build environment. Use only public anon credentials in the app; keep service-role keys and database credentials in operator or CI secrets. Use synthetic data when validating an isolated environment.
+Configure `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` in `.env.local` or the EAS build environment. Put the project's publishable key in the latter variable; the app accepts it even though the variable keeps its existing name. Never use a secret or `service_role` key in the app. Keep database credentials in operator or CI secrets. Use synthetic data when validating an isolated environment.
 
 Allow the app's `reset-password` redirect URL in Supabase Auth for each deployed web origin and native app scheme. Password recovery links return to that route.
+
+## Configure Google and Apple sign-in
+
+Repeat the Supabase provider settings for each hosted environment. A Google web OAuth client and Apple Services ID can serve both projects when both callback URLs are registered with the provider.
+
+1. In Supabase Auth URL configuration, allow `fullfrillsbalance://cloud-account` and the web URLs where users can start sign-in, including each deployed origin and the local development origin. The web app returns to the same path where sign-in started.
+2. In Google Cloud, configure the OAuth consent screen and create a web application OAuth client. Add both project callback URLs as authorized redirect URIs: `https://fldyvtbkfafuyxximxyb.supabase.co/auth/v1/callback` and `https://svsqvtynogdjggpsdrva.supabase.co/auth/v1/callback`. Enable Google in each Supabase project's Auth settings and enter the client ID and client secret.
+3. In Apple Developer, enable Sign in with Apple, create a Services ID and a Sign in with Apple key, and associate the Services ID with the app's primary App ID. Add each Supabase project domain and both project callback URLs as return URLs. Generate the Apple client secret as an ES256 JWT signed with the Apple key. Use the Apple team ID as issuer, the Services ID as subject, `https://appleid.apple.com` as audience, and the Apple key ID in the header. Enable Apple in each Supabase project's Auth settings and enter the Services ID and generated client secret. Rotate the secret before it expires, at most six months after issue.
+4. Store provider secrets in Supabase Auth and a secret manager. Never commit them or add them to `EXPO_PUBLIC_*` variables. Do not reuse the Gmail OAuth clients described in the mobile release guide for this setup.
+
+The local Supabase stack remains available for development. Its existing `fullfrillsbalance://**` allowlist covers the native callback. To use providers locally, configure separate local provider credentials and redirects in the local Supabase Auth configuration. Apple requires a publicly reachable HTTPS callback, so use a suitable isolated hosted project when the local callback cannot meet Apple's requirements. The hosted setup command does not configure providers or Auth redirect URLs.
+
+## Set up a hosted project
+
+Install Supabase CLI v3 and `jq`, then authenticate with `supabase login` or `SUPABASE_ACCESS_TOKEN`. The token must list projects, create projects, and link the selected project. Set the project inputs in your shell:
+
+```sh
+export SUPABASE_PROJECT_NAME="balance-sync"
+export SUPABASE_ORG_ID="your-organization-id"
+export SUPABASE_REGION="ap-south-1"
+bun run setup:sync-hosted
+```
+
+The command reuses an exact name match in the organization or creates a project, links this checkout, and applies checked-in migrations. If it needs to create a project, it prompts for the database password without echoing it. Store that password in a password manager. It stops if the region differs. If more than one project matches, set `SUPABASE_PROJECT_REF` to the intended project ref and rerun. An explicit ref must match the name and organization. Do not run concurrent setup commands for the same name and organization.
+
+For local app configuration, copy the project URL and publishable key from the Supabase dashboard into `.env.local`. Configure the same public values in the EAS build environment for store builds.
+
+The creation command passes the password to the Supabase CLI as an argument. Other local users with process inspection access may see it while creation runs. The script does not print the password or write it to a file. If creation fails, check the Supabase dashboard before retrying. A project may have been created even if the CLI lost the response. The command never resets or deletes a remote database. It does not apply Auth or other hosted project settings from `config.toml`.
+
+## Local development
 
 Start Supabase locally with Docker, then reset and verify the backend:
 

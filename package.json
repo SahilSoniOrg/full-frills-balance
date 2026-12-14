@@ -28,6 +28,7 @@
     "typecheck:e2e": "tsc --noEmit -p tsconfig.e2e.json",
     "check:privacy-policy": "node scripts/check-privacy-policy-version.mjs",
     "verify:sync-local": "node scripts/sync/verify-local.mjs",
+    "setup:sync-hosted": "bash scripts/sync/setup-hosted.sh",
     "version:set": "node scripts/app-version.mjs set",
     "version:sync": "node scripts/app-version.mjs sync",
     "version:check": "node scripts/app-version.mjs check",
