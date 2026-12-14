@@ -81,8 +81,12 @@ export default function ResetPasswordScreen() {
           refresh_token: refreshToken,
         });
         if (authError) throw authError;
-      } else if (code) {
-        const { error: authError } = await client.auth.exchangeCodeForSession(code);
+      } else if (code && Platform.OS !== 'web') {
+        const flowId = url.searchParams.get('sb_flow_id');
+        const { error: authError } = await client.auth.exchangeCodeForSession(
+          code,
+          flowId ? { flowId } : undefined,
+        );
         if (authError) throw authError;
       } else if (Platform.OS === 'web') {
         const { data, error: authError } = await client.auth.getSession();

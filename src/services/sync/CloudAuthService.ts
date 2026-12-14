@@ -1,5 +1,6 @@
 import * as Device from 'expo-device';
 import * as Linking from 'expo-linking';
+import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 import type { SupabaseClient, Session } from '@supabase/supabase-js';
 import {
@@ -9,7 +10,14 @@ import {
   getCachedDeviceEnrollment,
   getInstallationKey,
 } from './deviceEnrollmentStore';
-import { getSupabaseClient, saveProfileName } from './supabaseClient';
+import {
+  getOAuthSupabaseClient,
+  getSupabaseClient,
+  isOAuthFlowPending,
+  clearOAuthSessionLocally,
+  saveProfileName,
+  setOAuthFlowPending,
+} from './supabaseClient';
 import {
   parseDeviceEnrollmentResponse,
   parseEnrolledDevicesResponse,
@@ -21,6 +29,8 @@ import {
   type DeviceEnrollmentId,
   type EnrolledDevice,
 } from './contracts';
+
+export type CloudOAuthProvider = 'google' | 'apple';
 
 function resolveCurrentDeviceName(): string {
   const candidates = [Device.deviceName, Device.modelName];
@@ -57,6 +67,53 @@ export class CloudAuthService {
     if (error) throwSyncRpcError(error);
     return data;
   }
+  async signInWithOAuth(provider: CloudOAuthProvider): Promise<Session | null> {
+    const isWeb = Platform.OS === 'web';
+    const redirectTo = isWeb
+      ? `${window.location.origin}${window.location.pathname}${window.location.search}`
+      : 'fullfrillsbalance://cloud-account';
+    const authClient = getOAuthSupabaseClient();
+    clearDeviceEnrollment();
+    setOAuthFlowPending(true);
+    try {
+      const { data, error } = await authClient.auth.signInWithOAuth({
+        provider,
+        options: { redirectTo, skipBrowserRedirect: !isWeb },
+      });
+      if (error) throwSyncRpcError(error);
+      if (isWeb) return null;
+      if (!data.url) throw new Error('Could not start sign-in. Try again.');
+
+      const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+      if (result.type !== 'success') return null;
+      const callback = new URL(result.url);
+      const fragment = new URLSearchParams(callback.hash.slice(1));
+      const callbackError =
+        callback.searchParams.get('error_description') ?? fragment.get('error_description');
+      if (callbackError) throw new Error(callbackError);
+      const code = callback.searchParams.get('code');
+      if (!code) throw new Error('Sign-in did not return a code. Try again.');
+      const flowId = callback.searchParams.get('sb_flow_id');
+      const { data: sessionData, error: exchangeError } =
+        await authClient.auth.exchangeCodeForSession(code, flowId ? { flowId } : undefined);
+      if (exchangeError) throwSyncRpcError(exchangeError);
+      if (!sessionData.session) throw new Error('Sign-in did not return a session. Try again.');
+      return await this.adoptOAuthSession(sessionData.session);
+    } finally {
+      setOAuthFlowPending(false);
+    }
+  }
+  private async adoptOAuthSession(oauthSession: Session): Promise<Session> {
+    const { data, error } = await this.client.auth.setSession({
+      access_token: oauthSession.access_token,
+      refresh_token: oauthSession.refresh_token,
+    });
+    if (error) throwSyncRpcError(error);
+    if (!data.session) throw new Error('Sign-in did not return a session. Try again.');
+    await clearOAuthSessionLocally().catch(() => {});
+    setOAuthFlowPending(false);
+    return data.session;
+  }
   async getProfileUser(session: Session) {
     const { data, error } = await this.client.auth.getUser(session.access_token);
     if (error) throwSyncRpcError(error);
@@ -87,6 +144,12 @@ export class CloudAuthService {
       const { error } = await this.client.auth.signOut({ scope: 'local' });
       if (error) throwSyncRpcError(error);
     } finally {
+      try {
+        await getOAuthSupabaseClient().auth.signOut({ scope: 'local' });
+      } catch {
+        // The auxiliary OAuth client is best-effort; the active session below is authoritative.
+      }
+      setOAuthFlowPending(false);
       // Device sign-out must drop this install's cloud identity even when the
       // local Supabase session cannot be cleared (offline / storage errors).
       clearCloudSyncIdentity();
@@ -95,7 +158,16 @@ export class CloudAuthService {
   async getSession(): Promise<Session | null> {
     const { data, error } = await this.client.auth.getSession();
     if (error) throwSyncRpcError(error);
-    return data.session;
+    if (data.session) return data.session;
+    if (!isOAuthFlowPending()) return null;
+    const { data: oauthData, error: oauthError } = await getOAuthSupabaseClient().auth.getSession();
+    if (oauthError) throwSyncRpcError(oauthError);
+    if (!oauthData.session) return null;
+    return this.adoptOAuthSession(oauthData.session);
+  }
+  subscribeToAuthStateChange(listener: (session: Session | null) => void): () => void {
+    const { data } = this.client.auth.onAuthStateChange((_event, session) => listener(session));
+    return () => data.subscription.unsubscribe();
   }
   private async requireSession(): Promise<void> {
     if (!(await this.getSession()))

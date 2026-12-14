@@ -6,6 +6,8 @@ export const FRIENDLY_CLOUD_ACCOUNT_STRINGS = {
   passwordPlaceholder: 'At least 6 characters',
   signIn: 'Sign In',
   signUp: 'Sign Up',
+  continueWithGoogle: 'Continue with Google',
+  continueWithApple: 'Continue with Apple',
   signOut: 'Sign Out',
   forgotPassword: 'Forgot password?',
   resetPasswordTitle: 'Reset password',

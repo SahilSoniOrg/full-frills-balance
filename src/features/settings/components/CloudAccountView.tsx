@@ -153,6 +153,23 @@ export function CloudAccountView({ vm }: { vm: CloudAccountViewModel }) {
                   {vm.authMode === 'signIn' ? strings.signIn : strings.signUp}
                 </AppButton>
 
+                <AppButton
+                  variant="secondary"
+                  disabled={vm.isAuthSubmitting || vm.isResettingPassword}
+                  onPress={() => void vm.submitOAuth('google')}
+                  testID="cloud-auth-google"
+                >
+                  {strings.continueWithGoogle}
+                </AppButton>
+                <AppButton
+                  variant="secondary"
+                  disabled={vm.isAuthSubmitting || vm.isResettingPassword}
+                  onPress={() => void vm.submitOAuth('apple')}
+                  testID="cloud-auth-apple"
+                >
+                  {strings.continueWithApple}
+                </AppButton>
+
                 {vm.authMode === 'signIn' && (
                   <Box alignItems="center">
                     <AppButton

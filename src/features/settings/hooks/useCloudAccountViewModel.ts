@@ -16,6 +16,7 @@ import { workplaceService } from '@/src/services/WorkplaceService';
 import { Icon, parseIconName, type IconName } from '@/src/types/domainIcons';
 import type { Session } from '@supabase/supabase-js';
 import type { WorkplaceId } from '@/src/types/ids';
+import type { CloudOAuthProvider } from '@/src/services/sync/CloudAuthService';
 import { useLocalSearchParams } from 'expo-router';
 import {
   cloudAuthService,
@@ -294,6 +295,33 @@ export function useCloudAccountViewModel() {
     setProfileError(null);
   }, []);
 
+  useEffect(() => {
+    if (!configured) return;
+    let active = true;
+    const unsubscribe = cloudAuthService.subscribeToAuthStateChange(nextSession => {
+      if (!active) return;
+      if (!nextSession) {
+        clearSnapshot();
+        return;
+      }
+      setIsLoading(true);
+      setSession(nextSession);
+      setError(null);
+      setTimeout(() => {
+        if (!active) return;
+        void refreshSnapshot()
+          .catch(cause => setError(formatCloudAccountError(cause)))
+          .finally(() => {
+            if (active) setIsLoading(false);
+          });
+      }, 0);
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [clearSnapshot, configured, refreshSnapshot]);
+
   const retry = useCallback(() => {
     setIsLoading(true);
     setError(null);
@@ -395,6 +423,28 @@ export function useCloudAccountViewModel() {
     setUserName,
     validateAuthFields,
   ]);
+
+  const submitOAuth = useCallback(
+    async (provider: CloudOAuthProvider) => {
+      if (isAuthSubmitting) return;
+      setIsAuthSubmitting(true);
+      setError(null);
+      setProfileError(null);
+      try {
+        const result = await cloudAuthService.signInWithOAuth(provider);
+        if (!result) return;
+        if ((await cloudAuthService.getSession())?.user.id !== result.user.id)
+          throw new Error(CLOUD_ACCOUNT_STRINGS.profileAccountChanged);
+        setSession(result);
+        await refreshSnapshot();
+      } catch (cause) {
+        setError(formatCloudAccountError(cause));
+      } finally {
+        setIsAuthSubmitting(false);
+      }
+    },
+    [isAuthSubmitting, refreshSnapshot],
+  );
 
   const remoteName =
     typeof session?.user.user_metadata?.display_name === 'string'
@@ -856,6 +906,7 @@ export function useCloudAccountViewModel() {
     error,
     retry,
     submitAuth,
+    submitOAuth,
     requestPasswordReset,
     openPrivacyPolicy,
     openExportBackup,

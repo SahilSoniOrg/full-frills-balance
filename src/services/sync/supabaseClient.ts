@@ -1,16 +1,23 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
+import Constants from 'expo-constants';
 import { AppConfig } from '@/src/constants/app-config';
 import { readE2eLaunchConfig } from '@/src/testing/e2eLaunchArgs';
 import { parseSupabaseConfig, SyncError } from './contracts';
+import { clearDeviceEnrollment } from './deviceEnrollmentStore';
 import { createSupabaseAuthStorage } from './supabaseAuthStorage';
 
 function getSupabaseConfig() {
-  const e2eConfig = process.env.EXPO_PUBLIC_E2E === '1' ? readE2eLaunchConfig() : null;
-  return parseSupabaseConfig({
+  const appVariant = Constants.expoConfig?.extra?.appVariant;
+  const e2eConfig =
+    appVariant === 'development' && process.env.EXPO_PUBLIC_E2E === '1'
+      ? readE2eLaunchConfig()
+      : null;
+  const config = parseSupabaseConfig({
     url: e2eConfig?.supabaseUrl ?? AppConfig.supabase.url,
     anonKey: e2eConfig?.supabaseAnonKey ?? AppConfig.supabase.anonKey,
   });
+  return config;
 }
 
 export function isSupabaseConfigured(): boolean {
@@ -18,19 +25,69 @@ export function isSupabaseConfigured(): boolean {
 }
 
 let client: SupabaseClient | undefined;
+let oauthClient: SupabaseClient | undefined;
+const OAUTH_STORAGE_KEY = 'full-frills-balance-supabase-oauth';
+let oauthStorage: ReturnType<typeof createSupabaseAuthStorage> | undefined;
+let oauthFlowPending = false;
+
+function getOAuthStorage() {
+  if (!oauthStorage) oauthStorage = createSupabaseAuthStorage();
+  return oauthStorage;
+}
+
+function hasOAuthCodeInCurrentUrl(): boolean {
+  return (
+    Platform.OS === 'web' &&
+    typeof window !== 'undefined' &&
+    new URL(window.location.href).searchParams.has('code')
+  );
+}
+
 export function getSupabaseClient(): SupabaseClient {
   if (client) return client;
   const config = getSupabaseConfig();
   if (!config) throw new SyncError('not_configured', 'Cloud account is not configured');
+  const oauthCallbackPending = hasOAuthCodeInCurrentUrl();
+  if (oauthCallbackPending) clearDeviceEnrollment();
   client = createClient(config.url, config.anonKey, {
     auth: {
       storage: createSupabaseAuthStorage(),
       autoRefreshToken: true,
       persistSession: true,
-      detectSessionInUrl: Platform.OS === 'web',
+      detectSessionInUrl: Platform.OS === 'web' && !oauthCallbackPending,
     },
   });
   return client;
+}
+
+// Social sign-in uses PKCE without changing the existing email confirmation flow.
+export function getOAuthSupabaseClient(): SupabaseClient {
+  if (oauthClient) return oauthClient;
+  const config = getSupabaseConfig();
+  if (!config) throw new SyncError('not_configured', 'Cloud account is not configured');
+  oauthClient = createClient(config.url, config.anonKey, {
+    auth: {
+      storage: getOAuthStorage(),
+      storageKey: OAUTH_STORAGE_KEY,
+      autoRefreshToken: true,
+      persistSession: true,
+      detectSessionInUrl: Platform.OS === 'web',
+      flowType: 'pkce',
+    },
+  });
+  return oauthClient;
+}
+
+export async function clearOAuthSessionLocally(): Promise<void> {
+  await getOAuthStorage().removeItem(OAUTH_STORAGE_KEY);
+}
+
+export function setOAuthFlowPending(pending: boolean): void {
+  oauthFlowPending = pending;
+}
+
+export function isOAuthFlowPending(): boolean {
+  return oauthFlowPending || hasOAuthCodeInCurrentUrl();
 }
 
 // updateUser reads the active session again. Pin this request to the account that began the edit.
