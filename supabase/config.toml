@@ -20,8 +20,8 @@ major_version = 17
 enabled = false
 port = 54329
 pool_mode = "transaction"
-default_pool_size = 20
-max_client_conn = 100
+default_pool_size = 15
+max_client_conn = 200
 
 [db.migrations]
 enabled = true
@@ -42,10 +42,13 @@ enabled = false
 [storage]
 enabled = false
 
+[storage.vector]
+enabled = false
+
 [auth]
 enabled = true
-site_url = "http://127.0.0.1:3000"
-additional_redirect_urls = ["https://127.0.0.1:3000", "fullfrillsbalance://**"]
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["fullfrillsbalance://cloud-account"]
 jwt_expiry = 3600
 enable_refresh_token_rotation = true
 refresh_token_reuse_interval = 10
@@ -69,25 +72,39 @@ enabled = true
 double_confirm_changes = true
 enable_confirmations = false
 secure_password_change = false
-max_frequency = "1s"
-otp_length = 6
+max_frequency = "1m0s"
+otp_length = 8
 otp_expiry = 3600
 
 [auth.sms]
 # SMS authentication is not used by the app.
 enabled = false
-enable_confirmations = false
+enable_confirmations = true
 
 [auth.mfa.totp]
-enroll_enabled = false
-verify_enabled = false
+enroll_enabled = true
+verify_enabled = true
 
 [auth.mfa.phone]
 enroll_enabled = false
 verify_enabled = false
+
+[auth.external.google]
+enabled = true
+client_id = "151156364497-n57jd5bhm571i2cr426vpo9l4dlmph74.apps.googleusercontent.com"
+
+[auth.external.apple]
+enabled = true
+client_id = "in.sahilsoni.fullfrillsbalance.signin,in.sahilsoni.fullfrillsbalance,in.sahilsoni.fullfrillsbalance.dev"
 
 [edge_runtime]
 enabled = false
 
 [analytics]
 enabled = false
+
+[remotes.production]
+project_id = "fldyvtbkfafuyxximxyb"
+
+[remotes.production.auth.email]
+enable_confirmations = true
