@@ -1,6 +1,7 @@
 import { KeyboardAwareScrollView } from '@/src/design-system/KeyboardAwareScrollView';
 import { AppButton, AppInput, AppText } from '@/src/components/core';
 import { Spacing } from '@/src/constants';
+import { isSupabaseConfigured } from '@/src/services/sync';
 import { CenteredHeading } from '@/src/components/shared/CenteredHeading';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { ONBOARDING_STRINGS as copy } from '@/src/constants/copy/domains/onboardingStrings';
@@ -16,7 +17,6 @@ interface DeviceNameStepProps {
   setName: (name: string) => void;
   onContinue: () => void;
   onRestore: () => void;
-  onCloudRestore?: (name: string) => void;
   onPrivacyNotice: () => void;
   onAcknowledgePrivacyPolicy: () => void;
   isPrivacyPolicyAcknowledged: boolean;
@@ -28,19 +28,16 @@ export function DeviceNameStep({
   setName,
   onContinue,
   onRestore,
-  onCloudRestore,
   onPrivacyNotice,
   onAcknowledgePrivacyPolicy,
   isPrivacyPolicyAcknowledged,
   isCompleting,
 }: DeviceNameStepProps) {
   const [isPrivacyPromptVisible, setPrivacyPromptVisible] = useState(false);
-  const [pendingAction, setPendingAction] = useState<
-    'continue' | 'restore' | 'cloud_restore' | null
-  >(null);
+  const [pendingAction, setPendingAction] = useState<'continue' | 'restore' | null>(null);
   const afterPrivacyDismiss = useAfterDismiss();
 
-  const runAction = (action: 'continue' | 'restore' | 'cloud_restore') => {
+  const runAction = (action: 'continue' | 'restore') => {
     if (action === 'continue' && !name.trim()) return;
     Keyboard.dismiss();
     if (!isPrivacyPolicyAcknowledged) {
@@ -50,7 +47,6 @@ export function DeviceNameStep({
       return;
     }
     if (action === 'restore') onRestore();
-    else if (action === 'cloud_restore') onCloudRestore?.(name.trim());
     else onContinue();
   };
 
@@ -59,8 +55,6 @@ export function DeviceNameStep({
     const action = pendingAction;
     setPendingAction(null);
     if (action === 'restore') afterPrivacyDismiss.run(onRestore);
-    else if (action === 'cloud_restore' && onCloudRestore)
-      afterPrivacyDismiss.run(() => onCloudRestore(name.trim()));
     else if (action === 'continue') afterPrivacyDismiss.run(onContinue);
     setPrivacyPromptVisible(false);
   };
@@ -117,27 +111,16 @@ export function DeviceNameStep({
                   <AppText variant="caption" color="secondary">
                     {copy.welcome.restorePrompt}
                   </AppText>
-                  {onCloudRestore ? (
-                    <AppButton
-                      variant="secondary"
-                      size="md"
-                      onPress={() => runAction('cloud_restore')}
-                      disabled={isCompleting}
-                      accessibilityLabel={CLOUD_ACCOUNT_STRINGS.setupCloudRestoreTitle}
-                      testID="onboarding-cloud-restore-button"
-                    >
-                      {CLOUD_ACCOUNT_STRINGS.setupCloudRestoreTitle}
-                    </AppButton>
-                  ) : null}
                   <AppButton
-                    variant="ghost"
+                    variant={isSupabaseConfigured() ? 'secondary' : 'ghost'}
                     size="md"
                     onPress={() => runAction('restore')}
                     disabled={isCompleting}
-                    accessibilityLabel={copy.restoreBackup}
                     testID="onboarding-restore-button"
                   >
-                    {copy.restoreBackup}
+                    {isSupabaseConfigured()
+                      ? CLOUD_ACCOUNT_STRINGS.setupAccountOrBackupTitle
+                      : copy.restoreBackup}
                   </AppButton>
                 </Stack>
               </Stack>

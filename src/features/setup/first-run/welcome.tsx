@@ -2,6 +2,7 @@ import { KeyboardAwareScrollView } from '@/src/design-system/KeyboardAwareScroll
 import { AppButton, AppInput, AppText } from '@/src/components/core';
 import { PrivacyAcknowledgementSheet } from '@/src/components/legal/PrivacyAcknowledgementSheet';
 import { Spacing } from '@/src/constants';
+import { isSupabaseConfigured } from '@/src/services/sync';
 import { CenteredHeading } from '@/src/components/shared/CenteredHeading';
 import { ONBOARDING_STRINGS as copy } from '@/src/constants/copy/domains/onboardingStrings';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
@@ -19,7 +20,6 @@ export function WelcomeScene({
   onPrivacyNotice,
   onStart,
   onRestore,
-  onCloudRestore,
 }: {
   readonly name: string;
   readonly onNameChange: (name: string) => void;
@@ -28,15 +28,14 @@ export function WelcomeScene({
   readonly onPrivacyNotice: () => void;
   readonly onStart: () => void;
   readonly onRestore: () => void;
-  readonly onCloudRestore?: () => void;
 }) {
-  const [pending, setPending] = useState<'start' | 'restore' | 'cloud' | null>(null);
+  const [pending, setPending] = useState<'start' | 'restore' | null>(null);
   const [prompt, setPrompt] = useState(false);
   const [nameMissing, setNameMissing] = useState(false);
   const welcome = copy.welcome;
   const trimmed = (name ?? '').trim();
 
-  const run = (action: 'start' | 'restore' | 'cloud') => {
+  const run = (action: 'start' | 'restore') => {
     if (action === 'start' && !trimmed) {
       setNameMissing(true);
       return;
@@ -48,7 +47,6 @@ export function WelcomeScene({
       return;
     }
     if (action === 'start') onStart();
-    else if (action === 'cloud') onCloudRestore?.();
     else onRestore();
   };
 
@@ -59,23 +57,15 @@ export function WelcomeScene({
           <AppText variant="caption" color="secondary">
             {welcome.restorePrompt}
           </AppText>
-          {onCloudRestore && (
-            <AppButton
-              variant="secondary"
-              size="md"
-              onPress={() => run('cloud')}
-              testID="onboarding-cloud-restore-button"
-            >
-              {CLOUD_ACCOUNT_STRINGS.setupCloudRestoreTitle}
-            </AppButton>
-          )}
           <AppButton
-            variant="ghost"
+            variant={isSupabaseConfigured() ? 'secondary' : 'ghost'}
             size="md"
             onPress={() => run('restore')}
             testID="onboarding-restore-button"
           >
-            {copy.restoreBackup}
+            {isSupabaseConfigured()
+              ? CLOUD_ACCOUNT_STRINGS.setupAccountOrBackupTitle
+              : copy.restoreBackup}
           </AppButton>
         </Stack>
         <Stack gap="xs" align="center">
@@ -168,7 +158,6 @@ export function WelcomeScene({
           setPending(null);
           if (action === 'start') onStart();
           else if (action === 'restore') onRestore();
-          else if (action === 'cloud') onCloudRestore?.();
         }}
       />
     </>

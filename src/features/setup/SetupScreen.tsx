@@ -1,6 +1,5 @@
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { confirm, toast } from '@/src/services/feedback/alerts';
-import { isSupabaseConfigured } from '@/src/services/sync';
 import { AppButton, AppText, LoadingView } from '@/src/components/core';
 import { Spacing } from '@/src/constants/design-tokens';
 import { ONBOARDING_STRINGS as copy } from '@/src/constants/copy/domains/onboardingStrings';
@@ -335,14 +334,6 @@ function SetupJourneyScreen({
               startFirstRunRestoreFromDeviceName(name);
               onSwitchJourney('first_run_restore');
             }}
-            onCloudRestore={
-              isSupabaseConfigured()
-                ? name => {
-                    if (name.trim()) preferences.setUserName(name.trim());
-                    AppNavigation.toCloudAccount({ restore: '1' });
-                  }
-                : undefined
-            }
             onPrivacyNotice={AppNavigation.toPrivacyNotice}
           />
         );
@@ -351,6 +342,20 @@ function SetupJourneyScreen({
           <RestoreSourceSlice
             isCompleting={submittingSlice === 'restore_source'}
             onContinue={output => void advance('restore_source', output)}
+            onStartFreshSpace={() => {
+              const name = draft.restore.deviceCandidate?.value;
+              clearSetupDraft();
+              if (journeyId === 'first_run_restore') AppNavigation.toFirstRun(name);
+              else
+                AppNavigation.toAddWorkplace({
+                  context:
+                    journeyId === 'empty_device_restore'
+                      ? 'registered_empty_device'
+                      : 'existing_workplace_entry',
+                  origin: '/onboarding',
+                  navigation: 'replace',
+                });
+            }}
           />
         );
       case 'workplace': {

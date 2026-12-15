@@ -647,7 +647,19 @@ export function OnboardingScreen() {
     setRepairMessage(null);
   };
 
-  const startRestore = () => setPendingRestore(true);
+  const startRestore = () => {
+    const current = sessionRef.current;
+    if (
+      current &&
+      !current.publication &&
+      current.history.length === 0 &&
+      current.draft.accounts.length === 0
+    ) {
+      beginRestoreAfterDiscard();
+      return;
+    }
+    setPendingRestore(true);
+  };
 
   const discardAndBeginRequested = () => {
     const existing = conflict;
@@ -1165,15 +1177,6 @@ export function OnboardingScreen() {
           advance('currency', undefined);
         }}
         onRestore={startRestore}
-        onCloudRestore={
-          isSupabaseConfigured()
-            ? () => {
-                if (session.draft.displayName.trim())
-                  preferences.setUserName(session.draft.displayName.trim());
-                AppNavigation.toCloudAccount({ restore: '1' });
-              }
-            : undefined
-        }
       />
     ) : step === 'currency' ? (
       <Stack flex={1} minHeight={0} gap="md">
@@ -1192,21 +1195,10 @@ export function OnboardingScreen() {
         />
         {session.context === 'registered_empty_device' ? (
           <Stack gap="xs">
-            {isSupabaseConfigured() && session.draft.displayName.trim() ? (
-              <AppButton
-                variant="secondary"
-                size="md"
-                onPress={() => {
-                  if (session.draft.displayName.trim())
-                    preferences.setUserName(session.draft.displayName.trim());
-                  AppNavigation.toCloudAccount({ restore: '1' });
-                }}
-              >
-                {CLOUD_ACCOUNT_STRINGS.setupCloudRestoreTitle}
-              </AppButton>
-            ) : null}
             <AppButton variant="ghost" size="md" onPress={startRestore}>
-              {copy.restoreBackup}
+              {isSupabaseConfigured()
+                ? CLOUD_ACCOUNT_STRINGS.setupAccountOrBackupTitle
+                : copy.restoreBackup}
             </AppButton>
           </Stack>
         ) : null}

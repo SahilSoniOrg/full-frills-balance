@@ -1,3 +1,6 @@
+import { isSupabaseConfigured } from '@/src/services/sync';
+import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
+import { SetupCloudRestoreSection } from './SetupCloudRestoreSection';
 import { AppText } from '@/src/components/core';
 import { useAfterDismiss } from '@/src/components/overlays/useAfterDismiss';
 import { AppConfig, Spacing } from '@/src/constants';
@@ -53,8 +56,10 @@ function pendingSelection(sources: readonly RestoreSourceOutput[]): PendingResto
 export function RestoreSourceSlice({
   isCompleting,
   onContinue,
+  onStartFreshSpace,
 }: {
   readonly isCompleting: boolean;
+  readonly onStartFreshSpace: () => void;
   readonly onContinue: (sources: readonly RestoreSourceOutput[]) => void;
 }) {
   const plugins = useMemo(() => importRegistry.getAll(), []);
@@ -72,6 +77,7 @@ export function RestoreSourceSlice({
   const afterSelectionDismiss = useAfterDismiss();
   const selection = sheetState.selection;
   const preparing = progressMessage !== undefined || isCompleting;
+  const cloudRestoreAvailable = isSupabaseConfigured();
 
   const presentSelection = useCallback(
     (sources: readonly RestoreSourceOutput[]) => {
@@ -129,7 +135,14 @@ export function RestoreSourceSlice({
     <Box flex={1} testID="restore-source-slice">
       <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
         <Box padding="lg">
-          <AppText variant="title">{AppConfig.strings.settings.importTitle}</AppText>
+          {cloudRestoreAvailable && (
+            <SetupCloudRestoreSection onStartFreshSpace={onStartFreshSpace} />
+          )}
+          <AppText variant="title">
+            {cloudRestoreAvailable
+              ? CLOUD_ACCOUNT_STRINGS.setupLocalBackupHeading
+              : AppConfig.strings.settings.importTitle}
+          </AppText>
           <AppText variant="body" style={styles.intro}>
             {AppConfig.strings.settings.importIntro}
           </AppText>
