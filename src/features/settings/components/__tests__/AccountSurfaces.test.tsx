@@ -1,0 +1,66 @@
+import { fireEvent, waitFor } from '@testing-library/react-native';
+import { render } from '@/src/testing/render';
+import { AppNavigation } from '@/src/navigation/AppNavigation';
+import { cloudAuthService } from '@/src/services/sync';
+import { DeviceSettingsView } from '../DeviceSettingsView';
+import { PersonalizationSettingsView } from '../PersonalizationSettingsView';
+import type { CloudAccountViewModel } from '../../hooks/useCloudAccountViewModel';
+
+jest.mock('@/src/services/sync', () => ({
+  ...jest.requireActual('@/src/services/sync'),
+  isSupabaseConfigured: () => true,
+  cloudAuthService: { getSession: jest.fn(), listEnrolledDevices: jest.fn() },
+}));
+jest.mock('@/src/navigation/AppNavigation', () => ({
+  AppNavigation: { toDeviceSettings: jest.fn() },
+}));
+
+const profile = {
+  draftName: 'Alex',
+  setDraftName: jest.fn(),
+  commitName: jest.fn(),
+  onOpenPrivacyNotice: jest.fn(),
+};
+const cloud = {
+  isLoading: false,
+  publishTarget: null,
+  signOutSheetOpen: false,
+  session: null,
+  email: '',
+  password: '',
+  authMode: 'signIn',
+  setAuthMode: jest.fn(),
+  setEmail: jest.fn(),
+  setPassword: jest.fn(),
+  setProfileName: jest.fn(),
+  toggleShowPassword: jest.fn(),
+  submitAuth: jest.fn(),
+  submitOAuth: jest.fn(),
+  requestPasswordReset: jest.fn(),
+  requestSignOut: jest.fn(),
+  closePublishSheet: jest.fn(),
+  closeSignOutSheet: jest.fn(),
+} as unknown as CloudAccountViewModel;
+
+test('profile offers sign-in and opens the devices screen', () => {
+  const screen = render(<PersonalizationSettingsView vm={profile} cloudVm={cloud} />);
+  expect(screen.getByTestId('cloud-auth-email-toggle')).toBeTruthy();
+  fireEvent.press(screen.getByTestId('profile-devices-sessions'));
+  expect(AppNavigation.toDeviceSettings).toHaveBeenCalled();
+});
+
+test('devices screen lists other devices without removal controls', async () => {
+  jest.mocked(cloudAuthService.getSession).mockResolvedValue({ user: { id: 'owner' } } as never);
+  jest.mocked(cloudAuthService.listEnrolledDevices).mockResolvedValue([
+    {
+      deviceId: 'tablet',
+      deviceName: 'Tablet',
+      platform: 'android',
+      updatedAt: Date.now(),
+      isCurrentDevice: false,
+    },
+  ] as never);
+  const screen = render(<DeviceSettingsView />);
+  await waitFor(() => expect(screen.getByText('Tablet')).toBeTruthy());
+  expect(screen.queryByText('Remove')).toBeNull();
+});

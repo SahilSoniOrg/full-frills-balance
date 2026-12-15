@@ -51,6 +51,9 @@ function makeVm(overrides: Partial<CloudAccountViewModel> = {}): CloudAccountVie
     profileError: null,
     chooseProfileName: jest.fn(),
     confirmationPending: false,
+    postAuthGuidance: false,
+    dismissPostAuthGuidance: jest.fn(),
+    selectPostAuthWorkplace: jest.fn(),
     isLoading: false,
     isAuthSubmitting: false,
     isResettingPassword: false,
@@ -58,6 +61,7 @@ function makeVm(overrides: Partial<CloudAccountViewModel> = {}): CloudAccountVie
     error: null,
     retry: jest.fn(),
     submitAuth: jest.fn(),
+    submitOAuth: jest.fn(),
     requestPasswordReset: jest.fn(),
     openPrivacyPolicy: jest.fn(),
     openExportBackup: jest.fn(),
@@ -92,6 +96,7 @@ test('hides the sign-in form while the account snapshot is loading', () => {
 test('offers email authentication without exposing workplace actions', () => {
   const vm = makeVm();
   const screen = render(<CloudAccountView vm={vm} />);
+  fireEvent.press(screen.getByTestId('cloud-auth-email-toggle'));
   fireEvent.press(screen.getByTestId('cloud-auth-submit'));
   expect(vm.submitAuth).toHaveBeenCalledTimes(1);
   expect(screen.getByTestId('cloud-auth-mode-toggle')).toBeTruthy();
@@ -332,9 +337,8 @@ test('shows both profile names and lets the user choose before overwriting', () 
     chooseProfileName,
   });
   const screen = render(<CloudAccountView vm={vm} />);
-  expect(screen.getByText('This device: Device name')).toBeTruthy();
-  expect(screen.getByText('Account: Account name')).toBeTruthy();
-  fireEvent.press(screen.getByText(CLOUD_ACCOUNT_STRINGS.profileUseAccount));
+  expect(screen.getByText(CLOUD_ACCOUNT_STRINGS.profileInlineDiffers('Account name'))).toBeTruthy();
+  fireEvent.press(screen.getByText(CLOUD_ACCOUNT_STRINGS.profileInlineUseAccount('Account name')));
   expect(chooseProfileName).toHaveBeenCalledWith('account');
 });
 
@@ -354,6 +358,23 @@ test('keeps email confirmation visible and explains the name disclosure', () => 
     <CloudAccountView vm={makeVm({ confirmationPending: true, authMode: 'signUp' })} />,
   );
   expect(screen.getByText(CLOUD_ACCOUNT_STRINGS.confirmationRequired)).toBeTruthy();
-  expect(screen.getByText(CLOUD_ACCOUNT_STRINGS.profileDisclosure)).toBeTruthy();
   expect(screen.getByTestId('cloud-profile-signup-name')).toBeTruthy();
+});
+
+test('shows connected devices without a remove action', () => {
+  const vm = makeVm({
+    session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
+    devices: [
+      {
+        deviceId: 'another-device',
+        deviceName: 'Tablet',
+        platform: 'android',
+        updatedAt: Date.now(),
+        isCurrentDevice: false,
+      },
+    ] as CloudAccountViewModel['devices'],
+  });
+  const screen = render(<CloudAccountView vm={vm} />);
+  expect(screen.getByText('Tablet')).toBeTruthy();
+  expect(screen.queryByTestId('cloud-device-revoke-another-device')).toBeNull();
 });

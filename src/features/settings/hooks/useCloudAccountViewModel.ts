@@ -1,8 +1,7 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking } from 'react-native';
 import { AppConfig } from '@/src/constants/app-config';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
-import { AppRestartContext } from '@/src/contexts/app-shell/AppRestartProvider';
 import { useOptionalWorkplace } from '@/src/contexts/WorkplaceContext';
 import { clearSetupDraft, finishDeviceSetup } from '@/src/features/setup';
 import { syncOutcomeNotice } from '@/src/features/settings/utils/syncOutcomeNotice';
@@ -161,9 +160,20 @@ export function useCloudAccountViewModel() {
   const workplace = useOptionalWorkplace();
   const { userName, setUserName } = useProfilePrefs();
   const [profileName, setProfileName] = useState(() => {
-    const name = preferences.userName?.trim() ?? '';
+    const name = userName.trim();
     return name === 'User' ? '' : name;
   });
+  const [postAuthGuidance, setPostAuthGuidance] = useState(false);
+  const dismissPostAuthGuidance = useCallback(() => setPostAuthGuidance(false), []);
+  const previousProfileName = useRef(userName.trim());
+  useEffect(() => {
+    const name = userName.trim();
+    const previous = previousProfileName.current;
+    previousProfileName.current = name;
+    setProfileName(current =>
+      !current || current === previous ? (name === 'User' ? '' : name) : current,
+    );
+  }, [userName]);
   const [profileUnavailable, setProfileUnavailable] = useState(false);
   const [profileBusy, setProfileBusy] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -171,7 +181,6 @@ export function useCloudAccountViewModel() {
     () => storage.getString('cloud_confirmation_pending') === '1',
   );
   const snapshotGeneration = useRef(0);
-  const appRestart = useContext(AppRestartContext);
   const globalSync = useGlobalSyncStatus();
   const signOutLock = useRef(false);
   const handledPublishIntent = useRef(false);
@@ -284,6 +293,7 @@ export function useCloudAccountViewModel() {
   const clearSnapshot = useCallback(() => {
     snapshotGeneration.current++;
     setSession(null);
+    setPostAuthGuidance(false);
     setProfileUnavailable(false);
     setEnrollment(null);
     setWorkplaces([]);
@@ -406,6 +416,7 @@ export function useCloudAccountViewModel() {
         storage.remove('cloud_confirmation_pending');
         setConfirmationPending(false);
         setSession(result.session);
+        setPostAuthGuidance(true);
         await refreshSnapshot();
       }
     } catch (cause) {
@@ -436,6 +447,7 @@ export function useCloudAccountViewModel() {
         if ((await cloudAuthService.getSession())?.user.id !== result.user.id)
           throw new Error(CLOUD_ACCOUNT_STRINGS.profileAccountChanged);
         setSession(result);
+        setPostAuthGuidance(true);
         await refreshSnapshot();
       } catch (cause) {
         setError(formatCloudAccountError(cause));
@@ -580,7 +592,7 @@ export function useCloudAccountViewModel() {
   }, [busyRow, publishTarget, refreshSnapshot]);
 
   const downloadCloudWorkplace = useCallback(
-    async (workplaceId: WorkplaceId, name: string) => {
+    async (workplaceId: WorkplaceId, name: string, openAfterDownload = false) => {
       if (busyRow) return;
       const hadNoLocalWorkplaces = localWorkplaces.length === 0;
       const isSetupRestore = hadNoLocalWorkplaces && restore === '1';
@@ -610,6 +622,11 @@ export function useCloudAccountViewModel() {
           toast.success(CLOUD_ACCOUNT_STRINGS.downloadSuccess);
           if (isSetupRestore) AppNavigation.finishSetupToDashboard();
           else AppNavigation.toDashboard();
+        } else if (openAfterDownload && workplace) {
+          await workplace.setWorkplaceId(downloaded.workplaceId);
+          if (preferences.device.activeWorkplaceId === downloaded.workplaceId)
+            AppNavigation.toDashboard();
+          toast.success(CLOUD_ACCOUNT_STRINGS.downloadSuccess);
         } else {
           toast.success(CLOUD_ACCOUNT_STRINGS.downloadSuccessWithAction(name), {
             action: {
@@ -727,6 +744,19 @@ export function useCloudAccountViewModel() {
     [workplace],
   );
 
+  const selectPostAuthWorkplace = useCallback(
+    (item: UnifiedCloudWorkplace) => {
+      if (!item.isOnThisDevice && item.cloudWorkplaceId) {
+        void downloadCloudWorkplace(item.cloudWorkplaceId as WorkplaceId, item.name, true);
+      } else if (item.isOnThisDevice && !item.isSynced && item.localWorkplaceId) {
+        requestPublishWorkplace(item.localWorkplaceId);
+      } else if (item.isOnThisDevice && item.isSynced) {
+        openLocalWorkplace(item);
+      }
+    },
+    [downloadCloudWorkplace, requestPublishWorkplace, openLocalWorkplace],
+  );
+
   const requestSignOut = useCallback(async () => {
     if (signOutLock.current || isSigningOut) return;
     signOutLock.current = true;
@@ -792,38 +822,25 @@ export function useCloudAccountViewModel() {
     signOutLock.current = true;
     setIsSigningOut(true);
     setError(null);
-    const hadNoLocalOnly = (signOutSummary?.localOnlyWorkplaceCount ?? 0) === 0;
-    if (hadNoLocalOnly) {
-      appRestart?.beginReset();
-    }
     try {
       const result = await cloudSignOutService.confirmSignOutAndReset();
       clearSnapshot();
       setSignOutSheetOpen(false);
       setSignOutSummary(null);
       setSignOutWarning(null);
+      if (result.remainingLocalWorkplaceCount === 0) clearSetupDraft();
       if (result.resetWarnings.length > 0) {
         toast.warning(CLOUD_ACCOUNT_STRINGS.resetCleanupWarning);
       } else {
-        toast.success(CLOUD_ACCOUNT_STRINGS.signOutSuccess);
-      }
-      if (result.remainingLocalWorkplaceCount === 0) {
-        appRestart?.requireRestart({ type: 'RESET' });
+        toast.success(CLOUD_ACCOUNT_STRINGS.signOutSuccess, { retainOnRemount: true });
       }
     } catch (cause) {
-      if (hadNoLocalOnly) appRestart?.cancelReset();
       setSignOutWarning(formatCloudAccountError(cause));
     } finally {
       signOutLock.current = false;
       setIsSigningOut(false);
     }
-  }, [
-    appRestart,
-    clearSnapshot,
-    isSigningOut,
-    isSyncingBeforeSignOut,
-    signOutSummary?.localOnlyWorkplaceCount,
-  ]);
+  }, [clearSnapshot, isSigningOut, isSyncingBeforeSignOut]);
 
   const activeWorkplaceId = preferences.device.activeWorkplaceId;
 
@@ -899,6 +916,9 @@ export function useCloudAccountViewModel() {
     profileError,
     chooseProfileName,
     confirmationPending,
+    postAuthGuidance,
+    dismissPostAuthGuidance,
+    selectPostAuthWorkplace,
     isLoading,
     isAuthSubmitting,
     isResettingPassword,

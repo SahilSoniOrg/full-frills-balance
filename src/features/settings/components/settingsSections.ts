@@ -122,11 +122,10 @@ function getSettingsEntries(copyTone?: CopyToneId): SettingsEntry[] {
     ...screen(hubSections.yourAccount, 'onProfile', [
       row('profile', Icon.User, sec.profile, hub.profileDescription, [], { searchable: false, hub: { testID: 'settings-profile' } }),
       row('profile-name', Icon.User, me.yourName, me.yourNameDesc, ['account', 'name', 'profile', 'user']),
-      row('devices', Icon.Settings, sec.devicesAndSessions, hub.devicesDescription, ['device', 'session', 'sms import', 'android'], { action: 'onDeviceSettings' }),
+      row('devices', Icon.Settings, sec.devicesAndSessions, hub.devicesDescription, ['device', 'session', 'sms import', 'android'], { action: 'onDeviceSettings', hub: { testID: 'settings-devices' } }),
       row('cloud-account', Icon.Refresh, cloudCopy.title, cloudCopy.searchDescription, ['cloud', 'account', 'sync', 'sign in', 'publish', 'download'], {
         action: 'onCloudAccount',
         gate: 'cloudSync',
-        hub: { testID: 'settings-cloud-account' },
       }),
     ]),
     ...screen(hubSections.workplaces, 'onCurrentWorkplace', [

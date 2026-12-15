@@ -1,6 +1,10 @@
 import { useCloudAccountViewModel } from '@/src/features/settings/hooks/useCloudAccountViewModel';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
-import { cloudAuthService, workplaceSnapshotSyncService } from '@/src/services/sync';
+import {
+  cloudAuthService,
+  listLocalWorkplacesWithSyncState,
+  workplaceSnapshotSyncService,
+} from '@/src/services/sync';
 import { workplaceService } from '@/src/services/WorkplaceService';
 import { asWorkplaceId } from '@/src/types/ids';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
@@ -9,8 +13,9 @@ jest.mock('@/src/contexts/app-shell/AppRestartProvider', () => {
   const React = jest.requireActual('react');
   return { AppRestartContext: React.createContext(null) };
 });
+const mockSetWorkplaceId = jest.fn().mockResolvedValue(undefined);
 jest.mock('@/src/contexts/WorkplaceContext', () => ({
-  useOptionalWorkplace: () => ({ setWorkplaceId: jest.fn() }),
+  useOptionalWorkplace: () => ({ setWorkplaceId: mockSetWorkplaceId }),
 }));
 jest.mock('@/src/hooks/useSyncStatus', () => ({
   useGlobalSyncStatus: () => ({
@@ -52,12 +57,14 @@ jest.mock('@/src/services/sync', () => {
     isSupabaseConfigured: () => true,
     cloudAuthService: {
       getSession: jest.fn().mockResolvedValue(null),
+      subscribeToAuthStateChange: jest.fn(() => jest.fn()),
       getProfileUser: jest.fn(async session => session.user),
       enrollCurrentDevice: jest.fn(),
       resolveEnrollment: jest.fn(),
       listCloudWorkplaces: jest.fn().mockResolvedValue({ workplaces: [] }),
       listEnrolledDevices: jest.fn().mockResolvedValue([]),
       signInWithEmail: jest.fn(),
+      signInWithOAuth: jest.fn(),
       signUpWithEmail: jest.fn(),
       requestPasswordReset: jest.fn(),
       revokeDevice: jest.fn(),
@@ -196,4 +203,146 @@ test('keeps a successful sign-in visible when device enrollment fails', async ()
   expect(result.current.session).toEqual(session);
   expect(result.current.cloudError).toBe('offline');
   expect(result.current.devicesError).toBe('offline');
+  expect(result.current.postAuthGuidance).toBe(true);
+  act(() => result.current.dismissPostAuthGuidance());
+  expect(result.current.postAuthGuidance).toBe(false);
+});
+
+test('signs out of the last cloud workplace without requesting an app reset', async () => {
+  const { cloudSignOutService } = jest.requireMock('@/src/services/sync');
+  const { toast } = jest.requireMock('@/src/services/feedback/alerts');
+  const { AppRestartContext } = jest.requireMock('@/src/contexts/app-shell/AppRestartProvider');
+  const React = jest.requireActual<typeof import('react')>('react');
+  const restart = { beginReset: jest.fn(), cancelReset: jest.fn(), requireRestart: jest.fn() };
+  cloudSignOutService.confirmSignOutAndReset.mockResolvedValue({
+    remainingLocalWorkplaceCount: 0,
+    resetWarnings: [],
+  });
+  const wrapper = ({ children }: { children: React.ReactNode }) =>
+    React.createElement(AppRestartContext.Provider, { value: restart }, children);
+  const { result } = renderHook(() => useCloudAccountViewModel(), { wrapper });
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  await act(async () => {
+    await result.current.confirmSignOut();
+  });
+  expect(restart.beginReset).not.toHaveBeenCalled();
+  expect(restart.requireRestart).not.toHaveBeenCalled();
+  expect(toast.success).toHaveBeenCalledWith('Signed out of Cloud Account.', {
+    retainOnRemount: true,
+  });
+});
+
+test('shows guidance after OAuth creates a session', async () => {
+  const session = {
+    user: { id: 'oauth-account', user_metadata: { display_name: 'Alex' } },
+  } as never;
+  jest.mocked(cloudAuthService.getSession).mockResolvedValue(null);
+  jest.mocked(cloudAuthService.signInWithOAuth).mockImplementation(async () => {
+    jest.mocked(cloudAuthService.getSession).mockResolvedValue(session);
+    return session;
+  });
+  jest.mocked(cloudAuthService.resolveEnrollment).mockResolvedValue({} as never);
+  const { result } = renderHook(() => useCloudAccountViewModel());
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  await act(async () => {
+    await result.current.submitOAuth('google');
+  });
+  expect(result.current.postAuthGuidance).toBe(true);
+});
+
+test('guided selection opens sync disclosure for a local-only workplace', async () => {
+  const session = { user: { id: 'account', user_metadata: { display_name: 'Alex' } } } as never;
+  jest.mocked(cloudAuthService.getSession).mockResolvedValue(session);
+  jest.mocked(cloudAuthService.resolveEnrollment).mockResolvedValue({} as never);
+  jest.mocked(listLocalWorkplacesWithSyncState).mockResolvedValueOnce([
+    {
+      workplaceId: WORKPLACE_ID,
+      name: 'Personal',
+      icon: 'briefcase',
+      defaultCurrencyCode: 'INR',
+      cloudWorkplaceId: null,
+      syncMode: 'off',
+      lastSyncedAt: null,
+      lastSyncError: null,
+      syncPausedReason: null,
+      cloudDeletionExpiresAt: null,
+      hasPendingPublish: false,
+      lastAcceptedCheckpoint: 0,
+    },
+  ] as never);
+  const { result } = renderHook(() => useCloudAccountViewModel());
+  await waitFor(() => expect(result.current.unifiedWorkplaces).toHaveLength(1));
+  act(() => result.current.selectPostAuthWorkplace(result.current.unifiedWorkplaces[0]));
+  expect(result.current.publishTarget).toEqual({ workplaceId: WORKPLACE_ID, name: 'Personal' });
+});
+
+test('guided selection downloads a cloud-only workplace', async () => {
+  delete mockSetupParams.restore;
+  const session = { user: { id: 'account', user_metadata: { display_name: 'Alex' } } } as never;
+  jest.mocked(cloudAuthService.getSession).mockResolvedValue(session);
+  jest.mocked(cloudAuthService.resolveEnrollment).mockResolvedValue({} as never);
+  jest.mocked(listLocalWorkplacesWithSyncState).mockReset().mockResolvedValue([]);
+  jest.mocked(cloudAuthService.listCloudWorkplaces).mockResolvedValueOnce({
+    workplaces: [
+      {
+        workplaceId: WORKPLACE_ID,
+        name: 'Cloud',
+        defaultCurrencyCode: 'INR',
+        lifecycleStatus: 'active',
+      },
+    ],
+  } as never);
+  jest
+    .mocked(workplaceSnapshotSyncService.downloadCloudWorkplace)
+    .mockResolvedValueOnce({ workplaceId: DOWNLOADED_LOCAL_WORKPLACE_ID } as never);
+  const { result } = renderHook(() => useCloudAccountViewModel());
+  await waitFor(() => expect(result.current.unifiedWorkplaces).toHaveLength(1));
+  await act(async () => {
+    result.current.selectPostAuthWorkplace(result.current.unifiedWorkplaces[0]);
+  });
+  await waitFor(() =>
+    expect(workplaceSnapshotSyncService.downloadCloudWorkplace).toHaveBeenCalledWith(WORKPLACE_ID, {
+      activate: true,
+    }),
+  );
+});
+
+test('guided download activates the workplace when local workplaces already exist', async () => {
+  delete mockSetupParams.restore;
+  mockSetWorkplaceId.mockClear();
+  const session = { user: { id: 'account', user_metadata: { display_name: 'Alex' } } } as never;
+  jest.mocked(cloudAuthService.getSession).mockResolvedValue(session);
+  jest.mocked(cloudAuthService.resolveEnrollment).mockResolvedValue({} as never);
+  jest
+    .mocked(listLocalWorkplacesWithSyncState)
+    .mockReset()
+    .mockResolvedValue([
+      {
+        workplaceId: DOWNLOADED_LOCAL_WORKPLACE_ID,
+        name: 'Local',
+        icon: 'briefcase',
+        defaultCurrencyCode: 'INR',
+        cloudWorkplaceId: null,
+      },
+    ] as never);
+  jest
+    .mocked(cloudAuthService.listCloudWorkplaces)
+    .mockReset()
+    .mockResolvedValue({
+      workplaces: [
+        {
+          workplaceId: WORKPLACE_ID,
+          name: 'Cloud',
+          defaultCurrencyCode: 'INR',
+          lifecycleStatus: 'active',
+        },
+      ],
+    } as never);
+  jest
+    .mocked(workplaceSnapshotSyncService.downloadCloudWorkplace)
+    .mockResolvedValue({ workplaceId: WORKPLACE_ID } as never);
+  const { result } = renderHook(() => useCloudAccountViewModel());
+  await waitFor(() => expect(result.current.unifiedWorkplaces).toHaveLength(2));
+  act(() => result.current.selectPostAuthWorkplace(result.current.unifiedWorkplaces[1]));
+  await waitFor(() => expect(mockSetWorkplaceId).toHaveBeenCalledWith(WORKPLACE_ID));
 });

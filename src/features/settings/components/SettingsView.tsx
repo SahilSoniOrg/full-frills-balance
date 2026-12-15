@@ -22,16 +22,55 @@ import { POSTHOG_FEATURE_FLAGS } from '@/src/services/analytics/featureFlags';
 import { gmailBinding } from '@/src/services/email/gmailConnection';
 import { shortcutSmsIntakeService } from '@/src/services/sms/ShortcutSmsIntakeService';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
-import { isSupabaseConfigured } from '@/src/services/sync';
+import { cloudAuthService, isSupabaseConfigured } from '@/src/services/sync';
+import { CLOUD_ACCOUNT_STRINGS as cloudStrings } from '@/src/constants/copy/domains/cloudAccountStrings';
+import { useProfilePrefs } from '@/src/hooks/useProfilePrefs';
+import { useGlobalSyncStatus, syncHealthLabel } from '@/src/hooks/useSyncStatus';
+import type { Session } from '@supabase/supabase-js';
 import { useIsFocused } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 export function SettingsView({ actions }: { actions: SettingsActions }) {
   const { copyTone } = useCopyTone();
+  const { userName } = useProfilePrefs();
+  const sync = useGlobalSyncStatus();
+  const [session, setSession] = useState<Session | null>(null);
+  const [deviceCount, setDeviceCount] = useState<number | null>(null);
+  const isFocused = useIsFocused();
+  useEffect(() => {
+    if (!isFocused || !isSupabaseConfigured()) return;
+    let active = true;
+    void (async () => {
+      try {
+        const current = await cloudAuthService.getSession();
+        if (!active) return;
+        setSession(current);
+        setDeviceCount(null);
+        if (!current) return;
+        const devices = await cloudAuthService.listEnrolledDevices();
+        const latest = await cloudAuthService.getSession();
+        if (active && latest?.user.id === current.user.id) setDeviceCount(devices.length);
+      } catch {
+        if (active) setDeviceCount(null);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [isFocused]);
+  const firstSync = Array.from(sync.byWorkplace.values()).find(item => item.isSynced);
+  const syncSummary =
+    sync.hasAnyError || sync.totalIssueCount > 0 || sync.hasAuthRequired
+      ? cloudStrings.syncErrorStatus
+      : firstSync
+        ? syncHealthLabel(firstSync.health)
+        : session
+          ? cloudStrings.profileConnected
+          : cloudStrings.profileLocal;
+
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef<TextInput>(null);
   // Re-render when this screen is focused again (e.g. after connecting Gmail).
-  useIsFocused();
   const workplaceId = useOptionalWorkplace()?.workplaceId;
   const gmailFeatureEnabled = usePostHogFeatureFlag(POSTHOG_FEATURE_FLAGS.gmailCaptureSettings);
   const gmailConnected = !!workplaceId && !!gmailBinding(workplaceId);
@@ -87,7 +126,16 @@ export function SettingsView({ actions }: { actions: SettingsActions }) {
                   focusId: id,
                   icon,
                   title,
-                  subtitle: description,
+                  subtitle:
+                    id === 'profile' && isSupabaseConfigured()
+                      ? session
+                        ? `${session.user.email ?? userName} · ${syncSummary}`
+                        : `${userName} · ${cloudStrings.profileLocal}`
+                      : id === 'devices'
+                        ? session && deviceCount !== null
+                          ? cloudStrings.settingsDevicesCount(deviceCount)
+                          : cloudStrings.settingsThisDeviceOnly
+                        : description,
                   onPress: () => actions[action](),
                   testID,
                 };
