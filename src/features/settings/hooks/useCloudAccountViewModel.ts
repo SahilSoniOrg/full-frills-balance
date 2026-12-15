@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking } from 'react-native';
 import { AppConfig } from '@/src/constants/app-config';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
+import type { CloudAuthMode } from '@/src/components/settings/CloudAuthCard';
 import { useOptionalWorkplace } from '@/src/contexts/WorkplaceContext';
 import { clearSetupDraft, finishDeviceSetup } from '@/src/features/setup';
 import { syncOutcomeNotice } from '@/src/features/settings/utils/syncOutcomeNotice';
@@ -35,7 +36,6 @@ import {
   type SyncErrorCode,
 } from '@/src/services/sync';
 
-export type CloudAuthMode = 'signIn' | 'signUp';
 type RowBusyAction = 'publish' | 'sync' | 'download' | 'restore' | 'revoke';
 
 export interface UnifiedCloudWorkplace {

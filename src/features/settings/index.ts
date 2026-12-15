@@ -24,4 +24,4 @@ export { default as CloudAccountScreen } from './components/CloudAccountView';
 export { default as ResetPasswordScreen } from './components/ResetPasswordScreen';
 export { default as SyncConflictsScreen } from './components/SyncConflictsView';
 
-export type { CloudAccountViewModel, CloudAuthMode } from './hooks/useCloudAccountViewModel';
+export type { CloudAccountViewModel } from './hooks/useCloudAccountViewModel';

@@ -14,30 +14,29 @@ import { BorderWidth, Shape, Size } from '@/src/constants/design-tokens';
 import { CLOUD_ACCOUNT_STRINGS as strings } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { Box, Stack } from '@/src/design-system';
 import { useTheme } from '@/src/hooks/use-theme';
-import type { CloudAccountViewModel, CloudAuthMode } from '@/src/features/settings';
 
-export interface CloudAuthCardProps extends Pick<
-  CloudAccountViewModel,
-  | 'authMode'
-  | 'setAuthMode'
-  | 'email'
-  | 'setEmail'
-  | 'password'
-  | 'setPassword'
-  | 'showPassword'
-  | 'toggleShowPassword'
-  | 'emailError'
-  | 'passwordError'
-  | 'profileName'
-  | 'setProfileName'
-  | 'profileError'
-  | 'confirmationPending'
-  | 'isAuthSubmitting'
-  | 'isResettingPassword'
-  | 'submitAuth'
-  | 'submitOAuth'
-  | 'requestPasswordReset'
-> {
+export type CloudAuthMode = 'signIn' | 'signUp';
+
+export interface CloudAuthCardProps {
+  authMode: CloudAuthMode;
+  setAuthMode: (mode: CloudAuthMode) => void;
+  email: string;
+  setEmail: (email: string) => void;
+  password: string;
+  setPassword: (password: string) => void;
+  showPassword: boolean;
+  toggleShowPassword: () => void;
+  emailError: string | null;
+  passwordError: string | null;
+  profileName: string;
+  setProfileName: (name: string) => void;
+  profileError: string | null;
+  confirmationPending: boolean;
+  isAuthSubmitting: boolean;
+  isResettingPassword: boolean;
+  submitAuth: () => Promise<void>;
+  submitOAuth: (provider: 'apple' | 'google') => Promise<void>;
+  requestPasswordReset: () => Promise<void>;
   compact?: boolean;
   initialEmailExpanded?: boolean;
   showSignUpName?: boolean;
