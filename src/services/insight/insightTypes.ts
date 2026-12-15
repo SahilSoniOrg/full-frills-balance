@@ -18,6 +18,7 @@ export interface Insight {
     | 'phantom-surplus'
     | 'subscription-amnesiac'
     | 'lifestyle-drift'
+    | 'cloud-backup'
     | 'app-update'
     | 'unbalanced-journals';
   severity: 'low' | 'medium' | 'high';

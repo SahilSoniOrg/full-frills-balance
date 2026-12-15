@@ -13,6 +13,7 @@ import { logger } from '@/src/services/observability/logger';
 import { showErrorAlert } from '@/src/services/feedback/alerts';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { updateInsightService } from '@/src/services/update/updateInsightService';
+import { cloudBackupInsightService } from '@/src/services/sync/cloudBackupInsightService';
 import { appUpdateService } from '@/src/services/update/appUpdateService';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
@@ -82,7 +83,11 @@ export function useHubViewModel(): HubViewModel {
     async (id: string) => {
       if (supplementalInsights.some(insight => insight.id === id)) {
         try {
-          await updateInsightService.dismiss(workplaceId, id);
+          const service =
+            supplementalInsights.find(insight => insight.id === id)?.type === 'cloud-backup'
+              ? cloudBackupInsightService
+              : updateInsightService;
+          await service.dismiss(workplaceId, id);
         } catch (error) {
           logger.warn('[Hub] Failed to dismiss insight', { error, id });
           showErrorAlert(error, 'Failed to dismiss insight');
@@ -104,7 +109,12 @@ export function useHubViewModel(): HubViewModel {
     async (id: string) => {
       if (dismissedSupplementalInsights.some(insight => insight.id === id)) {
         try {
-          await updateInsightService.restore(workplaceId, id);
+          const service =
+            dismissedSupplementalInsights.find(insight => insight.id === id)?.type ===
+            'cloud-backup'
+              ? cloudBackupInsightService
+              : updateInsightService;
+          await service.restore(workplaceId, id);
         } catch (error) {
           logger.warn('[Hub] Failed to restore insight', { error, id });
           showErrorAlert(error, 'Failed to restore insight');
@@ -127,6 +137,10 @@ export function useHubViewModel(): HubViewModel {
   }, []);
 
   const onOpenInsight = useCallback((insight: Insight) => {
+    if (insight.type === 'cloud-backup') {
+      AppNavigation.toPersonalizationSettings();
+      return;
+    }
     if (insight.type === 'app-update') {
       void appUpdateService.update();
       return;

@@ -9,6 +9,7 @@ import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceS
 import type { WorkplaceId } from '@/src/types/ids';
 
 export { cloudAuthService } from './CloudAuthService';
+export { cloudBackupInsightService } from './cloudBackupInsightService';
 export {
   cloudSignOutService,
   type CloudSignOutResult,

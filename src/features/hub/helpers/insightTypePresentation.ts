@@ -1,5 +1,6 @@
 import { Icon, type IconName } from '@/src/components/core';
 import { AppConfig } from '@/src/constants';
+import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import type { Insight } from '@/src/services/insight/insightTypes';
 
 export interface InsightTypePresentation {
@@ -12,6 +13,12 @@ export interface InsightTypePresentation {
 export function insightTypePresentation(type: Insight['type']): InsightTypePresentation {
   const { strings } = AppConfig;
   switch (type) {
+    case 'cloud-backup':
+      return {
+        icon: Icon.ShieldCheck,
+        actionLabel: CLOUD_ACCOUNT_STRINGS.hubBackupAction,
+        dismissible: true,
+      };
     case 'app-update':
       return { icon: Icon.TrendingUp, actionLabel: strings.update.updateNow, dismissible: true };
     case 'unbalanced-journals':
