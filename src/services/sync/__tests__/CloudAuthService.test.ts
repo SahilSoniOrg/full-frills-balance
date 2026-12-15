@@ -3,7 +3,14 @@ import { asWorkplaceId } from '@/src/types/ids';
 import { saveProfileName } from '../supabaseClient';
 import { CloudAuthService } from '../CloudAuthService';
 import { clearCloudSyncIdentity, getCachedDeviceEnrollment } from '../deviceEnrollmentStore';
-jest.mock('../supabaseClient', () => ({ saveProfileName: jest.fn() }));
+jest.mock('../supabaseClient', () => ({
+  saveProfileName: jest.fn(),
+  isOAuthFlowPending: jest.fn(() => false),
+  setOAuthFlowPending: jest.fn(),
+  getOAuthSupabaseClient: jest.fn(() => ({
+    auth: { signOut: jest.fn().mockResolvedValue({ error: null }) },
+  })),
+}));
 
 const userId = '11111111-1111-4111-8111-111111111111';
 const workplaceId = asWorkplaceId('44444444-4444-4444-8444-444444444444');

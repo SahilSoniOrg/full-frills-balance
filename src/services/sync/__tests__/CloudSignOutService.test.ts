@@ -1,6 +1,9 @@
 import { accountWrite, enqueueSyncWrite } from '@/src/testing/syncFixtures';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { database } from '@/src/data/database/Database';
+import { preferences } from '@/src/services/preferences';
+import { workplaceService } from '@/src/services/WorkplaceService';
+import * as reactiveCaches from '@/src/services/reactive/evictWorkplaceReactiveCaches';
 import Account from '@/src/data/models/Account';
 import SyncConflict from '@/src/data/models/SyncConflict';
 import SyncOutboxAction from '@/src/data/models/SyncOutboxAction';
@@ -553,5 +556,32 @@ describe('CloudSignOutService', () => {
     expect(signOut).not.toHaveBeenCalled();
     expect(getCachedDeviceEnrollment()).toEqual(ENROLLMENT);
     expect(await database.get<Workplace>('workplaces').query().fetch()).toHaveLength(3);
+  });
+  it('keeps local workplaces and activates one when the active synced workplace is removed', async () => {
+    const { client, worker } = createSignOutFixture();
+    jest.spyOn(worker, 'stop').mockResolvedValue(undefined);
+    jest.spyOn(worker, 'start').mockImplementation(() => () => undefined);
+    const publish = jest.spyOn(workplaceService, 'publishActiveWorkplace');
+    const evict = jest.spyOn(reactiveCaches, 'evictWorkplaceReactiveCaches');
+    preferences.device.setActiveWorkplaceId(WP_SYNCED_PUB);
+    const service = new CloudSignOutService({
+      auth: new CloudAuthService(client),
+      worker,
+      deleteLocalWorkplace,
+    });
+    try {
+      const result = await service.confirmSignOutAndReset();
+      expect(result.remainingLocalWorkplaceCount).toBe(1);
+      expect(publish).toHaveBeenCalledWith(WP_LOCAL);
+      expect(evict).toHaveBeenCalledWith({ from: WP_SYNCED_PUB, to: WP_LOCAL });
+      expect(evict).toHaveBeenCalledWith({ from: WP_SYNCED_DL, to: WP_LOCAL });
+      expect(
+        (await database.get<Workplace>('workplaces').query().fetch()).map(wp => wp.id),
+      ).toEqual([WP_LOCAL]);
+    } finally {
+      publish.mockRestore();
+      evict.mockRestore();
+      preferences.device.setActiveWorkplaceId(undefined);
+    }
   });
 });

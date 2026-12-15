@@ -6,6 +6,7 @@ import { summarizeSyncWorkload } from '@/src/domain/sync/outboxState';
 import { logger } from '@/src/services/observability/logger';
 import { preferences } from '@/src/services/preferences';
 import { workplaceService } from '@/src/services/WorkplaceService';
+import { evictWorkplaceReactiveCaches } from '@/src/services/reactive/evictWorkplaceReactiveCaches';
 import type { WorkplaceId } from '@/src/types/ids';
 import { CloudAuthService, cloudAuthService } from './CloudAuthService';
 import { clearPlaintextUploadDisclosureAccepted } from './deviceEnrollmentStore';
@@ -176,6 +177,7 @@ export class CloudSignOutService {
 
       const warnings: string[] = [];
       const syncedIds = new Set(syncedWorkplaces.map(wp => wp.workplaceId));
+      const activeBeforeCleanup = preferences.device.activeWorkplaceId;
       for (const wp of syncedWorkplaces) {
         try {
           const result = await this.deleteLocalWorkplace(wp.workplaceId);
@@ -206,7 +208,28 @@ export class CloudSignOutService {
         throw new Error('Could not clear pending publication on this device');
       }
 
-      if (!preferences.device.activeWorkplaceId && remainingAfterCleanup.length > 0) {
+      for (const wp of syncedWorkplaces) {
+        try {
+          if (remainingAfterCleanup.length > 0) {
+            evictWorkplaceReactiveCaches({
+              from: wp.workplaceId,
+              to: remainingAfterCleanup[0].workplaceId,
+            });
+          } else {
+            evictWorkplaceReactiveCaches();
+            break;
+          }
+        } catch (error) {
+          logger.warn('[CloudSignOutService] Reactive cache cleanup failed', { error });
+          warnings.push('Reactive cache cleanup failed');
+        }
+      }
+
+      if (
+        (!preferences.device.activeWorkplaceId ||
+          (activeBeforeCleanup && syncedIds.has(activeBeforeCleanup))) &&
+        remainingAfterCleanup.length > 0
+      ) {
         workplaceService.publishActiveWorkplace(remainingAfterCleanup[0].workplaceId);
       }
 
