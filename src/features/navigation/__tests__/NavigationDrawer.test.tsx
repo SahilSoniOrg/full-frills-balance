@@ -1,5 +1,5 @@
 import { AppConfig } from '@/src/constants';
-import { act, fireEvent, render, screen } from '@/src/testing/render';
+import { act, fireEvent, render, screen, waitFor } from '@/src/testing/render';
 import { NavigationDrawer } from '@/src/features/navigation/NavigationDrawer';
 import { NavigationDrawerFrame as WebDrawerFrame } from '../primaryNavigationPresentation.web';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
@@ -14,6 +14,24 @@ const mockSetWorkplaceId = jest.fn().mockResolvedValue(undefined);
 const mockPush = jest.fn();
 let mockSwitchError: string | null = null;
 let mockIsSwitching = false;
+let mockCloudConfigured = false;
+const mockCloudSession = jest.fn();
+const mockCloudList = jest.fn();
+const mockLocalList = jest.fn();
+const mockCloudDownload = jest.fn();
+
+jest.mock('@/src/services/sync', () => ({
+  ...jest.requireActual('@/src/services/sync'),
+  isSupabaseConfigured: () => mockCloudConfigured,
+  cloudAuthService: {
+    getSession: (...args: unknown[]) => mockCloudSession(...args),
+    listCloudWorkplaces: (...args: unknown[]) => mockCloudList(...args),
+  },
+  listLocalWorkplacesWithSyncState: (...args: unknown[]) => mockLocalList(...args),
+  workplaceSnapshotSyncService: {
+    downloadCloudWorkplace: (...args: unknown[]) => mockCloudDownload(...args),
+  },
+}));
 
 jest.mock('react-native-drawer-layout', () => {
   const { createElement, Fragment } = jest.requireActual<typeof import('react')>('react');
@@ -149,6 +167,13 @@ describe('NavigationDrawer shell', () => {
     mockSwitchError = null;
     mockIsSwitching = false;
     jest.clearAllMocks();
+  });
+
+  it('opens profile from the account header', () => {
+    const { onClose } = renderDrawer();
+    fireEvent.press(screen.getByTestId('navigation-drawer-profile-trigger'));
+    expect(AppNavigation.toPersonalizationSettings).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('opens spending reminders separately from Review', () => {
@@ -389,4 +414,28 @@ describe('NavigationDrawer workplace selector', () => {
     );
     expect(screen.getByText('Workplace unavailable')).toBeTruthy();
   });
+});
+
+it('downloads a cloud-only space from the switcher', async () => {
+  mockCloudConfigured = true;
+  mockCloudSession.mockResolvedValue({ user: { email: 'ada@example.com' } });
+  mockLocalList.mockResolvedValue([]);
+  mockCloudList.mockResolvedValue({
+    workplaces: [
+      {
+        workplaceId: 'cloud',
+        name: 'Cloud space',
+        defaultCurrencyCode: 'USD',
+        lifecycleStatus: 'active',
+      },
+    ],
+  });
+  mockCloudDownload.mockResolvedValue({ workplaceId: 'downloaded' });
+  const { onClose } = renderDrawer();
+  await waitFor(() => expect(mockCloudList).toHaveBeenCalled());
+  fireEvent.press(screen.getByTestId('navigation-drawer-workplace-trigger'));
+  fireEvent.press(await screen.findByTestId('navigation-drawer-cloud-cloud'));
+  await waitFor(() => expect(mockSetWorkplaceId).toHaveBeenCalledWith('downloaded'));
+  expect(onClose).toHaveBeenCalled();
+  mockCloudConfigured = false;
 });

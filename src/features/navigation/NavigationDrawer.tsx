@@ -20,11 +20,24 @@ import {
   Size,
   Spacing,
 } from '@/src/constants';
+import { CLOUD_ACCOUNT_STRINGS as cloudStrings } from '@/src/constants/copy/domains/cloudAccountStrings';
+import {
+  cloudAuthService,
+  isSupabaseConfigured,
+  listLocalWorkplacesWithSyncState,
+  workplaceSnapshotSyncService,
+  type ActiveCloudWorkplace,
+} from '@/src/services/sync';
+import type { Session } from '@supabase/supabase-js';
 import { transactionCaptureStrings } from '@/src/constants/copy/domains/transactionCaptureStrings';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useObservable } from '@/src/hooks/useObservable';
-import { useGlobalSyncStatus, syncHealthLabel, type WorkplaceSyncStatusSummary } from '@/src/hooks/useSyncStatus';
+import {
+  useGlobalSyncStatus,
+  syncHealthLabel,
+  type WorkplaceSyncStatusSummary,
+} from '@/src/hooks/useSyncStatus';
 import { useTheme } from '@/src/hooks/use-theme';
 import {
   MultipleWorkplacesProvider,
@@ -37,7 +50,14 @@ import { getReadableColor } from '@/src/design-system/colorMath';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { useGlobalSearchParams, usePathname, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  ActivityIndicator,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavigationDrawerFrame } from './primaryNavigationPresentation';
 
@@ -115,12 +135,6 @@ function getNavSections(): NavSection[] {
       label: navCopy.personalSection,
       items: [
         {
-          id: 'details',
-          label: settingsCopy.sections.profile,
-          icon: Icon.User,
-          onPress: AppNavigation.toPersonalizationSettings,
-        },
-        {
           id: 'appearance',
           label: settingsCopy.sections.appearance,
           icon: Icon.Palette,
@@ -189,6 +203,53 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const [selectorOpen, setSelectorOpen] = useState(false);
+  const [session, setSession] = useState<Session | null>(null);
+  const [cloudSpaces, setCloudSpaces] = useState<ActiveCloudWorkplace[]>([]);
+  const [downloadingId, setDownloadingId] = useState<WorkplaceId | null>(null);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!drawerVisible || !isSupabaseConfigured()) return;
+    let active = true;
+    let generation = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = async () => {
+      const request = ++generation;
+      try {
+        const current = await cloudAuthService.getSession();
+        if (!active || request !== generation) return;
+        setCloudError(null);
+        setSession(current);
+        if (!current) {
+          setCloudSpaces([]);
+          return;
+        }
+        const [cloud, local] = await Promise.all([
+          cloudAuthService.listCloudWorkplaces(),
+          listLocalWorkplacesWithSyncState(),
+        ]);
+        if (!active || request !== generation) return;
+        const ids = new Set(local.map(item => item.cloudWorkplaceId).filter(Boolean));
+        setCloudSpaces(
+          cloud.workplaces.filter(
+            (item): item is ActiveCloudWorkplace =>
+              item.lifecycleStatus === 'active' && !ids.has(item.workplaceId),
+          ),
+        );
+      } catch {
+        if (active && request === generation) setCloudSpaces([]);
+      }
+    };
+    void refresh();
+    const unsubscribe = cloudAuthService.subscribeToAuthStateChange?.(() => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => void refresh(), 0);
+    });
+    return () => {
+      active = false;
+      if (timer) clearTimeout(timer);
+      unsubscribe?.();
+    };
+  }, [drawerVisible]);
   const [selectorPosition, setSelectorPosition] = useState<{
     top: number;
     left: number;
@@ -276,6 +337,35 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
     </AppText>
   ) : null;
 
+  const downloadSpace = async (space: ActiveCloudWorkplace) => {
+    if (downloadingId) return;
+    setDownloadingId(space.workplaceId);
+    setCloudError(null);
+    try {
+      const downloaded = await workplaceSnapshotSyncService.downloadCloudWorkplace(
+        space.workplaceId,
+      );
+      await workplace.setWorkplaceId(downloaded.workplaceId);
+      closeDrawer();
+    } catch (cause) {
+      setCloudError(cause instanceof Error ? cause.message : cloudStrings.cloudLoadFailed);
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+  const hasSyncedWorkplace = Array.from(globalSync.byWorkplace.values()).some(
+    item => item.isSynced,
+  );
+  const attention =
+    globalSync.hasAuthRequired || globalSync.hasAnyError || globalSync.totalIssueCount > 0;
+  const accountStatus = globalSync.hasAuthRequired
+    ? 'Sign in required'
+    : attention
+      ? 'Sync needs attention'
+      : hasSyncedWorkplace
+        ? cloudStrings.synced
+        : 'Connected';
+
   const drawerContent = (
     <View
       ref={surfaceRef}
@@ -303,17 +393,29 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
           },
         ]}
       >
-        <View
+        <PressScaleTouchable
           style={styles.profileHeader}
-          accessible
-          accessibilityRole="text"
-          accessibilityLabel={`User: ${userName}`}
+          testID="navigation-drawer-profile-trigger"
+          accessibilityRole="button"
+          accessibilityLabel={`Profile: ${userName}`}
+          onPress={() => runNavigationAction(AppNavigation.toPersonalizationSettings)}
         >
           <PersonAvatar name={userName} />
-          <AppText variant="bodySmall" weight="medium" numberOfLines={1} style={styles.profileName}>
-            {userName}
-          </AppText>
-        </View>
+          <View style={styles.profileName}>
+            <AppText variant="bodySmall" weight="medium" numberOfLines={1}>
+              {userName}
+            </AppText>
+            <AppText
+              variant="caption"
+              numberOfLines={1}
+              style={{ color: session && attention ? theme.warning : theme.textSecondary }}
+            >
+              {session
+                ? [session.user.email, accountStatus].filter(Boolean).join(' · ')
+                : cloudStrings.drawerLocalAccountHint}
+            </AppText>
+          </View>
+        </PressScaleTouchable>
         <PressScaleTouchable
           testID="navigation-drawer-close"
           pressScale="subtle"
@@ -366,7 +468,14 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
                 onPress={toggleSelector}
                 disabled={isSwitching}
                 accessibilityRole="button"
-                accessibilityLabel={[copy.activeWorkplace(activeWorkplace.name), globalSync.byWorkplace.get(activeWorkplace.id) ? syncHealthLabel(globalSync.byWorkplace.get(activeWorkplace.id)!.health) : null].filter(Boolean).join(', ')}
+                accessibilityLabel={[
+                  copy.activeWorkplace(activeWorkplace.name),
+                  globalSync.byWorkplace.get(activeWorkplace.id)
+                    ? syncHealthLabel(globalSync.byWorkplace.get(activeWorkplace.id)!.health)
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
                 accessibilityHint={copy.chooseWorkplaceHint}
                 testID="navigation-drawer-workplace-trigger"
                 accessibilityState={{ expanded: selectorOpen, disabled: isSwitching }}
@@ -395,7 +504,12 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
                   if (!activeSync || activeSync.health === 'local_only') return null;
                   if (activeSync.totalIssueCount > 0) {
                     return (
-                      <Badge variant="warning" size="sm" accessibilityLabel={syncHealthLabel(activeSync.health)} testID="drawer-active-sync-issues">
+                      <Badge
+                        variant="warning"
+                        size="sm"
+                        accessibilityLabel={syncHealthLabel(activeSync.health)}
+                        testID="drawer-active-sync-issues"
+                      >
                         {activeSync.totalIssueCount}
                       </Badge>
                     );
@@ -406,21 +520,9 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
                     activeSync.health === 'deletion_pending' ||
                     activeSync.health === 'cloud_expired'
                   ) {
-                    return (
-                      <AppIcon
-                        name={Icon.Alert}
-                        size={Size.iconSm}
-                        color={theme.warning}
-                      />
-                    );
+                    return <AppIcon name={Icon.Alert} size={Size.iconSm} color={theme.warning} />;
                   }
-                  return (
-                    <AppIcon
-                      name={Icon.Refresh}
-                      size={Size.xs}
-                      color={theme.textSecondary}
-                    />
-                  );
+                  return <AppIcon name={Icon.Refresh} size={Size.xs} color={theme.textSecondary} />;
                 })()}
                 <DisclosureChevron
                   expanded={selectorOpen}
@@ -516,9 +618,8 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
               <ListGroup variant="plain" dividerInset="none">
                 {workplaces.map(workplace => {
                   const checked = workplace.id === activeWorkplace.id;
-                  const syncStatus: WorkplaceSyncStatusSummary | undefined = globalSync.byWorkplace.get(
-                    workplace.id,
-                  );
+                  const syncStatus: WorkplaceSyncStatusSummary | undefined =
+                    globalSync.byWorkplace.get(workplace.id);
                   const hasAttention =
                     syncStatus &&
                     (syncStatus.health === 'conflicted' ||
@@ -540,7 +641,11 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
                         onSwitchWorkplace(workplace.id);
                       }}
                       accessibilityRole="radio"
-                      accessibilityLabel={syncStatus ? `${workplace.name}, ${syncHealthLabel(syncStatus.health)}` : workplace.name}
+                      accessibilityLabel={
+                        syncStatus
+                          ? `${workplace.name}, ${syncHealthLabel(syncStatus.health)}`
+                          : workplace.name
+                      }
                       accessibilityHint={
                         checked
                           ? copy.currentWorkplaceHint
@@ -554,11 +659,7 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
                               {syncStatus.totalIssueCount}
                             </Badge>
                           ) : hasAttention ? (
-                            <AppIcon
-                              name={Icon.Alert}
-                              size={Size.iconSm}
-                              color={theme.warning}
-                            />
+                            <AppIcon name={Icon.Alert} size={Size.iconSm} color={theme.warning} />
                           ) : syncStatus?.isSynced ? (
                             <AppIcon
                               name={Icon.Refresh}
@@ -580,6 +681,32 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
                 })}
               </ListGroup>
             </View>
+          )}
+          {session && cloudSpaces.length > 0 && (
+            <ListGroup variant="plain" header={cloudStrings.drawerAvailableInCloud}>
+              {cloudSpaces
+                .filter(space => !workplaces.some(local => local.id === space.workplaceId))
+                .map(space => (
+                  <ListRow
+                    key={space.workplaceId}
+                    title={space.name}
+                    subtitle={space.defaultCurrencyCode}
+                    disabled={!!downloadingId || isSwitching}
+                    onPress={() => void downloadSpace(space)}
+                    trailing={
+                      downloadingId === space.workplaceId ? (
+                        <ActivityIndicator size="small" color={theme.primary} />
+                      ) : undefined
+                    }
+                    testID={`navigation-drawer-cloud-${space.workplaceId}`}
+                  />
+                ))}
+            </ListGroup>
+          )}
+          {cloudError && (
+            <AppText variant="caption" color="warning">
+              {cloudError}
+            </AppText>
           )}
           {switchError}
           <View
