@@ -14,6 +14,7 @@ export const FRIENDLY_CLOUD_ACCOUNT_STRINGS = {
   postSignInSyncingSpace: (name: string) => `Syncing ${name}…`,
   postSignInNoSpacesTitle: 'No cloud Spaces found',
   postSignInNoSpacesSubtitle: 'Create a new Space to get started.',
+  postSignInAllSpacesLocal: 'All your cloud Spaces are already on this device.',
   postSignInCreateFreshSpace: 'Create a new Space',
   profileCloudConnected: (email: string) => `Connected as ${email}`,
   profileCloudLocal: 'Local profile',

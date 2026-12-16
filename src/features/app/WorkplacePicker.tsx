@@ -10,7 +10,9 @@ import {
   type IconName,
 } from '@/src/components/core';
 import { AppConfig } from '@/src/constants/app-config';
+import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { Spacing } from '@/src/constants/design-tokens';
+import { isSupabaseConfigured } from '@/src/services/sync';
 import { Page } from '@/src/design-system';
 import { useTheme } from '@/src/hooks/use-theme';
 import { PlainWorkplace } from '@/src/types/plainDtos';
@@ -96,7 +98,11 @@ export function WorkplacePicker({
           <ListRow
             leading={tile(Icon.FolderOpen)}
             title={copy.import}
-            subtitle={copy.importSubtitle}
+            subtitle={
+              isSupabaseConfigured()
+                ? CLOUD_ACCOUNT_STRINGS.setupAccountOrBackupTitle
+                : copy.importSubtitle
+            }
             onPress={onImport}
             disabled={isTransitioning}
             testID="workplace-picker-import"

@@ -14,6 +14,7 @@ export const CLOUD_ACCOUNT_STRINGS = {
   postSignInSyncingSpace: (name: string) => `Syncing ${name}…`,
   postSignInNoSpacesTitle: 'No cloud Workplaces found',
   postSignInNoSpacesSubtitle: 'Create a new Workplace to get started.',
+  postSignInAllSpacesLocal: 'All your cloud Workplaces are already on this device.',
   postSignInCreateFreshSpace: 'Create a new Workplace',
   profileCloudConnected: (email: string) => `Connected as ${email}`,
   profileCloudLocal: 'Local profile',

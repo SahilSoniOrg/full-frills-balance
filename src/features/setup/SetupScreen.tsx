@@ -81,6 +81,7 @@ function SetupJourneyScreen({
 
   useSyncExternalStore(subscribeToSetupDraft, readSetupDraftSnapshot, readSetupDraftSnapshot);
   const [submittingSlice, setSubmittingSlice] = useState<SetupSliceId>();
+  const [cloudRestoreBusy, setCloudRestoreBusy] = useState(false);
   const [resolutionError, setResolutionError] = useState<string>();
   const [restoreJournalFailure, setRestoreJournalFailure] = useState<{
     error: PostedJournalImportError;
@@ -341,6 +342,9 @@ function SetupJourneyScreen({
         return (
           <RestoreSourceSlice
             isCompleting={submittingSlice === 'restore_source'}
+            showCloudRestore={journeyId !== 'settings_restore'}
+            candidateName={draft.restore.deviceCandidate?.value}
+            onBusyChange={setCloudRestoreBusy}
             onContinue={output => void advance('restore_source', output)}
             onStartFreshSpace={() => {
               const name = draft.restore.deviceCandidate?.value;
@@ -351,7 +355,9 @@ function SetupJourneyScreen({
                   context:
                     journeyId === 'empty_device_restore'
                       ? 'registered_empty_device'
-                      : 'existing_workplace_entry',
+                      : journeyId === 'picker_restore'
+                        ? 'workplace_picker'
+                        : 'existing_workplace_entry',
                   origin: '/onboarding',
                   navigation: 'replace',
                 });
@@ -413,7 +419,9 @@ function SetupJourneyScreen({
           ? goBack
           : undefined
       }
-      backDisabled={submittingSlice !== undefined}
+      backDisabled={
+        submittingSlice !== undefined || (slice === 'restore_source' && cloudRestoreBusy)
+      }
     >
       {showRestoreFxRepairCompletion ? (
         <Box flex={1} padding="lg">

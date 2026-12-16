@@ -40,6 +40,7 @@ export interface CloudAuthCardProps {
   compact?: boolean;
   initialEmailExpanded?: boolean;
   showSignUpName?: boolean;
+  allowSignUp?: boolean;
 }
 
 const AUTH_MODE_OPTIONS = [
@@ -54,6 +55,8 @@ export function CloudAuthCard(props: CloudAuthCardProps) {
     props.confirmationPending || props.emailError || props.passwordError || props.profileError,
   );
   const [emailExpanded, setEmailExpanded] = useState(Boolean(props.initialEmailExpanded));
+  const allowSignUp = props.allowSignUp !== false;
+  const effectiveMode: CloudAuthMode = allowSignUp ? props.authMode : 'signIn';
   const showEmailForm = emailExpanded || needsEmail;
   const disabled = props.isAuthSubmitting || props.isResettingPassword;
   const buttonStyle = {
@@ -154,15 +157,17 @@ export function CloudAuthCard(props: CloudAuthCardProps) {
                 {strings.confirmationRequired}
               </AppText>
             )}
-            <AppSegmentedControl
-              options={AUTH_MODE_OPTIONS}
-              value={props.authMode}
-              onChange={mode => props.setAuthMode(mode as CloudAuthMode)}
-              flex
-              size="md"
-              testID="cloud-auth-mode-toggle"
-            />
-            {props.authMode === 'signUp' && props.showSignUpName !== false && (
+            {allowSignUp && (
+              <AppSegmentedControl
+                options={AUTH_MODE_OPTIONS}
+                value={effectiveMode}
+                onChange={mode => props.setAuthMode(mode as CloudAuthMode)}
+                flex
+                size="md"
+                testID="cloud-auth-mode-toggle"
+              />
+            )}
+            {effectiveMode === 'signUp' && props.showSignUpName !== false && (
               <AppInput
                 label={strings.profileNameLabel}
                 value={props.profileName}
@@ -171,13 +176,11 @@ export function CloudAuthCard(props: CloudAuthCardProps) {
                 testID="cloud-profile-signup-name"
               />
             )}
-            {props.showSignUpName === false &&
-              props.authMode === 'signUp' &&
-              props.profileError && (
-                <AppText variant="bodySmall" color="error">
-                  {props.profileError}
-                </AppText>
-              )}
+            {props.showSignUpName === false && effectiveMode === 'signUp' && props.profileError && (
+              <AppText variant="bodySmall" color="error">
+                {props.profileError}
+              </AppText>
+            )}
             <AppInput
               label={strings.email}
               accessibilityLabel={strings.email}
@@ -201,7 +204,7 @@ export function CloudAuthCard(props: CloudAuthCardProps) {
                   accessibilityLabel={strings.password}
                   placeholder={strings.passwordPlaceholder}
                   secureTextEntry={!props.showPassword}
-                  textContentType={props.authMode === 'signIn' ? 'password' : 'newPassword'}
+                  textContentType={effectiveMode === 'signIn' ? 'password' : 'newPassword'}
                   returnKeyType="done"
                   value={props.password}
                   onChangeText={props.setPassword}
@@ -227,9 +230,9 @@ export function CloudAuthCard(props: CloudAuthCardProps) {
               onPress={() => void props.submitAuth()}
               testID="cloud-auth-submit"
             >
-              {props.authMode === 'signIn' ? strings.signIn : strings.signUp}
+              {effectiveMode === 'signIn' ? strings.signIn : strings.signUp}
             </AppButton>
-            {props.authMode === 'signIn' && (
+            {effectiveMode === 'signIn' && (
               <Box alignItems="center">
                 <AppButton
                   variant="ghost"

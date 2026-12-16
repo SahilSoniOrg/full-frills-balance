@@ -1,11 +1,13 @@
 import { isSupabaseConfigured } from '@/src/services/sync';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
+import { ONBOARDING_STRINGS } from '@/src/constants/copy/domains/onboardingStrings';
 import { SetupCloudRestoreSection } from './SetupCloudRestoreSection';
 import { AppText } from '@/src/components/core';
 import { useAfterDismiss } from '@/src/components/overlays/useAfterDismiss';
 import { AppConfig, Spacing } from '@/src/constants';
 import { ImportPluginCard } from '@/src/components/settings/ImportPluginCard';
-import { Box } from '@/src/design-system';
+import { Box, Stack } from '@/src/design-system';
+import { useTheme } from '@/src/hooks/use-theme';
 import { importRegistry } from '@/src/services/import';
 import { toast } from '@/src/services/feedback/alerts';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -57,13 +59,21 @@ export function RestoreSourceSlice({
   isCompleting,
   onContinue,
   onStartFreshSpace,
+  showCloudRestore = true,
+  candidateName,
+  onBusyChange,
 }: {
   readonly isCompleting: boolean;
   readonly onStartFreshSpace: () => void;
   readonly onContinue: (sources: readonly RestoreSourceOutput[]) => void;
+  readonly showCloudRestore?: boolean;
+  readonly candidateName?: string;
+  readonly onBusyChange?: (busy: boolean) => void;
 }) {
+  const { theme } = useTheme();
   const plugins = useMemo(() => importRegistry.getAll(), []);
   const [progressMessage, setProgressMessage] = useState<string | undefined>();
+  const [cloudBusy, setCloudBusy] = useState(false);
   const [sheetState, setSheetState] = useState<{
     visible: boolean;
     selection: PendingRestoreSelection | undefined;
@@ -76,8 +86,16 @@ export function RestoreSourceSlice({
   });
   const afterSelectionDismiss = useAfterDismiss();
   const selection = sheetState.selection;
-  const preparing = progressMessage !== undefined || isCompleting;
-  const cloudRestoreAvailable = isSupabaseConfigured();
+  const preparing = progressMessage !== undefined || isCompleting || cloudBusy;
+  const cloudRestoreAvailable = showCloudRestore && isSupabaseConfigured();
+
+  const handleCloudBusyChange = useCallback(
+    (busy: boolean) => {
+      setCloudBusy(busy);
+      onBusyChange?.(busy);
+    },
+    [onBusyChange],
+  );
 
   const presentSelection = useCallback(
     (sources: readonly RestoreSourceOutput[]) => {
@@ -135,34 +153,52 @@ export function RestoreSourceSlice({
     <Box flex={1} testID="restore-source-slice">
       <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
         <Box padding="lg">
-          {cloudRestoreAvailable && (
-            <SetupCloudRestoreSection onStartFreshSpace={onStartFreshSpace} />
-          )}
-          <AppText variant="title">
-            {cloudRestoreAvailable
-              ? CLOUD_ACCOUNT_STRINGS.setupLocalBackupHeading
-              : AppConfig.strings.settings.importTitle}
-          </AppText>
-          <AppText variant="body" style={styles.intro}>
-            {AppConfig.strings.settings.importIntro}
-          </AppText>
+          <Stack gap="xl">
+            {cloudRestoreAvailable && (
+              <>
+                <SetupCloudRestoreSection
+                  onStartFreshSpace={onStartFreshSpace}
+                  candidateName={candidateName}
+                  onBusyChange={handleCloudBusyChange}
+                />
+                <View style={[styles.divider, { backgroundColor: theme.borderSubtle }]} />
+              </>
+            )}
+            <Stack gap="md">
+              <Stack gap="xs">
+                <AppText
+                  variant={cloudRestoreAvailable ? 'subheading' : 'title'}
+                  accessibilityRole="header"
+                >
+                  {cloudRestoreAvailable
+                    ? CLOUD_ACCOUNT_STRINGS.setupLocalBackupHeading
+                    : ONBOARDING_STRINGS.restoreBackup}
+                </AppText>
+                <AppText variant="body" color="secondary">
+                  {AppConfig.strings.settings.importIntro}
+                </AppText>
+              </Stack>
 
-          {plugins.map((plugin, index) => (
-            <ImportPluginCard
-              key={plugin.id}
-              plugin={plugin}
-              index={index}
-              isBusy={preparing}
-              onSelect={onSelect}
-              testIDPrefix="restore-plugin"
-            />
-          ))}
+              <Stack gap="none">
+                {plugins.map((plugin, index) => (
+                  <ImportPluginCard
+                    key={plugin.id}
+                    plugin={plugin}
+                    index={index}
+                    isBusy={preparing}
+                    onSelect={onSelect}
+                    testIDPrefix="restore-plugin"
+                  />
+                ))}
+              </Stack>
 
-          <View style={styles.note}>
-            <AppText variant="caption" color="secondary" style={styles.noteText}>
-              {AppConfig.strings.settings.importNote}
-            </AppText>
-          </View>
+              <Box paddingHorizontal="xl" paddingTop="sm" paddingBottom="lg">
+                <AppText variant="caption" color="secondary" align="center">
+                  {AppConfig.strings.settings.importNote}
+                </AppText>
+              </Box>
+            </Stack>
+          </Stack>
         </Box>
       </ScrollView>
       {selection && (
@@ -210,11 +246,5 @@ export function RestoreSourceSlice({
 const styles = StyleSheet.create({
   scrollView: { flex: 1 },
   scrollContent: { paddingBottom: Spacing.xl },
-  intro: { marginBottom: Spacing.md },
-  note: {
-    marginTop: Spacing.xl,
-    marginBottom: Spacing.lg,
-    paddingHorizontal: Spacing.xl,
-  },
-  noteText: { textAlign: 'center' },
+  divider: { height: StyleSheet.hairlineWidth },
 });
