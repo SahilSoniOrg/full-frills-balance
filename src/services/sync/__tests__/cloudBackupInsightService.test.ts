@@ -1,5 +1,10 @@
 import { cloudBackupInsightService as service } from '../cloudBackupInsightService';
-import { getGlobalSyncStatus, subscribeGlobalSyncStatus } from '@/src/services/sync/syncStatus';
+import {
+  getGlobalSyncStatus,
+  subscribeGlobalSyncStatus,
+  type WorkplaceSyncHealth,
+  type WorkplaceSyncStatusSummary,
+} from '@/src/services/sync/syncStatus';
 import { insightService } from '@/src/services/insight/InsightService';
 import { preferences } from '@/src/services/preferences';
 import { asWorkplaceId } from '@/src/types/ids';
@@ -30,12 +35,19 @@ beforeEach(() => {
   });
 });
 
-function status(observation: 'loading' | 'ready' | 'error', health?: string) {
+function status(observation: 'loading' | 'ready' | 'error', health?: WorkplaceSyncHealth) {
   jest.mocked(getGlobalSyncStatus).mockReturnValue({
     configured: true,
     observation,
-    byWorkplace: new Map(health ? [[workplace, { health }]] : []),
-  } as ReturnType<typeof getGlobalSyncStatus>);
+    byWorkplace: new Map<typeof workplace, WorkplaceSyncStatusSummary>(
+      health ? [[workplace, { health } as WorkplaceSyncStatusSummary]] : [],
+    ),
+    totalIssueCount: 0,
+    totalPendingEditCount: 0,
+    hasAuthRequired: false,
+    hasAnyError: false,
+    isAnySyncing: false,
+  });
 }
 
 test('prompts for an observed local Space and supports dismissal', async () => {

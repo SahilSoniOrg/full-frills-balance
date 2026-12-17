@@ -52,7 +52,7 @@ describe('active workplace deletion lifecycle', () => {
         error => ({ error }),
       );
     });
-    expect(workplaceService.deleteWorkplace).toHaveBeenCalledWith(workplaceId);
+    expect(workplaceService.deleteWorkplace).toHaveBeenCalledWith(workplaceId, undefined);
     unmount();
     await act(async () => {});
     expect(releaseSharing).not.toHaveBeenCalled();

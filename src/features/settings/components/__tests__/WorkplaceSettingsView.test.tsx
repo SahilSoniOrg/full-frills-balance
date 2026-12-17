@@ -96,6 +96,7 @@ const mockVm: WorkplaceSettingsViewModel = {
   autoSettlePeopleBalances: false,
   setAutoSettlePeopleBalances: jest.fn(),
   ...makeSync(),
+  cloudAccountName: '',
   updateWorkplaceDetails: jest.fn(),
   deleteWorkplace: jest.fn(),
   removeFromThisDevice: jest.fn(),

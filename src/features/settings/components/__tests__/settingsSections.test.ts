@@ -52,6 +52,7 @@ const closedGates: SettingsSearchCapabilities = {
 const IOS_FOCUS_TARGET_IDS = [
   'profile-name',
   'devices',
+  'manage-spaces',
   'active-workplace',
   'currency',
   'safe-to-spend-forecast',

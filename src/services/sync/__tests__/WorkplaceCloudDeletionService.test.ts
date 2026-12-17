@@ -67,6 +67,7 @@ async function seedSyncedWorkplace(
       row._raw.id = workplaceId;
       row.workplaceId = workplaceId;
       row.cloudWorkplaceId = options.cloudWorkplaceId ?? workplaceId;
+      row.cloudAccountUserId = TEST_ENROLLMENT.userId;
       row.syncMode = options.syncMode ?? 'automatic';
       row.lastAcceptedCheckpoint = options.checkpoint ?? 5;
       row.lastSyncedAt = 1796295000000;
@@ -110,10 +111,16 @@ function createMockClient(
     auth: {
       getSession: jest.fn().mockResolvedValue({
         data: {
-          session: { access_token: 'tok', user: { id: 'auth-u1', email: 'owner@example.com' } },
+          session: {
+            access_token: 'tok',
+            user: { id: TEST_ENROLLMENT.userId, email: 'owner@example.com' },
+          },
         },
         error: null,
       }),
+      getUser: jest
+        .fn()
+        .mockResolvedValue({ data: { user: { id: TEST_ENROLLMENT.userId } }, error: null }),
       signOut: jest.fn().mockResolvedValue({ error: null }),
     },
     rpc: jest.fn((name: string, params?: Record<string, unknown>) => rpcHandler(name, params)),
@@ -184,7 +191,7 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
     await expect(
       offlineService.deleteFromCloudAndThisDevice(TEST_WP_ID, {
         reviewedImpact: await offlineService.inspectRemovalImpact(TEST_WP_ID),
-        enrollment: { ...TEST_ENROLLMENT, userId: 'auth-u1' as AuthUserId },
+        enrollment: TEST_ENROLLMENT,
         deleteLocalWorkplace: deleteLocalNever,
       }),
     ).rejects.toThrow('Network request failed');
@@ -219,7 +226,7 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
 
     const outcome = await recoveryService.deleteFromCloudAndThisDevice(TEST_WP_ID, {
       reviewedImpact: await recoveryService.inspectRemovalImpact(TEST_WP_ID),
-      enrollment: { ...TEST_ENROLLMENT, userId: 'auth-u1' as AuthUserId },
+      enrollment: TEST_ENROLLMENT,
       deleteLocalWorkplace: deleteLocalAfterConfirm,
     });
     expect(outcome.cloudDeletion.lifecycleStatus).toBe('deletion_pending');
@@ -374,7 +381,7 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
 
   it('does not apply local restore effects when the account changes during the RPC', async () => {
     await seedSyncedWorkplace(TEST_WP_ID, { syncPausedReason: 'deletion_pending' });
-    let account = 'auth-u1';
+    let account: string = TEST_ENROLLMENT.userId;
     const client = createMockClient(async name => {
       if (name === 'restore_workplace') {
         account = 'other-account';
@@ -397,8 +404,8 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
     );
     await expect(
       service.restoreCloudWorkplace(TEST_WP_ID, {
-        expectedAccountId: 'auth-u1',
-        enrollment: { ...TEST_ENROLLMENT, userId: 'auth-u1' as AuthUserId },
+        expectedAccountId: TEST_ENROLLMENT.userId,
+        enrollment: TEST_ENROLLMENT,
       }),
     ).rejects.toThrow('Cloud Space was restored');
     expect((await workplaceSyncStateRepository.findState(TEST_WP_ID))?.syncPausedReason).toBe(

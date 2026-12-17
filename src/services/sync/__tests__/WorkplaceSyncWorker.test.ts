@@ -52,6 +52,7 @@ describe('WorkplaceSyncWorker', () => {
           row._raw.id = WP_ID;
           row.workplaceId = WP_ID;
           row.cloudWorkplaceId = WP_ID;
+          row.cloudAccountUserId = USER_ID;
           row.syncMode = 'automatic';
           row.lastAcceptedCheckpoint = 1;
         }),
@@ -112,14 +113,15 @@ describe('WorkplaceSyncWorker', () => {
     } as unknown as SupabaseClient;
 
     const syncWorkplace = jest.fn(async () => makeRunResult());
-    const mockSyncService = { syncWorkplace } as unknown as WorkplaceIncrementalSyncService;
+    const mockSyncService = {
+      syncWorkplace,
+      checkOwner: jest.fn().mockResolvedValue(null),
+    } as unknown as WorkplaceIncrementalSyncService;
 
     const worker = new WorkplaceSyncWorker(mockClient, mockSyncService);
     const stop = worker.start();
 
-    // Flush startup catchUpAll promise
-    await Promise.resolve();
-    await Promise.resolve();
+    await flushWorker();
     expect(syncWorkplace).toHaveBeenCalledTimes(1);
     expect(mockClient.channel).toHaveBeenCalledWith(`workplace-sync:${WP_ID}`);
 
@@ -137,26 +139,20 @@ describe('WorkplaceSyncWorker', () => {
     realtimeInsertCallback?.();
     realtimeInsertCallback?.();
     jest.advanceTimersByTime(300);
-    // handleRealtimeHint loads sync state before runAutomatic
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
+    await flushWorker();
     expect(syncWorkplace).toHaveBeenCalledTimes(2);
     expect(syncWorkplace).toHaveBeenLastCalledWith(WP_ID, {});
 
     // Realtime channel reconnect triggers a cursor-based catch-up for missed events
     subscribeStatusCallback?.('SUBSCRIBED');
     jest.advanceTimersByTime(300);
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
+    await flushWorker();
     expect(syncWorkplace).toHaveBeenCalledTimes(3);
 
     // App background -> active foreground triggers catch-up
     appStateHandler?.('background');
     appStateHandler?.('active');
-    await Promise.resolve();
-    await Promise.resolve();
+    await flushWorker();
     expect(syncWorkplace).toHaveBeenCalledTimes(4);
 
     // Explicit Sync now triggers immediately with forceRetry: true
@@ -170,10 +166,9 @@ describe('WorkplaceSyncWorker', () => {
       workplaceId: WP_ID,
       writes: [workplaceWrite(WP_ID, 'Edited while active')],
     });
+    await flushWorker();
     jest.advanceTimersByTime(300);
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
+    await flushWorker();
     expect(syncWorkplace).toHaveBeenCalledTimes(6);
 
     stop();
@@ -227,6 +222,7 @@ describe('WorkplaceSyncWorker', () => {
       channel: jest.fn(() => mockChannel),
       removeChannel: jest.fn(),
       auth: {
+        getUser: jest.fn().mockResolvedValue({ data: { user: { id: USER_ID } }, error: null }),
         getSession: jest.fn(async () => ({
           data: { session: { user: { id: USER_ID } } },
           error: null,
@@ -240,7 +236,8 @@ describe('WorkplaceSyncWorker', () => {
     const worker = new WorkplaceSyncWorker(mockClient, syncService);
 
     // Subscribe while automatic
-    worker.ensureRealtimeSubscription(WP_ID);
+    worker.start();
+    await worker.ensureRealtimeSubscription(WP_ID);
     expect(mockClient.channel).toHaveBeenCalledTimes(1);
 
     // Switch to Off -> unsubscribes Realtime channel and preserves checkpoint
@@ -267,6 +264,7 @@ describe('WorkplaceSyncWorker', () => {
       ],
     });
 
+    rpc.mockClear();
     // Neither catchUpAll nor syncNow transfers while Off
     await worker.catchUpAll('foreground', { enrollment: ENROLLMENT });
     const blockedSyncNow = await worker.syncNow(WP_ID, {
@@ -325,6 +323,7 @@ describe('WorkplaceSyncWorker', () => {
     });
     const worker = new WorkplaceSyncWorker(mockWorkerClient(), {
       syncWorkplace,
+      checkOwner: jest.fn().mockResolvedValue(null),
       waitForIdle: async () => undefined,
     } as unknown as WorkplaceIncrementalSyncService);
     const stop = worker.start();
@@ -373,6 +372,7 @@ describe('WorkplaceSyncWorker', () => {
     const syncWorkplace = jest.fn(async () => makeRunResult());
     const worker = new WorkplaceSyncWorker(mockWorkerClient(), {
       syncWorkplace,
+      checkOwner: jest.fn().mockResolvedValue(null),
       waitForIdle: async () => undefined,
     } as unknown as WorkplaceIncrementalSyncService);
     const stop = worker.start();
@@ -403,6 +403,7 @@ describe('WorkplaceSyncWorker', () => {
     });
     const worker = new WorkplaceSyncWorker(mockWorkerClient(), {
       syncWorkplace,
+      checkOwner: jest.fn().mockResolvedValue(null),
       waitForIdle: async () => undefined,
     } as unknown as WorkplaceIncrementalSyncService);
     worker.start();

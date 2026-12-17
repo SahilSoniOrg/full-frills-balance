@@ -106,6 +106,7 @@ async function seedMixedWorkplaces() {
         row._raw.id = WP_SYNCED_PUB;
         row.workplaceId = WP_SYNCED_PUB;
         row.cloudWorkplaceId = WP_SYNCED_PUB;
+        row.cloudAccountUserId = USER_ID;
         row.syncMode = 'automatic';
         row.lastAcceptedCheckpoint = 5;
         row.lastSyncedAt = NOW - 10_000;
@@ -114,6 +115,7 @@ async function seedMixedWorkplaces() {
         row._raw.id = WP_SYNCED_DL;
         row.workplaceId = WP_SYNCED_DL;
         row.cloudWorkplaceId = WP_SYNCED_DL;
+        row.cloudAccountUserId = USER_ID;
         row.syncMode = 'automatic';
         row.lastAcceptedCheckpoint = 2;
         row.lastSyncedAt = NOW - 5_000;
@@ -168,6 +170,7 @@ function createSignOutFixture() {
         data: { session: { user: { id: USER_ID } } },
         error: null,
       })),
+      getUser: jest.fn().mockResolvedValue({ data: { user: { id: USER_ID } }, error: null }),
       signOut,
     },
     rpc: jest.fn(),
@@ -242,7 +245,8 @@ describe('CloudSignOutService', () => {
       );
     });
 
-    const service = new CloudSignOutService();
+    const { client } = createSignOutFixture();
+    const service = new CloudSignOutService({ auth: new CloudAuthService(client) });
     const summary = await service.inspectPreSignOutState();
 
     expect(summary.localOnlyWorkplaceCount).toBe(1);
@@ -342,6 +346,7 @@ describe('CloudSignOutService', () => {
           data: { session: { user: { id: USER_ID } } },
           error: null,
         })),
+        getUser: jest.fn().mockResolvedValue({ data: { user: { id: USER_ID } }, error: null }),
         signOut: jest.fn(async () => ({ error: null })),
       },
       rpc,
@@ -420,6 +425,7 @@ describe('CloudSignOutService', () => {
             data: { session: sessionPresent ? { user: { id: USER_ID } } : null },
             error: null,
           })),
+          getUser: jest.fn().mockResolvedValue({ data: { user: { id: USER_ID } }, error: null }),
           signOut,
         },
         rpc,
@@ -475,6 +481,7 @@ describe('CloudSignOutService', () => {
 
   it('clears pendingPublishId on local-only workplaces during confirmed sign-out', async () => {
     await workplaceSyncStateRepository.upsertState(WP_LOCAL, {
+      cloudAccountUserId: USER_ID,
       pendingPublishId: 'pending-local-publish',
       pendingPublishSnapshotJson: JSON.stringify({ phase: 'staging' }),
       lastSyncError: 'publish interrupted',
@@ -578,7 +585,7 @@ describe('CloudSignOutService', () => {
 
     await expect(
       signOutService.confirmSignOutAndReset(await signOutService.inspectPreSignOutState()),
-    ).rejects.toThrow('Could not remove synced workplaces from this device');
+    ).rejects.toThrow('Review sign-out again');
     expect(signOut).not.toHaveBeenCalled();
     expect(getCachedDeviceEnrollment()).toEqual(ENROLLMENT);
     expect(await database.get<Workplace>('workplaces').query().fetch()).toHaveLength(3);

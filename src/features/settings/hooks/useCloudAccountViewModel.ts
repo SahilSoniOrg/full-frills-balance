@@ -449,7 +449,7 @@ export function useCloudAccountViewModel() {
     } finally {
       setBusyRow(null);
     }
-  }, [busyRow, publishTarget, refreshSnapshot, session?.user.id]);
+  }, [busyRow, publishTarget, refreshSnapshot]);
 
   const downloadCloudWorkplace = useCallback(
     async (workplaceId: WorkplaceId, name: string, openAfterDownload = false) => {

@@ -340,7 +340,7 @@ export class CloudAuthService {
       )
         throw new Error('Account changed. Try again.');
 
-      const ownedCloudIds = new Set(
+      const ownedCloudIds = new Set<string>(
         cloudWorkplaces.workplaces.map(workplace => workplace.workplaceId),
       );
       let reconciled = 0;

@@ -85,6 +85,7 @@ describe('WorkplaceService transitions', () => {
     expect(mockDatabaseRepository.destroyWorkplace).toHaveBeenCalledWith(
       'active-wp',
       expect.any(Array),
+      undefined,
     );
     expect(preferences.device.setActiveWorkplaceId).toHaveBeenCalledWith(undefined);
     expect(preferences.workplace.clear).toHaveBeenCalledWith('active-wp');

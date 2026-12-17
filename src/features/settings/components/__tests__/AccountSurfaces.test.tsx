@@ -26,6 +26,7 @@ const profile = {
   onOpenPrivacyNotice: jest.fn(),
 };
 const cloud = {
+  configured: true,
   isLoading: false,
   publishTarget: null,
   signOutSheetOpen: false,
@@ -68,4 +69,17 @@ test('devices screen describes registrations without claiming remote sign-out', 
   await waitFor(() => expect(screen.getByText('Tablet')).toBeTruthy());
   expect(screen.queryByText('Remove')).toBeNull();
   expect(screen.getByText(/does not sign the device out or erase its data/)).toBeTruthy();
+});
+
+test('device listing can be retried after a failure', async () => {
+  jest.mocked(cloudAuthService.getSession).mockResolvedValue({ user: { id: 'owner' } } as never);
+  jest
+    .mocked(cloudAuthService.listEnrolledDevices)
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce([]);
+  const screen = render(<DeviceSettingsView />);
+  await waitFor(() => expect(screen.getByText('Retry')).toBeTruthy());
+  fireEvent.press(screen.getByText('Retry'));
+  await waitFor(() => expect(cloudAuthService.listEnrolledDevices).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.queryByText('Retry')).toBeNull());
 });

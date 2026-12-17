@@ -132,7 +132,6 @@ it('disables confirmation when selected scope has no workplaces', () => {
   expect(viewModel.result.current.canConfirmExport).toBe(false);
 });
 
-
 it('selects synced Spaces for sign-out backups and fails closed when none match', () => {
   const runtime = new SharingRuntime(new PlatformShareTransport());
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -141,7 +140,9 @@ it('selects synced Spaces for sign-out backups and fails closed when none match'
   mockSyncSpaces.clear();
   mockWorkplaces.push({ id: 'other', name: 'Other' }, { id: 'local', name: 'Local' });
   const viewModel = renderHook(() => useDataExportViewModel(true), { wrapper });
-  expect(viewModel.result.current.backupScope).toBe('selected');
+  expect(viewModel.result.current.backupScope).toBe('all');
+  expect(viewModel.result.current.canConfirmExport).toBe(true);
+  act(() => viewModel.result.current.setBackupScope('selected'));
   expect(viewModel.result.current.canConfirmExport).toBe(false);
   mockSyncSpaces.set('home', { isSynced: true });
   mockSyncSpaces.set('other', { isSynced: true });

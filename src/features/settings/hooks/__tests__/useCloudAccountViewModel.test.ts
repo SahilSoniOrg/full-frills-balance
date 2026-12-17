@@ -217,6 +217,7 @@ test('signs out of the last cloud workplace without requesting an app reset', as
   const { AppRestartContext } = jest.requireMock('@/src/contexts/app-shell/AppRestartProvider');
   const React = jest.requireActual<typeof import('react')>('react');
   const restart = { beginReset: jest.fn(), cancelReset: jest.fn(), requireRestart: jest.fn() };
+  cloudSignOutService.inspectPreSignOutState.mockResolvedValue({});
   cloudSignOutService.confirmSignOutAndReset.mockResolvedValue({
     remainingLocalWorkplaceCount: 0,
     resetWarnings: [],
@@ -225,6 +226,9 @@ test('signs out of the last cloud workplace without requesting an app reset', as
     React.createElement(AppRestartContext.Provider, { value: restart }, children);
   const { result } = renderHook(() => useCloudAccountViewModel(), { wrapper });
   await waitFor(() => expect(result.current.isLoading).toBe(false));
+  await act(async () => {
+    await result.current.requestSignOut();
+  });
   await act(async () => {
     await result.current.confirmSignOut();
   });
@@ -276,7 +280,12 @@ test('guided selection opens sync disclosure for a local-only workplace', async 
   const { result } = renderHook(() => useCloudAccountViewModel());
   await waitFor(() => expect(result.current.unifiedWorkplaces).toHaveLength(1));
   act(() => result.current.selectPostAuthWorkplace(result.current.unifiedWorkplaces[0]));
-  expect(result.current.publishTarget).toEqual({ workplaceId: WORKPLACE_ID, name: 'Personal' });
+  expect(result.current.publishTarget).toEqual({
+    workplaceId: WORKPLACE_ID,
+    name: 'Personal',
+    accountId: 'account',
+    accountName: 'account',
+  });
 });
 
 test('guided selection downloads a cloud-only workplace', async () => {

@@ -1,3 +1,4 @@
+import { withAccountTransitionLock } from '../accountTransitionLock';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { asWorkplaceId } from '@/src/types/ids';
 import { saveProfileName } from '../supabaseClient';
@@ -246,7 +247,6 @@ test('signup clears enrollment while retaining the installation key', async () =
 });
 
 test('account changes wait until a local restore has finished committing', async () => {
-  const { withAccountTransitionLock } = await import('../accountTransitionLock');
   let finishCommit!: () => void;
   let commitStarted!: () => void;
   const started = new Promise<void>(resolve => {
@@ -274,7 +274,6 @@ test('account changes wait until a local restore has finished committing', async
 });
 
 test('a failed local restore does not block later sign-out', async () => {
-  const { withAccountTransitionLock } = await import('../accountTransitionLock');
   await expect(
     withAccountTransitionLock(async () => {
       throw new Error('commit failed');

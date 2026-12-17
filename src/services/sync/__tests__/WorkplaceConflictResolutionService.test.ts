@@ -1,3 +1,5 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import * as supabaseClient from '../supabaseClient';
 import Journal from '@/src/data/models/Journal';
 import {
   runAccountingWriteSession,
@@ -26,6 +28,7 @@ import {
   WorkplaceIncrementalSyncService,
 } from '../WorkplaceIncrementalSyncService';
 
+const ownerId = '22222222-2222-4222-8222-222222222222';
 const workplaceId = asWorkplaceId('11111111-1111-4111-8111-111111111111');
 const key = formatRecordKey('workplace', workplaceId);
 
@@ -49,6 +52,7 @@ async function seedConflict() {
   });
   await seedRevision();
   await linkWorkplaceToCloud(workplaceId);
+  await workplaceSyncStateRepository.upsertState(workplaceId, { cloudAccountUserId: ownerId });
   await workplaceRepository.update(workplace, { name: 'Mine' });
   const [action] = await syncOutboxRepository.listActions(workplaceId);
   const proposed = action.writes[0]?.payload as SyncWorkplacePayload;
@@ -77,7 +81,19 @@ async function reviewedScope(actionId?: string) {
   return conflictScopeFingerprint(selected, await syncOutboxRepository.listActions(workplaceId));
 }
 
-beforeEach(resetDatabase);
+beforeEach(async () => {
+  await resetDatabase();
+  jest.spyOn(supabaseClient, 'getSupabaseClient').mockReturnValue({
+    auth: {
+      getSession: jest.fn().mockResolvedValue({
+        data: { session: { access_token: 'owner-token', user: { id: ownerId } } },
+        error: null,
+      }),
+      getUser: jest.fn().mockResolvedValue({ data: { user: { id: ownerId } }, error: null }),
+    },
+  } as unknown as SupabaseClient);
+});
+afterEach(() => jest.restoreAllMocks());
 
 it('applies a newer pull immediately and keep-cloud only closes the conflict', async () => {
   const { cloud, conflict } = await seedConflict();
@@ -143,6 +159,7 @@ it('keeps the accepted cloud workplace when a compound local action conflicts', 
   });
   await seedRevision();
   await linkWorkplaceToCloud(workplaceId);
+  await workplaceSyncStateRepository.upsertState(workplaceId, { cloudAccountUserId: ownerId });
   const journalId = asJournalId('33333333-3333-4333-8333-333333333333');
   await runAccountingWriteSession(async session => {
     stageModelWrite(session, () => [

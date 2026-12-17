@@ -15,8 +15,8 @@ const url = process.env.E2E_SUPABASE_URL;
 const serviceKey = process.env.E2E_SUPABASE_SERVICE_ROLE_KEY;
 const firstEntry = 'Detox grocery history item 1';
 const secondSpace = "Second E2E User's Personal workplace";
-const useCloud = 'Use account name here';
-const useLocal = 'Save local name to account';
+const useCloud = 'Use Cloud Alex';
+const useLocal = 'Keep local name';
 
 type Login = { email: string; password: string };
 type Lab = {
@@ -83,7 +83,6 @@ const test = base.extend<{ lab: Lab }>({
           expect(user.id).toBeTruthy();
           ids.set(login.email, user.id);
           await expect(page.getByTestId('cloud-account-sign-out')).toBeVisible();
-          await expect(page.getByTestId(/^cloud-workplace-publish-/).first()).toBeVisible();
           await expect(page.getByText(login.email, { exact: true })).toBeVisible();
           return login;
         },
@@ -152,6 +151,7 @@ async function submit(page: Page, login: Login) {
 }
 
 async function signIn(page: Page, login: Login) {
+  await page.getByTestId('cloud-auth-email-toggle').click();
   await submit(page, login);
   await expect(page.getByText(login.email, { exact: true })).toBeVisible();
 }
@@ -162,11 +162,81 @@ function space(page: Page, name: string) {
     .filter({ has: page.getByText(name, { exact: true }) });
 }
 
+async function openManageSpaces(page: Page) {
+  await page.getByRole('button', { name: /Open navigation drawer/ }).click();
+  await page.getByRole('button', { name: 'Space settings', exact: true }).click();
+}
+
+async function openActiveSpaceSettings(page: Page, name = E2E_DEFAULT_WORKPLACE_LABEL) {
+  await openManageSpaces(page);
+  await space(page, name).getByRole('button', { name: 'Manage' }).click();
+}
+
 async function publish(page: Page, name = E2E_DEFAULT_WORKPLACE_LABEL) {
+  await page.goto('/manage-spaces');
   const row = space(page, name);
+  const rowId = await row.getAttribute('data-testid');
+  if (!rowId) throw new Error('Space row has no ID');
   await row.getByTestId(/^cloud-workplace-publish-/).click();
+  const published = page.waitForResponse(
+    response => response.url().endsWith('/rest/v1/rpc/publish_workplace') && response.ok(),
+  );
   await page.getByTestId('publish-disclosure-confirm').click();
-  await expect(row.getByTestId(/^cloud-workplace-sync-/)).toBeVisible();
+  const { workplaceId } = await (await published).json();
+  await expect(row.getByTestId(/^cloud-workplace-publish-/)).toHaveCount(0);
+  await expect(row.getByText(/^[A-Z]{3} · Synced$/)).toBeVisible();
+  await waitForPublishedWebSave(page, workplaceId);
+  return rowId.slice('cloud-workplace-row-'.length);
+}
+
+async function waitForStoredWorkplace(page: Page, id: string, mode: 'published' | 'removed') {
+  await expect
+    .poll(() =>
+      page.evaluate(
+        async ({ id, mode }) => {
+          const db = await new Promise<IDBDatabase>((resolve, reject) => {
+            const request = indexedDB.open('full-frills-balance');
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+          const rows = await new Promise<unknown[]>((resolve, reject) => {
+            const request = db
+              .transaction('LokiIncrementalData')
+              .objectStore('LokiIncrementalData')
+              .getAll();
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+          db.close();
+          const containsPublished = (value: unknown): boolean => {
+            if (typeof value === 'string') {
+              try {
+                return containsPublished(JSON.parse(value));
+              } catch {
+                return false;
+              }
+            }
+            if (!value || typeof value !== 'object') return false;
+            if (
+              mode === 'published' &&
+              'cloud_workplace_id' in value &&
+              value.cloud_workplace_id === id
+            )
+              return true;
+            if (mode === 'removed' && 'id' in value && value.id === id && 'name' in value)
+              return true;
+            return Object.values(value).some(containsPublished);
+          };
+          return containsPublished(rows);
+        },
+        { id, mode },
+      ),
+    )
+    .toBe(mode === 'published');
+}
+
+async function waitForPublishedWebSave(page: Page, workplaceId: string) {
+  await waitForStoredWorkplace(page, workplaceId, 'published');
 }
 
 // A full web navigation recreates Loki. Wait for its incremental save before leaving.
@@ -201,11 +271,15 @@ async function waitForWebSave(page: Page, text: string) {
 async function restore(page: Page, login: Login) {
   await page.goto('/');
   await expect(page.getByTestId('onboarding-name-input')).toHaveValue('');
-  await page.getByTestId('onboarding-cloud-restore-button').click();
+  await page.getByTestId('onboarding-restore-button').click();
   await page.getByTestId('privacy-acknowledgement-continue-button').click();
-  await signIn(page, login);
-  await expect(page.getByText(E2E_DEFAULT_SEED_USER_NAME, { exact: true })).toBeVisible();
-  await page.getByTestId(/^cloud-workplace-download-/).click();
+  await page.getByRole('button', { name: 'Open a cloud Space' }).click();
+  await page.getByTestId('cloud-auth-email-toggle').click();
+  await submit(page, login);
+  await expect(page.getByText(`Signed in as ${login.email}`, { exact: true })).toBeVisible();
+  const selectedSpace = page.getByTestId(/^setup-cloud-space-/);
+  await expect(selectedSpace).toContainText(E2E_DEFAULT_WORKPLACE_LABEL);
+  await selectedSpace.click();
   await expect(page.getByTestId('dashboard-screen')).toBeVisible();
   await waitForWebSave(page, firstEntry);
 }
@@ -214,7 +288,7 @@ async function renameProfile(page: Page, name: string) {
   await page.goto('/personalization-settings');
   const field = page.getByRole('textbox');
   await field.fill(name);
-  await field.blur();
+  await page.getByRole('button', { name: 'Save to account and device' }).click();
 }
 
 for (const choice of [useCloud, useLocal]) {
@@ -231,15 +305,15 @@ for (const choice of [useCloud, useLocal]) {
     await seed(b);
     await b.goto('/cloud-account');
     await signIn(b, login);
-    await expect(b.getByText('This device: E2E User', { exact: true })).toBeVisible();
-    await expect(b.getByText('Account: Cloud Alex', { exact: true })).toBeVisible();
+    await expect(b.getByRole('textbox')).toHaveValue(E2E_DEFAULT_SEED_USER_NAME);
+    await expect(b.getByText('Your account name is Cloud Alex.', { exact: true })).toBeVisible();
     expect(await lab.cloudName(login)).toBe('Cloud Alex');
     await b.getByText(choice, { exact: true }).click();
     await expect(b.getByText(useCloud, { exact: true })).toBeHidden();
     const expected = choice === useCloud ? 'Cloud Alex' : E2E_DEFAULT_SEED_USER_NAME;
-    await expect.poll(() => lab.cloudName(login)).toBe(expected);
+    await expect.poll(() => lab.cloudName(login)).toBe('Cloud Alex');
     await b.reload();
-    await expect(b.getByTestId(/^cloud-workplace-publish-/)).toBeVisible();
+    await expect(b.getByTestId('cloud-account-sign-out')).toBeVisible();
     await expect(b.getByText(useLocal, { exact: true })).toHaveCount(0);
     await b.goto('/personalization-settings');
     await expect(b.getByRole('textbox')).toHaveValue(expected);
@@ -269,6 +343,7 @@ async function saveOffline(page: Page, description: string) {
   await expect(
     page.getByText(description, { exact: true }).filter({ visible: true }).first(),
   ).toBeVisible();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
 }
 
 async function checkBooks(page: Page, description: string) {
@@ -291,6 +366,7 @@ test('two offline edits to one transaction converge after Keep mine, reload, and
   const b = await lab.device();
   await seed(a, 'journal-suggestions');
   const login = await lab.register(a, E2E_DEFAULT_SEED_USER_NAME);
+  await a.goto('/manage-spaces');
   await a.getByTestId(/^cloud-workplace-publish-/).click();
   await a.getByTestId('publish-disclosure-cancel').click();
   await expect(a.getByTestId('publish-disclosure-sheet')).toBeHidden();
@@ -305,21 +381,25 @@ test('two offline edits to one transaction converge after Keep mine, reload, and
   await Promise.all([saveOffline(a, fromA), saveOffline(b, fromB)]);
   expect(await lab.entries(login)).toEqual(original);
   await a.context().setOffline(false);
-  await a.goto('/cloud-account');
-  await a.getByTestId(/^cloud-workplace-sync-/).click();
+  await openActiveSpaceSettings(a);
+  await a.getByTestId('workplace-sync-retry-button').click();
   await expect.poll(() => lab.entries(login)).toEqual([...original.slice(1), fromA]);
   await b.context().setOffline(false);
-  await b.goto('/cloud-account');
-  await b.getByTestId(/^cloud-workplace-sync-/).click();
-  await expect(b.getByTestId(/^cloud-workplace-open-/)).toContainText(/conflict.*review/i);
-  await b.goto('/sync-conflicts');
+  await openActiveSpaceSettings(b);
+  await b.getByTestId('workplace-sync-retry-button').click();
+  await expect(b.getByTestId('workplace-sync-conflicts-count')).not.toHaveText('0');
+  await b.getByTestId('workplace-review-sync-conflicts').click();
   const conflict = b.getByTestId(/^sync-conflict-card-/).filter({ hasText: fromB });
   await expect(conflict).toContainText(fromA);
   await conflict.getByTestId(/^sync-conflict-keep-mine-/).click();
   await expect.poll(() => lab.entries(login)).toEqual([...original.slice(1), fromB]);
-  await a.reload();
-  await a.getByTestId(/^cloud-workplace-sync-/).click();
-  await expect(a.getByTestId(/^cloud-workplace-open-/)).toContainText(/· Synced ·/);
+  await a.goto('/');
+  await expect(a.getByTestId('dashboard-screen').filter({ visible: true })).toBeVisible();
+  await openActiveSpaceSettings(a);
+  await a.getByTestId('workplace-sync-retry-button').click();
+  await expect(
+    a.getByTestId('workplace-sync-status-row').getByText(/^Synced(?: · Last synced .+)?$/),
+  ).toBeVisible();
   await Promise.all([checkBooks(a, fromB), checkBooks(b, fromB)]);
   const c = await lab.device();
   await restore(c, login);
@@ -344,10 +424,14 @@ test('sign-out backup includes the paused Space even when a local-only Space is 
   await page.getByTestId('workplace-editor-save-button').click();
   await expect(page.getByTestId(/^workplace-edit-/)).toContainText(queuedName);
   await waitForWebSave(page, queuedName);
-  await page.goto('/cloud-account');
+  await page.goto('/');
+  await expect(page.getByTestId('dashboard-screen')).toBeVisible();
+  await openManageSpaces(page);
   await space(page, secondSpace)
     .getByTestId(/^cloud-workplace-open-/)
     .click();
+  await expect(page.getByTestId('dashboard-screen').filter({ visible: true })).toBeVisible();
+  await openActiveSpaceSettings(page, secondSpace);
   await expect(page.getByTestId(/^workplace-edit-/)).toContainText(secondSpace);
   await page.goto('/cloud-account');
   await page.getByTestId('cloud-account-sign-out').click();
@@ -358,12 +442,13 @@ test('sign-out backup includes the paused Space even when a local-only Space is 
   await page.getByTestId('data-export').click();
   const scope = page.getByTestId('data-export-scope');
   await expect(scope).toContainText(queuedName);
-  await expect(scope).not.toContainText(secondSpace);
+  await expect(scope).toContainText(secondSpace);
   expect(await lab.spaces(login)).toEqual([E2E_DEFAULT_WORKPLACE_LABEL]);
   await page.goto('/cloud-account');
   await page.getByTestId('cloud-account-sign-out').click();
   await page.getByTestId('sign-out-cancel-button').click();
   await expect(page.getByTestId('sign-out-cancel-button')).toBeHidden();
+  await page.goto('/manage-spaces');
   await expect(space(page, queuedName)).toBeVisible();
 });
 
@@ -373,12 +458,15 @@ test('switching identities removes downloaded books, preserves local-only books 
   const page = await lab.device();
   await seed(page, 'picker-ready');
   const first = await lab.register(page, 'Second E2E User');
-  await publish(page);
+  const firstSpaceId = await publish(page);
+  await page.goto('/cloud-account');
   await page.getByTestId('cloud-account-sign-out').click();
   await expect(page.getByTestId('sign-out-local-preserved-notice')).toBeVisible();
   await page.getByTestId('sign-out-confirm-button').click();
   await expect(page.getByTestId('dashboard-screen')).toBeVisible();
+  await waitForStoredWorkplace(page, firstSpaceId, 'removed');
   const second = await lab.register(page, 'Second E2E User');
+  await page.goto('/manage-spaces');
   await expect(space(page, secondSpace)).toBeVisible();
   await expect(space(page, E2E_DEFAULT_WORKPLACE_LABEL)).toHaveCount(0);
   expect(await lab.spaces(second)).toEqual([]);
@@ -391,20 +479,18 @@ test('switching identities removes downloaded books, preserves local-only books 
   await expect(page.getByTestId('sign-out-confirm-button')).toBeHidden();
   await page.goto('/cloud-account');
   await signIn(page, first);
-  await page.getByText(useCloud, { exact: true }).click();
-  await expect(page.getByText(useCloud, { exact: true })).toBeHidden();
+  await page.getByText('Use Second E2E User', { exact: true }).click();
+  await expect(page.getByText('Use Second E2E User', { exact: true })).toBeHidden();
+  await page.goto('/manage-spaces');
   await page.getByTestId(/^cloud-workplace-download-/).click();
   await expect(
-    space(page, E2E_DEFAULT_WORKPLACE_LABEL).getByTestId(/^cloud-workplace-sync-/),
+    space(page, E2E_DEFAULT_WORKPLACE_LABEL).getByText(/^[A-Z]{3} · Synced$/),
   ).toBeVisible();
   await expect(space(page, secondSpace)).toBeVisible();
   expect(await lab.cloudName(second)).toBe('Second account');
 });
 
-for (const [rpc, failure, recovered] of [
-  ['list_cloud_workplaces', 'Could not load cloud Spaces.', /^cloud-workplace-download-/],
-  ['list_enrolled_devices', 'Could not load connected devices.', /^cloud-device-row-/],
-] as const) {
+for (const rpc of ['list_cloud_workplaces', 'list_enrolled_devices'] as const) {
   test(`authenticated session survives a failed ${rpc} and retries without credentials`, async ({
     lab,
   }) => {
@@ -418,15 +504,29 @@ for (const [rpc, failure, recovered] of [
     const pattern = new URL('/rest/v1/rpc/' + rpc, url).href + '*';
     await next.route(pattern, route => route.abort('failed'));
     await signIn(next, login);
-    const alert = next.getByRole('alert').filter({ hasText: failure });
-    await expect(alert).toBeVisible();
     await expect(next.getByTestId('cloud-account-sign-out')).toBeVisible();
     await expect(next.getByTestId('cloud-auth-email-input')).toHaveCount(0);
-    await expect(next.getByTestId(recovered)).toHaveCount(0);
-    await next.unroute(pattern);
-    await alert.getByText('Try again', { exact: true }).click();
-    await expect(alert).toHaveCount(0);
-    await expect(next.getByTestId(recovered).first()).toBeVisible();
+    if (rpc === 'list_cloud_workplaces') {
+      await next.goto('/manage-spaces');
+      const alert = next.getByRole('alert').filter({ hasText: 'Could not load cloud Spaces.' });
+      await expect(alert).toBeVisible();
+      await expect(next.getByTestId(/^cloud-workplace-download-/)).toHaveCount(0);
+      await next.unroute(pattern);
+      await alert.getByText('Try again', { exact: true }).click();
+      await expect(alert).toHaveCount(0);
+      await expect(next.getByTestId(/^cloud-workplace-download-/).first()).toBeVisible();
+    } else {
+      await next.goto('/device-settings');
+      const deviceError = next.getByText('We couldn’t load your devices.', { exact: true });
+      await expect(deviceError).toBeVisible();
+      await next.unroute(pattern);
+      await next.getByRole('button', { name: 'Retry', exact: true }).click();
+      await expect(deviceError).toHaveCount(0);
+      await expect(
+        next.getByText(/Device registrations do not show recent activity/),
+      ).toBeVisible();
+    }
+    await next.goto('/cloud-account');
     await expect(next.getByText(login.email, { exact: true })).toBeVisible();
   });
 }

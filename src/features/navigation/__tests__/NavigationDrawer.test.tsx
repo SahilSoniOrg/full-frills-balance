@@ -112,6 +112,7 @@ jest.mock('@/src/navigation/AppNavigation', () => ({
     toHub: jest.fn(),
     toPersonalizationSettings: jest.fn(),
     toCloudAccount: jest.fn(),
+    toManageSpaces: jest.fn(),
     toAppearanceSettings: jest.fn(),
     toCaptureWorkspace: jest.fn(),
     toSpendingReminderSettings: jest.fn(),
@@ -437,7 +438,7 @@ it('opens cloud account management for a cloud-only space', async () => {
   await waitFor(() => expect(mockCloudList).toHaveBeenCalled());
   fireEvent.press(screen.getByTestId('navigation-drawer-workplace-trigger'));
   fireEvent.press(await screen.findByTestId('navigation-drawer-cloud-cloud'));
-  await waitFor(() => expect(AppNavigation.toCloudAccount).toHaveBeenCalled());
+  await waitFor(() => expect(AppNavigation.toManageSpaces).toHaveBeenCalled());
   expect(mockCloudDownload).not.toHaveBeenCalled();
   expect(onClose).toHaveBeenCalled();
   mockCloudConfigured = false;

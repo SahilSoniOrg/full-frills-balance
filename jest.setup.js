@@ -222,6 +222,7 @@ jest.mock(
   { virtual: true },
 );
 jest.mock('expo-router', () => ({
+  useFocusEffect: effect => require('react').useEffect(effect, [effect]),
   useRouter: () => ({
     push: jest.fn(),
     replace: jest.fn(),

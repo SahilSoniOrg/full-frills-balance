@@ -207,7 +207,7 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
           toast[notice.severity](notice.message);
         }
       }),
-    [activeWorkplace.id, cloudAccount, runSyncAction],
+    [activeWorkplace.id, runSyncAction],
   );
 
   const onRetrySync = useCallback(
@@ -229,7 +229,7 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
         });
         toast.success(CLOUD_ACCOUNT_STRINGS.restoreCloudSuccess);
       }),
-    [activeWorkplace.id, runSyncAction],
+    [activeWorkplace.id, cloudAccount, runSyncAction],
   );
 
   const onReviewSyncConflicts = useCallback(() => {
@@ -370,15 +370,10 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
               retainOnRemount: isLast,
             });
           }
-        } catch (cause) {
-          toast.error(
-            cause instanceof Error
-              ? cause.message
-              : CLOUD_ACCOUNT_STRINGS.removeFromDeviceError(spaceLower),
-            {
-              retainOnRemount: isLast,
-            },
-          );
+        } catch {
+          toast.error(CLOUD_ACCOUNT_STRINGS.removeFromDeviceError(spaceLower), {
+            retainOnRemount: isLast,
+          });
         } finally {
           setDeletingWorkplaceId(null);
         }

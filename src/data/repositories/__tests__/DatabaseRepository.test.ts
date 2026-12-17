@@ -105,7 +105,11 @@ describe('DatabaseRepository', () => {
         : { query: jest.fn(() => ({ fetch: jest.fn().mockResolvedValue([row]) })) },
     );
     const executeRawBatch = jest.fn();
-    if (raw) mockGetRawAdapter.mockReturnValue({ executeRawBatch });
+    if (raw)
+      mockGetRawAdapter.mockReturnValue({
+        executeRawBatch,
+        queryRaw: jest.fn(async () => [{ ...row._raw }]),
+      });
     const reviewed = await repository.captureWorkplaceRemovalFingerprint(workplaceId, ['accounts']);
     mockDatabase.write.mockImplementationOnce(async (work: () => Promise<unknown>) => {
       row._raw.name = 'Changed before deletion';

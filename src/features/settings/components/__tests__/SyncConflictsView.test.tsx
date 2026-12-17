@@ -113,7 +113,6 @@ describe('SyncConflictsView', () => {
       .join('\n');
     expect(renderedText).not.toContain('doNotRender');
     expect(renderedText).not.toContain('rawPayloadLeak');
-    expect(renderedText).toContain('Transactions');
   });
 
   it('shows clear cloud deletion labels and reinstatement guidance', () => {

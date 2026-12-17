@@ -1,9 +1,14 @@
-import { act, renderHook } from '@testing-library/react-native';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { BehaviorSubject } from 'rxjs';
 import { useWorkplaceSettingsViewModel } from '../useWorkplaceSettingsViewModel';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import type { WorkplaceSyncStatusSummary } from '@/src/hooks/useSyncStatus';
-import { workplaceCloudDeletionService, workplaceSyncWorker } from '@/src/services/sync';
+import {
+  cloudAuthService,
+  isSupabaseConfigured,
+  workplaceCloudDeletionService,
+  workplaceSyncWorker,
+} from '@/src/services/sync';
 import { workplaceService } from '@/src/services/WorkplaceService';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { confirm, toast } from '@/src/services/feedback/alerts';
@@ -47,7 +52,7 @@ jest.mock('@/src/navigation/AppNavigation', () => ({
   AppNavigation: { toSyncConflicts: jest.fn(), toCloudAccount: jest.fn() },
 }));
 jest.mock('@/src/services/sync', () => ({
-  isSupabaseConfigured: () => false,
+  isSupabaseConfigured: jest.fn(() => false),
   cloudAuthService: {
     getSession: jest.fn().mockResolvedValue(null),
   },
@@ -107,7 +112,23 @@ jest.mock('@/src/services/feedback/alerts', () => ({
 describe('workplace settings', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.mocked(isSupabaseConfigured).mockReturnValue(false);
     mockSyncStatus$.next(null);
+  });
+
+  it('restores a cloud Space using the account loaded after the first render', async () => {
+    jest.mocked(isSupabaseConfigured).mockReturnValue(true);
+    jest.mocked(cloudAuthService.getSession).mockResolvedValueOnce({
+      user: { id: 'account', email: 'account@example.com' },
+    } as Awaited<ReturnType<typeof cloudAuthService.getSession>>);
+    const { result } = renderHook(useWorkplaceSettingsViewModel);
+    await waitFor(() => expect(result.current.isCloudSignedIn).toBe(true));
+    await act(async () => {
+      await result.current.onRestoreCloudWorkplace();
+    });
+    expect(workplaceCloudDeletionService.restoreCloudWorkplace).toHaveBeenCalledWith('home', {
+      expectedAccountId: 'account',
+    });
   });
 
   it('opens the named confirmation and only deletes after confirmation', async () => {

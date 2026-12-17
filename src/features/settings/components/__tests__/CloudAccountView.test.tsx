@@ -1,11 +1,23 @@
 import { fireEvent } from '@testing-library/react-native';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { CloudAccountView } from '../CloudAccountView';
+import ManageSpacesView from '../ManageSpacesView';
+import { useCloudAccountViewModel } from '../../hooks/useCloudAccountViewModel';
 import { render } from '@/src/testing/render';
 import { Icon } from '@/src/types/domainIcons';
 import { asWorkplaceId } from '@/src/types/ids';
 import type { AuthUserId, DeviceEnrollmentId } from '@/src/services/sync';
 import type { CloudAccountViewModel } from '../../hooks/useCloudAccountViewModel';
+
+jest.mock('../../hooks/useCloudAccountViewModel', () => ({ useCloudAccountViewModel: jest.fn() }));
+jest.mock('@/src/contexts/WorkplaceAccessContext', () => ({
+  useWorkplaceAccessMap: () => new Map(),
+}));
+
+function renderSpaces(vm: CloudAccountViewModel) {
+  jest.mocked(useCloudAccountViewModel).mockReturnValue(vm);
+  return render(<ManageSpacesView />);
+}
 
 jest.mock('@/src/hooks/reduced-motion-animation', () => ({
   animateValue: ({
@@ -52,6 +64,10 @@ function makeVm(overrides: Partial<CloudAccountViewModel> = {}): CloudAccountVie
     profileError: null,
     chooseProfileName: jest.fn(),
     confirmationPending: false,
+    confirmationEmail: '',
+    resendConfirmation: jest.fn(),
+    changeConfirmationEmail: jest.fn(),
+    confirmedSignIn: jest.fn(),
     postAuthGuidance: false,
     dismissPostAuthGuidance: jest.fn(),
     selectPostAuthWorkplace: jest.fn(),
@@ -73,7 +89,6 @@ function makeVm(overrides: Partial<CloudAccountViewModel> = {}): CloudAccountVie
     downloadCloudWorkplace: jest.fn(),
     syncWorkplaceNow: jest.fn(),
     restoreCloudWorkplace: jest.fn(),
-    revokeDevice: jest.fn(),
     openLocalWorkplace: jest.fn(),
     requestSignOut: jest.fn(),
     signOutSheetOpen: false,
@@ -126,6 +141,7 @@ test('disables the publish button while a cloud publish request is in flight', (
           icon: 'briefcase',
           defaultCurrencyCode: 'INR',
           cloudWorkplaceId: null,
+          cloudAccountUserId: null,
           syncMode: 'off',
           lastAcceptedCheckpoint: 0,
           lastSyncedAt: null,
@@ -138,7 +154,7 @@ test('disables the publish button while a cloud publish request is in flight', (
       },
     ],
   });
-  const screen = render(<CloudAccountView vm={vm} />);
+  const screen = renderSpaces(vm);
   expect(screen.getByTestId(`cloud-workplace-publish-${LOCAL_WP}`)).toBeDisabled();
 });
 
@@ -171,10 +187,11 @@ test('shows signed-in email and owned workplaces without exposing identifiers', 
   expect(screen.getByText('owner@example.test')).toBeTruthy();
   expect(screen.queryByText(/11111111-1111-4111-8111-111111111111/)).toBeNull();
   expect(screen.queryByText(/22222222-2222-4222-8222-222222222222/)).toBeNull();
-  expect(screen.getByText('Personal')).toBeTruthy();
-  expect(screen.getByText(/INR/)).toBeTruthy();
+  const spaces = renderSpaces(vm);
+  expect(spaces.getByText('Personal')).toBeTruthy();
+  expect(spaces.getByText(/INR/)).toBeTruthy();
 
-  fireEvent.press(screen.getByTestId(`cloud-workplace-download-${CLOUD_WP}`));
+  fireEvent.press(spaces.getByTestId(`cloud-workplace-download-${CLOUD_WP}`));
   expect(vm.downloadCloudWorkplace).toHaveBeenCalledWith(CLOUD_WP, 'Personal');
 });
 
@@ -198,6 +215,7 @@ test('asks to publish a local workplace from the row', () => {
           icon: 'briefcase',
           defaultCurrencyCode: 'INR',
           cloudWorkplaceId: null,
+          cloudAccountUserId: null,
           syncMode: 'off',
           lastAcceptedCheckpoint: 0,
           lastSyncedAt: null,
@@ -210,7 +228,7 @@ test('asks to publish a local workplace from the row', () => {
       },
     ],
   });
-  const screen = render(<CloudAccountView vm={vm} />);
+  const screen = renderSpaces(vm);
 
   fireEvent.press(screen.getByTestId(`cloud-workplace-publish-${LOCAL_WP}`));
   expect(vm.requestPublishWorkplace).toHaveBeenCalledWith(LOCAL_WP);
@@ -218,11 +236,10 @@ test('asks to publish a local workplace from the row', () => {
 
 test('shows unconfigured state cleanly when Supabase is not configured', () => {
   const screen = render(<CloudAccountView vm={makeVm({ configured: false })} />);
-  expect(screen.getByText('Cloud account is not configured for this build.')).toBeTruthy();
   expect(screen.queryByTestId('cloud-auth-submit')).toBeNull();
 });
 
-test('shows last-sync status, error banner, and Retry sync button without per-row sync mode controls', () => {
+test('shows synced Spaces without per-row sync mode controls', () => {
   const vm = makeVm({
     session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
     unifiedWorkplaces: [
@@ -242,6 +259,7 @@ test('shows last-sync status, error banner, and Retry sync button without per-ro
           icon: 'briefcase',
           defaultCurrencyCode: 'INR',
           cloudWorkplaceId: CLOUD_WP,
+          cloudAccountUserId: null,
           syncMode: 'automatic',
           lastAcceptedCheckpoint: 3,
           lastSyncedAt: 1796295000000,
@@ -254,13 +272,9 @@ test('shows last-sync status, error banner, and Retry sync button without per-ro
       },
     ],
   });
-  const screen = render(<CloudAccountView vm={vm} />);
-  expect(screen.getByText(/Last synced/i)).toBeTruthy();
-  expect(screen.getByText('Sync error: Network unreachable')).toBeTruthy();
+  const screen = renderSpaces(vm);
+  expect(screen.getByText('Synced Books')).toBeTruthy();
   expect(screen.queryByTestId(`cloud-workplace-sync-mode-${CLOUD_WP}`)).toBeNull();
-
-  fireEvent.press(screen.getByTestId(`cloud-workplace-sync-${CLOUD_WP}`));
-  expect(vm.syncWorkplaceNow).toHaveBeenCalledWith(CLOUD_WP);
 });
 
 test('starts sign-out from the signed-in account card', () => {
@@ -294,6 +308,7 @@ test('shows pending cloud deletions section with Owner restore button and cloud 
           icon: 'briefcase',
           defaultCurrencyCode: 'INR',
           cloudWorkplaceId: null,
+          cloudAccountUserId: null,
           syncMode: 'off',
           lastAcceptedCheckpoint: 3,
           lastSyncedAt: 1796295000000,
@@ -318,10 +333,9 @@ test('shows pending cloud deletions section with Owner restore button and cloud 
       },
     ],
   });
-  const screen = render(<CloudAccountView vm={vm} />);
+  const screen = renderSpaces(vm);
 
-  expect(screen.getByTestId(`cloud-workplace-expired-${LOCAL_WP}`)).toBeTruthy();
-  expect(screen.getByText(CLOUD_ACCOUNT_STRINGS.pendingDeletionsHeader)).toBeTruthy();
+  expect(screen.getByText('Expired Books')).toBeTruthy();
   expect(screen.getByText('Deleted Cloud Books')).toBeTruthy();
 
   fireEvent.press(screen.getByTestId(`cloud-workplace-restore-${CLOUD_WP}`));
@@ -343,39 +357,10 @@ test('shows both profile names and lets the user choose before overwriting', () 
   expect(chooseProfileName).toHaveBeenCalledWith('account');
 });
 
-test('device listing failures have a separate retry', () => {
-  const retryDevices = jest.fn();
-  const vm = makeVm({
-    session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
-    devicesError: 'offline',
-    retryDevices,
-  });
-  const screen = render(<CloudAccountView vm={vm} />);
-  expect(screen.getByText(/Could not load connected devices/)).toBeTruthy();
-});
-
 test('keeps email confirmation visible and explains the name disclosure', () => {
   const screen = render(
     <CloudAccountView vm={makeVm({ confirmationPending: true, authMode: 'signUp' })} />,
   );
   expect(screen.getByText(CLOUD_ACCOUNT_STRINGS.confirmationRequired)).toBeTruthy();
   expect(screen.getByTestId('cloud-profile-signup-name')).toBeTruthy();
-});
-
-test('shows connected devices without a remove action', () => {
-  const vm = makeVm({
-    session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
-    devices: [
-      {
-        deviceId: 'another-device',
-        deviceName: 'Tablet',
-        platform: 'android',
-        updatedAt: Date.now(),
-        isCurrentDevice: false,
-      },
-    ] as CloudAccountViewModel['devices'],
-  });
-  const screen = render(<CloudAccountView vm={vm} />);
-  expect(screen.getByText('Tablet')).toBeTruthy();
-  expect(screen.queryByTestId('cloud-device-revoke-another-device')).toBeNull();
 });

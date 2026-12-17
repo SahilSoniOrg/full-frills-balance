@@ -86,9 +86,10 @@ export function SetupCloudRestoreSection({
 
   useEffect(() => {
     mounted.current = true;
+    const generationRef = generation;
     return () => {
       mounted.current = false;
-      generation.current++;
+      generationRef.current++;
       onBusyChange?.(false);
     };
   }, [onBusyChange]);

@@ -97,6 +97,7 @@ exports[`settings screens keep their e2e testIDs and search focus targets hub 1`
     "data-management",
     "devices",
     "maintenance",
+    "manage-spaces",
     "privacy-security",
     "profile",
     "spending-reminders",
@@ -111,6 +112,7 @@ exports[`settings screens keep their e2e testIDs and search focus targets hub 1`
     "settings-data-management",
     "settings-devices",
     "settings-maintenance",
+    "settings-manage-spaces",
     "settings-privacy-security",
     "settings-profile",
     "settings-scroll",
@@ -143,6 +145,7 @@ exports[`settings screens keep their e2e testIDs and search focus targets profil
     "profile-name",
   ],
   "testIDs": [
+    "account-manage-spaces",
     "nav-back-button",
     "profile-devices-sessions",
     "settings-privacy-notice",
