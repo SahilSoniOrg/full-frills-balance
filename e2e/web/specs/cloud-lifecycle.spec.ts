@@ -67,6 +67,7 @@ const test = base.extend<{ lab: Lab }>({
             password: `Test-${randomUUID()}-9a!`,
           };
           await page.goto('/cloud-account');
+          await page.getByTestId('cloud-auth-email-toggle').click();
           await page.getByTestId('cloud-auth-mode-toggle-item-signUp').click();
           await expect(page.getByTestId('cloud-profile-signup-name')).toHaveValue(expectedName);
           const response = page.waitForResponse(
