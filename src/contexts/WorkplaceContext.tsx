@@ -13,7 +13,10 @@ export interface WorkplaceContextType {
   readonly isSwitchingWorkplace: boolean;
   readonly workplaceSwitchError: string | null;
   setWorkplaceId: (id: WorkplaceId) => Promise<void>;
-  deleteWorkplace: (id: WorkplaceId) => Promise<{
+  deleteWorkplace: (
+    id: WorkplaceId,
+    expectedFingerprint?: string,
+  ) => Promise<{
     status: 'committed' | 'committed_with_warnings';
     warnings: string[];
   }>;
@@ -49,7 +52,10 @@ export function WorkplaceProvider({
   /** Coordinator-owned transition handler. */
   onSwitchWorkplace: (id: WorkplaceId) => Promise<void>;
   /** Coordinator-owned deletion handler. */
-  onDeleteWorkplace: (id: WorkplaceId) => Promise<{
+  onDeleteWorkplace: (
+    id: WorkplaceId,
+    expectedFingerprint?: string,
+  ) => Promise<{
     status: 'committed' | 'committed_with_warnings';
     warnings: string[];
   }>;
@@ -92,7 +98,7 @@ export function WorkplaceProvider({
     [onSwitchWorkplace],
   );
   const deleteWorkplace = useCallback(
-    (id: WorkplaceId) => onDeleteWorkplace(id),
+    (id: WorkplaceId, expectedFingerprint?: string) => onDeleteWorkplace(id, expectedFingerprint),
     [onDeleteWorkplace],
   );
 

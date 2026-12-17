@@ -11,6 +11,7 @@ export type SyncErrorCode =
   | 'not_configured'
   | 'auth_required'
   | 'device_not_enrolled'
+  | 'installation_revoked'
   | 'access_denied'
   | 'disclosure_required'
   | 'already_published'

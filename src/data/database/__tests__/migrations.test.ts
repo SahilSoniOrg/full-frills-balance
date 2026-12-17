@@ -19,7 +19,7 @@ import { resetDatabase } from '@/src/testing/resetDatabase';
 import { runMigrationSqlFixture } from './migrationSqlHarness';
 
 const LOKI_SCHEMA_VERSION_KEY = '_loki_schema_version';
-const EXPECTED_SCHEMA_VERSION = 42;
+const EXPECTED_SCHEMA_VERSION = 43;
 
 function assertSchemaStructureMatches(actual: AppSchema, expected: AppSchema): void {
   expect(actual.version).toBe(expected.version);
@@ -102,7 +102,7 @@ print(json.dumps(dict(
   it('upgrades v40 through v42 with settings, budget backfill, and sync tables while preserving existing rows', () => {
     expect(
       migrations.sortedMigrations.map(step => step.toVersion).filter(version => version > 40),
-    ).toEqual([41, 42]);
+    ).toEqual([41, 42, 43]);
     const v41 = migrations.sortedMigrations.find(step => step.toVersion === 41);
     const v42 = migrations.sortedMigrations.find(step => step.toVersion === 42);
     expect(v42?.steps.filter(step => step.type === 'create_table')).toHaveLength(4);

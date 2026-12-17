@@ -8,6 +8,7 @@ import {
   ListRow,
   LoadingView,
 } from '@/src/components/core';
+import { recoverySetupCopy } from '@/src/constants/copy/domains/recoverySetup';
 import { CLOUD_ACCOUNT_STRINGS as strings } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { Stack } from '@/src/design-system';
 import { CloudAuthCard } from '@/src/components/settings/CloudAuthCard';
@@ -22,36 +23,61 @@ import {
   type ActiveCloudWorkplace,
   type PendingDeletionWorkplace,
 } from '@/src/services/sync';
+import { isSyncError } from '@/src/domain/sync/wire';
 import { clearSetupDraft } from './SetupDraftStore';
 import { finishDeviceSetup } from './setupFinishers';
 
 type RestoreRetryTarget =
   | { kind: 'load' }
   | { kind: 'sync'; space: ActiveCloudWorkplace; session: Session }
-  | { kind: 'restore_pending'; space: PendingDeletionWorkplace };
+  | { kind: 'restore_pending'; space: PendingDeletionWorkplace; session: Session };
 
 type SetupCloudRestorePhase =
   | { kind: 'signed_out' }
   | { kind: 'loading_spaces' }
-  | { kind: 'no_spaces'; pending: PendingDeletionWorkplace[]; alreadyOnDeviceCount: number }
-  | { kind: 'selecting_space'; spaces: ActiveCloudWorkplace[]; pending: PendingDeletionWorkplace[] }
+  | {
+      kind: 'no_spaces';
+      pending: PendingDeletionWorkplace[];
+      alreadyOnDeviceCount: number;
+      session: Session;
+    }
+  | {
+      kind: 'selecting_space';
+      spaces: ActiveCloudWorkplace[];
+      pending: PendingDeletionWorkplace[];
+      session: Session;
+    }
   | { kind: 'syncing_space'; name: string }
-  | { kind: 'error'; message: string; retryTarget: RestoreRetryTarget };
+  | { kind: 'error'; message: string; retryTarget: RestoreRetryTarget | null };
+
+function restoreErrorPhase(
+  error: unknown,
+  retryTarget: RestoreRetryTarget,
+  fallback: string,
+): SetupCloudRestorePhase {
+  if (isSyncError(error, 'installation_revoked')) {
+    return { kind: 'error', message: strings.installationRevokedError, retryTarget: null };
+  }
+  return { kind: 'error', message: error instanceof Error ? error.message : fallback, retryTarget };
+}
 
 export function SetupCloudRestoreSection({
-  onStartFreshSpace,
   candidateName,
   onBusyChange,
+  disabled = false,
 }: {
   onStartFreshSpace: () => void;
   candidateName?: string;
   onBusyChange?: (busy: boolean) => void;
+  disabled?: boolean;
 }) {
+  const recoveryCopy = recoverySetupCopy();
   const [phase, setPhase] = useState<SetupCloudRestorePhase>({ kind: 'loading_spaces' });
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [resetNotice, setResetNotice] = useState<string | null>(null);
   const [confirmationPending, setConfirmationPending] = useState(false);
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
@@ -71,23 +97,28 @@ export function SetupCloudRestoreSection({
     busyCount.current++;
     if (busyCount.current === 1 && mounted.current) {
       setBusy(true);
-      onBusyChange?.(true);
     }
-  }, [onBusyChange]);
+  }, []);
 
   const endBusy = useCallback(() => {
     busyCount.current = Math.max(0, busyCount.current - 1);
     if (busyCount.current === 0 && mounted.current) {
       setBusy(false);
-      onBusyChange?.(false);
     }
-  }, [onBusyChange]);
+  }, []);
 
   const syncSpace = useCallback(
     async (space: ActiveCloudWorkplace, session: Session) => {
       beginBusy();
+      onBusyChange?.(true);
       setPhase({ kind: 'syncing_space', name: space.name });
       try {
+        const current = await cloudAuthService.getSession();
+        if (!current || current.user.id !== session.user.id)
+          throw new Error(recoverySetupCopy().accountChanged);
+        await cloudAuthService.getProfileUser(current);
+        if ((await cloudAuthService.getSession())?.user.id !== session.user.id)
+          throw new Error(recoverySetupCopy().accountChanged);
         const wasDeviceRegistered = preferences.device.deviceRegistered;
         const metadataName = session.user.user_metadata?.display_name;
         const name =
@@ -97,9 +128,11 @@ export function SetupCloudRestoreSection({
           'User';
         const downloaded = await workplaceSnapshotSyncService.downloadCloudWorkplace(
           space.workplaceId,
-          { activate: true },
+          { activate: true, expectedAccountId: session.user.id },
         );
         if (!mounted.current) return;
+        if ((await cloudAuthService.getSession())?.user.id !== session.user.id)
+          throw new Error(recoverySetupCopy().accountChanged);
         if (!wasDeviceRegistered)
           finishDeviceSetup({ displayName: { value: name, source: 'user_entered' } });
         else if (preferences.userName !== name) preferences.setUserName(name);
@@ -109,60 +142,56 @@ export function SetupCloudRestoreSection({
         else AppNavigation.finishSetupToDashboard();
       } catch (error) {
         if (mounted.current)
-          setPhase({
-            kind: 'error',
-            message: error instanceof Error ? error.message : strings.cloudLoadFailed,
-            retryTarget: { kind: 'sync', space, session },
-          });
+          setPhase(
+            restoreErrorPhase(error, { kind: 'sync', space, session }, strings.cloudLoadFailed),
+          );
       } finally {
+        onBusyChange?.(false);
         endBusy();
       }
     },
-    [beginBusy, candidateName, endBusy],
+    [beginBusy, candidateName, endBusy, onBusyChange],
   );
-  const fetchSpaces = useCallback(
-    async (knownSession?: Session) => {
-      const request = ++generation.current;
-      try {
-        const session = knownSession ?? (await cloudAuthService.getSession());
-        if (!mounted.current || generation.current !== request) return;
-        if (!session) {
-          setPhase({ kind: 'signed_out' });
-          return;
-        }
-        const [local, cloud] = await Promise.all([
-          listLocalWorkplacesWithSyncState(),
-          cloudAuthService.listCloudWorkplaces(),
-        ]);
-        if (!mounted.current || generation.current !== request) return;
-        const ids = new Set(local.map(item => item.cloudWorkplaceId).filter(Boolean));
-        const active = cloud.workplaces.filter(
-          (item): item is ActiveCloudWorkplace =>
-            item.lifecycleStatus === 'active' && !ids.has(item.workplaceId),
-        );
-        const alreadyOnDeviceCount = cloud.workplaces.filter(
-          item => item.lifecycleStatus === 'active' && ids.has(item.workplaceId),
-        ).length;
-        const pending = cloud.workplaces.filter(
-          (item): item is PendingDeletionWorkplace => item.lifecycleStatus !== 'active',
-        );
-        if (!preferences.device.deviceRegistered && !local.length && active.length === 1) {
-          void syncSpace(active[0], session);
-          return;
-        }
-        if (active.length) setPhase({ kind: 'selecting_space', spaces: active, pending });
-        else setPhase({ kind: 'no_spaces', pending, alreadyOnDeviceCount });
-      } catch (error) {
-        if (mounted.current && generation.current === request)
-          setPhase({
-            kind: 'error',
-            message: error instanceof Error ? error.message : strings.cloudLoadFailed,
-            retryTarget: { kind: 'load' },
-          });
+  const fetchSpaces = useCallback(async (knownSession?: Session) => {
+    const request = ++generation.current;
+    try {
+      const session = knownSession ?? (await cloudAuthService.getSession());
+      if (!mounted.current || generation.current !== request) return;
+      if (!session) {
+        setPhase({ kind: 'signed_out' });
+        return;
       }
-    },
-    [syncSpace],
-  );
+      const enrollment = await cloudAuthService.resolveEnrollment();
+      if (
+        enrollment.userId !== session.user.id ||
+        (await cloudAuthService.getSession())?.user.id !== session.user.id
+      )
+        throw new Error(recoverySetupCopy().accountChanged);
+      const [local, cloud] = await Promise.all([
+        listLocalWorkplacesWithSyncState(),
+        cloudAuthService.listCloudWorkplaces(enrollment),
+      ]);
+      if (!mounted.current || generation.current !== request) return;
+      if ((await cloudAuthService.getSession())?.user.id !== session.user.id)
+        throw new Error(recoverySetupCopy().accountChanged);
+      const ids = new Set(local.map(item => item.cloudWorkplaceId).filter(Boolean));
+      const active = cloud.workplaces.filter(
+        (item): item is ActiveCloudWorkplace =>
+          item.lifecycleStatus === 'active' && !ids.has(item.workplaceId),
+      );
+      const alreadyOnDeviceCount = cloud.workplaces.filter(
+        item => item.lifecycleStatus === 'active' && ids.has(item.workplaceId),
+      ).length;
+      const pending = cloud.workplaces.filter(
+        (item): item is PendingDeletionWorkplace => item.lifecycleStatus !== 'active',
+      );
+      if (active.length) setPhase({ kind: 'selecting_space', spaces: active, pending, session });
+      else setPhase({ kind: 'no_spaces', pending, alreadyOnDeviceCount, session });
+    } catch (error) {
+      if (mounted.current && generation.current === request)
+        setPhase(restoreErrorPhase(error, { kind: 'load' }, strings.cloudLoadFailed));
+    }
+  }, []);
   const load = useCallback(
     async (knownSession?: Session) => {
       beginBusy();
@@ -190,7 +219,14 @@ export function SetupCloudRestoreSection({
       if (result.session) await load(result.session);
       else setConfirmationPending(true);
     } catch (error) {
-      if (mounted.current) setAuthError(error instanceof Error ? error.message : strings.error);
+      if (mounted.current)
+        setAuthError(
+          isSyncError(error, 'installation_revoked')
+            ? strings.installationRevokedError
+            : error instanceof Error
+              ? error.message
+              : strings.error,
+        );
     } finally {
       endBusy();
     }
@@ -204,34 +240,73 @@ export function SetupCloudRestoreSection({
       if (!mounted.current) return;
       if (session) await load(session);
     } catch (error) {
-      if (mounted.current) setAuthError(error instanceof Error ? error.message : strings.error);
+      if (mounted.current)
+        setAuthError(
+          isSyncError(error, 'installation_revoked')
+            ? strings.installationRevokedError
+            : error instanceof Error
+              ? error.message
+              : strings.error,
+        );
     } finally {
       endBusy();
     }
   };
-  const restorePending = async (space: PendingDeletionWorkplace) => {
-    if (busyCount.current > 0) return;
+  const restorePending = async (space: PendingDeletionWorkplace, session: Session) => {
+    if (busyCount.current > 0 || disabled) return;
     beginBusy();
+    onBusyChange?.(true);
     setPhase({ kind: 'loading_spaces' });
     try {
-      await workplaceCloudDeletionService.restoreCloudWorkplace(space.workplaceId);
+      const current = await cloudAuthService.getSession();
+      if (!current || current.user.id !== session.user.id)
+        throw new Error(recoverySetupCopy().accountChanged);
+      await cloudAuthService.getProfileUser(current);
+      if ((await cloudAuthService.getSession())?.user.id !== session.user.id)
+        throw new Error(recoverySetupCopy().accountChanged);
+      await workplaceCloudDeletionService.restoreCloudWorkplace(space.workplaceId, {
+        expectedAccountId: session.user.id,
+      });
       if (!mounted.current) return;
-      await load();
+      if ((await cloudAuthService.getSession())?.user.id !== session.user.id)
+        throw new Error(recoverySetupCopy().accountChanged);
+      await load(session);
     } catch (error) {
       if (mounted.current)
-        setPhase({
-          kind: 'error',
-          message: error instanceof Error ? error.message : strings.error,
-          retryTarget: { kind: 'restore_pending', space },
-        });
+        setPhase(
+          restoreErrorPhase(error, { kind: 'restore_pending', space, session }, strings.error),
+        );
     } finally {
+      onBusyChange?.(false);
       endBusy();
     }
   };
-  const retryPhase = (target: RestoreRetryTarget) => {
+  const retryPhase = (target: RestoreRetryTarget | null) => {
+    if (!target || busyCount.current > 0 || disabled) return;
     if (target.kind === 'load') void load();
     else if (target.kind === 'sync') void syncSpace(target.space, target.session);
-    else void restorePending(target.space);
+    else void restorePending(target.space, target.session);
+  };
+  const switchAccount = async (session: Session) => {
+    if (busyCount.current > 0 || disabled) return;
+    beginBusy();
+    try {
+      const local = await listLocalWorkplacesWithSyncState();
+      if ((await cloudAuthService.getSession())?.user.id !== session.user.id)
+        throw new Error(recoverySetupCopy().accountChanged);
+      if (local.some(item => item.cloudWorkplaceId || item.hasPendingPublish)) {
+        AppNavigation.toCloudAccount({ signOutReview: '1' });
+        return;
+      }
+      await cloudAuthService.signOutLocal();
+      setEmail('');
+      setPassword('');
+      setPhase({ kind: 'signed_out' });
+    } catch (error) {
+      if (mounted.current) setPhase(restoreErrorPhase(error, { kind: 'load' }, strings.error));
+    } finally {
+      endBusy();
+    }
   };
   const pending =
     phase.kind === 'no_spaces' || phase.kind === 'selecting_space' ? phase.pending : [];
@@ -265,14 +340,25 @@ export function SetupCloudRestoreSection({
             submitAuth={submitAuth}
             submitOAuth={submitOAuth}
             requestPasswordReset={async () => {
+              if (busyCount.current > 0) return;
+              beginBusy();
               try {
+                setAuthError(null);
+                setResetNotice(null);
+                if (!email.trim()) {
+                  setAuthError(strings.forgotPasswordNeedEmail);
+                  return;
+                }
                 await cloudAuthService.requestPasswordReset(email.trim());
-                setAuthError(strings.forgotPasswordSent(email.trim()));
-              } catch (error) {
-                setAuthError(error instanceof Error ? error.message : strings.error);
+                setResetNotice(recoveryCopy.resetSent(email.trim()));
+              } catch {
+                setAuthError(strings.error);
+              } finally {
+                endBusy();
               }
             }}
           />
+          {resetNotice && <AppText variant="bodySmall">{resetNotice}</AppText>}
           {authError && <ErrorStateView variant="inline" message={authError} />}
         </>
       )}
@@ -284,8 +370,13 @@ export function SetupCloudRestoreSection({
         <ErrorStateView
           variant="inline"
           message={phase.message}
-          onRetry={() => retryPhase(phase.retryTarget)}
+          onRetry={phase.retryTarget ? () => retryPhase(phase.retryTarget) : undefined}
         />
+      )}
+      {phase.kind === 'no_spaces' && (
+        <AppText variant="body">
+          {recoveryCopy.signedInAs(phase.session.user.email ?? phase.session.user.id)}
+        </AppText>
       )}
       {phase.kind === 'no_spaces' && (
         <AppText variant="body" color="secondary">
@@ -296,6 +387,9 @@ export function SetupCloudRestoreSection({
       )}
       {phase.kind === 'selecting_space' && (
         <>
+          <AppText variant="body">
+            {recoveryCopy.signedInAs(phase.session.user.email ?? phase.session.user.id)}
+          </AppText>
           <AppText variant="subheading">{strings.postSignInChooseSpaceTitle}</AppText>
           <AppText variant="body" color="secondary">
             {strings.postSignInChooseSpaceSubtitle}
@@ -306,33 +400,26 @@ export function SetupCloudRestoreSection({
                 key={space.workplaceId}
                 title={space.name}
                 subtitle={space.defaultCurrencyCode}
-                disabled={busy}
+                disabled={busy || disabled}
                 onPress={() => {
-                  if (busyCount.current > 0) return;
-                  beginBusy();
-                  setPhase({ kind: 'loading_spaces' });
-                  void cloudAuthService
-                    .getSession()
-                    .then(async session => {
-                      if (!mounted.current) return;
-                      if (session) await syncSpace(space, session);
-                      else await load();
-                    })
-                    .catch(error => {
-                      if (mounted.current)
-                        setPhase({
-                          kind: 'error',
-                          message: error instanceof Error ? error.message : strings.error,
-                          retryTarget: { kind: 'load' },
-                        });
-                    })
-                    .finally(endBusy);
+                  if (busyCount.current > 0 || disabled) return;
+                  void syncSpace(space, phase.session);
                 }}
                 testID={`setup-cloud-space-${space.workplaceId}`}
               />
             ))}
           </ListGroup>
         </>
+      )}
+      {(phase.kind === 'no_spaces' || phase.kind === 'selecting_space') && (
+        <AppButton
+          variant="ghost"
+          disabled={busy || disabled}
+          onPress={() => void switchAccount(phase.session)}
+          testID="setup-cloud-switch-account"
+        >
+          {recoveryCopy.switchAccount}
+        </AppButton>
       )}
       {pending.length > 0 && (
         <AppText variant="overline" color="secondary">
@@ -342,11 +429,19 @@ export function SetupCloudRestoreSection({
       {pending.map(space => (
         <Stack key={space.workplaceId} gap="xs">
           <AppText variant="body">{space.name}</AppText>
+          <AppText variant="bodySmall" color="secondary">
+            {space.canRestore
+              ? recoveryCopy.restoreBy(new Date(space.deletionExpiresAt).toLocaleString())
+              : recoveryCopy.deadlinePassed}
+          </AppText>
           {space.canRestore && (
             <AppButton
               variant="secondary"
-              disabled={busy}
-              onPress={() => void restorePending(space)}
+              disabled={busy || disabled}
+              onPress={() => {
+                if (phase.kind === 'no_spaces' || phase.kind === 'selecting_space')
+                  void restorePending(space, phase.session);
+              }}
               testID={`setup-cloud-restore-${space.workplaceId}`}
             >
               Restore
@@ -354,11 +449,6 @@ export function SetupCloudRestoreSection({
           )}
         </Stack>
       ))}
-      {phase.kind === 'no_spaces' && phase.alreadyOnDeviceCount === 0 && (
-        <AppButton variant="secondary" onPress={onStartFreshSpace} testID="setup-cloud-fresh-space">
-          {strings.postSignInCreateFreshSpace}
-        </AppButton>
-      )}
     </Stack>
   );
 }

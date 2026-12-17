@@ -142,9 +142,9 @@ export const CLOUD_ACCOUNT_STRINGS = {
     'Locks cloud sync immediately, removes this device’s local copy, and schedules permanent cloud deletion after 30 days.',
   cloudDeleteReviewTitle: 'Delete from cloud and this Device?',
   cloudDeleteReviewBody: (name: string, formattedDeadline: string) =>
-    `Requesting cloud deletion for "${name}" immediately locks sync and hides it from new-device selection. Your local copy on this device will be removed and its pending edits will not upload. Other devices keep their local copies with sync paused. You can restore it before ${formattedDeadline}, after which all cloud data is permanently deleted.`,
+    `Requesting cloud deletion for "${name}" immediately locks sync and hides it from new-device selection. Your local copy on this device will be removed and its pending edits will not upload. Other devices keep their local copies with sync paused. You can restore it before the estimated date ${formattedDeadline}, after which all cloud data is permanently deleted.`,
   cloudDeleteDeadlineLabel: (formattedDeadline: string) =>
-    `Permanent deletion date: ${formattedDeadline}`,
+    `Estimated deletion date: ${formattedDeadline}`,
   cloudDeletePendingEditsCount: (count: number) =>
     count === 1 ? '1 pending edit on this device' : `${count} pending edits on this device`,
   cloudDeleteConflictsCount: (count: number) =>
@@ -179,8 +179,12 @@ export const CLOUD_ACCOUNT_STRINGS = {
   enableCloudSyncButton: 'Enable cloud sync',
   signInToSyncButton: 'Sign in to sync',
   disclosureTitle: 'Before you turn on cloud sync',
+  disclosureAccount: (account: string) => `Destination account: ${account}`,
   disclosureBody:
-    'Cloud sync stores this Workplace on our servers without end-to-end encryption so your devices can stay in sync. Synced data includes accounts, journals, budgets, planned payments, Workplace settings, audit history, and contact email addresses on Person records. Gmail messages, email inbox records, raw SMS, device preferences, and derived balances stay only on this device.',
+    'Cloud sync stores this Workplace on our servers without end-to-end encryption. It includes accounts, transactions, budgets, planned payments, settings, history, and Person details such as email addresses, phone numbers, payment handles and notes. Gmail messages, inbox records, raw SMS, device preferences and derived balances stay on this device. Upload may take time; interruption can leave sync setup incomplete. Return here to retry.',
+  signOutRemovedNames: (names: string) => `Removed from this device: ${names}`,
+  signOutRetainedNames: (names: string) => `Kept on this device: ${names}`,
+  signOutPausedCount: (count: number) => `${count} spaces have sync paused or off`,
   privacyPolicyLink: 'Read privacy policy',
   confirmPublish: 'Turn on cloud sync',
   cancel: 'Cancel',
@@ -210,6 +214,9 @@ export const CLOUD_ACCOUNT_STRINGS = {
     count === 1 ? '1 open conflict' : `${count} open conflicts`,
   signOutFailedUploadsCount: (count: number) =>
     count === 1 ? '1 unsent edit' : `${count} unsent edits`,
+  signOutBackupLimits:
+    'This unencrypted backup includes selected local records, but not sync queues, conflict versions, or sync settings. Resolve conflicts before signing out. Store the backup securely.',
+  signOutReturnToReview: 'Return to sign-out review',
   signOutExportBackup: 'Export backup',
   signOutSyncBefore: 'Sync before signing out',
   signOutSyncingLabel: 'Syncing changes…',
@@ -227,7 +234,7 @@ export const CLOUD_ACCOUNT_STRINGS = {
   revokeDevice: 'Remove',
   revokeDeviceConfirmTitle: 'Remove device?',
   revokeDeviceConfirmMessage: (name: string) =>
-    `"${name}" will no longer be able to sync until it signs in again.`,
+    `The current installation of "${name}" will lose its cloud registration. This does not sign it out or erase its data. A new installation identity can register again.`,
   revokeDeviceSuccess: 'Device removed from cloud sync.',
   unknownDeviceName: 'Unnamed device',
   dashboardConflictsTitle: (count: number) =>
@@ -266,7 +273,11 @@ export const CLOUD_ACCOUNT_STRINGS = {
   notConfigured: 'Cloud account is not configured for this build.',
   confirmationRequired: 'Check your email to confirm your account before signing in.',
   authRequiredError: 'Sign in to access your cloud account.',
-  deviceNotEnrolledError: 'This device is not enrolled. Try signing in again.',
+  installationRevokedStatus: 'Installation removed',
+  installationRevokedError:
+    'This installation was removed from this account and cannot register again with its current identity.',
+  deviceNotEnrolledError:
+    'This installation is not registered for cloud sync. If it was removed, signing in again will not restore its registration.',
   accessDeniedError: 'You do not have permission to access these cloud workplaces.',
   disclosureRequiredError: 'Review and accept the cloud sync privacy notice first.',
   alreadyPublishedError: 'This Workplace is already is now synced.',

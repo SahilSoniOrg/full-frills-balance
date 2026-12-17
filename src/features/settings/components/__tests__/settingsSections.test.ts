@@ -15,6 +15,7 @@ const actions = {
   onPrivacy: jest.fn(),
   onPrivacyNotice: jest.fn(),
   onCurrentWorkplace: jest.fn(),
+  onManageSpaces: jest.fn(),
   onDataManagement: jest.fn(),
   onMaintenance: jest.fn(),
   onAbout: jest.fn(),

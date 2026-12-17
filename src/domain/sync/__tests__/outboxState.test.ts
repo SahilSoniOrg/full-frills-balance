@@ -25,6 +25,7 @@ describe('sync record keys and outbox state', () => {
     );
     expect(() => parseSyncActionId('not-a-uuid')).toThrow();
     expect(isSyncPausedReason('auth_required')).toBe(true);
+    expect(isSyncPausedReason('installation_revoked')).toBe(true);
     expect(isSyncPausedReason('deletion_pending')).toBe(true);
     expect(isSyncPausedReason('cloud_expired')).toBe(true);
     expect(isSyncPausedReason('invalid')).toBe(false);

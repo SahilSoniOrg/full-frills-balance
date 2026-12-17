@@ -28,6 +28,7 @@ import {
 } from '../deviceEnrollmentStore';
 import { WorkplaceIncrementalSyncService } from '../WorkplaceIncrementalSyncService';
 import { WorkplaceSyncWorker } from '../WorkplaceSyncWorker';
+import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 
 jest.mock('@/src/services/widgets/WidgetProjectionService', () => ({
   widgetProjectionService: {
@@ -184,6 +185,23 @@ describe('CloudSignOutService', () => {
     await seedMixedWorkplaces();
     cacheDeviceEnrollment(ENROLLMENT);
     recordPlaintextUploadDisclosureAccepted();
+  });
+
+  it('explains a persisted revoked installation when syncing before sign-out', async () => {
+    await workplaceSyncStateRepository.upsertState(WP_SYNCED_PUB, {
+      syncPausedReason: 'installation_revoked',
+    });
+    await workplaceSyncStateRepository.upsertState(WP_SYNCED_DL, { syncMode: 'off' });
+    const { client, worker } = createSignOutFixture();
+    const result = await new CloudSignOutService({
+      auth: new CloudAuthService(client),
+      worker,
+    }).syncBeforeSignOut();
+    expect(result.errors).toContain(
+      `Published Books: ${CLOUD_ACCOUNT_STRINGS.installationRevokedError}`,
+    );
+    expect(result.errors).toContain('Downloaded Books: sync is off or paused');
+    expect(result.attemptedWorkplaceCount).toBe(0);
   });
 
   it('reports accurate counts for local-only Workplaces, pending edits, conflicts, and failed uploads, and cancellation preserves all local data', async () => {
@@ -388,8 +406,10 @@ describe('CloudSignOutService', () => {
     'only completes offline sign-out if the local session is gone, session remains = %s',
     async sessionRemains => {
       const rpc = jest.fn();
+      let sessionPresent = true;
       const signOut = jest.fn(async (options?: { scope?: string }) => {
         if (options?.scope === 'local') {
+          sessionPresent = sessionRemains;
           return { error: { message: 'Remote revocation failed offline' } };
         }
         return { error: { message: 'Global sign-out should not run on device sign-out' } };
@@ -397,7 +417,7 @@ describe('CloudSignOutService', () => {
       const client = {
         auth: {
           getSession: jest.fn(async () => ({
-            data: { session: sessionRemains ? { user: { id: USER_ID } } : null },
+            data: { session: sessionPresent ? { user: { id: USER_ID } } : null },
             error: null,
           })),
           signOut,
@@ -420,13 +440,15 @@ describe('CloudSignOutService', () => {
       expect(hasAcceptedPlaintextUploadDisclosure()).toBe(true);
 
       if (sessionRemains) {
-        await expect(signOutService.confirmSignOutAndReset()).rejects.toThrow(
-          'Remote revocation failed offline',
-        );
+        await expect(
+          signOutService.confirmSignOutAndReset(await signOutService.inspectPreSignOutState()),
+        ).rejects.toThrow('Remote revocation failed offline');
         expect(startSpy).toHaveBeenCalledTimes(1);
         return;
       }
-      const result = await signOutService.confirmSignOutAndReset();
+      const result = await signOutService.confirmSignOutAndReset(
+        await signOutService.inspectPreSignOutState(),
+      );
 
       expect(stopSpy).toHaveBeenCalledTimes(1);
       expect(startSpy).toHaveBeenCalledTimes(1);
@@ -447,7 +469,7 @@ describe('CloudSignOutService', () => {
       expect(await workplaceSyncStateRepository.listSyncedStates()).toHaveLength(0);
       expect(getCachedDeviceEnrollment()).toBeNull();
       expect(hasAcceptedPlaintextUploadDisclosure()).toBe(false);
-      expect(getInstallationKey()).not.toBe(installKeyBefore);
+      expect(getInstallationKey()).toBe(installKeyBefore);
     },
   );
 
@@ -471,7 +493,9 @@ describe('CloudSignOutService', () => {
     expect(summary.pendingPublishCount).toBe(1);
     expect(summary.localOnlyWorkplaceCount).toBe(1);
 
-    const result = await signOutService.confirmSignOutAndReset();
+    const result = await signOutService.confirmSignOutAndReset(
+      await signOutService.inspectPreSignOutState(),
+    );
     expect(result.resetStatus).toBe('committed');
     expect(result.remainingLocalWorkplaceCount).toBe(1);
     expect(signOut).toHaveBeenCalledWith({ scope: 'local' });
@@ -497,9 +521,9 @@ describe('CloudSignOutService', () => {
       }),
     });
 
-    await expect(signOutService.confirmSignOutAndReset()).rejects.toThrow(
-      'Could not remove synced workplaces from this device',
-    );
+    await expect(
+      signOutService.confirmSignOutAndReset(await signOutService.inspectPreSignOutState()),
+    ).rejects.toThrow('Could not remove synced workplaces from this device');
 
     expect(stopSpy).toHaveBeenCalledTimes(1);
     expect(startSpy).toHaveBeenCalledTimes(1);
@@ -526,7 +550,9 @@ describe('CloudSignOutService', () => {
       },
     });
 
-    const result = await signOutService.confirmSignOutAndReset();
+    const result = await signOutService.confirmSignOutAndReset(
+      await signOutService.inspectPreSignOutState(),
+    );
 
     expect(result.resetStatus).toBe('committed_with_warnings');
     expect(result.resetWarnings).toEqual(['Widget cleanup failed', 'Widget cleanup failed']);
@@ -550,9 +576,9 @@ describe('CloudSignOutService', () => {
         .mockResolvedValue({ status: 'committed' as const, warnings: [] }),
     });
 
-    await expect(signOutService.confirmSignOutAndReset()).rejects.toThrow(
-      'Could not remove synced workplaces from this device',
-    );
+    await expect(
+      signOutService.confirmSignOutAndReset(await signOutService.inspectPreSignOutState()),
+    ).rejects.toThrow('Could not remove synced workplaces from this device');
     expect(signOut).not.toHaveBeenCalled();
     expect(getCachedDeviceEnrollment()).toEqual(ENROLLMENT);
     expect(await database.get<Workplace>('workplaces').query().fetch()).toHaveLength(3);
@@ -570,7 +596,7 @@ describe('CloudSignOutService', () => {
       deleteLocalWorkplace,
     });
     try {
-      const result = await service.confirmSignOutAndReset();
+      const result = await service.confirmSignOutAndReset(await service.inspectPreSignOutState());
       expect(result.remainingLocalWorkplaceCount).toBe(1);
       expect(publish).toHaveBeenCalledWith(WP_LOCAL);
       expect(evict).toHaveBeenCalledWith({ from: WP_SYNCED_PUB, to: WP_LOCAL });

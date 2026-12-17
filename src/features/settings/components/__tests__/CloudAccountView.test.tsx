@@ -39,6 +39,7 @@ function makeVm(overrides: Partial<CloudAccountViewModel> = {}): CloudAccountVie
     pendingDeletionWorkplaces: [],
     devices: [],
     cloudError: null,
+    cloudErrorRevoked: false,
     devicesError: null,
     retryDevices: jest.fn(),
     userName: 'Alex',

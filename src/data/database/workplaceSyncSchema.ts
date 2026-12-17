@@ -78,6 +78,7 @@ const workplaceSyncStates = defineSyncTable({
   columns: [
     { name: 'workplace_id', type: 'string' },
     { name: 'cloud_workplace_id', type: 'string', isOptional: true, isIndexed: true },
+    { name: 'cloud_account_user_id', type: 'string', isOptional: true },
     { name: 'sync_mode', type: 'string' },
     { name: 'last_accepted_checkpoint', type: 'number' },
     { name: 'last_synced_at', type: 'number', isOptional: true },

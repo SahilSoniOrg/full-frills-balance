@@ -1,4 +1,4 @@
-import { SYNC_TABLES } from './workplaceSyncSchema';
+import { SYNC_TABLES_V42 } from './workplaceSyncSchemaV42';
 import { AppConfig } from '@/src/constants';
 import {
   DEFAULT_BUDGET_INTERVAL_N,
@@ -1287,8 +1287,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS open_items_active_wp_journal_account ON open_i
             { name: 'origin_device_id', type: 'string', isOptional: true },
           ],
         }),
-        ...SYNC_TABLES.map(({ name, columns }) => createTable({ name, columns })),
-        ...SYNC_TABLES.map(({ sql }) => unsafeExecuteSql(sql)),
+        ...SYNC_TABLES_V42.map(({ name, columns }) => createTable({ name, columns })),
+        ...SYNC_TABLES_V42.map(({ sql }) => unsafeExecuteSql(sql)),
+      ],
+    },
+    {
+      toVersion: 43,
+      steps: [
+        addColumns({
+          table: 'workplace_sync_states',
+          columns: [{ name: 'cloud_account_user_id', type: 'string', isOptional: true }],
+        }),
       ],
     },
   ],

@@ -24,6 +24,7 @@ import {
 import { clearDeviceEnrollment } from './deviceEnrollmentStore';
 import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
 import { applySyncWorkplaceLocalEffects } from './syncWorkplaceLocalEffects';
+import { withAccountTransitionLock } from './accountTransitionLock';
 
 const DEFAULT_PUSH_BATCH_SIZE = 25;
 const DEFAULT_PULL_PAGE_SIZE = 100;
@@ -43,7 +44,10 @@ export interface IncrementalSyncRunResult {
     | 'not_configured'
     | 'not_synced'
     | 'sync_off'
+    | 'owner_unknown'
+    | 'account_mismatch'
     | 'auth_required'
+    | 'installation_revoked'
     | 'deletion_pending'
     | 'cloud_expired'
     | null;
@@ -54,6 +58,8 @@ export interface IncrementalSyncRunResult {
   checkpoint: number;
   deletionExpiresAt?: number | null;
   retryRequested?: boolean;
+  /** A pass can fail without throwing, after persisting retry state. */
+  errorMessage?: string;
 }
 
 export function emptyIncrementalSyncRunResult(
@@ -104,6 +110,24 @@ export class WorkplaceIncrementalSyncService {
     return this.providedClient ?? getSupabaseClient();
   }
 
+  async checkOwner(
+    workplaceId: WorkplaceId,
+    enrollment?: DeviceEnrollment,
+  ): Promise<IncrementalSyncRunResult['skippedReason']> {
+    const state = await workplaceSyncStateRepository.findState(workplaceId);
+    if (!state?.cloudWorkplaceId) return 'not_synced';
+    const failure = await this.auth.checkWorkplaceOwner(state.cloudAccountUserId, enrollment);
+    if (failure) return failure;
+    const latest = await workplaceSyncStateRepository.findState(workplaceId);
+    if (
+      !latest?.cloudWorkplaceId ||
+      latest.cloudWorkplaceId !== state.cloudWorkplaceId ||
+      latest.cloudAccountUserId !== state.cloudAccountUserId
+    )
+      return 'account_mismatch';
+    return null;
+  }
+
   /** Waits until no Workplace sync pass is in flight (used during worker shutdown). */
   async waitForIdle(): Promise<void> {
     while (this.inFlightByWorkplace.size > 0) {
@@ -145,7 +169,7 @@ export class WorkplaceIncrementalSyncService {
     while (this.queuedFollowUpByWorkplace.has(workplaceId)) {
       const nextOptions = this.queuedFollowUpByWorkplace.get(workplaceId)!;
       this.queuedFollowUpByWorkplace.delete(workplaceId);
-      if (isDeletionSkippedReason(result.skippedReason)) break;
+      if (result.skippedReason !== null) break;
       result = await this.executeSinglePass(workplaceId, nextOptions);
     }
     return result;
@@ -170,6 +194,11 @@ export class WorkplaceIncrementalSyncService {
     if (!syncState?.cloudWorkplaceId) {
       return emptyResult('not_synced');
     }
+    if (syncState.syncPausedReason === 'installation_revoked') {
+      return emptyResult('installation_revoked', syncState.lastAcceptedCheckpoint);
+    }
+    const ownerFailure = await this.checkOwner(workplaceId, options.enrollment);
+    if (ownerFailure) return emptyResult(ownerFailure, syncState.lastAcceptedCheckpoint);
     if (syncState.syncMode !== 'automatic') {
       return emptyResult('sync_off', syncState.lastAcceptedCheckpoint);
     }
@@ -182,6 +211,10 @@ export class WorkplaceIncrementalSyncService {
     try {
       enrollment = await this.auth.resolveEnrollment(options.enrollment);
     } catch (error) {
+      if (isSyncError(error, 'installation_revoked')) {
+        await this.pauseForRevocation(workplaceId, result);
+        return result;
+      }
       if (isSyncError(error, 'auth_required', 'device_not_enrolled')) {
         await this.pauseForAuthRequired(workplaceId, error.message, result);
         return result;
@@ -190,7 +223,14 @@ export class WorkplaceIncrementalSyncService {
       // outbox retry and Keep-mine UX depend on a normal result shape.
       result.retryRequested = !(error instanceof SyncContractValidationError);
       const message = error instanceof Error ? error.message : String(error);
+      result.errorMessage = message;
       await workplaceSyncStateRepository.upsertState(workplaceId, { lastSyncError: message });
+      return result;
+    }
+
+    const enrolledOwnerFailure = await this.checkOwner(workplaceId, enrollment);
+    if (enrolledOwnerFailure) {
+      result.skippedReason = enrolledOwnerFailure;
       return result;
     }
 
@@ -219,21 +259,37 @@ export class WorkplaceIncrementalSyncService {
     }
 
     if (pushed.errorMessage) {
+      result.errorMessage = pushed.errorMessage;
+      result.retryRequested = true;
+    }
+    if (result.errorMessage) {
       await workplaceSyncStateRepository.upsertState(workplaceId, {
-        lastSyncError: pushed.errorMessage,
+        lastSyncError: result.errorMessage,
       });
     }
 
     return result;
   }
 
+  private async pauseForRevocation(
+    workplaceId: WorkplaceId,
+    result: IncrementalSyncRunResult,
+  ): Promise<void> {
+    clearDeviceEnrollment();
+    await syncOutboxRepository.requeueInFlight(workplaceId);
+    await workplaceSyncStateRepository.upsertState(workplaceId, {
+      syncPausedReason: 'installation_revoked',
+      lastSyncError: null,
+    });
+    result.skippedReason = 'installation_revoked';
+  }
+
   private async pauseForAuthRequired(
     workplaceId: WorkplaceId,
     message: string,
     result: IncrementalSyncRunResult,
-    options?: { requeueInFlight?: boolean; clearEnrollment?: boolean },
+    options?: { requeueInFlight?: boolean },
   ): Promise<void> {
-    if (options?.clearEnrollment) clearDeviceEnrollment();
     if (options?.requeueInFlight) await syncOutboxRepository.requeueInFlight(workplaceId);
     await workplaceSyncStateRepository.upsertState(workplaceId, {
       syncPausedReason: 'auth_required',
@@ -283,9 +339,41 @@ export class WorkplaceIncrementalSyncService {
     options?: { requeueInFlightOnAuth?: boolean },
   ): Promise<{ paused: boolean; error: Error }> {
     const err = classifySyncRpcError(rawError);
-    if (isSyncError(err, 'auth_required', 'device_not_enrolled')) {
+    if (isSyncError(err, 'installation_revoked')) {
+      await this.pauseForRevocation(workplaceId, result);
+      return { paused: true, error: err };
+    }
+    if (isSyncError(err, 'device_not_enrolled')) {
+      clearDeviceEnrollment();
+      try {
+        await this.auth.resolveEnrollment();
+      } catch (enrollmentError) {
+        if (isSyncError(enrollmentError, 'installation_revoked')) {
+          await this.pauseForRevocation(workplaceId, result);
+          return { paused: true, error: enrollmentError };
+        }
+        if (isSyncError(enrollmentError, 'auth_required')) {
+          await this.pauseForAuthRequired(workplaceId, enrollmentError.message, result, {
+            requeueInFlight: options?.requeueInFlightOnAuth,
+          });
+          return { paused: true, error: enrollmentError };
+        }
+        const error =
+          enrollmentError instanceof Error ? enrollmentError : new Error(String(enrollmentError));
+        await syncOutboxRepository.requeueInFlight(workplaceId);
+        result.retryRequested = !(error instanceof SyncContractValidationError);
+        result.errorMessage = error.message;
+        await workplaceSyncStateRepository.upsertState(workplaceId, {
+          lastSyncError: error.message,
+        });
+        return { paused: true, error };
+      }
+      await syncOutboxRepository.requeueInFlight(workplaceId);
+      result.retryRequested = true;
+      return { paused: true, error: err };
+    }
+    if (isSyncError(err, 'auth_required')) {
       await this.pauseForAuthRequired(workplaceId, err.message, result, {
-        clearEnrollment: isSyncError(err, 'device_not_enrolled'),
         requeueInFlight: options?.requeueInFlightOnAuth,
       });
       return { paused: true, error: err };
@@ -306,12 +394,24 @@ export class WorkplaceIncrementalSyncService {
     transitions: SyncOutboxBatchTransition[],
     isolateValidationFailures: boolean,
   ): Promise<PushBatchOutcome> {
+    const ownerFailure = await this.checkOwner(workplaceId, enrollment);
+    if (ownerFailure) {
+      result.skippedReason = ownerFailure;
+      await syncOutboxRepository.requeueInFlight(workplaceId);
+      return { status: 'paused', errorMessage: null };
+    }
     const rpcRes = await this.client.rpc('push_workplace_actions', {
       p_workplace_id: cloudWorkplaceId,
       p_origin_device_id: enrollment.deviceId,
       p_actions: actions.map(envelopeFor),
     });
 
+    const ownerAfterPush = await this.checkOwner(workplaceId, enrollment);
+    if (ownerAfterPush) {
+      result.skippedReason = ownerAfterPush;
+      await syncOutboxRepository.requeueInFlight(workplaceId);
+      return { status: 'paused', errorMessage: null };
+    }
     if (rpcRes.error) {
       if (
         !isolateValidationFailures &&
@@ -356,14 +456,27 @@ export class WorkplaceIncrementalSyncService {
     if (parsed.workplaceId !== cloudWorkplaceId) {
       throw new SyncContractValidationError('Push response workplaceId mismatch');
     }
-    const madeProgress = await this.applyPushResults(
-      workplaceId,
-      actions,
-      parsed.results,
-      nowMs,
-      result,
-      transitions,
-    );
+    const applied = await withAccountTransitionLock(async () => {
+      const ownerFailure = await this.checkOwner(workplaceId, enrollment);
+      if (ownerFailure) {
+        result.skippedReason = ownerFailure;
+        await syncOutboxRepository.requeueInFlight(workplaceId);
+        return { allowed: false, madeProgress: false };
+      }
+      return {
+        allowed: true,
+        madeProgress: await this.applyPushResults(
+          workplaceId,
+          actions,
+          parsed.results,
+          nowMs,
+          result,
+          transitions,
+        ),
+      };
+    });
+    if (!applied.allowed) return { status: 'paused', errorMessage: null };
+    const madeProgress = applied.madeProgress;
     return { status: 'ok', madeProgress };
   }
 
@@ -375,28 +488,48 @@ export class WorkplaceIncrementalSyncService {
     nowMs: number,
     result: IncrementalSyncRunResult,
   ): Promise<{ paused: boolean; errorMessage: string | null }> {
-    // Requeue any stale in_flight actions from a prior crash/lost response so they retry
-    // with the exact same actionId.
-    await syncOutboxRepository.requeueInFlight(workplaceId);
+    // Requeue stale actions only while the owner still matches. This prevents an
+    // account transition between the initial preflight and queue mutation.
+    const prepared = await withAccountTransitionLock(async () => {
+      const ownerFailure = await this.checkOwner(workplaceId, enrollment);
+      if (ownerFailure) return ownerFailure;
+      await syncOutboxRepository.requeueInFlight(workplaceId);
+      return null;
+    });
+    if (prepared) {
+      result.skippedReason = prepared;
+      return { paused: true, errorMessage: null };
+    }
 
     const forceRetry = Boolean(options.forceRetry);
 
     while (true) {
-      const allActions = await syncOutboxRepository.listActions(workplaceId, {
-        statuses: unappliedStatuses,
+      const claim = await withAccountTransitionLock(async () => {
+        const ownerFailure = await this.checkOwner(workplaceId, enrollment);
+        if (ownerFailure) return { ownerFailure, claimed: [] as SyncOutboxActionRecord[] };
+        const allActions = await syncOutboxRepository.listActions(workplaceId, {
+          statuses: unappliedStatuses,
+        });
+        const batch = selectEligibleOutboxBatch(
+          allActions,
+          nowMs,
+          forceRetry,
+          DEFAULT_PUSH_BATCH_SIZE,
+        );
+        const claimed =
+          batch.length === 0
+            ? []
+            : await syncOutboxRepository.markBatchInFlight(
+                workplaceId,
+                batch.map(action => action.actionId),
+              );
+        return { ownerFailure: null, claimed };
       });
-      const batch = selectEligibleOutboxBatch(
-        allActions,
-        nowMs,
-        forceRetry,
-        DEFAULT_PUSH_BATCH_SIZE,
-      );
-      if (batch.length === 0) break;
-
-      const claimed = await syncOutboxRepository.markBatchInFlight(
-        workplaceId,
-        batch.map(action => action.actionId),
-      );
+      if (claim.ownerFailure) {
+        result.skippedReason = claim.ownerFailure;
+        return { paused: true, errorMessage: null };
+      }
+      const claimed = claim.claimed;
       if (claimed.length === 0) break;
 
       const transitions: SyncOutboxBatchTransition[] = [];
@@ -415,10 +548,19 @@ export class WorkplaceIncrementalSyncService {
         return { paused: true, errorMessage: outcome.errorMessage };
       }
       if (outcome.status === 'retryable_error') {
-        await syncOutboxRepository.applyBatchTransitions(workplaceId, transitions);
-        await workplaceSyncStateRepository.upsertState(workplaceId, {
-          lastSyncError: outcome.errorMessage,
-        });
+        const committed = await this.commitOutboxTransitions(
+          workplaceId,
+          enrollment,
+          transitions,
+          () =>
+            workplaceSyncStateRepository
+              .upsertState(workplaceId, {
+                lastSyncError: outcome.errorMessage,
+              })
+              .then(() => undefined),
+          result,
+        );
+        if (!committed) return { paused: true, errorMessage: null };
         return { paused: false, errorMessage: outcome.errorMessage };
       }
 
@@ -445,22 +587,74 @@ export class WorkplaceIncrementalSyncService {
             madeProgress = true;
           }
         }
-        await syncOutboxRepository.applyBatchTransitions(workplaceId, transitions);
+        if (
+          !(await this.commitOutboxTransitions(
+            workplaceId,
+            enrollment,
+            transitions,
+            undefined,
+            result,
+          ))
+        ) {
+          return { paused: true, errorMessage: null };
+        }
         if (isolatedErrorMessage) {
-          await workplaceSyncStateRepository.upsertState(workplaceId, {
-            lastSyncError: isolatedErrorMessage,
-          });
+          const committed = await this.commitOutboxTransitions(
+            workplaceId,
+            enrollment,
+            [],
+            () =>
+              workplaceSyncStateRepository
+                .upsertState(workplaceId, {
+                  lastSyncError: isolatedErrorMessage,
+                })
+                .then(() => undefined),
+            result,
+          );
+          if (!committed) return { paused: true, errorMessage: null };
           return { paused: false, errorMessage: isolatedErrorMessage };
         }
         if (!madeProgress) break;
         continue;
       }
 
-      await syncOutboxRepository.applyBatchTransitions(workplaceId, transitions);
+      if (
+        !(await this.commitOutboxTransitions(
+          workplaceId,
+          enrollment,
+          transitions,
+          undefined,
+          result,
+        ))
+      ) {
+        return { paused: true, errorMessage: null };
+      }
       if (!madeProgress) break;
     }
 
     return { paused: false, errorMessage: null };
+  }
+
+  private async commitOutboxTransitions(
+    workplaceId: WorkplaceId,
+    enrollment: DeviceEnrollment,
+    transitions: SyncOutboxBatchTransition[],
+    afterCommit: (() => Promise<void>) | undefined,
+    result: IncrementalSyncRunResult,
+  ): Promise<boolean> {
+    return withAccountTransitionLock(async () => {
+      const ownerFailure = await this.checkOwner(workplaceId, enrollment);
+      if (ownerFailure) {
+        result.skippedReason = ownerFailure;
+        await syncOutboxRepository.requeueInFlight(workplaceId);
+        return false;
+      }
+      if (transitions.length > 0) {
+        await syncOutboxRepository.applyBatchTransitions(workplaceId, transitions);
+      }
+      await afterCommit?.();
+      return true;
+    });
   }
 
   private async applyPushResults(
@@ -476,6 +670,8 @@ export class WorkplaceIncrementalSyncService {
     for (const action of claimed) {
       const outcome = resultById.get(parseSyncActionId(action.actionId));
       if (!outcome) {
+        result.errorMessage = 'Server response omitted action result';
+        result.retryRequested = true;
         transitions.push({
           kind: 'retryable_failure',
           actionId: action.actionId,
@@ -521,6 +717,11 @@ export class WorkplaceIncrementalSyncService {
       | undefined;
     try {
       while (true) {
+        const ownerFailure = await this.checkOwner(workplaceId, enrollment);
+        if (ownerFailure) {
+          result.skippedReason = ownerFailure;
+          return true;
+        }
         const rpcRes = await this.client.rpc('pull_workplace_changes', {
           p_workplace_id: cloudWorkplaceId,
           p_origin_device_id: enrollment.deviceId,
@@ -528,6 +729,11 @@ export class WorkplaceIncrementalSyncService {
           p_limit: DEFAULT_PULL_PAGE_SIZE,
         });
 
+        const ownerAfterPull = await this.checkOwner(workplaceId, enrollment);
+        if (ownerAfterPull) {
+          result.skippedReason = ownerAfterPull;
+          return true;
+        }
         if (rpcRes.error) {
           const handled = await this.handleSyncRpcError(
             workplaceId,
@@ -537,6 +743,7 @@ export class WorkplaceIncrementalSyncService {
           );
           if (handled.paused) return true;
           result.retryRequested = !(handled.error instanceof SyncContractValidationError);
+          result.errorMessage = handled.error.message;
           await workplaceSyncStateRepository.upsertState(workplaceId, {
             lastSyncError: handled.error.message,
           });
@@ -552,20 +759,31 @@ export class WorkplaceIncrementalSyncService {
         const pageCheckpoint = parsed.hasMore
           ? (parsed.nextAfterSeq ?? afterSeq)
           : parsed.checkpoint;
-        const applied = await syncPullApplyRepository.applyPulledPage({
-          workplaceId,
-          records: parsed.records,
-          checkpoint: pageCheckpoint,
-          syncedAt: nowMs,
+        const applied = await withAccountTransitionLock(async () => {
+          const ownerBeforeApply = await this.checkOwner(workplaceId, enrollment);
+          if (ownerBeforeApply) return { ownerFailure: ownerBeforeApply, applied: null };
+          return {
+            ownerFailure: null,
+            applied: await syncPullApplyRepository.applyPulledPage({
+              workplaceId,
+              records: parsed.records,
+              checkpoint: pageCheckpoint,
+              syncedAt: nowMs,
+            }),
+          };
         });
+        if (!applied.applied) {
+          result.skippedReason = applied.ownerFailure;
+          return true;
+        }
 
-        result.pulledEntryCount += applied.appliedRecordCount;
-        result.pullConflictCount += applied.conflictCount;
-        result.checkpoint = applied.nextCheckpoint;
+        result.pulledEntryCount += applied.applied.appliedRecordCount;
+        result.pullConflictCount += applied.applied.conflictCount;
+        result.checkpoint = applied.applied.nextCheckpoint;
 
-        if (applied.appliedRecordCount > 0) anyEntriesApplied = true;
-        if (applied.updatedSettings) lastUpdatedSettings = applied.updatedSettings;
-        if (applied.rebuildAccountIds.length > 0) needsRebuildFlush = true;
+        if (applied.applied.appliedRecordCount > 0) anyEntriesApplied = true;
+        if (applied.applied.updatedSettings) lastUpdatedSettings = applied.applied.updatedSettings;
+        if (applied.applied.rebuildAccountIds.length > 0) needsRebuildFlush = true;
 
         if (!parsed.hasMore || parsed.nextAfterSeq === null) break;
         const lastSeq = parsed.nextAfterSeq;

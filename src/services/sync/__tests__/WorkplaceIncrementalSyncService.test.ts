@@ -102,6 +102,7 @@ beforeEach(async () => {
   );
   await workplaceSyncStateRepository.upsertState(workplaceId, {
     cloudWorkplaceId: workplaceId,
+    cloudAccountUserId: enrollment.userId,
     syncMode: 'automatic',
     lastAcceptedCheckpoint: 1,
   });
@@ -135,9 +136,17 @@ it('retries the same action ID after a lost push response, then prunes by the pu
     .mockResolvedValueOnce(pull(2, false, [entry(action.actionId, 2, key, 2, updated.payload)]));
   const service = new WorkplaceIncrementalSyncService({
     rpc,
-    auth: { getSession: async () => ({ data: { session: {} }, error: null }) },
+    auth: {
+      getSession: async () => ({
+        data: { session: { user: { id: enrollment.userId }, access_token: 'token' } },
+        error: null,
+      }),
+      getUser: async () => ({ data: { user: { id: enrollment.userId } }, error: null }),
+    },
   } as unknown as SupabaseClient);
-  await service.syncWorkplace(workplaceId, { enrollment });
+  const failed = await service.syncWorkplace(workplaceId, { enrollment });
+  expect(failed.errorMessage).toBe('Connection lost');
+  expect(failed.retryRequested).toBe(true);
   const result = await service.syncWorkplace(workplaceId, { enrollment, forceRetry: true });
   expect(result.pushedConflictCount).toBe(0);
   expect(result.checkpoint).toBe(2);
@@ -167,7 +176,13 @@ it('pulls multiple pages and resumes from the committed cursor', async () => {
     .mockResolvedValueOnce(pull(3, false, []));
   const service = new WorkplaceIncrementalSyncService({
     rpc,
-    auth: { getSession: async () => ({ data: { session: {} }, error: null }) },
+    auth: {
+      getSession: async () => ({
+        data: { session: { user: { id: enrollment.userId }, access_token: 'token' } },
+        error: null,
+      }),
+      getUser: async () => ({ data: { user: { id: enrollment.userId } }, error: null }),
+    },
   } as unknown as SupabaseClient);
   const result = await service.syncWorkplace(workplaceId, { enrollment });
   expect(result.checkpoint).toBe(3);
@@ -228,7 +243,13 @@ it('replaces embedded budget scopes and then deletes the budget', async () => {
     );
   const service = new WorkplaceIncrementalSyncService({
     rpc,
-    auth: { getSession: async () => ({ data: { session: {} }, error: null }) },
+    auth: {
+      getSession: async () => ({
+        data: { session: { user: { id: enrollment.userId }, access_token: 'token' } },
+        error: null,
+      }),
+      getUser: async () => ({ data: { user: { id: enrollment.userId } }, error: null }),
+    },
   } as unknown as SupabaseClient);
   await service.syncWorkplace(workplaceId, { enrollment });
   expect(await database.get<BudgetScope>('budget_scopes').query().fetchIds()).toEqual([
@@ -288,7 +309,13 @@ it('pushes more than 25 queued actions across multiple batches without skipping 
 
   const service = new WorkplaceIncrementalSyncService({
     rpc,
-    auth: { getSession: async () => ({ data: { session: {} }, error: null }) },
+    auth: {
+      getSession: async () => ({
+        data: { session: { user: { id: enrollment.userId }, access_token: 'token' } },
+        error: null,
+      }),
+      getUser: async () => ({ data: { user: { id: enrollment.userId } }, error: null }),
+    },
   } as unknown as SupabaseClient);
 
   const result = await service.syncWorkplace(workplaceId, { enrollment });
@@ -315,7 +342,13 @@ it('sends cloudWorkplaceId to pull RPCs', async () => {
   });
   const service = new WorkplaceIncrementalSyncService({
     rpc,
-    auth: { getSession: async () => ({ data: { session: {} }, error: null }) },
+    auth: {
+      getSession: async () => ({
+        data: { session: { user: { id: enrollment.userId }, access_token: 'token' } },
+        error: null,
+      }),
+      getUser: async () => ({ data: { user: { id: enrollment.userId } }, error: null }),
+    },
   } as unknown as SupabaseClient);
 
   await service.syncWorkplace(workplaceId, { enrollment });
@@ -335,7 +368,13 @@ it('catches up cleanly after a no-op pull followed by a later accepted change (S
     );
   const service = new WorkplaceIncrementalSyncService({
     rpc,
-    auth: { getSession: async () => ({ data: { session: {} }, error: null }) },
+    auth: {
+      getSession: async () => ({
+        data: { session: { user: { id: enrollment.userId }, access_token: 'token' } },
+        error: null,
+      }),
+      getUser: async () => ({ data: { user: { id: enrollment.userId } }, error: null }),
+    },
   } as unknown as SupabaseClient);
 
   const first = await service.syncWorkplace(workplaceId, { enrollment });
@@ -357,7 +396,13 @@ it('applies committed pull-page effects when a later page fails', async () => {
     .mockResolvedValueOnce({ data: null, error: { message: 'Pull page lost' } });
   const service = new WorkplaceIncrementalSyncService({
     rpc,
-    auth: { getSession: async () => ({ data: { session: {} }, error: null }) },
+    auth: {
+      getSession: async () => ({
+        data: { session: { user: { id: enrollment.userId }, access_token: 'token' } },
+        error: null,
+      }),
+      getUser: async () => ({ data: { user: { id: enrollment.userId } }, error: null }),
+    },
   } as unknown as SupabaseClient);
 
   const result = await service.syncWorkplace(workplaceId, { enrollment, nowMs: 1_000 });
@@ -367,6 +412,7 @@ it('applies committed pull-page effects when a later page fails', async () => {
     'Pull page lost',
   );
   expect(result.retryRequested).toBe(true);
+  expect(result.errorMessage).toBe('Pull page lost');
   expect(clearSpy).toHaveBeenCalledWith(workplaceId);
   clearSpy.mockRestore();
 });
@@ -406,7 +452,13 @@ it('pushes the next offline edit only after the earlier overlapping action is ac
   });
   const service = new WorkplaceIncrementalSyncService({
     rpc,
-    auth: { getSession: async () => ({ data: { session: {} }, error: null }) },
+    auth: {
+      getSession: async () => ({
+        data: { session: { user: { id: enrollment.userId }, access_token: 'token' } },
+        error: null,
+      }),
+      getUser: async () => ({ data: { user: { id: enrollment.userId } }, error: null }),
+    },
   } as unknown as SupabaseClient);
 
   await service.syncWorkplace(workplaceId, { enrollment });
@@ -437,10 +489,88 @@ it('increments pullConflictCount when a pulled record conflicts with a local out
     );
   const service = new WorkplaceIncrementalSyncService({
     rpc,
-    auth: { getSession: async () => ({ data: { session: {} }, error: null }) },
+    auth: {
+      getSession: async () => ({
+        data: { session: { user: { id: enrollment.userId }, access_token: 'token' } },
+        error: null,
+      }),
+      getUser: async () => ({ data: { user: { id: enrollment.userId } }, error: null }),
+    },
   } as unknown as SupabaseClient);
 
   const result = await service.syncWorkplace(workplaceId, { enrollment, nowMs: 1_000 });
   expect(result.pullConflictCount).toBe(1);
   expect(result.pulledEntryCount).toBe(1);
+});
+
+it('preserves pending edits and avoids cloud calls when the owner is missing or different', async () => {
+  const action = await enqueueSyncWrite({
+    workplaceId,
+    writes: [workplaceWrite(workplaceId, 'Offline', 1)],
+  });
+  const rpc = jest.fn();
+  const getUser = jest.fn();
+  const service = new WorkplaceIncrementalSyncService({
+    rpc,
+    auth: {
+      getSession: async () => ({
+        data: { session: { user: { id: enrollment.userId }, access_token: 'token' } },
+        error: null,
+      }),
+      getUser,
+    },
+  } as unknown as SupabaseClient);
+  await workplaceSyncStateRepository.upsertState(workplaceId, { cloudAccountUserId: null });
+  expect((await service.syncWorkplace(workplaceId, { enrollment })).skippedReason).toBe(
+    'owner_unknown',
+  );
+  await workplaceSyncStateRepository.upsertState(workplaceId, {
+    cloudAccountUserId: 'another-account',
+  });
+  expect((await service.syncWorkplace(workplaceId, { enrollment })).skippedReason).toBe(
+    'account_mismatch',
+  );
+  expect(rpc).not.toHaveBeenCalled();
+  expect(getUser).not.toHaveBeenCalled();
+  expect(await findSyncAction(workplaceId, action.actionId)).not.toBeNull();
+});
+
+it('persists a distinct revocation when a removed device is rejected during sync', async () => {
+  const rpc = jest.fn(async (method: string) => ({
+    data: null,
+    error: { message: method === 'enroll_device' ? 'INSTALLATION_REVOKED' : 'DEVICE_NOT_ENROLLED' },
+  }));
+  const service = new WorkplaceIncrementalSyncService({
+    rpc,
+    auth: {
+      getSession: async () => ({
+        data: { session: { user: { id: enrollment.userId }, access_token: 'token' } },
+        error: null,
+      }),
+      getUser: async () => ({ data: { user: { id: enrollment.userId } }, error: null }),
+    },
+  } as unknown as SupabaseClient);
+  const result = await service.syncWorkplace(workplaceId, { enrollment });
+  expect(result.skippedReason).toBe('installation_revoked');
+  expect((await workplaceSyncStateRepository.findState(workplaceId))?.syncPausedReason).toBe(
+    'installation_revoked',
+  );
+  expect((await service.syncWorkplace(workplaceId, { enrollment })).skippedReason).toBe(
+    'installation_revoked',
+  );
+});
+
+it('preserves a persisted revocation when the account is signed out', async () => {
+  await workplaceSyncStateRepository.upsertState(workplaceId, {
+    syncPausedReason: 'installation_revoked',
+  });
+  const rpc = jest.fn();
+  const service = new WorkplaceIncrementalSyncService({
+    rpc,
+    auth: { getSession: async () => ({ data: { session: null }, error: null }) },
+  } as unknown as SupabaseClient);
+  expect((await service.syncWorkplace(workplaceId, { forceRetry: true })).skippedReason).toBe(
+    'installation_revoked',
+  );
+  expect(rpc).not.toHaveBeenCalled();
 });

@@ -53,17 +53,23 @@ export function useDataExportViewModel(signOutBackup = false): DataExportViewMod
   const [isNamingExport, setIsNamingExport] = useState(false);
   const [exportFilename, setExportFilename] = useState('');
   const [defaultTimestamp, setDefaultTimestamp] = useState(() => formatBackupTimestamp());
-  const [backupScope, setBackupScope] = useState<BackupScope>(signOutBackup ? 'selected' : 'active');
-  const [selection, setSelectedWorkplaceIds] = useState<string[] | null>(signOutBackup ? null : [workplaceId]);
-  const selectedWorkplaceIds = selection ?? workplaces
-    .filter(workplace => syncStatus.byWorkplace.get(workplace.id)?.isSynced)
-    .map(workplace => workplace.id);
+  const [backupScope, setBackupScope] = useState<BackupScope>(signOutBackup ? 'all' : 'active');
+  const [selection, setSelectedWorkplaceIds] = useState<string[] | null>(
+    signOutBackup ? null : [workplaceId],
+  );
+  const selectedWorkplaceIds =
+    selection ??
+    workplaces
+      .filter(workplace => syncStatus.byWorkplace.get(workplace.id)?.isSynced)
+      .map(workplace => workplace.id);
   const [isScopePickerVisible, setIsScopePickerVisible] = useState(false);
 
   const workplaceIds = useMemo<WorkplaceId[]>(() => {
     if (backupScope === 'all') return workplaces.map(workplace => workplace.id);
     if (backupScope === 'active') return [workplaceId];
-    return workplaces.filter(workplace => selectedWorkplaceIds.includes(workplace.id)).map(workplace => workplace.id);
+    return workplaces
+      .filter(workplace => selectedWorkplaceIds.includes(workplace.id))
+      .map(workplace => workplace.id);
   }, [backupScope, selectedWorkplaceIds, workplaceId, workplaces]);
   const canConfirmExport = workplaceIds.length > 0;
   const sanitizedName = exportFilename

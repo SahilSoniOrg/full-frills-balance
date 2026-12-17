@@ -1,4 +1,4 @@
-import { ListGroup, ListRow, Icon, AppInput } from '@/src/components/core';
+import { ListGroup, ListRow, Icon, AppInput, AppText } from '@/src/components/core';
 import { ModalActions } from '@/src/components/overlays/ModalActions';
 import { ModalSurface } from '@/src/components/overlays/ModalSurface';
 import { useAfterDismiss } from '@/src/components/overlays/useAfterDismiss';
@@ -7,6 +7,7 @@ import { formPrimitivesStrings as formCopy } from '@/src/constants/copy/domains/
 import { Stack } from '@/src/design-system';
 import { BackupScopeSheet } from '@/src/components/overlays/BackupScopeSheet';
 import { SettingsMaintenanceOverlay } from '@/src/features/settings/components/SettingsMaintenanceOverlay';
+import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { useDataExportViewModel } from '@/src/features/settings/hooks/useDataExportViewModel';
 
 type DataExportSectionProps = {
@@ -25,9 +26,12 @@ export function DataExportSection({ onImport, signOutBackup = false }: DataExpor
         ? AppConfig.strings.update.exportScopeAll
         : AppConfig.strings.update.exportScopeSelected;
 
-  const included = vm.workplaces.filter(workplace =>
-    vm.backupScope === 'all' ||
-    (vm.backupScope === 'active' ? workplace.id === vm.activeWorkplaceId : vm.selectedWorkplaceIds.includes(workplace.id)),
+  const included = vm.workplaces.filter(
+    workplace =>
+      vm.backupScope === 'all' ||
+      (vm.backupScope === 'active'
+        ? workplace.id === vm.activeWorkplaceId
+        : vm.selectedWorkplaceIds.includes(workplace.id)),
   );
   const includedLabel = included.length
     ? `${scopeLabel} · ${included.length}: ${included.map(workplace => workplace.name).join(', ')}`
@@ -35,6 +39,9 @@ export function DataExportSection({ onImport, signOutBackup = false }: DataExpor
 
   return (
     <Stack gap="xxl">
+      {signOutBackup && (
+        <AppText variant="bodySmall">{CLOUD_ACCOUNT_STRINGS.signOutBackupLimits}</AppText>
+      )}
       <ListGroup variant="plain" header={AppConfig.strings.settings.data.backupRestoreHeader}>
         <ListRow
           focusId="data-export"

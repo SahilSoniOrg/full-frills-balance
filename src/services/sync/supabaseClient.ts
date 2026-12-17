@@ -6,6 +6,7 @@ import { readE2eLaunchConfig } from '@/src/testing/e2eLaunchArgs';
 import { parseSupabaseConfig, SyncError } from './contracts';
 import { clearDeviceEnrollment } from './deviceEnrollmentStore';
 import { createSupabaseAuthStorage } from './supabaseAuthStorage';
+import { isRecoveryUrl } from './recoveryLink';
 
 function getSupabaseConfig() {
   const appVariant = Constants.expoConfig?.extra?.appVariant;
@@ -39,6 +40,7 @@ function hasOAuthCodeInCurrentUrl(): boolean {
   return (
     Platform.OS === 'web' &&
     typeof window !== 'undefined' &&
+    !isRecoveryUrl(window.location.href) &&
     new URL(window.location.href).searchParams.has('code')
   );
 }
@@ -54,7 +56,8 @@ export function getSupabaseClient(): SupabaseClient {
       storage: createSupabaseAuthStorage(),
       autoRefreshToken: true,
       persistSession: true,
-      detectSessionInUrl: Platform.OS === 'web' && !oauthCallbackPending,
+      detectSessionInUrl:
+        Platform.OS === 'web' && !oauthCallbackPending && !isRecoveryUrl(window.location.href),
     },
   });
   return client;
@@ -71,7 +74,7 @@ export function getOAuthSupabaseClient(): SupabaseClient {
       storageKey: OAUTH_STORAGE_KEY,
       autoRefreshToken: true,
       persistSession: true,
-      detectSessionInUrl: Platform.OS === 'web',
+      detectSessionInUrl: Platform.OS === 'web' && !isRecoveryUrl(window.location.href),
       flowType: 'pkce',
     },
   });
@@ -104,4 +107,57 @@ export async function saveProfileName(accessToken: string, displayName: string):
     body: JSON.stringify({ data: { display_name: displayName } }),
   });
   if (!response.ok) throw new Error('Could not save your display name. Try again.');
+}
+
+// Only PKCE verifiers survive a restart. Recovery sessions stay in memory and
+// never overwrite the user's normal signed-in session.
+const RECOVERY_STORAGE_KEY = 'full-frills-balance-supabase-recovery';
+let recoveryClient: SupabaseClient | undefined;
+let recoverySession: string | null = null;
+
+export function getRecoverySupabaseClient(): SupabaseClient {
+  if (recoveryClient) return recoveryClient;
+  const config = getSupabaseConfig();
+  if (!config) throw new SyncError('not_configured', 'Cloud account is not configured');
+  const persistent = createSupabaseAuthStorage();
+  recoveryClient = createClient(config.url, config.anonKey, {
+    auth: {
+      storageKey: RECOVERY_STORAGE_KEY,
+      storage: {
+        getItem: key => (key === RECOVERY_STORAGE_KEY ? recoverySession : persistent.getItem(key)),
+        setItem: (key, value) => {
+          if (key === RECOVERY_STORAGE_KEY) recoverySession = value;
+          else return persistent.setItem(key, value);
+        },
+        removeItem: key => {
+          if (key === RECOVERY_STORAGE_KEY) recoverySession = null;
+          else return persistent.removeItem(key);
+        },
+      },
+      persistSession: true,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      flowType: 'pkce',
+    },
+  });
+  return recoveryClient;
+}
+
+export function clearRecoverySessionLocally(): void {
+  recoverySession = null;
+}
+
+export async function saveRecoveryPassword(accessToken: string, password: string): Promise<void> {
+  const config = getSupabaseConfig();
+  if (!config) throw new SyncError('not_configured', 'Cloud account is not configured');
+  const response = await fetch(config.url.replace(/\/$/, '') + '/auth/v1/user', {
+    method: 'PUT',
+    headers: {
+      apikey: config.anonKey,
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ password }),
+  });
+  if (!response.ok) throw new Error('Could not update your password. Try again.');
 }

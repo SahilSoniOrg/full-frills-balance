@@ -7,6 +7,8 @@ import { PrimaryNavigationProvider } from '@/src/navigation/primaryNavigation';
 import type { ComponentProps } from 'react';
 import { BackHandler, Platform, View } from 'react-native';
 import type { Drawer } from 'react-native-drawer-layout';
+import { SyncError } from '@/src/services/sync/contracts';
+import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 type DrawerProps = ComponentProps<typeof Drawer>;
 
 let mockDrawerProps: DrawerProps | undefined;
@@ -109,6 +111,7 @@ jest.mock('@/src/navigation/AppNavigation', () => ({
     toReportsV2: jest.fn(),
     toHub: jest.fn(),
     toPersonalizationSettings: jest.fn(),
+    toCloudAccount: jest.fn(),
     toAppearanceSettings: jest.fn(),
     toCaptureWorkspace: jest.fn(),
     toSpendingReminderSettings: jest.fn(),
@@ -416,7 +419,7 @@ describe('NavigationDrawer workplace selector', () => {
   });
 });
 
-it('downloads a cloud-only space from the switcher', async () => {
+it('opens cloud account management for a cloud-only space', async () => {
   mockCloudConfigured = true;
   mockCloudSession.mockResolvedValue({ user: { email: 'ada@example.com' } });
   mockLocalList.mockResolvedValue([]);
@@ -430,12 +433,40 @@ it('downloads a cloud-only space from the switcher', async () => {
       },
     ],
   });
-  mockCloudDownload.mockResolvedValue({ workplaceId: 'downloaded' });
   const { onClose } = renderDrawer();
   await waitFor(() => expect(mockCloudList).toHaveBeenCalled());
   fireEvent.press(screen.getByTestId('navigation-drawer-workplace-trigger'));
   fireEvent.press(await screen.findByTestId('navigation-drawer-cloud-cloud'));
-  await waitFor(() => expect(mockSetWorkplaceId).toHaveBeenCalledWith('downloaded'));
+  await waitFor(() => expect(AppNavigation.toCloudAccount).toHaveBeenCalled());
+  expect(mockCloudDownload).not.toHaveBeenCalled();
   expect(onClose).toHaveBeenCalled();
   mockCloudConfigured = false;
 });
+
+it.each([
+  [
+    new SyncError('installation_revoked', 'INSTALLATION_REVOKED'),
+    CLOUD_ACCOUNT_STRINGS.installationRevokedError,
+    false,
+  ],
+  [new Error('offline'), CLOUD_ACCOUNT_STRINGS.cloudLoadFailed, true],
+])(
+  'shows cloud listing errors with retry only when recoverable',
+  async (failure, message, retryable) => {
+    mockCloudConfigured = true;
+    mockCloudSession.mockResolvedValue({ user: { email: 'ada@example.com' } });
+    mockLocalList.mockResolvedValue([]);
+    mockCloudList.mockReset().mockRejectedValueOnce(failure).mockResolvedValue({ workplaces: [] });
+    renderDrawer();
+    fireEvent.press(screen.getByTestId('navigation-drawer-workplace-trigger'));
+    const row = await screen.findByText(message);
+    if (retryable) {
+      fireEvent.press(row);
+      await waitFor(() => expect(mockCloudList).toHaveBeenCalledTimes(2));
+    } else {
+      fireEvent.press(row);
+      expect(mockCloudList).toHaveBeenCalledTimes(1);
+    }
+    mockCloudConfigured = false;
+  },
+);

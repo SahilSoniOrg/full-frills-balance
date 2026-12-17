@@ -64,6 +64,19 @@ describe('WorkplaceSyncWorker', () => {
     jest.restoreAllMocks();
   });
 
+  it('returns the persisted revocation for manual sync even when signed out', async () => {
+    await workplaceSyncStateRepository.upsertState(WP_ID, {
+      syncPausedReason: 'installation_revoked',
+    });
+    const syncService = {
+      checkOwner: jest.fn().mockResolvedValue('auth_required'),
+      syncWorkplace: jest.fn(),
+    } as unknown as WorkplaceIncrementalSyncService;
+    const worker = new WorkplaceSyncWorker({} as SupabaseClient, syncService);
+    expect((await worker.syncNow(WP_ID)).skippedReason).toBe('installation_revoked');
+    expect((await worker.setSyncMode(WP_ID, 'off')).skippedReason).toBe('installation_revoked');
+  });
+
   it('triggers catch-up on startup, foreground resume, out-of-order Realtime hints, and Sync now', async () => {
     await workplaceSyncStateRepository.upsertState(WP_ID, {
       cloudWorkplaceId: CLOUD_WP_ID,

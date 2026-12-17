@@ -76,6 +76,7 @@ const actions = {
   onPrivacy: fn(),
   onPrivacyNotice: fn(),
   onCurrentWorkplace: fn(),
+  onManageSpaces: fn(),
   onDataManagement: fn(),
   onMaintenance: fn(),
   onAbout: fn(),

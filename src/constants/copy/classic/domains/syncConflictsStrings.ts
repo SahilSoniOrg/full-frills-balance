@@ -7,14 +7,12 @@ export const SYNC_CONFLICTS_STRINGS = {
     count === 1 ? '1 sync issue needs review' : `${count} sync issues need review`,
 
   scopeSummary: (workplaceName: string, count: number) =>
-    count === 1
-      ? `1 sync issue in ${workplaceName}`
-      : `${count} sync issues in ${workplaceName}`,
+    count === 1 ? `1 sync issue in ${workplaceName}` : `${count} sync issues in ${workplaceName}`,
 
   blockedEditsNotice: (count: number) =>
     count === 1
-      ? '1 newer local edit is waiting on a conflicted record. Other records continue syncing.'
-      : `${count} newer local edits are waiting on conflicted records. Other records continue syncing.`,
+      ? '1 newer local edit is waiting on a sync issue. Other records continue syncing.'
+      : `${count} newer local edits are waiting on sync issues. Other records continue syncing.`,
 
   notSyncedTitle: 'Sync is not enabled here',
   notSyncedSubtitle: (workplaceName: string) =>
@@ -22,13 +20,21 @@ export const SYNC_CONFLICTS_STRINGS = {
   openCloudAccount: 'Open Cloud Account',
 
   emptyTitle: 'No sync conflicts',
-  emptySubtitle: (workplaceName: string) =>
-    `No sync issues to review in ${workplaceName}.`,
+  emptySubtitle: (workplaceName: string) => `No sync issues to review in ${workplaceName}.`,
 
   loadError: 'Could not load sync conflicts.',
   resolveError: 'Could not resolve this sync conflict. Please try again.',
   retry: 'Try again',
   failedActionsTitle: 'Unsent edits',
+  repairFailedAction: (name: string) => `Open ${name} to edit`,
+  repairUnavailable:
+    'This upload cannot be repaired here yet. Keep your data on this device. You can also export your data from settings.',
+  repairNote:
+    'You can edit this record locally, but newer edits remain blocked. This upload cannot be repaired here yet. Keep your data on this device. You can also export your data from settings.',
+  previousPage: 'Previous',
+  nextPage: 'Next',
+  pageLabel: (page: number, total: number) => `Page ${page} of ${total}`,
+
   failedActionSavedNote: 'This local change remains on this device and has not reached the cloud.',
   failedActionMoreRecords: (count: number) => `+${count} more`,
   discardFailedAction: 'Keep edits on this device',
@@ -43,9 +49,17 @@ export const SYNC_CONFLICTS_STRINGS = {
     'Another device deleted this record in the cloud. Keeping your version will reinstate it if valid.',
   cloudVersionLabel: 'Cloud version',
   localVersionLabel: 'Your version',
-  noFieldDiffsNote: 'Both versions modified this record differently.',
-  keepCloud: 'Keep cloud',
-  keepMine: 'Keep mine',
+  noFieldDiffsNote: 'No field differences are available.',
+  reviewUnavailable:
+    'This change cannot be reviewed completely. Refresh or repair the underlying data before choosing.',
+  relatedConflictLabel: 'Related conflict',
+  affectedWrites: 'Entire affected action',
+  affectedWritesNote:
+    'Keeping cloud discards every write and closes every conflict in this action. Keeping yours sends this change and any other unblocked writes; other conflicts remain for review.',
+  failedRecords: 'Records in this unsent edit',
+  reviewBeforeDiscard: 'Review every affected action above before discarding all local conflicts.',
+  keepCloud: 'Use cloud',
+  keepMine: 'Use mine',
   keepMineUnavailable: 'Keep mine unavailable',
   keepMineUnavailableNote:
     'This scheduled occurrence already has a different posting in the cloud. Keep the cloud version, or discard your local edit.',
@@ -56,8 +70,8 @@ export const SYNC_CONFLICTS_STRINGS = {
   discardMyConflictsConfirmTitle: 'Discard all local conflicts?',
   discardMyConflictsConfirmMessage: (count: number) =>
     count === 1
-      ? 'This discards your 1 disputed local edit and keeps the accepted cloud version. Conflict-free pending edits will still sync.'
-      : `This discards your ${count} disputed local edits and keeps the accepted cloud versions. Conflict-free pending edits will still sync.`,
+      ? 'This discards your 1 disputed local edit and keeps the accepted cloud version. Every remaining write in each affected action will also be discarded.'
+      : `This discards your ${count} disputed local edits and keeps the accepted cloud versions. Every remaining write in each affected action will also be discarded.`,
   discardMyConflictsSuccess: (count: number) =>
     count === 1
       ? 'Discarded 1 local conflict and kept the cloud version.'
@@ -99,6 +113,7 @@ export const SYNC_CONFLICTS_STRINGS = {
   entityLabels: {
     workplace: 'Space details',
     workplace_settings: 'Space settings',
+    audit_log: 'Activity record',
     account: 'Account',
     account_matcher: 'Account matcher',
     budget: 'Budget',

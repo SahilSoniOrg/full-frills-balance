@@ -264,8 +264,18 @@ export const AppNavigation = {
     });
   },
 
-  toCloudAccount: (params?: { restore?: string; publishWorkplaceId?: string }) => {
+  toCloudAccount: (params?: {
+    restore?: string;
+    publishWorkplaceId?: string;
+    signOutReview?: string;
+  }) => {
     router.push(params ? { pathname: '/cloud-account', params } : '/cloud-account');
+  },
+
+  toManageSpaces: (spaceId?: string) => {
+    router.push(
+      buildRoute('/manage-spaces', { spaceId, focus: spaceId ? `space-${spaceId}` : undefined }),
+    );
   },
 
   toSyncConflicts: () => {

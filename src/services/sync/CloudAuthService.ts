@@ -1,17 +1,26 @@
 import * as Device from 'expo-device';
+import {
+  beginAccountTransition,
+  completeAccountTransition,
+  currentAccountTransition,
+  getAccountTransitionSnapshot,
+  withAccountTransitionLock,
+} from './accountTransitionLock';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 import type { SupabaseClient, Session } from '@supabase/supabase-js';
+import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
+import type { WorkplaceId } from '@/src/types/ids';
 import {
   cacheDeviceEnrollment,
-  clearCloudSyncIdentity,
   clearDeviceEnrollment,
   getCachedDeviceEnrollment,
   getInstallationKey,
 } from './deviceEnrollmentStore';
 import {
   getOAuthSupabaseClient,
+  getRecoverySupabaseClient,
   getSupabaseClient,
   isOAuthFlowPending,
   clearOAuthSessionLocally,
@@ -51,31 +60,50 @@ export class CloudAuthService {
     return this.providedClient ?? getSupabaseClient();
   }
   async signUpWithEmail(credentials: { email: string; password: string; displayName: string }) {
-    clearDeviceEnrollment();
-    const { email, password, displayName } = credentials;
-    const { data, error } = await this.client.auth.signUp({
-      email,
-      password,
-      options: { data: { display_name: displayName.trim() } },
+    return withAccountTransitionLock(async () => {
+      const transition = beginAccountTransition();
+      try {
+        clearDeviceEnrollment();
+        const { email, password, displayName } = credentials;
+        const { data, error } = await this.client.auth.signUp({
+          email,
+          password,
+          options: { data: { display_name: displayName.trim() } },
+        });
+        if (error) throwSyncRpcError(error);
+        return data;
+      } finally {
+        completeAccountTransition(transition);
+      }
     });
+  }
+  async resendConfirmation(email: string): Promise<void> {
+    const { error } = await this.client.auth.resend({ type: 'signup', email: email.trim() });
     if (error) throwSyncRpcError(error);
-    return data;
   }
   async signInWithEmail(credentials: { email: string; password: string }) {
-    clearDeviceEnrollment();
-    const { data, error } = await this.client.auth.signInWithPassword(credentials);
-    if (error) throwSyncRpcError(error);
-    return data;
+    return withAccountTransitionLock(async () => {
+      const transition = beginAccountTransition();
+      try {
+        clearDeviceEnrollment();
+        const { data, error } = await this.client.auth.signInWithPassword(credentials);
+        if (error) throwSyncRpcError(error);
+        return data;
+      } finally {
+        completeAccountTransition(transition);
+      }
+    });
   }
   async signInWithOAuth(provider: CloudOAuthProvider): Promise<Session | null> {
-    const isWeb = Platform.OS === 'web';
-    const redirectTo = isWeb
-      ? `${window.location.origin}${window.location.pathname}${window.location.search}`
-      : 'fullfrillsbalance://cloud-account';
-    const authClient = getOAuthSupabaseClient();
-    clearDeviceEnrollment();
-    setOAuthFlowPending(true);
+    const oauthGeneration = beginAccountTransition();
     try {
+      const isWeb = Platform.OS === 'web';
+      const redirectTo = isWeb
+        ? `${window.location.origin}${window.location.pathname}${window.location.search}`
+        : 'fullfrillsbalance://cloud-account';
+      const authClient = getOAuthSupabaseClient();
+      clearDeviceEnrollment();
+      setOAuthFlowPending(true);
       const { data, error } = await authClient.auth.signInWithOAuth({
         provider,
         options: { redirectTo, skipBrowserRedirect: !isWeb },
@@ -98,9 +126,18 @@ export class CloudAuthService {
         await authClient.auth.exchangeCodeForSession(code, flowId ? { flowId } : undefined);
       if (exchangeError) throwSyncRpcError(exchangeError);
       if (!sessionData.session) throw new Error('Sign-in did not return a session. Try again.');
-      return await this.adoptOAuthSession(sessionData.session);
+      return await withAccountTransitionLock(() => {
+        if (currentAccountTransition() !== oauthGeneration) {
+          throw new Error('The cloud account changed. Try signing in again.');
+        }
+        return this.adoptOAuthSession(sessionData.session!);
+      });
     } finally {
-      setOAuthFlowPending(false);
+      try {
+        setOAuthFlowPending(false);
+      } finally {
+        completeAccountTransition(oauthGeneration);
+      }
     }
   }
   private async adoptOAuthSession(oauthSession: Session): Promise<Session> {
@@ -134,12 +171,14 @@ export class CloudAuthService {
       throw new Error('Account changed. Try again.');
   }
   async requestPasswordReset(email: string): Promise<void> {
-    const { error } = await this.client.auth.resetPasswordForEmail(email.trim(), {
+    const { error } = await getRecoverySupabaseClient().auth.resetPasswordForEmail(email.trim(), {
       redirectTo: Linking.createURL('/reset-password'),
     });
     if (error) throwSyncRpcError(error);
   }
-  async signOutLocal(): Promise<void> {
+  async signOutLocal(alreadyLocked = false): Promise<void> {
+    if (!alreadyLocked) return withAccountTransitionLock(() => this.signOutLocal(true));
+    const transition = beginAccountTransition();
     try {
       const { error } = await this.client.auth.signOut({ scope: 'local' });
       if (error) throwSyncRpcError(error);
@@ -150,44 +189,94 @@ export class CloudAuthService {
         // The auxiliary OAuth client is best-effort; the active session below is authoritative.
       }
       setOAuthFlowPending(false);
-      // Device sign-out must drop this install's cloud identity even when the
-      // local Supabase session cannot be cleared (offline / storage errors).
-      clearCloudSyncIdentity();
+      // Clear the account-scoped cache even if local sign-out fails.
+      try {
+        clearDeviceEnrollment();
+      } finally {
+        completeAccountTransition(transition);
+      }
     }
   }
-  async getSession(): Promise<Session | null> {
+  async getSession(adoptOAuth = true): Promise<Session | null> {
     const { data, error } = await this.client.auth.getSession();
     if (error) throwSyncRpcError(error);
     if (data.session) return data.session;
-    if (!isOAuthFlowPending()) return null;
+    if (!adoptOAuth || !isOAuthFlowPending()) return null;
+    const oauthGeneration = currentAccountTransition();
     const { data: oauthData, error: oauthError } = await getOAuthSupabaseClient().auth.getSession();
     if (oauthError) throwSyncRpcError(oauthError);
     if (!oauthData.session) return null;
-    return this.adoptOAuthSession(oauthData.session);
+    return withAccountTransitionLock(async () => {
+      const { data: current, error: currentError } = await this.client.auth.getSession();
+      if (currentError) throwSyncRpcError(currentError);
+      if (current.session) return current.session;
+      if (!isOAuthFlowPending() || currentAccountTransition() !== oauthGeneration) return null;
+      return this.adoptOAuthSession(oauthData.session!);
+    });
   }
   subscribeToAuthStateChange(listener: (session: Session | null) => void): () => void {
-    const { data } = this.client.auth.onAuthStateChange((_event, session) => listener(session));
+    const { data } = this.client.auth.onAuthStateChange((event, session) => {
+      // INITIAL_SESSION is subscription setup, and TOKEN_REFRESHED preserves identity.
+      // Other events invalidate owner checks so mounted Spaces re-evaluate immediately.
+      const affectsIdentity = event !== 'INITIAL_SESSION' && event !== 'TOKEN_REFRESHED';
+      const transition = affectsIdentity ? beginAccountTransition() : null;
+      try {
+        listener(session);
+      } finally {
+        if (transition !== null) completeAccountTransition(transition);
+      }
+    });
     return () => data.subscription.unsubscribe();
   }
-  private async requireSession(): Promise<void> {
-    if (!(await this.getSession()))
-      throw new SyncError('auth_required', 'Sign in to access cloud workplaces');
+  private async requireSession(): Promise<Session> {
+    const session = await this.getSession();
+    if (!session) throw new SyncError('auth_required', 'Sign in to access cloud workplaces');
+    return session;
+  }
+  async checkWorkplaceOwner(
+    ownerId: string | null | undefined,
+    enrollment?: DeviceEnrollment,
+  ): Promise<'owner_unknown' | 'account_mismatch' | 'auth_required' | null> {
+    if (!ownerId) return 'owner_unknown';
+    const transition = getAccountTransitionSnapshot();
+    if (transition.pending) return 'account_mismatch';
+    const session = await this.getSession(false);
+    if (!session) return 'auth_required';
+    if (session.user.id !== ownerId || (enrollment && enrollment.userId !== ownerId))
+      return 'account_mismatch';
+    const { data, error } = await this.client.auth.getUser(session.access_token);
+    if (error) throwSyncRpcError(error);
+    const user = data.user;
+    const latest = await this.getSession(false);
+    const current = getAccountTransitionSnapshot();
+    if (
+      !user ||
+      user.id !== ownerId ||
+      latest?.user.id !== ownerId ||
+      current.pending ||
+      current.generation !== transition.generation
+    )
+      return 'account_mismatch';
+    return null;
   }
   /** One session check, then the supplied enrollment, a cached enrollment, or a fresh RPC. */
   async resolveEnrollment(provided?: DeviceEnrollment): Promise<DeviceEnrollment> {
+    const session = await this.requireSession();
     if (provided) {
-      await this.requireSession();
+      if (provided.userId !== session.user.id) throw new Error('Account changed. Try again.');
       return provided;
     }
     const cached = getCachedDeviceEnrollment();
     if (cached) {
-      await this.requireSession();
-      return cached;
+      if (cached.userId === session.user.id) return cached;
+      clearDeviceEnrollment();
     }
-    return this.enrollCurrentDevice();
+    return this.enrollForSession(session);
   }
   async enrollCurrentDevice() {
-    await this.requireSession();
+    return this.enrollForSession(await this.requireSession());
+  }
+  private async enrollForSession(session: Session) {
     const platform =
       Platform.OS === 'ios' || Platform.OS === 'android' || Platform.OS === 'web'
         ? Platform.OS
@@ -203,6 +292,11 @@ export class CloudAuthService {
     const enrollment = parseDeviceEnrollmentResponse(data);
     if (enrollment.installationKey !== installationKey)
       throw new Error('Unexpected installation key');
+    if (
+      enrollment.userId !== session.user.id ||
+      (await this.getSession(false))?.user.id !== session.user.id
+    )
+      throw new Error('Account changed. Try again.');
     cacheDeviceEnrollment(enrollment);
     return enrollment;
   }
@@ -211,8 +305,66 @@ export class CloudAuthService {
     const { data, error } = await this.client.rpc('list_cloud_workplaces', {
       p_origin_device_id: enrollment.deviceId,
     });
-    if (error) throwSyncRpcError(error);
+    if (error) {
+      if (error.message.includes('DEVICE_NOT_ENROLLED')) {
+        clearDeviceEnrollment();
+        const fresh = await this.resolveEnrollment();
+        const retry = await this.client.rpc('list_cloud_workplaces', {
+          p_origin_device_id: fresh.deviceId,
+        });
+        if (retry.error) throwSyncRpcError(retry.error);
+        return parseCloudWorkplacesResponse(retry.data);
+      }
+      throwSyncRpcError(error);
+    }
     return parseCloudWorkplacesResponse(data);
+  }
+  /** Reconciles legacy ownerless links only when the active account's server list proves ownership. */
+  async reconcileUnknownWorkplaceOwners(workplaceIds: readonly WorkplaceId[]): Promise<number> {
+    if (workplaceIds.length === 0) return 0;
+    return withAccountTransitionLock(async () => {
+      const transition = getAccountTransitionSnapshot();
+      if (transition.pending) throw new Error('Account is changing. Try again.');
+      const session = await this.getSession(false);
+      if (!session) throw new SyncError('auth_required', 'Sign in to access cloud workplaces');
+      await this.getProfileUser(session);
+      const enrollment = await this.resolveEnrollment();
+      if (enrollment.userId !== session.user.id) throw new Error('Account changed. Try again.');
+      const cloudWorkplaces = await this.listCloudWorkplaces(enrollment);
+      const currentSession = await this.getSession(false);
+      const latestTransition = getAccountTransitionSnapshot();
+      if (
+        currentSession?.user.id !== session.user.id ||
+        latestTransition.pending ||
+        latestTransition.generation !== transition.generation
+      )
+        throw new Error('Account changed. Try again.');
+
+      const ownedCloudIds = new Set(
+        cloudWorkplaces.workplaces.map(workplace => workplace.workplaceId),
+      );
+      let reconciled = 0;
+      for (const workplaceId of new Set(workplaceIds)) {
+        const state = await workplaceSyncStateRepository.findState(workplaceId);
+        const cloudWorkplaceId = state?.cloudWorkplaceId;
+        if (!cloudWorkplaceId || state?.cloudAccountUserId || !ownedCloudIds.has(cloudWorkplaceId))
+          continue;
+        const assigned = await workplaceSyncStateRepository.assignVerifiedOwnerIfUnknown(
+          workplaceId,
+          cloudWorkplaceId,
+          session.user.id,
+          () => {
+            const latest = getAccountTransitionSnapshot();
+            return !latest.pending && latest.generation === transition.generation;
+          },
+        );
+        if (assigned) {
+          reconciled++;
+          workplaceSyncStateRepository.notifyCloudLinked(workplaceId);
+        }
+      }
+      return reconciled;
+    });
   }
   async listEnrolledDevices(providedEnrollment?: DeviceEnrollment): Promise<EnrolledDevice[]> {
     const enrollment = await this.resolveEnrollment(providedEnrollment);

@@ -1,4 +1,5 @@
 import { AppSegmentedControl, ListGroup, ListRow } from '@/src/components/core';
+import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { Icon } from '@/src/types/domainIcons';
 import { Stack } from '@/src/design-system';
 import { DataExportSection } from '@/src/features/settings/components/DataExportSection';
@@ -21,7 +22,19 @@ function DataManagementSettingsView() {
 
   return (
     <SettingsLayout title={strings.settings.sections.dataManagement}>
-      <DataExportSection signOutBackup={intent === 'sign-out-backup'} onImport={() => AppNavigation.toSetupJourney('settings_restore')} />
+      {intent === 'sign-out-backup' && (
+        <ListGroup variant="plain">
+          <ListRow
+            title={CLOUD_ACCOUNT_STRINGS.signOutReturnToReview}
+            icon={Icon.Refresh}
+            onPress={() => AppNavigation.toCloudAccount({ signOutReview: '1' })}
+          />
+        </ListGroup>
+      )}
+      <DataExportSection
+        signOutBackup={intent === 'sign-out-backup'}
+        onImport={() => AppNavigation.toSetupJourney('settings_restore')}
+      />
 
       <Stack gap="xxl">
         <ListGroup variant="plain" header="Sharing">

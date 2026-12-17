@@ -28,6 +28,15 @@ export function formatDeviceLastActive(updatedAt: number, now = Date.now()): str
   return new Date(updatedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
+export function formatDeviceRegistrationDate(updatedAt: number): string {
+  if (!Number.isFinite(updatedAt) || Number.isNaN(new Date(updatedAt).getTime())) return '—';
+  return new Date(updatedAt).toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
 export function disambiguatedDeviceLabel(
   device: EnrolledDevice,
   allDevices: EnrolledDevice[],
@@ -37,7 +46,7 @@ export function disambiguatedDeviceLabel(
     item => (item.deviceName || CLOUD_ACCOUNT_STRINGS.unknownDeviceName) === name,
   );
   if (duplicates.length < 2) return name;
-  return `${name} #${device.deviceId.replace(/-/g, '').slice(-4)}`;
+  return `${name} #${device.deviceId}`;
 }
 
 export function formatSyncSubtitle(

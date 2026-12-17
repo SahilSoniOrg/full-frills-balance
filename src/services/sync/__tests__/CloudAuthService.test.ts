@@ -2,7 +2,11 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { asWorkplaceId } from '@/src/types/ids';
 import { saveProfileName } from '../supabaseClient';
 import { CloudAuthService } from '../CloudAuthService';
-import { clearCloudSyncIdentity, getCachedDeviceEnrollment } from '../deviceEnrollmentStore';
+import {
+  clearCloudSyncIdentity,
+  getCachedDeviceEnrollment,
+  getInstallationKey,
+} from '../deviceEnrollmentStore';
 jest.mock('../supabaseClient', () => ({
   saveProfileName: jest.fn(),
   isOAuthFlowPending: jest.fn(() => false),
@@ -70,11 +74,12 @@ const rpc = jest.fn(
 );
 const auth = {
   getSession: jest.fn(async () => ({
-    data: { session: { access_token: 'original-token', user: { id: 'auth-id' } } },
+    data: { session: { access_token: 'original-token', user: { id: userId } } },
     error: null,
   })),
   signUp: jest.fn(async () => ({ data: {}, error: null })),
-  getUser: jest.fn(async () => ({ data: { user: { id: 'auth-id' } }, error: null })),
+  resend: jest.fn(async () => ({ error: null })),
+  getUser: jest.fn(async () => ({ data: { user: { id: userId } }, error: null })),
   signInWithPassword: jest.fn(async () => ({ data: {}, error: null })),
   signOut: jest.fn(async () => ({ error: null })),
 };
@@ -128,7 +133,7 @@ test('lists active and pending cloud workplaces with the enrolled device ID', as
   expect(result.workplaces[0].workplaceId).toBe(workplaceId);
   expect(result.workplaces[0].lifecycleStatus).toBe('active');
   expect(result.workplaces[1].lifecycleStatus).toBe('deletion_pending');
-  expect(auth.getSession).toHaveBeenCalledTimes(1);
+  expect(auth.getSession).toHaveBeenCalledTimes(2);
   expect(rpc).toHaveBeenLastCalledWith(
     'list_cloud_workplaces',
     expect.objectContaining({
@@ -153,7 +158,31 @@ test('clears cached device enrollment on sign-in switch', async () => {
   expect(getCachedDeviceEnrollment()).toBeNull();
 });
 
-test('device sign-out uses explicit local scope and still clears identity when the local session call fails', async () => {
+test('rejects a supplied enrollment belonging to another account', async () => {
+  const enrollment = await service.enrollCurrentDevice();
+  auth.getSession.mockResolvedValueOnce({
+    data: { session: { access_token: 'other-token', user: { id: 'another-account' } } },
+    error: null,
+  } as never);
+  await expect(service.resolveEnrollment(enrollment)).rejects.toThrow('Account changed');
+});
+
+test('does not cache an enrollment if the account changes during enrollment', async () => {
+  auth.getSession
+    .mockResolvedValueOnce({
+      data: { session: { access_token: 'original-token', user: { id: userId } } },
+      error: null,
+    } as never)
+    .mockResolvedValueOnce({
+      data: { session: { access_token: 'other-token', user: { id: 'another-account' } } },
+      error: null,
+    } as never);
+  await expect(service.enrollCurrentDevice()).rejects.toThrow('Account changed');
+  expect(getCachedDeviceEnrollment()).toBeNull();
+});
+
+test('failed sign-out clears enrollment but preserves the installation identity', async () => {
+  const key = getInstallationKey();
   await service.enrollCurrentDevice();
   expect(getCachedDeviceEnrollment()).not.toBeNull();
   auth.signOut.mockResolvedValueOnce({ error: { message: 'offline' } } as never);
@@ -162,6 +191,7 @@ test('device sign-out uses explicit local scope and still clears identity when t
   expect(auth.signOut).toHaveBeenCalledTimes(1);
   expect(auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
   expect(getCachedDeviceEnrollment()).toBeNull();
+  expect(getInstallationKey()).toBe(key);
 });
 
 test('maps cross-user and foreign-device errors at the boundary', async () => {
@@ -174,6 +204,7 @@ test('maps cross-user and foreign-device errors at the boundary', async () => {
   });
 
   rpc.mockResolvedValueOnce({ data: null, error: { message: 'DEVICE_NOT_ENROLLED' } });
+  rpc.mockResolvedValueOnce({ data: null, error: { message: 'DEVICE_NOT_ENROLLED' } });
   await expect(service.listCloudWorkplaces(enrollment)).rejects.toMatchObject({
     name: 'SyncError',
     code: 'device_not_enrolled',
@@ -181,7 +212,7 @@ test('maps cross-user and foreign-device errors at the boundary', async () => {
 });
 
 test('writes the display name only for the account that initiated the edit', async () => {
-  await service.updateDisplayName('auth-id', '  Alex  ');
+  await service.updateDisplayName(userId, '  Alex  ');
   expect(saveProfileName).toHaveBeenCalledWith('original-token', 'Alex');
   await expect(service.updateDisplayName('another-account', 'Alex')).rejects.toThrow(
     'Account changed',
@@ -196,6 +227,110 @@ test('rejects a name edit if the account changes while the request is in flight'
       error: null,
     });
   });
-  await expect(service.updateDisplayName('auth-id', 'Alex')).rejects.toThrow('Account changed');
+  await expect(service.updateDisplayName(userId, 'Alex')).rejects.toThrow('Account changed');
   expect(saveProfileName).toHaveBeenCalledWith('original-token', 'Alex');
+});
+
+test('signup clears enrollment while retaining the installation key', async () => {
+  const previousKey = getInstallationKey();
+  await service.enrollCurrentDevice();
+  await service.signUpWithEmail({
+    email: 'new@example.test',
+    password: 'password',
+    displayName: 'New',
+  });
+  expect(getInstallationKey()).toBe(previousKey);
+  expect(getCachedDeviceEnrollment()).toBeNull();
+  await service.resendConfirmation(' new@example.test ');
+  expect(auth.resend).toHaveBeenCalledWith({ type: 'signup', email: 'new@example.test' });
+});
+
+test('account changes wait until a local restore has finished committing', async () => {
+  const { withAccountTransitionLock } = await import('../accountTransitionLock');
+  let finishCommit!: () => void;
+  let commitStarted!: () => void;
+  const started = new Promise<void>(resolve => {
+    commitStarted = resolve;
+  });
+  const pendingCommit = new Promise<void>(resolve => {
+    finishCommit = resolve;
+  });
+  const restore = withAccountTransitionLock(async () => {
+    commitStarted();
+    await pendingCommit;
+  });
+  await started;
+
+  const signIn = service.signInWithEmail({ email: 'new@example.test', password: 'password' });
+  await Promise.resolve();
+  expect(auth.signInWithPassword).not.toHaveBeenCalled();
+  finishCommit();
+  await restore;
+  await signIn;
+  expect(auth.signInWithPassword).toHaveBeenCalledWith({
+    email: 'new@example.test',
+    password: 'password',
+  });
+});
+
+test('a failed local restore does not block later sign-out', async () => {
+  const { withAccountTransitionLock } = await import('../accountTransitionLock');
+  await expect(
+    withAccountTransitionLock(async () => {
+      throw new Error('commit failed');
+    }),
+  ).rejects.toThrow('commit failed');
+  await service.signOutLocal();
+  expect(auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+});
+
+test('unknown and mismatched owners never contact the identity server', async () => {
+  expect(await service.checkWorkplaceOwner(null)).toBe('owner_unknown');
+  expect(await service.checkWorkplaceOwner('another-account')).toBe('account_mismatch');
+  expect(auth.getUser).not.toHaveBeenCalled();
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+test('ownership requires the verified identity and rejects a different enrollment', async () => {
+  expect(await service.checkWorkplaceOwner(userId)).toBeNull();
+  expect(auth.getUser).toHaveBeenCalledWith('original-token');
+  const enrollment = await service.enrollCurrentDevice();
+  auth.getUser.mockClear();
+  expect(
+    await service.checkWorkplaceOwner(userId, {
+      ...enrollment,
+      userId: 'other' as typeof enrollment.userId,
+    }),
+  ).toBe('account_mismatch');
+  expect(auth.getUser).not.toHaveBeenCalled();
+});
+
+test('sign-out and failed sign-up retain the installation key', async () => {
+  const key = getInstallationKey();
+  await service.enrollCurrentDevice();
+  await service.signOutLocal();
+  expect(getInstallationKey()).toBe(key);
+  expect(getCachedDeviceEnrollment()).toBeNull();
+  auth.signUp.mockResolvedValueOnce({ data: {}, error: { message: 'signup failed' } } as never);
+  await expect(
+    service.signUpWithEmail({ email: 'a@example.test', password: 'password', displayName: 'A' }),
+  ).rejects.toThrow('signup failed');
+  expect(getInstallationKey()).toBe(key);
+});
+
+test('reports a revoked installation when enrollment is rejected', async () => {
+  rpc.mockResolvedValueOnce({ data: null, error: { message: 'INSTALLATION_REVOKED' } });
+  await expect(service.enrollCurrentDevice()).rejects.toMatchObject({
+    code: 'installation_revoked',
+  });
+});
+
+test('cloud list checks revocation when its cached enrollment has been removed', async () => {
+  const enrollment = await service.enrollCurrentDevice();
+  rpc.mockResolvedValueOnce({ data: null, error: { message: 'DEVICE_NOT_ENROLLED' } });
+  rpc.mockResolvedValueOnce({ data: null, error: { message: 'INSTALLATION_REVOKED' } });
+  await expect(service.listCloudWorkplaces(enrollment)).rejects.toMatchObject({
+    code: 'installation_revoked',
+  });
+  expect(getCachedDeviceEnrollment()).toBeNull();
 });

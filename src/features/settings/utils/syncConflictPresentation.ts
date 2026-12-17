@@ -1,17 +1,11 @@
 import { SYNC_CONFLICTS_STRINGS } from '@/src/constants/copy/domains/syncConflictsStrings';
+import { SYNC_RECORD_PAYLOAD_SCHEMAS } from '@/src/domain/sync/records';
+import { conflictScopeFingerprint } from '@/src/services/sync/WorkplaceConflictResolutionService';
 import { splitRecordKey, type SyncRecordEntityType } from '@/src/domain/sync/keys';
 import type { SyncOutboxActionRecord } from '@/src/domain/sync/outboxState';
 import type { SyncConflictRecord } from '@/src/services/sync';
 
-const NON_CONFLICT_ENTITY_TYPES = new Set<SyncRecordEntityType>([
-  'workplace_settings',
-  'audit_log',
-]);
-
-type SyncConflictEntityType = Exclude<
-  SyncRecordEntityType,
-  'workplace_settings' | 'audit_log'
->;
+type SyncConflictEntityType = SyncRecordEntityType;
 
 export interface ConflictFieldDiff {
   label: string;
@@ -34,6 +28,9 @@ export interface PresentedSyncConflict {
   proposedBaseRevision: number | null;
   proposedActionLabel: string;
   fields: ConflictFieldDiff[];
+  reviewable: boolean;
+  scopeFingerprint: string;
+  scopeDetails: string[];
 }
 
 export interface PresentedFailedAction {
@@ -43,6 +40,13 @@ export interface PresentedFailedAction {
   extraRecordCount: number;
   warningTitle: string;
   warningMessage: string;
+  records: string[];
+  repairTargets: {
+    entityType: 'journal' | 'person' | 'planned_payment';
+    entityId: string;
+    label: string;
+  }[];
+  hasUnsupportedRepair: boolean;
 }
 
 function readAcceptedPayload(raw: string | null | undefined): Record<string, unknown> | null {
@@ -71,208 +75,194 @@ function isDeletedPayload(payload: Record<string, unknown> | null): boolean {
   return payload?.deletedAt != null;
 }
 
-function formatDateValue(value: unknown): string {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return SYNC_CONFLICTS_STRINGS.valueEmpty;
-  try {
-    return new Date(value).toLocaleDateString(undefined, {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    });
-  } catch {
-    return String(value);
-  }
+function fieldLabel(key: string): string {
+  const labels: Record<string, string> = {
+    totalAmount: 'Total amount',
+    originalAmount: 'Original amount',
+    currencyCode: 'Currency',
+    defaultCurrencyCode: 'Default currency',
+    journalDate: 'Date',
+    transactionType: 'Type',
+    accountId: 'Account reference',
+    fromAccountId: 'From account reference',
+    toAccountId: 'To account reference',
+    personId: 'Person reference',
+  };
+  return (
+    labels[key] ?? key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase())
+  );
 }
 
-function formatScalar(value: unknown): string {
-  if (value === null || value === undefined || value === '') {
+function formatValue(value: unknown, key = '', currency?: unknown): string {
+  if (value === null || value === undefined || value === '')
     return SYNC_CONFLICTS_STRINGS.valueEmpty;
-  }
-  if (typeof value === 'boolean') {
+  if (typeof value === 'boolean')
     return value ? SYNC_CONFLICTS_STRINGS.valueYes : SYNC_CONFLICTS_STRINGS.valueNo;
-  }
-  if (typeof value === 'number') {
-    return Number.isFinite(value) ? String(value) : SYNC_CONFLICTS_STRINGS.valueEmpty;
-  }
-  if (typeof value === 'string') {
-    return value.trim() || SYNC_CONFLICTS_STRINGS.valueEmpty;
-  }
-  return SYNC_CONFLICTS_STRINGS.valueEmpty;
-}
-
-function formatJournalAmount(payload: Record<string, unknown> | null): string {
-  if (!payload) return SYNC_CONFLICTS_STRINGS.valueEmpty;
-  if (typeof payload.displayAmount === 'number') {
-    const currency = typeof payload.currencyCode === 'string' ? `${payload.currencyCode} ` : '';
-    return `${currency}${payload.displayAmount}`;
-  }
-  if (Array.isArray(payload.transactions)) {
-    const debits = payload.transactions
-      .filter(
-        (tx): tx is Record<string, unknown> =>
-          Boolean(tx) && typeof tx === 'object' && (tx as Record<string, unknown>).transactionType === 'DEBIT',
-      )
-      .reduce((sum, tx) => sum + (typeof tx.amount === 'number' ? tx.amount : 0), 0);
-    if (debits > 0) {
-      const currency = typeof payload.currencyCode === 'string' ? `${payload.currencyCode} ` : '';
-      return `${currency}${debits}`;
+  if (typeof value === 'string' && /json$/i.test(key)) {
+    try {
+      return formatValue(JSON.parse(value));
+    } catch {
+      return value;
     }
-    return `${payload.transactions.length} entries`;
   }
-  return SYNC_CONFLICTS_STRINGS.valueEmpty;
+  if (Array.isArray(value))
+    return value.length
+      ? value.map(item => formatValue(item)).join('\n')
+      : SYNC_CONFLICTS_STRINGS.valueEmpty;
+  if (typeof value === 'object') {
+    const object = value as Record<string, unknown>;
+    return Object.entries(object)
+      .map(([name, item]) => `${fieldLabel(name)}: ${formatValue(item, name, object.currencyCode)}`)
+      .join(' · ');
+  }
+  if (typeof value === 'number' && /amount$/i.test(key) && typeof currency === 'string') {
+    return `${currency} ${value}`;
+  }
+  if (typeof value === 'number' && /date$/i.test(key)) {
+    const date = new Date(value);
+    if (!Number.isNaN(date.getTime())) return date.toLocaleString();
+  }
+  return String(value);
 }
 
-function formatAmountWithCurrency(
-  amount: unknown,
-  currency: unknown,
-): string {
-  if (typeof amount !== 'number' || !Number.isFinite(amount)) {
-    return SYNC_CONFLICTS_STRINGS.valueEmpty;
+function hasUnreviewedFields(input: unknown, parsed: unknown): boolean {
+  if (Array.isArray(input)) {
+    return (
+      !Array.isArray(parsed) ||
+      input.some((value, index) => hasUnreviewedFields(value, parsed[index]))
+    );
   }
-  const code = typeof currency === 'string' && currency.trim() ? `${currency.trim()} ` : '';
-  return `${code}${amount}`;
+  if (!input || typeof input !== 'object') return false;
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return true;
+  return Object.entries(input).some(
+    ([key, value]) =>
+      !(key in parsed) || hasUnreviewedFields(value, (parsed as Record<string, unknown>)[key]),
+  );
 }
 
-function addDiff(
-  diffs: ConflictFieldDiff[],
-  label: string,
-  cloudValue: string,
-  localValue: string,
-): void {
-  if (cloudValue !== localValue) {
-    diffs.push({ label, cloudValue, localValue });
-  }
+function validatedPayload(
+  entityType: SyncConflictEntityType,
+  payload: unknown,
+): Record<string, unknown> | null {
+  const result = SYNC_RECORD_PAYLOAD_SCHEMAS[entityType].safeParse(payload);
+  return result.success && !hasUnreviewedFields(payload, result.data) ? result.data : null;
 }
 
 function computeFieldDiffs(
-  entityType: SyncConflictEntityType,
   accepted: Record<string, unknown> | null,
   local: Record<string, unknown> | null,
-  isCloudDeleted: boolean,
-  isLocalDeleted: boolean,
+  cloudDeleted: boolean,
+  localDeleted: boolean,
 ): ConflictFieldDiff[] {
-  const labels = SYNC_CONFLICTS_STRINGS.fieldLabels;
-  const diffs: ConflictFieldDiff[] = [];
-
-  if (isCloudDeleted || isLocalDeleted) {
-    addDiff(
-      diffs,
-      labels.state,
-      isCloudDeleted ? SYNC_CONFLICTS_STRINGS.valueDeleted : SYNC_CONFLICTS_STRINGS.actionEdit,
-      isLocalDeleted ? SYNC_CONFLICTS_STRINGS.valueDeleted : SYNC_CONFLICTS_STRINGS.actionEdit,
-    );
-    return diffs;
+  const fields: ConflictFieldDiff[] = [];
+  if (cloudDeleted || localDeleted) {
+    fields.push({
+      label: SYNC_CONFLICTS_STRINGS.fieldLabels.state,
+      cloudValue: cloudDeleted
+        ? SYNC_CONFLICTS_STRINGS.valueDeleted
+        : SYNC_CONFLICTS_STRINGS.actionEdit,
+      localValue: localDeleted
+        ? SYNC_CONFLICTS_STRINGS.valueDeleted
+        : SYNC_CONFLICTS_STRINGS.actionEdit,
+    });
   }
-
-  if (!accepted || !local) return diffs;
-
-  switch (entityType) {
-    case 'workplace':
-      addDiff(diffs, labels.name, formatScalar(accepted.name), formatScalar(local.name));
-      addDiff(diffs, labels.icon, formatScalar(accepted.icon), formatScalar(local.icon));
-      addDiff(
-        diffs,
-        labels.currency,
-        formatScalar(accepted.defaultCurrencyCode),
-        formatScalar(local.defaultCurrencyCode),
-      );
-      break;
-    case 'journal':
-      addDiff(diffs, labels.description, formatScalar(accepted.description), formatScalar(local.description));
-      addDiff(diffs, labels.amount, formatJournalAmount(accepted), formatJournalAmount(local));
-      addDiff(diffs, labels.date, formatDateValue(accepted.journalDate), formatDateValue(local.journalDate));
-      addDiff(diffs, labels.status, formatScalar(accepted.status), formatScalar(local.status));
-      if (Array.isArray(accepted.transactions) || Array.isArray(local.transactions)) {
-        const cloudCount = Array.isArray(accepted.transactions) ? `${accepted.transactions.length}` : '0';
-        const localCount = Array.isArray(local.transactions) ? `${local.transactions.length}` : '0';
-        addDiff(diffs, labels.entries, cloudCount, localCount);
-      }
-      break;
-    case 'account':
-      addDiff(diffs, labels.name, formatScalar(accepted.name), formatScalar(local.name));
-      addDiff(diffs, labels.type, formatScalar(accepted.accountType), formatScalar(local.accountType));
-      addDiff(diffs, labels.currency, formatScalar(accepted.currencyCode), formatScalar(local.currencyCode));
-      addDiff(diffs, labels.archived, formatScalar(Boolean(accepted.isArchived)), formatScalar(Boolean(local.isArchived)));
-      addDiff(diffs, labels.notes, formatScalar(accepted.description), formatScalar(local.description));
-      break;
-    case 'budget':
-      addDiff(diffs, labels.name, formatScalar(accepted.name), formatScalar(local.name));
-      addDiff(
-        diffs,
-        labels.limit,
-        formatAmountWithCurrency(accepted.amount, accepted.currencyCode),
-        formatAmountWithCurrency(local.amount, local.currencyCode),
-      );
-      addDiff(diffs, labels.schedule, formatScalar(accepted.period), formatScalar(local.period));
-      break;
-    case 'planned_payment':
-      addDiff(diffs, labels.name, formatScalar(accepted.name), formatScalar(local.name));
-      addDiff(
-        diffs,
-        labels.amount,
-        formatAmountWithCurrency(accepted.amount, accepted.currencyCode),
-        formatAmountWithCurrency(local.amount, local.currencyCode),
-      );
-      addDiff(diffs, labels.schedule, formatScalar(accepted.intervalType), formatScalar(local.intervalType));
-      addDiff(
-        diffs,
-        labels.nextOccurrence,
-        formatDateValue(accepted.nextOccurrence),
-        formatDateValue(local.nextOccurrence),
-      );
-      addDiff(diffs, labels.status, formatScalar(accepted.status), formatScalar(local.status));
-      break;
-    case 'person':
-      addDiff(diffs, labels.name, formatScalar(accepted.name), formatScalar(local.name));
-      addDiff(diffs, labels.email, formatScalar(accepted.email), formatScalar(local.email));
-      addDiff(diffs, labels.notes, formatScalar(accepted.notes), formatScalar(local.notes));
-      break;
-    case 'open_item':
-      addDiff(diffs, labels.description, formatScalar(accepted.description), formatScalar(local.description));
-      addDiff(
-        diffs,
-        labels.amount,
-        formatAmountWithCurrency(accepted.amount, accepted.currencyCode),
-        formatAmountWithCurrency(local.amount, local.currencyCode),
-      );
-      addDiff(diffs, labels.status, formatScalar(accepted.status), formatScalar(local.status));
-      break;
-    default:
-      addDiff(diffs, labels.name, formatScalar(accepted.name), formatScalar(local.name));
-      addDiff(diffs, labels.description, formatScalar(accepted.description), formatScalar(local.description));
-      break;
+  for (const key of new Set([...Object.keys(accepted ?? {}), ...Object.keys(local ?? {})])) {
+    const cloudValue = formatValue(accepted?.[key], key, accepted?.currencyCode);
+    const localValue = formatValue(local?.[key], key, local?.currencyCode);
+    if (JSON.stringify(accepted?.[key]) !== JSON.stringify(local?.[key]))
+      fields.push({ label: fieldLabel(key), cloudValue, localValue });
   }
-
-  return diffs;
+  return fields;
 }
 
-function presentSyncConflict(conflict: SyncConflictRecord): PresentedSyncConflict | null {
+function describePayload(payload: Record<string, unknown>): string {
+  return Object.entries(payload)
+    .map(([key, value]) => `${fieldLabel(key)}: ${formatValue(value, key, payload.currencyCode)}`)
+    .join('\n');
+}
+
+function describeWrite(write: SyncOutboxActionRecord['writes'][number]): string {
+  const { entityType, entityId } = splitRecordKey(write.recordKey);
+  const label = SYNC_CONFLICTS_STRINGS.entityLabels[entityType] ?? entityType;
+  const payload = write.deleted ? null : validatedPayload(entityType, write.payload);
+  const name = title(payload) || `${label} ${entityId}`;
+  return `${label} · ${name} · ${write.deleted ? SYNC_CONFLICTS_STRINGS.actionDelete : SYNC_CONFLICTS_STRINGS.actionEdit}\n${write.deleted ? '' : payload ? describePayload(payload) : SYNC_CONFLICTS_STRINGS.reviewUnavailable}`;
+}
+
+function presentSyncConflict(
+  conflict: SyncConflictRecord,
+  conflicts: readonly SyncConflictRecord[],
+  actions: readonly SyncOutboxActionRecord[],
+): PresentedSyncConflict | null {
   const { entityType, entityId } = splitRecordKey(conflict.recordKey);
-  if (NON_CONFLICT_ENTITY_TYPES.has(entityType)) return null;
-  const conflictEntityType = entityType as SyncConflictEntityType;
+  const conflictEntityType = entityType;
   const reasonCopy =
     SYNC_CONFLICTS_STRINGS.reasonLabels[
       conflict.conflictReason as keyof typeof SYNC_CONFLICTS_STRINGS.reasonLabels
     ];
-  if (!reasonCopy) return null;
+  const safeReasonCopy = reasonCopy ?? SYNC_CONFLICTS_STRINGS.reasonLabels.invariant_violation;
   const local = conflict.proposed?.payload as Record<string, unknown> | null | undefined;
-  const accepted = readAcceptedPayload(conflict.acceptedPayloadJson);
+  const acceptedRaw = readAcceptedPayload(conflict.acceptedPayloadJson);
+  const accepted = validatedPayload(conflictEntityType, acceptedRaw);
+  const validatedLocal = validatedPayload(conflictEntityType, local);
+  const action = actions.find(item => item.actionId === conflict.actionId);
+  const related = conflicts.filter(item => item.actionId === conflict.actionId);
   const entityLabel = SYNC_CONFLICTS_STRINGS.entityLabels[conflictEntityType];
   const shortId = entityId.length <= 12 ? entityId : `${entityId.slice(0, 8)}…`;
   const recordTitle = title(local ?? null) || title(accepted) || `${entityLabel} ${shortId}`;
   const isCloudDeleted = conflict.acceptedDeleted || isDeletedPayload(accepted);
   const isLocalDeleted = conflict.proposed?.deleted === true || isDeletedPayload(local ?? null);
+  const reviewable = Boolean(
+    action &&
+    conflict.proposed &&
+    (isCloudDeleted || accepted) &&
+    (isLocalDeleted || validatedLocal) &&
+    related.every(item => action.writes.some(write => write.recordKey === item.recordKey)) &&
+    action.writes.every(
+      write =>
+        write.deleted ||
+        validatedPayload(splitRecordKey(write.recordKey).entityType, write.payload),
+    ) &&
+    related.every(item => {
+      const type = splitRecordKey(item.recordKey).entityType;
+      return (
+        (item.acceptedDeleted ||
+          validatedPayload(type, readAcceptedPayload(item.acceptedPayloadJson))) &&
+        item.proposed &&
+        (item.proposed.deleted || validatedPayload(type, item.proposed.payload))
+      );
+    }),
+  );
   return {
     conflictId: conflict.conflictId,
     entityType: conflictEntityType,
     entityLabel,
     recordTitle,
     conflictReason: conflict.conflictReason,
-    reasonBadge: reasonCopy.badge,
-    reasonDetail: reasonCopy.detail,
+    reasonBadge: safeReasonCopy.badge,
+    reasonDetail: safeReasonCopy.detail,
     isCloudDeleted,
     isLocalDeleted,
-    supportsKeepMine: conflict.conflictReason !== 'planned_occurrence_diverged',
+    supportsKeepMine: reviewable && conflict.conflictReason !== 'planned_occurrence_diverged',
+    reviewable,
+    scopeFingerprint: conflictScopeFingerprint(related, action ? [action] : []),
+    scopeDetails: [
+      ...related
+        .filter(item => item.conflictId !== conflict.conflictId)
+        .map(item => {
+          const type = splitRecordKey(item.recordKey).entityType;
+          const cloud = item.acceptedDeleted
+            ? SYNC_CONFLICTS_STRINGS.valueDeleted
+            : describePayload(
+                validatedPayload(type, readAcceptedPayload(item.acceptedPayloadJson)) ?? {},
+              );
+          const mine = item.proposed?.deleted
+            ? SYNC_CONFLICTS_STRINGS.valueDeleted
+            : describePayload(validatedPayload(type, item.proposed?.payload) ?? {});
+          return `${SYNC_CONFLICTS_STRINGS.relatedConflictLabel}: ${SYNC_CONFLICTS_STRINGS.entityLabels[type]} · ${item.entityId}\n${SYNC_CONFLICTS_STRINGS.cloudVersionLabel}: ${cloud}\n${SYNC_CONFLICTS_STRINGS.localVersionLabel}: ${mine}`;
+        }),
+      ...(action?.writes.map(describeWrite) ?? []),
+    ],
     acceptedRevision: conflict.acceptedRevision,
     proposedBaseRevision: conflict.proposedBaseRevision,
     proposedActionLabel: isLocalDeleted
@@ -280,21 +270,16 @@ function presentSyncConflict(conflict: SyncConflictRecord): PresentedSyncConflic
       : conflict.proposedBaseRevision === null
         ? SYNC_CONFLICTS_STRINGS.actionCreate
         : SYNC_CONFLICTS_STRINGS.actionEdit,
-    fields: computeFieldDiffs(
-      conflictEntityType,
-      accepted,
-      local ?? null,
-      isCloudDeleted,
-      isLocalDeleted,
-    ),
+    fields: computeFieldDiffs(accepted, validatedLocal, isCloudDeleted, isLocalDeleted),
   };
 }
 
 export function presentSyncConflicts(
   conflicts: readonly SyncConflictRecord[],
+  actions: readonly SyncOutboxActionRecord[] = [],
 ): PresentedSyncConflict[] {
   return conflicts.flatMap(conflict => {
-    const presented = presentSyncConflict(conflict);
+    const presented = presentSyncConflict(conflict, conflicts, actions);
     return presented ? [presented] : [];
   });
 }
@@ -316,6 +301,35 @@ function presentFailedSyncAction(action: SyncOutboxActionRecord): PresentedFaile
   }
   return {
     actionId: action.actionId,
+    records: action.writes.map(describeWrite),
+    repairTargets: action.writes.flatMap(write => {
+      const { entityType, entityId } = splitRecordKey(write.recordKey);
+      if (
+        write.deleted ||
+        !validatedPayload(entityType, write.payload) ||
+        (write.payload as Record<string, unknown>)?.deletedAt != null
+      )
+        return [];
+      if (entityType !== 'journal' && entityType !== 'person' && entityType !== 'planned_payment')
+        return [];
+      const payload = write.payload as Record<string, unknown>;
+      return [
+        {
+          entityType,
+          entityId,
+          label: title(payload) || SYNC_CONFLICTS_STRINGS.entityLabels[entityType],
+        },
+      ];
+    }),
+    hasUnsupportedRepair: action.writes.some(write => {
+      const { entityType } = splitRecordKey(write.recordKey);
+      return (
+        write.deleted ||
+        !validatedPayload(entityType, write.payload) ||
+        (write.payload as Record<string, unknown>)?.deletedAt != null ||
+        (entityType !== 'journal' && entityType !== 'person' && entityType !== 'planned_payment')
+      );
+    }),
     entityLabel,
     recordTitle,
     extraRecordCount: Math.max(0, action.writes.length - 1),

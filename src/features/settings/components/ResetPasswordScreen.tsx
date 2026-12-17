@@ -1,171 +1,158 @@
 import { AppButton, AppInput, AppText, ErrorStateView, LoadingView } from '@/src/components/core';
+import { recoverySetupCopy } from '@/src/constants/copy/domains/recoverySetup';
 import { CLOUD_ACCOUNT_STRINGS as strings } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { Stack } from '@/src/design-system';
-import { getSupabaseClient } from '@/src/services/sync/supabaseClient';
+import { cloudAuthService } from '@/src/services/sync';
 import {
-  captureRecoveryLink,
+  forgetRecoveryLink,
+  verifyRecoveryLink,
+  type VerifiedRecovery,
+} from '@/src/services/sync/recoveryAuth';
+import {
+  clearRecoverySessionLocally,
+  saveRecoveryPassword,
+} from '@/src/services/sync/supabaseClient';
+import {
   clearRecoveryLink,
   getRecoveryLink,
   subscribeRecoveryLink,
 } from '@/src/services/sync/recoveryLink';
 import { router } from 'expo-router';
-import * as Linking from 'expo-linking';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { Platform } from 'react-native';
 import { SettingsLayout } from './SettingsLayout';
 
+type Recovery = VerifiedRecovery & { link: string };
+let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
+
 export default function ResetPasswordScreen() {
+  const copy = recoverySetupCopy();
   const link = useSyncExternalStore(subscribeRecoveryLink, getRecoveryLink, getRecoveryLink);
-  const [authState, setAuthState] = useState<{
-    link: string | null;
-    ready: boolean;
-    loading: boolean;
-    error: string | null;
-  }>({ link: null, ready: false, loading: true, error: null });
+  const [recovery, setRecovery] = useState<Recovery | null>(null);
+  const [loading, setLoading] = useState(Boolean(link));
+  const [error, setError] = useState<string | null>(null);
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [email, setEmail] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
 
-  const isCurrentLink = authState.link === link;
-  const ready = isCurrentLink ? authState.ready : false;
-  const loading = isCurrentLink ? authState.loading : true;
-  const error = submitError ?? (isCurrentLink ? authState.error : null);
+  useEffect(() => {
+    if (cleanupTimer) clearTimeout(cleanupTimer);
+    return () => {
+      cleanupTimer = setTimeout(() => {
+        forgetRecoveryLink();
+        clearRecoverySessionLocally();
+        clearRecoveryLink();
+      }, 0);
+    };
+  }, []);
 
   useEffect(() => {
-    if (link) return;
     let active = true;
-    void Linking.getInitialURL()
-      .then(url => {
-        captureRecoveryLink(url);
-        if (active && !getRecoveryLink()) {
-          setAuthState({
-            link: null,
-            ready: false,
-            loading: false,
-            error: strings.resetPasswordInvalidLink,
-          });
-        }
+    // Reset sensitive input when a new recovery link arrives.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setRecovery(null);
+    setPassword('');
+    setError(null);
+    if (!link) {
+      setLoading(false);
+      return () => {
+        active = false;
+      };
+    }
+    setDone(false);
+    setLoading(true);
+    void verifyRecoveryLink(link)
+      .then(value => {
+        if (active) setRecovery({ ...value, link });
       })
       .catch(() => {
-        if (active) {
-          setAuthState({
-            link: null,
-            ready: false,
-            loading: false,
-            error: strings.resetPasswordInvalidLink,
-          });
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [link]);
-
-  useEffect(() => {
-    if (!link) return;
-    let active = true;
-    const authenticate = async () => {
-      const url = new URL(link);
-      const fragment = new URLSearchParams(url.hash.slice(1));
-      const linkError =
-        fragment.get('error_description') ?? url.searchParams.get('error_description');
-      if (linkError) throw new Error(linkError);
-      const accessToken = fragment.get('access_token');
-      const refreshToken = fragment.get('refresh_token');
-      const code = url.searchParams.get('code');
-      const client = getSupabaseClient();
-      if (accessToken && refreshToken) {
-        const { error: authError } = await client.auth.setSession({
-          access_token: accessToken,
-          refresh_token: refreshToken,
-        });
-        if (authError) throw authError;
-      } else if (code && Platform.OS !== 'web') {
-        const flowId = url.searchParams.get('sb_flow_id');
-        const { error: authError } = await client.auth.exchangeCodeForSession(
-          code,
-          flowId ? { flowId } : undefined,
-        );
-        if (authError) throw authError;
-      } else if (Platform.OS === 'web') {
-        const { data, error: authError } = await client.auth.getSession();
-        if (authError) throw authError;
-        if (!data.session) throw new Error(strings.resetPasswordInvalidLink);
-      } else {
-        throw new Error(strings.resetPasswordInvalidLink);
-      }
-    };
-    void authenticate()
-      .then(() => {
-        if (active) setAuthState({ link, ready: true, loading: false, error: null });
+        if (active) setError(copy.invalidLink);
       })
-      .catch(cause => {
-        if (active) {
-          setAuthState({
-            link,
-            ready: false,
-            loading: false,
-            error: cause instanceof Error ? cause.message : strings.resetPasswordInvalidLink,
-          });
-        }
+      .finally(() => {
+        if (active) setLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [link]);
+  }, [link, copy.invalidLink]);
+
+  const clear = () => {
+    setRecovery(null);
+    setPassword('');
+    forgetRecoveryLink();
+    clearRecoverySessionLocally();
+    clearRecoveryLink();
+  };
 
   const submit = async () => {
-    if (busy || password.length < 6) return;
+    if (busy || password.length < 6 || !recovery || recovery.link !== link) return;
     setBusy(true);
-    setSubmitError(null);
+    setError(null);
     try {
-      const { error: updateError } = await getSupabaseClient().auth.updateUser({ password });
-      if (updateError) throw updateError;
-      setPassword('');
-      clearRecoveryLink();
+      await saveRecoveryPassword(recovery.accessToken, password);
+      if (getRecoveryLink() !== recovery.link) return;
+      clear();
       setDone(true);
-    } catch (cause) {
-      setSubmitError(cause instanceof Error ? cause.message : strings.error);
+    } catch {
+      if (getRecoveryLink() === recovery.link) setError(copy.recoveryFailed);
     } finally {
       setBusy(false);
     }
   };
 
+  const requestLink = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      if (!email.trim()) throw new Error(strings.forgotPasswordNeedEmail);
+      await cloudAuthService.requestPasswordReset(email.trim());
+      setNotice(copy.resetSent(email.trim()));
+    } catch {
+      setError(email.trim() ? strings.error : strings.forgotPasswordNeedEmail);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exit = () => {
+    clear();
+    router.replace('/');
+  };
+
   return (
     <SettingsLayout title={strings.resetPasswordTitle} showBack={false}>
       <Stack gap="md">
-        <LoadingView loading={loading && !error} variant="inline" />
-        {error && <ErrorStateView variant="inline" message={error} />}
-        {error && !ready && (
-          <AppButton
-            variant="secondary"
-            testID="reset-password-error-continue"
-            onPress={() => {
-              clearRecoveryLink();
-              router.replace('/');
-            }}
-          >
-            {strings.resetPasswordContinue}
-          </AppButton>
-        )}
+        <LoadingView loading={loading && !done} variant="inline" />
+        {!done && error && <ErrorStateView variant="inline" message={error} />}
         {done ? (
           <>
             <AppText testID="reset-password-success">{strings.resetPasswordSuccess}</AppText>
-            <AppButton testID="reset-password-continue" onPress={() => router.replace('/')}>
+            <AppButton testID="reset-password-continue" onPress={exit}>
               {strings.resetPasswordContinue}
             </AppButton>
           </>
-        ) : ready ? (
+        ) : recovery && recovery.link === link ? (
           <>
+            <AppText>{copy.resettingPasswordFor(recovery.email)}</AppText>
             <AppInput
               label={strings.resetPasswordNewPassword}
-              secureTextEntry
+              secureTextEntry={!showPassword}
               textContentType="newPassword"
               value={password}
+              editable={!busy}
               onChangeText={setPassword}
               testID="reset-password-input"
             />
+            <AppText variant="bodySmall" color="secondary">
+              {copy.passwordRule}
+            </AppText>
+            <AppButton variant="ghost" onPress={() => setShowPassword(value => !value)}>
+              {showPassword ? strings.hidePassword : strings.showPassword}
+            </AppButton>
             <AppButton
               disabled={password.length < 6 || busy}
               loading={busy}
@@ -174,8 +161,41 @@ export default function ResetPasswordScreen() {
             >
               {strings.resetPasswordSave}
             </AppButton>
+            <AppButton variant="secondary" disabled={busy} onPress={exit}>
+              {copy.cancel}
+            </AppButton>
           </>
-        ) : null}
+        ) : !loading ? (
+          <>
+            <AppText variant="bodySmall" color="secondary">
+              {copy.resetInstructions}
+            </AppText>
+            <AppInput
+              label={strings.email}
+              value={email}
+              onChangeText={setEmail}
+              autoCapitalize="none"
+              keyboardType="email-address"
+              editable={!busy}
+            />
+            {notice && <AppText>{notice}</AppText>}
+            <AppButton disabled={busy} loading={busy} onPress={() => void requestLink()}>
+              {copy.requestLink}
+            </AppButton>
+            <AppButton
+              variant="secondary"
+              disabled={busy}
+              testID="reset-password-error-continue"
+              onPress={exit}
+            >
+              {copy.cancel}
+            </AppButton>
+          </>
+        ) : (
+          <AppButton variant="secondary" onPress={exit}>
+            {copy.cancel}
+          </AppButton>
+        )}
       </Stack>
     </SettingsLayout>
   );

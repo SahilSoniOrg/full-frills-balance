@@ -11,7 +11,10 @@ import {
   linkWorkplaceToCloud,
   workplaceWrite,
 } from '@/src/testing/syncFixtures';
-import { syncConflictRepository } from '@/src/data/repositories/SyncConflictRepository';
+import {
+  conflictScopeFingerprint,
+  syncConflictRepository,
+} from '@/src/data/repositories/SyncConflictRepository';
 import {
   selectEligibleOutboxBatch,
   syncOutboxRepository,
@@ -21,6 +24,12 @@ import { workplaceSnapshotRepository } from '@/src/data/repositories/WorkplaceSn
 import { accountQueryRepository } from '@/src/data/repositories/account/AccountQueryRepository';
 
 const workplaceId = asWorkplaceId('pull-workplace');
+
+async function reviewedScope(actionId?: string) {
+  const conflicts = await syncConflictRepository.listOpenConflicts(workplaceId);
+  const selected = actionId ? conflicts.filter(row => row.actionId === actionId) : conflicts;
+  return conflictScopeFingerprint(selected, await syncOutboxRepository.listActions(workplaceId));
+}
 
 beforeEach(resetDatabase);
 
@@ -92,7 +101,11 @@ it('applies accepted cloud state before resolving a pull conflict as Keep Cloud'
   const [conflict] = await syncConflictRepository.listOpenConflicts(workplaceId);
   expect((await workplaceRepository.find(workplaceId))?.name).toBe('Cloud');
   expect(conflict).toBeDefined();
-  await syncConflictRepository.applyKeepCloud(workplaceId, conflict!.conflictId);
+  await syncConflictRepository.applyKeepCloud(
+    workplaceId,
+    conflict!.conflictId,
+    await reviewedScope(conflict!.actionId),
+  );
   expect((await workplaceRepository.find(workplaceId))?.name).toBe('Cloud');
   expect(await findSyncAction(workplaceId, action.actionId)).toBeNull();
 });
@@ -122,7 +135,11 @@ it('records acceptance of a Keep Mine replacement action', async () => {
     syncedAt: 100,
   });
   const [conflict] = await syncConflictRepository.listOpenConflicts(workplaceId);
-  const keptMine = await syncConflictRepository.applyKeepMine(workplaceId, conflict!.conflictId);
+  const keptMine = await syncConflictRepository.applyKeepMine(
+    workplaceId,
+    conflict!.conflictId,
+    await reviewedScope(conflict!.actionId),
+  );
   const replacementId = keptMine.newActionId!;
   await syncOutboxRepository.markBatchInFlight(workplaceId, [replacementId]);
   await syncOutboxRepository.applyBatchTransitions(workplaceId, [
@@ -171,6 +188,7 @@ it('reopens a conflict when cloud changes again before a Keep Mine replacement i
   const keptMine = await syncConflictRepository.applyKeepMine(
     workplaceId,
     firstConflict!.conflictId,
+    await reviewedScope(firstConflict!.actionId),
   );
   expect(keptMine.newActionId).toBeTruthy();
 
@@ -280,7 +298,11 @@ it('keeps a cloud-deleted account removed and drops the local edit when choosing
     },
   });
 
-  await syncConflictRepository.applyKeepCloud(workplaceId, conflict!.conflictId);
+  await syncConflictRepository.applyKeepCloud(
+    workplaceId,
+    conflict!.conflictId,
+    await reviewedScope(conflict!.actionId),
+  );
   expect(await accountQueryRepository.find(workplaceId, accountId)).toBeNull();
   expect(await findSyncAction(workplaceId, action.actionId)).toBeNull();
   expect(await syncConflictRepository.listOpenConflicts(workplaceId)).toEqual([]);
@@ -480,9 +502,13 @@ it('commits published workplace state cleanly after republishing', async () => {
     syncedAt: 100,
   });
   await workplaceSyncStateRepository.upsertState(workplaceId, { cloudWorkplaceId: null });
-  const publish = await workplaceSnapshotRepository.beginLocalPublishSnapshot(workplaceId);
+  const publish = await workplaceSnapshotRepository.beginLocalPublishSnapshot(
+    workplaceId,
+    'account-1',
+  );
   await expect(
     workplaceSnapshotRepository.commitPublishedWorkplaceState(workplaceId, {
+      cloudAccountUserId: 'account-1',
       pendingPublishId: publish.pendingPublishId,
       recordKeys: publish.snapshot.records.map(r => r.recordKey),
       checkpoint: 3,

@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 export interface PersonalizationViewModel {
   draftName: string;
   setDraftName: (value: string) => void;
-  commitName: () => void;
+  commitName: (scope?: 'device' | 'account') => void;
   onOpenPrivacyNotice: () => void;
   profileStatus?: string;
   profileError?: string | null;
@@ -71,45 +71,49 @@ export function usePersonalizationViewModel(): PersonalizationViewModel {
     [userName],
   );
 
-  const commitName = useCallback(() => {
-    const normalizedName = draftName.trim();
-    if (!normalizedName) {
-      draftAccount.current = null;
-      setDraftNameState(userName);
-      setIsDraftDirty(false);
-      return;
-    }
-    if (normalizedName === userName || saving.current) return;
-    saving.current = true;
-    setProfileError(null);
-    void (async () => {
-      try {
-        if (isSupabaseConfigured()) {
-          const expectedId = await (draftAccount.current ?? account.current);
-          if (expectedId === undefined) throw new Error(CLOUD_ACCOUNT_STRINGS.profileStatusFailed);
-          const session = await cloudAuthService.getSession();
-          if ((session?.user.id ?? null) !== expectedId)
-            throw new Error(CLOUD_ACCOUNT_STRINGS.profileAccountChanged);
-          if (session) await cloudAuthService.updateDisplayName(session.user.id, normalizedName);
-          if ((await cloudAuthService.getSession())?.user.id !== session?.user.id)
-            throw new Error(CLOUD_ACCOUNT_STRINGS.profileAccountChanged);
-        }
+  const commitName = useCallback(
+    (scope: 'device' | 'account' = 'account') => {
+      const normalizedName = draftName.trim();
+      if (!normalizedName) {
         draftAccount.current = null;
-        persistUserName(normalizedName);
-        analytics.trackFeatureUsage('settings', 'change_name', {
-          name_length: normalizedName.length,
-        });
-        setDraftNameState(normalizedName);
+        setDraftNameState(userName);
         setIsDraftDirty(false);
-      } catch (cause) {
-        setProfileError(
-          cause instanceof Error ? cause.message : CLOUD_ACCOUNT_STRINGS.profileSaveFailed,
-        );
-      } finally {
-        saving.current = false;
+        return;
       }
-    })();
-  }, [draftName, persistUserName, userName]);
+      if (normalizedName === userName || saving.current) return;
+      saving.current = true;
+      setProfileError(null);
+      void (async () => {
+        try {
+          if (scope === 'account' && isSupabaseConfigured()) {
+            const expectedId = await (draftAccount.current ?? account.current);
+            if (expectedId === undefined)
+              throw new Error(CLOUD_ACCOUNT_STRINGS.profileStatusFailed);
+            const session = await cloudAuthService.getSession();
+            if ((session?.user.id ?? null) !== expectedId)
+              throw new Error(CLOUD_ACCOUNT_STRINGS.profileAccountChanged);
+            if (session) await cloudAuthService.updateDisplayName(session.user.id, normalizedName);
+            if ((await cloudAuthService.getSession())?.user.id !== session?.user.id)
+              throw new Error(CLOUD_ACCOUNT_STRINGS.profileAccountChanged);
+          }
+          draftAccount.current = null;
+          persistUserName(normalizedName);
+          analytics.trackFeatureUsage('settings', 'change_name', {
+            name_length: normalizedName.length,
+          });
+          setDraftNameState(normalizedName);
+          setIsDraftDirty(false);
+        } catch (cause) {
+          setProfileError(
+            cause instanceof Error ? cause.message : CLOUD_ACCOUNT_STRINGS.profileSaveFailed,
+          );
+        } finally {
+          saving.current = false;
+        }
+      })();
+    },
+    [draftName, persistUserName, userName],
+  );
 
   return {
     draftName,

@@ -1,6 +1,7 @@
 import { getCopyCatalog, type CopyToneId } from '@/src/constants';
 import { Icon, type IconName } from '@/src/components/core';
 import { Platform } from 'react-native';
+import { accountSpacesCopy } from './accountSpacesCopy';
 
 /** Every navigation target the settings hub and search can open. */
 export type SettingsActions = {
@@ -13,6 +14,7 @@ export type SettingsActions = {
   onPrivacy: (target?: string) => void;
   onPrivacyNotice: () => void;
   onCurrentWorkplace: (target?: string) => void;
+  onManageSpaces: (target?: string) => void;
   onDataManagement: (target?: string) => void;
   onMaintenance: (target?: string) => void;
   onAbout: (target?: string) => void;
@@ -105,6 +107,7 @@ function getSettingsEntries(copyTone?: CopyToneId): SettingsEntry[] {
   const gmailCopy = catalog.gmailCapture;
   const privacyCopy = catalog.privacyNotice;
   const cloudCopy = catalog.cloudAccount;
+  const spacesCopy = accountSpacesCopy(copyTone ?? 'classic');
   const conflictCopy = catalog.syncConflicts;
   const {
     sections: sec,
@@ -120,13 +123,16 @@ function getSettingsEntries(copyTone?: CopyToneId): SettingsEntry[] {
   // prettier-ignore
   return [
     ...screen(hubSections.yourAccount, 'onProfile', [
-      row('profile', Icon.User, sec.profile, hub.profileDescription, [], { searchable: false, hub: { testID: 'settings-profile' } }),
+      row('profile', Icon.User, spacesCopy.account, hub.profileDescription, [], { searchable: false, hub: { testID: 'settings-profile' } }),
       row('profile-name', Icon.User, me.yourName, me.yourNameDesc, ['account', 'name', 'profile', 'user']),
       row('devices', Icon.Settings, sec.devicesAndSessions, hub.devicesDescription, ['device', 'session', 'sms import', 'android'], { action: 'onDeviceSettings', hub: { testID: 'settings-devices' } }),
       row('cloud-account', Icon.Refresh, cloudCopy.title, cloudCopy.searchDescription, ['cloud', 'account', 'sync', 'sign in', 'publish', 'download'], {
         action: 'onCloudAccount',
         gate: 'cloudSync',
       }),
+    ]),
+    ...screen(hubSections.workplaces, 'onManageSpaces', [
+      row('manage-spaces', Icon.Briefcase, spacesCopy.manageSpaces, spacesCopy.spacesDescription, ['spaces', 'workplaces', 'cloud', 'restore'], { hub: { testID: 'settings-manage-spaces' } }),
     ]),
     ...screen(hubSections.workplaces, 'onCurrentWorkplace', [
       row('workplace', Icon.Briefcase, hubSections.currentWorkplaceTitle, hubSections.currentWorkplaceDesc, ['workplace', 'space', 'books', 'records', 'rename', 'icon'], {

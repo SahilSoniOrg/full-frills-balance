@@ -65,6 +65,32 @@ export interface SyncConflictRecord {
   updatedAt: number;
 }
 
+export function conflictScopeFingerprint(
+  rows: readonly SyncConflictRecord[],
+  actions: readonly SyncOutboxActionRecord[],
+): string {
+  const ids = new Set(rows.map(row => row.actionId));
+  return JSON.stringify({
+    conflicts: [...rows]
+      .sort((a, b) => a.conflictId.localeCompare(b.conflictId))
+      .map(row => ({
+        id: row.conflictId,
+        actionId: row.actionId,
+        recordKey: row.recordKey,
+        reason: row.conflictReason,
+        revision: row.acceptedRevision,
+        deleted: row.acceptedDeleted,
+        accepted: row.acceptedPayloadJson,
+        base: row.proposedBaseRevision,
+        proposed: row.proposed,
+      })),
+    actions: actions
+      .filter(action => ids.has(action.actionId))
+      .sort((a, b) => a.actionId.localeCompare(b.actionId))
+      .map(action => ({ id: action.actionId, status: action.status, writes: action.writes })),
+  });
+}
+
 export interface KeepCloudPersistenceResult {
   conflict: SyncConflictRecord;
   alreadyResolved: boolean;
@@ -438,9 +464,35 @@ export class SyncConflictRepository {
     });
   }
 
+  private async assertReviewedScope(
+    workplaceId: WorkplaceId,
+    rows: SyncConflict[],
+    expected: string,
+  ): Promise<void> {
+    const actionIds = [...new Set(rows.map(row => row.actionId))];
+    const actionRows = actionIds.length
+      ? await syncOutboxActions()
+          .query(
+            Q.where('workplace_id', workplaceId),
+            Q.where('id', Q.oneOf(actionIds.map(id => `${workplaceId}:${id}`))),
+            Q.where('status', Q.oneOf(unappliedStatuses)),
+          )
+          .fetch()
+      : [];
+    if (
+      conflictScopeFingerprint(rows.map(toRecord), actionRows.map(readOutboxAction)) !== expected
+    ) {
+      throw new SyncError(
+        'conflict_invariant',
+        'The affected changes have changed. Review them again before choosing.',
+      );
+    }
+  }
+
   async applyKeepMine(
     workplaceId: WorkplaceId,
     conflictId: string,
+    reviewedScope: string,
   ): Promise<KeepMinePersistenceResult> {
     return database.write(async () => {
       const row = await this.findRow(workplaceId, conflictId);
@@ -453,6 +505,13 @@ export class SyncConflictRepository {
         rebasedBaseRevisions: {},
       };
       if (result.alreadyResolved) return result;
+      await this.assertReviewedScope(
+        workplaceId,
+        (await this.openRows(workplaceId).fetch()).filter(
+          item => item.actionId === conflict.actionId,
+        ),
+        reviewedScope,
+      );
       if (conflict.conflictReason === 'planned_occurrence_diverged') {
         throw new SyncError(
           'conflict_invariant',
@@ -548,6 +607,7 @@ export class SyncConflictRepository {
   async applyKeepCloud(
     workplaceId: WorkplaceId,
     conflictId: string,
+    reviewedScope: string,
   ): Promise<KeepCloudPersistenceResult> {
     return database.write(async () => {
       const row = await this.findRow(workplaceId, conflictId);
@@ -558,6 +618,11 @@ export class SyncConflictRepository {
           removedActionIds: [],
         };
       }
+      await this.assertReviewedScope(
+        workplaceId,
+        (await this.openRows(workplaceId).fetch()).filter(item => item.actionId === row.actionId),
+        reviewedScope,
+      );
       const closed = await this.discardConflictRows(workplaceId, [row], 'resolved_cloud');
       return {
         ...closed,
@@ -567,20 +632,14 @@ export class SyncConflictRepository {
     });
   }
 
-  applyDiscardAllConflicts(workplaceId: WorkplaceId): Promise<DiscardConflictsPersistenceResult> {
-    return database.write(async () =>
-      this.discardConflictRows(workplaceId, await this.openRows(workplaceId).fetch(), 'discarded'),
-    );
-  }
-
-  discardFailedValidationAction(workplaceId: WorkplaceId, actionId: string): Promise<void> {
+  applyDiscardAllConflicts(
+    workplaceId: WorkplaceId,
+    reviewedScope: string,
+  ): Promise<DiscardConflictsPersistenceResult> {
     return database.write(async () => {
-      parseSyncActionId(actionId);
-      const [target] = await syncOutboxActions()
-        .query(Q.where('id', `${workplaceId}:${actionId}`), Q.where('status', 'failed_validation'))
-        .fetch();
-      if (!target) return;
-      await batchPreparedModels([target.prepareDestroyPermanently()]);
+      const rows = await this.openRows(workplaceId).fetch();
+      await this.assertReviewedScope(workplaceId, rows, reviewedScope);
+      return this.discardConflictRows(workplaceId, rows, 'discarded');
     });
   }
 

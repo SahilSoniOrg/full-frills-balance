@@ -163,3 +163,61 @@ it('blocks overlapping record keys transitively inside one batch so the next off
   ).toEqual([bridged.actionId, independent.actionId]);
   expect(await findSyncAction(workplaceId, blocked.actionId)).toMatchObject({ status: 'pending' });
 });
+
+it('keeps rejected atomic writes and later edits blocked while independent edits sync', async () => {
+  const sibling = accountWrite({
+    id: 'account-a',
+    workplaceId,
+    name: 'A',
+    accountType: AccountType.ASSET,
+    currencyCode: 'INR',
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  const other = accountWrite({
+    id: 'account-b',
+    workplaceId,
+    name: 'B',
+    accountType: AccountType.ASSET,
+    currencyCode: 'INR',
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  const rejected = await enqueueSyncWrite({
+    workplaceId,
+    writes: [workplaceWrite(workplaceId, 'Old'), sibling],
+  });
+  await syncOutboxRepository.markBatchInFlight(workplaceId, [rejected.actionId]);
+  await syncOutboxRepository.applyBatchTransitions(workplaceId, [
+    {
+      kind: 'validation_failure',
+      actionId: rejected.actionId,
+      code: 'INVALID_ACTION',
+      message: 'Rejected',
+    },
+  ]);
+  const edited = await enqueueSyncWrite({
+    workplaceId,
+    writes: [workplaceWrite(workplaceId, 'New')],
+  });
+  const siblingEdit = await enqueueSyncWrite({ workplaceId, writes: [sibling] });
+  const independent = await enqueueSyncWrite({ workplaceId, writes: [other] });
+  const actions = await syncOutboxRepository.listActions(workplaceId, {
+    statuses: unappliedStatuses,
+  });
+
+  expect(await findSyncAction(workplaceId, rejected.actionId)).toMatchObject({
+    status: 'failed_validation',
+    writes: rejected.writes,
+  });
+  expect(await findSyncAction(workplaceId, edited.actionId)).toMatchObject({
+    status: 'pending',
+    writes: edited.writes,
+  });
+  expect(await findSyncAction(workplaceId, siblingEdit.actionId)).toMatchObject({
+    status: 'pending',
+  });
+  expect(
+    selectEligibleOutboxBatch(actions, Date.now(), true, 10).map(action => action.actionId),
+  ).toEqual([independent.actionId]);
+});

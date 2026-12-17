@@ -21,14 +21,16 @@ export function WorkplaceSyncStatusBanners({
   deletionTestID,
   deletionAction,
 }: WorkplaceSyncStatusBannersProps) {
+  const isRevoked = syncPausedReason === 'installation_revoked';
   const isDeletionPending = syncPausedReason === 'deletion_pending';
   const isCloudExpired = syncPausedReason === 'cloud_expired';
   const deadline =
     cloudDeletionExpiresAt != null ? new Date(cloudDeletionExpiresAt).toLocaleDateString() : null;
-  if (!isDeletionPending && !isCloudExpired && !lastSyncError) return null;
+  if (!isRevoked && !isDeletionPending && !isCloudExpired && !lastSyncError) return null;
 
   return (
     <Stack gap="xs">
+      {isRevoked && <NoticeBanner tone="warning" message={strings.installationRevokedError} />}
       {isCloudExpired && (
         <NoticeBanner tone="warning" message={strings.cloudExpiredBanner} testID={expiredTestID} />
       )}

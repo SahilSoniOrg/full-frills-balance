@@ -1,29 +1,31 @@
 import {
+  AppButton,
+  AppInput,
+  ErrorStateView,
+  Icon,
   ListGroup,
   ListRow,
-  Icon,
-  AppInput,
   LoadingView,
-  ErrorStateView,
 } from '@/src/components/core';
 import { AppConfig } from '@/src/constants';
-import { SettingsLayout } from '@/src/features/settings/components/SettingsLayout';
+import { CLOUD_ACCOUNT_STRINGS as strings } from '@/src/constants/copy/domains/cloudAccountStrings';
+import { PRIVACY_NOTICE_STRINGS } from '@/src/constants/copy/domains/privacyNoticeStrings';
+import { Stack } from '@/src/design-system';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
+import { useAccountDevices } from '../hooks/useAccountDevices';
 import {
   usePersonalizationViewModel,
   type PersonalizationViewModel,
-} from '@/src/features/settings/hooks/usePersonalizationViewModel';
-import { PRIVACY_NOTICE_STRINGS } from '@/src/constants/copy/domains/privacyNoticeStrings';
-import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
-import { AppNavigation } from '@/src/navigation/AppNavigation';
-import { isSupabaseConfigured } from '@/src/services/sync';
-import { View } from 'react-native';
-import { Stack } from '@/src/design-system';
+} from '../hooks/usePersonalizationViewModel';
 import {
   useCloudAccountViewModel,
   type CloudAccountViewModel,
 } from '../hooks/useCloudAccountViewModel';
+import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { CloudAuthCard } from '@/src/components/settings/CloudAuthCard';
 import { CloudAccountSections, CloudAccountSheets } from './CloudAccountSections';
+import { accountSpacesCopy } from './accountSpacesCopy';
+import { SettingsLayout } from './SettingsLayout';
 
 interface PersonalizationSettingsViewProps {
   vm: PersonalizationViewModel;
@@ -31,80 +33,105 @@ interface PersonalizationSettingsViewProps {
 }
 
 export function PersonalizationSettingsView({ vm, cloudVm }: PersonalizationSettingsViewProps) {
+  const { copyTone } = useCopyTone();
+  const copy = accountSpacesCopy(copyTone);
+  const devices = useAccountDevices();
   return (
     <>
-      <SettingsLayout title={AppConfig.strings.settings.sections.profile}>
-        <ListGroup variant="plain" header={AppConfig.strings.settings.sections.profile}>
-          <ListRow
-            focusId="profile-name"
-            icon={Icon.User}
-            title={AppConfig.strings.settings.personalization.yourName}
-            subtitle={
-              vm.profileError ||
-              (cloudVm?.session
-                ? `${CLOUD_ACCOUNT_STRINGS.profileConnected} · ${cloudVm.session.user.email ?? ''}`
-                : cloudVm && !cloudVm.isLoading
-                  ? CLOUD_ACCOUNT_STRINGS.profileLocal
-                  : vm.profileStatus) ||
-              AppConfig.strings.settings.personalization.yourNameDesc
-            }
-            trailing={
-              <View style={{ width: 140 }}>
+      <SettingsLayout title={copy.account}>
+        <Stack gap="md">
+          <ListGroup variant="plain" header={copy.account}>
+            <ListRow
+              focusId="profile-name"
+              icon={Icon.User}
+              title={cloudVm?.session ? copy.nameShared : copy.nameLocal}
+              subtitle={vm.profileError || (cloudVm?.session?.user.email ?? vm.profileStatus)}
+            >
+              <Stack gap="sm">
                 <AppInput
                   value={vm.draftName}
                   onChangeText={vm.setDraftName}
-                  onBlur={vm.commitName}
-                  onSubmitEditing={vm.commitName}
+                  onBlur={cloudVm?.session ? undefined : () => vm.commitName('device')}
+                  onSubmitEditing={cloudVm?.session ? undefined : () => vm.commitName('device')}
                   placeholder={AppConfig.strings.settings.personalization.yourName}
-                  variant="minimal"
-                  textAlign="right"
                 />
-              </View>
-            }
-          />
-        </ListGroup>
-
-        {isSupabaseConfigured() && cloudVm && (
-          <ListGroup variant="plain" header={CLOUD_ACCOUNT_STRINGS.title} focusId="cloud-account">
+                {cloudVm?.session && (
+                  <>
+                    <AppButton
+                      size="sm"
+                      variant="secondary"
+                      onPress={() => vm.commitName('device')}
+                    >
+                      {copy.saveDevice}
+                    </AppButton>
+                    <AppButton
+                      size="sm"
+                      variant="secondary"
+                      onPress={() => vm.commitName('account')}
+                    >
+                      {copy.saveAccount}
+                    </AppButton>
+                  </>
+                )}
+              </Stack>
+            </ListRow>
+          </ListGroup>
+          {cloudVm && (
             <Stack gap="md">
               <LoadingView loading={cloudVm.isLoading} variant="inline" />
               {cloudVm.error && (
                 <ErrorStateView variant="inline" message={cloudVm.error} onRetry={cloudVm.retry} />
               )}
-              {cloudVm.session ? (
-                <CloudAccountSections vm={cloudVm} showDevices={false} />
-              ) : !cloudVm.isLoading ? (
+              {cloudVm.configured && !cloudVm.isLoading && !cloudVm.session && (
                 <CloudAuthCard {...cloudVm} compact showSignUpName={false} />
-              ) : null}
+              )}
+              {cloudVm.session && <CloudAccountSections vm={cloudVm} />}
             </Stack>
+          )}
+          <ListGroup variant="plain">
+            <ListRow
+              icon={Icon.Briefcase}
+              title={copy.manageSpaces}
+              subtitle={copy.spacesDescription}
+              onPress={() => AppNavigation.toManageSpaces()}
+              testID="account-manage-spaces"
+            />
+            <ListRow
+              focusId="devices"
+              icon={Icon.Settings}
+              title={copy.devices}
+              subtitle={
+                devices.status === 'ready'
+                  ? strings.settingsDevicesCount(devices.count)
+                  : devices.status === 'loading' || devices.status === 'unknown'
+                    ? copy.checkingDevices
+                    : devices.status === 'signed_out' || devices.status === 'unavailable'
+                      ? strings.settingsThisDeviceOnly
+                      : copy.devicesUnavailable
+              }
+              onPress={AppNavigation.toDeviceSettings}
+              testID="profile-devices-sessions"
+            />
+            <ListRow
+              focusId="privacy-notice"
+              icon={Icon.Document}
+              title={PRIVACY_NOTICE_STRINGS.title}
+              subtitle={PRIVACY_NOTICE_STRINGS.subtitle}
+              onPress={vm.onOpenPrivacyNotice}
+              testID="settings-privacy-notice"
+            />
           </ListGroup>
-        )}
-
-        <ListGroup variant="plain" header={AppConfig.strings.settings.sections.documents}>
-          <ListRow
-            focusId="privacy-notice"
-            icon={Icon.Document}
-            title={PRIVACY_NOTICE_STRINGS.title}
-            subtitle={PRIVACY_NOTICE_STRINGS.subtitle}
-            onPress={vm.onOpenPrivacyNotice}
-            testID="settings-privacy-notice"
-          />
-        </ListGroup>
-
-        <ListGroup variant="plain" header={AppConfig.strings.settings.sections.devicesAndSessions}>
-          <ListRow
-            focusId="devices"
-            icon={Icon.Settings}
-            title={AppConfig.strings.settings.sections.devicesAndSessions}
-            subtitle={
-              cloudVm?.session && !cloudVm.isLoading && !cloudVm.devicesError
-                ? CLOUD_ACCOUNT_STRINGS.settingsDevicesCount(cloudVm.devices.length)
-                : CLOUD_ACCOUNT_STRINGS.settingsThisDeviceOnly
-            }
-            onPress={AppNavigation.toDeviceSettings}
-            testID="profile-devices-sessions"
-          />
-        </ListGroup>
+          {cloudVm?.session && (
+            <AppButton
+              variant="secondary"
+              disabled={cloudVm.isSigningOut}
+              onPress={() => void cloudVm.requestSignOut()}
+              testID="cloud-account-sign-out"
+            >
+              {strings.signOut}
+            </AppButton>
+          )}
+        </Stack>
       </SettingsLayout>
       {cloudVm && <CloudAccountSheets vm={cloudVm} />}
     </>
@@ -112,7 +139,10 @@ export function PersonalizationSettingsView({ vm, cloudVm }: PersonalizationSett
 }
 
 export default function PersonalizationSettingsScreen() {
-  const vm = usePersonalizationViewModel();
-  const cloudVm = useCloudAccountViewModel();
-  return <PersonalizationSettingsView vm={vm} cloudVm={cloudVm} />;
+  return (
+    <PersonalizationSettingsView
+      vm={usePersonalizationViewModel()}
+      cloudVm={useCloudAccountViewModel()}
+    />
+  );
 }

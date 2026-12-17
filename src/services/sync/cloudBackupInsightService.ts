@@ -1,46 +1,55 @@
-import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
+import { CLASSIC_SYNC_PROJECTION } from '@/src/constants/copy/classic/domains/syncProjection';
+import { FRIENDLY_SYNC_PROJECTION } from '@/src/constants/copy/tones/friendlySyncProjection';
+import { getActiveCopyTone } from '@/src/constants/copy/copyTone';
+import { getGlobalSyncStatus, subscribeGlobalSyncStatus } from '@/src/services/sync/syncStatus';
 import { insightService } from '@/src/services/insight/InsightService';
 import type { Insight } from '@/src/services/insight/insightTypes';
 import { preferences } from '@/src/services/preferences';
 import type { WorkplaceId } from '@/src/types/ids';
-import { cloudAuthService } from './CloudAuthService';
-import { isSupabaseConfigured } from './supabaseClient';
 
-const INSIGHT: Insight = {
-  id: 'cloud-backup-prompt',
-  type: 'cloud-backup',
-  severity: 'low',
-  message: CLOUD_ACCOUNT_STRINGS.hubBackupTitle,
-  description: CLOUD_ACCOUNT_STRINGS.hubBackupDescription,
-  suggestion: CLOUD_ACCOUNT_STRINGS.hubBackupSuggestion,
-  journalIds: [],
-};
+function prompt(copy: typeof CLASSIC_SYNC_PROJECTION): Insight[] {
+  return [
+    {
+      id: 'cloud-backup-prompt',
+      type: 'cloud-backup',
+      severity: 'low',
+      message: copy.syncPromptTitle,
+      description: copy.syncPromptDescription,
+      suggestion: copy.syncPromptSuggestion,
+      journalIds: [],
+    },
+  ];
+}
+const CLASSIC = prompt(CLASSIC_SYNC_PROJECTION);
+const FRIENDLY = prompt(FRIENDLY_SYNC_PROJECTION);
 const EMPTY: Insight[] = [];
-const PROMPT = [INSIGHT];
 
 class CloudBackupInsightService {
   private listeners = new Set<() => void>();
-  private signedOut = false;
-  private unsubscribeAuth: (() => void) | null = null;
-  private generation = 0;
+  private unsubscribe: (() => void) | null = null;
 
   observe(workplaceId: WorkplaceId, dismissed: boolean): Insight[] {
-    if (!this.signedOut) return EMPTY;
-    return preferences.insights.dismissedPatternIds(workplaceId).includes(INSIGHT.id) === dismissed
-      ? PROMPT
-      : EMPTY;
+    const sync = getGlobalSyncStatus();
+    if (!sync.configured || sync.observation !== 'ready') return EMPTY;
+    const status = sync.byWorkplace.get(workplaceId);
+    if (!status || status.health !== 'local_only') return EMPTY;
+    if (
+      preferences.insights.dismissedPatternIds(workplaceId).includes('cloud-backup-prompt') !==
+      dismissed
+    )
+      return EMPTY;
+    return getActiveCopyTone() === 'classic' ? CLASSIC : FRIENDLY;
   }
 
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
-    if (this.listeners.size === 1) this.start();
+    if (this.listeners.size === 1)
+      this.unsubscribe = subscribeGlobalSyncStatus(() => this.notify());
     return () => {
       this.listeners.delete(listener);
-      if (this.listeners.size === 0) {
-        this.generation++;
-        this.unsubscribeAuth?.();
-        this.unsubscribeAuth = null;
-        this.signedOut = false;
+      if (!this.listeners.size) {
+        this.unsubscribe?.();
+        this.unsubscribe = null;
       }
     };
   }
@@ -52,33 +61,6 @@ class CloudBackupInsightService {
 
   async restore(workplaceId: WorkplaceId, id: string): Promise<void> {
     await insightService.undismissPattern(workplaceId, id);
-    this.notify();
-  }
-
-  private start(): void {
-    if (!isSupabaseConfigured()) return;
-    const generation = ++this.generation;
-    let authEventReceived = false;
-    try {
-      this.unsubscribeAuth = cloudAuthService.subscribeToAuthStateChange(session => {
-        if (this.generation !== generation) return;
-        authEventReceived = true;
-        this.setSignedOut(!session);
-      });
-      void cloudAuthService
-        .getSession()
-        .then(session => {
-          if (this.generation === generation && !authEventReceived) this.setSignedOut(!session);
-        })
-        .catch(() => undefined);
-    } catch {
-      // Configuration or auth initialization can fail before the client is available.
-    }
-  }
-
-  private setSignedOut(signedOut: boolean): void {
-    if (this.signedOut === signedOut) return;
-    this.signedOut = signedOut;
     this.notify();
   }
 

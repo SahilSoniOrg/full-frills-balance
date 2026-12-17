@@ -69,6 +69,8 @@ export function classifySyncRpcError(error: { message: string }): Error {
   if (message.includes('WORKPLACE_ACCESS_DENIED')) {
     return new SyncError('access_denied', message);
   }
+  if (message.includes('INSTALLATION_REVOKED'))
+    return new SyncError('installation_revoked', message);
   if (message.includes('DEVICE_NOT_ENROLLED')) {
     return new SyncError('device_not_enrolled', message);
   }

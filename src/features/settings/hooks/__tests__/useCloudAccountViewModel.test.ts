@@ -1,3 +1,5 @@
+import { storage } from '@/src/data/storage/storage';
+import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { useCloudAccountViewModel } from '@/src/features/settings/hooks/useCloudAccountViewModel';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import {
@@ -38,8 +40,9 @@ jest.mock('@/src/navigation/AppNavigation', () => ({
 }));
 
 const mockSetupParams: { restore?: string } = {};
+const mockSetUserName = jest.fn();
 jest.mock('@/src/hooks/useProfilePrefs', () => ({
-  useProfilePrefs: () => ({ userName: 'Alex', setUserName: jest.fn() }),
+  useProfilePrefs: () => ({ userName: 'Alex', setUserName: mockSetUserName }),
 }));
 jest.mock('expo-router', () => ({ useLocalSearchParams: () => mockSetupParams }));
 jest.mock('@/src/services/analytics', () => ({ analytics: { track: jest.fn() } }));
@@ -66,8 +69,9 @@ jest.mock('@/src/services/sync', () => {
       signInWithEmail: jest.fn(),
       signInWithOAuth: jest.fn(),
       signUpWithEmail: jest.fn(),
+      resendConfirmation: jest.fn().mockResolvedValue(undefined),
       requestPasswordReset: jest.fn(),
-      revokeDevice: jest.fn(),
+      updateDisplayName: jest.fn(),
     },
     cloudSignOutService: {
       inspectPreSignOutState: jest.fn(),
@@ -202,7 +206,6 @@ test('keeps a successful sign-in visible when device enrollment fails', async ()
   });
   expect(result.current.session).toEqual(session);
   expect(result.current.cloudError).toBe('offline');
-  expect(result.current.devicesError).toBe('offline');
   expect(result.current.postAuthGuidance).toBe(true);
   act(() => result.current.dismissPostAuthGuidance());
   expect(result.current.postAuthGuidance).toBe(false);
@@ -345,4 +348,115 @@ test('guided download activates the workplace when local workplaces already exis
   await waitFor(() => expect(result.current.unifiedWorkplaces).toHaveLength(2));
   act(() => result.current.selectPostAuthWorkplace(result.current.unifiedWorkplaces[1]));
   await waitFor(() => expect(mockSetWorkplaceId).toHaveBeenCalledWith(WORKPLACE_ID));
+});
+
+test('pending signup is scoped to its email without changing the device name', async () => {
+  storage.remove('cloud_confirmation_email');
+  jest.clearAllMocks();
+  jest.mocked(cloudAuthService.getSession).mockResolvedValue(null);
+  jest
+    .mocked(cloudAuthService.signUpWithEmail)
+    .mockResolvedValue({ user: { id: 'new' }, session: null } as never);
+  const { result, unmount } = renderHook(() => useCloudAccountViewModel());
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  act(() => {
+    result.current.setAuthMode('signUp');
+    result.current.setEmail('new@example.com');
+    result.current.setPassword('password');
+    result.current.setProfileName('New Name');
+  });
+  await act(async () => {
+    await result.current.submitAuth();
+  });
+  expect(result.current.confirmationEmail).toBe('new@example.com');
+  expect(mockSetUserName).not.toHaveBeenCalled();
+  await act(async () => {
+    await result.current.resendConfirmation();
+  });
+  expect(cloudAuthService.resendConfirmation).toHaveBeenCalledWith('new@example.com');
+  act(() => result.current.changeConfirmationEmail());
+  expect(result.current.confirmationPending).toBe(false);
+  expect(result.current.authMode).toBe('signUp');
+  unmount();
+  storage.remove('cloud_confirmation_email');
+});
+
+test('keeping the device name is local and remains resolved after reopening', async () => {
+  const accountId = 'name-resolution-account';
+  const key = `cloud_profile_name_resolved:${accountId}`;
+  storage.remove(key);
+  const session = {
+    user: { id: accountId, user_metadata: { display_name: 'Account Name' } },
+  } as never;
+  jest.mocked(cloudAuthService.getSession).mockResolvedValue(session);
+  jest.mocked(cloudAuthService.resolveEnrollment).mockResolvedValue({} as never);
+  jest.mocked(listLocalWorkplacesWithSyncState).mockResolvedValue([]);
+  const first = renderHook(() => useCloudAccountViewModel());
+  await waitFor(() => expect(first.result.current.profileChoice).toBe(true));
+  await act(async () => {
+    await first.result.current.chooseProfileName('device');
+  });
+  expect(cloudAuthService.updateDisplayName).not.toHaveBeenCalled();
+  expect(first.result.current.profileChoice).toBe(false);
+  first.unmount();
+  const second = renderHook(() => useCloudAccountViewModel());
+  await waitFor(() => expect(second.result.current.session).not.toBeNull());
+  expect(second.result.current.profileChoice).toBe(false);
+  second.unmount();
+  storage.remove(key);
+});
+
+test('loads local workplaces while signed out', async () => {
+  jest.mocked(cloudAuthService.getSession).mockResolvedValue(null);
+  jest.mocked(listLocalWorkplacesWithSyncState).mockResolvedValue([
+    {
+      workplaceId: WORKPLACE_ID,
+      name: 'Local',
+      icon: 'briefcase',
+      defaultCurrencyCode: 'INR',
+      cloudWorkplaceId: null,
+    },
+  ] as never);
+  const hook = renderHook(() => useCloudAccountViewModel());
+  await waitFor(() => expect(hook.result.current.unifiedWorkplaces).toHaveLength(1));
+  expect(hook.result.current.unifiedWorkplaces[0].name).toBe('Local');
+  hook.unmount();
+});
+
+test('preserves a revoked enrollment error for the Spaces warning', async () => {
+  const session = { user: { id: 'account', email: 'a@example.test', user_metadata: {} } } as never;
+  jest.mocked(cloudAuthService.getSession).mockResolvedValue(session);
+  jest
+    .mocked(cloudAuthService.resolveEnrollment)
+    .mockRejectedValue(
+      Object.assign(new Error('INSTALLATION_REVOKED'), { code: 'installation_revoked' }),
+    );
+  const { result } = renderHook(() => useCloudAccountViewModel());
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  expect(result.current.cloudErrorRevoked).toBe(true);
+  expect(result.current.cloudError).toBe(CLOUD_ACCOUNT_STRINGS.installationRevokedError);
+});
+
+test('shows the sign-out sync failure details in the review warning', async () => {
+  const { cloudSignOutService } = jest.requireMock('@/src/services/sync');
+  jest.mocked(cloudAuthService.getSession).mockResolvedValue(null);
+  const summary = {
+    pendingEditCount: 0,
+    pendingPublishCount: 0,
+    conflictCount: 0,
+    failedUploadCount: 0,
+    pausedWorkplaceCount: 1,
+    syncErrors: [],
+  };
+  cloudSignOutService.syncBeforeSignOut.mockResolvedValue({
+    failedWorkplaceCount: 1,
+    summary,
+    errors: [`Books: ${CLOUD_ACCOUNT_STRINGS.installationRevokedError}`],
+  });
+  const { result } = renderHook(() => useCloudAccountViewModel());
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  await act(async () => {
+    await result.current.syncBeforeSignOut();
+  });
+  expect(result.current.signOutWarning).toContain(CLOUD_ACCOUNT_STRINGS.installationRevokedError);
 });

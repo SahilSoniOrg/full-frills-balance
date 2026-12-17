@@ -1,8 +1,9 @@
 import { isSupabaseConfigured } from '@/src/services/sync';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
+import { recoverySetupCopy } from '@/src/constants/copy/domains/recoverySetup';
 import { ONBOARDING_STRINGS } from '@/src/constants/copy/domains/onboardingStrings';
 import { SetupCloudRestoreSection } from './SetupCloudRestoreSection';
-import { AppText } from '@/src/components/core';
+import { AppButton, AppText } from '@/src/components/core';
 import { useAfterDismiss } from '@/src/components/overlays/useAfterDismiss';
 import { AppConfig, Spacing } from '@/src/constants';
 import { ImportPluginCard } from '@/src/components/settings/ImportPluginCard';
@@ -10,7 +11,7 @@ import { Box, Stack } from '@/src/design-system';
 import { useTheme } from '@/src/hooks/use-theme';
 import { importRegistry } from '@/src/services/import';
 import { toast } from '@/src/services/feedback/alerts';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import {
   forgetAllPreparedRestores,
@@ -71,9 +72,12 @@ export function RestoreSourceSlice({
   readonly onBusyChange?: (busy: boolean) => void;
 }) {
   const { theme } = useTheme();
+  const recoveryCopy = recoverySetupCopy();
   const plugins = useMemo(() => importRegistry.getAll(), []);
-  const [progressMessage, setProgressMessage] = useState<string | undefined>();
+  const [cloudOpen, setCloudOpen] = useState(false);
   const [cloudBusy, setCloudBusy] = useState(false);
+  const cloudBusyRef = useRef(false);
+  const [progressMessage, setProgressMessage] = useState<string | undefined>();
   const [sheetState, setSheetState] = useState<{
     visible: boolean;
     selection: PendingRestoreSelection | undefined;
@@ -86,11 +90,13 @@ export function RestoreSourceSlice({
   });
   const afterSelectionDismiss = useAfterDismiss();
   const selection = sheetState.selection;
-  const preparing = progressMessage !== undefined || isCompleting || cloudBusy;
+  const fileBusy = progressMessage !== undefined || isCompleting || sheetState.visible;
+  const preparing = fileBusy || cloudBusy;
   const cloudRestoreAvailable = showCloudRestore && isSupabaseConfigured();
 
   const handleCloudBusyChange = useCallback(
     (busy: boolean) => {
+      cloudBusyRef.current = busy;
       setCloudBusy(busy);
       onBusyChange?.(busy);
     },
@@ -107,6 +113,8 @@ export function RestoreSourceSlice({
 
   const onSelect = useCallback(
     async (pluginId: string) => {
+      if (cloudBusyRef.current) return;
+      setCloudOpen(false);
       setProgressMessage('Preparing restore source...');
       try {
         const result = await pickAndPrepareRestore(pluginId, (message, progress) => {
@@ -156,14 +164,38 @@ export function RestoreSourceSlice({
           <Stack gap="xl">
             {cloudRestoreAvailable && (
               <>
-                <SetupCloudRestoreSection
-                  onStartFreshSpace={onStartFreshSpace}
-                  candidateName={candidateName}
-                  onBusyChange={handleCloudBusyChange}
-                />
+                {!cloudOpen && (
+                  <AppButton
+                    variant="secondary"
+                    disabled={fileBusy}
+                    onPress={() => setCloudOpen(true)}
+                  >
+                    {recoveryCopy.openCloud}
+                  </AppButton>
+                )}
+                {cloudOpen && (
+                  <AppButton
+                    variant="ghost"
+                    disabled={cloudBusy}
+                    onPress={() => setCloudOpen(false)}
+                  >
+                    {recoveryCopy.closeCloud}
+                  </AppButton>
+                )}
+                {cloudOpen && (
+                  <SetupCloudRestoreSection
+                    onStartFreshSpace={onStartFreshSpace}
+                    candidateName={candidateName}
+                    onBusyChange={handleCloudBusyChange}
+                    disabled={fileBusy}
+                  />
+                )}
                 <View style={[styles.divider, { backgroundColor: theme.borderSubtle }]} />
               </>
             )}
+            <AppButton variant="secondary" disabled={preparing} onPress={onStartFreshSpace}>
+              {recoveryCopy.startFresh}
+            </AppButton>
             <Stack gap="md">
               <Stack gap="xs">
                 <AppText

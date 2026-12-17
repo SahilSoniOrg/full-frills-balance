@@ -9,7 +9,11 @@ import type { CloudAccountViewModel } from '../../hooks/useCloudAccountViewModel
 jest.mock('@/src/services/sync', () => ({
   ...jest.requireActual('@/src/services/sync'),
   isSupabaseConfigured: () => true,
-  cloudAuthService: { getSession: jest.fn(), listEnrolledDevices: jest.fn() },
+  cloudAuthService: {
+    getSession: jest.fn(),
+    listEnrolledDevices: jest.fn(),
+    subscribeToAuthStateChange: jest.fn(() => jest.fn()),
+  },
 }));
 jest.mock('@/src/navigation/AppNavigation', () => ({
   AppNavigation: { toDeviceSettings: jest.fn() },
@@ -49,7 +53,7 @@ test('profile offers sign-in and opens the devices screen', () => {
   expect(AppNavigation.toDeviceSettings).toHaveBeenCalled();
 });
 
-test('devices screen lists other devices without removal controls', async () => {
+test('devices screen describes registrations without claiming remote sign-out', async () => {
   jest.mocked(cloudAuthService.getSession).mockResolvedValue({ user: { id: 'owner' } } as never);
   jest.mocked(cloudAuthService.listEnrolledDevices).mockResolvedValue([
     {
@@ -63,4 +67,5 @@ test('devices screen lists other devices without removal controls', async () => 
   const screen = render(<DeviceSettingsView />);
   await waitFor(() => expect(screen.getByText('Tablet')).toBeTruthy());
   expect(screen.queryByText('Remove')).toBeNull();
+  expect(screen.getByText(/does not sign the device out or erase its data/)).toBeTruthy();
 });

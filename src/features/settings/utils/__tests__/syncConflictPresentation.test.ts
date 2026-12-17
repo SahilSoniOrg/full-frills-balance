@@ -51,7 +51,7 @@ it('presents open_item conflicts so they are never hidden from review', () => {
   expect(presented).toMatchObject({
     entityType: 'open_item',
     entityLabel: 'Open balance item',
-    supportsKeepMine: true,
+    supportsKeepMine: false,
   });
 });
 
@@ -78,7 +78,33 @@ it('presents conflicting Space names and currencies for review', () => {
     proposed: { deleted: false, payload: local },
   });
 
-  expect(presentOne(conflict)).toMatchObject({
+  const [presented] = presentSyncConflicts(
+    [conflict],
+    [
+      {
+        workplaceId: conflict.workplaceId,
+        actionId: conflict.actionId,
+        sequenceNum: 1,
+        status: 'conflicted',
+        writes: [
+          {
+            recordKey: formatRecordKey('workplace', 'workplace-1'),
+            baseRevision: 1,
+            deleted: false,
+            payload: local,
+          },
+        ],
+        attemptCount: 1,
+        nextRetryAt: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        serverSeq: null,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ],
+  );
+  expect(presented).toMatchObject({
     entityType: 'workplace',
     entityLabel: 'Space details',
     recordTitle: 'Local Conflict Name',
@@ -86,7 +112,7 @@ it('presents conflicting Space names and currencies for review', () => {
     fields: [
       { label: 'Name', cloudValue: 'Cloud Conflict Name', localValue: 'Local Conflict Name' },
       { label: 'Icon', cloudValue: 'briefcase', localValue: 'wallet' },
-      { label: 'Currency', cloudValue: 'USD', localValue: 'INR' },
+      { label: 'Default currency', cloudValue: 'USD', localValue: 'INR' },
     ],
   });
 });

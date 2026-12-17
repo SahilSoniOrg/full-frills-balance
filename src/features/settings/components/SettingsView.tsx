@@ -1,7 +1,7 @@
 import { AppConfig } from '@/src/constants';
 import { Stack } from '@/src/design-system';
 import { SettingsLayout } from '@/src/features/settings/components/SettingsLayout';
-import { ListGroup } from '@/src/components/core';
+import { ErrorStateView, ListGroup } from '@/src/components/core';
 import { Platform, TextInput } from 'react-native';
 import { SettingsSearchResults } from '@/src/features/settings/components/SettingsSearchResults';
 import {
@@ -22,51 +22,22 @@ import { POSTHOG_FEATURE_FLAGS } from '@/src/services/analytics/featureFlags';
 import { gmailBinding } from '@/src/services/email/gmailConnection';
 import { shortcutSmsIntakeService } from '@/src/services/sms/ShortcutSmsIntakeService';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
-import { cloudAuthService, isSupabaseConfigured } from '@/src/services/sync';
+import { isSupabaseConfigured } from '@/src/services/sync';
+import { useAccountDevices } from '../hooks/useAccountDevices';
 import { CLOUD_ACCOUNT_STRINGS as cloudStrings } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { useProfilePrefs } from '@/src/hooks/useProfilePrefs';
-import { useGlobalSyncStatus, syncHealthLabel } from '@/src/hooks/useSyncStatus';
-import type { Session } from '@supabase/supabase-js';
-import { useIsFocused } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { retrySyncStatusObservation, useGlobalSyncStatus } from '@/src/hooks/useSyncStatus';
+import { globalSyncLabel } from '@/src/hooks/syncStatusPresentation';
+import { syncProjectionCopy } from '@/src/constants/copy/domains/syncProjection';
+import { useMemo, useRef, useState } from 'react';
 
 export function SettingsView({ actions }: { actions: SettingsActions }) {
   const { copyTone } = useCopyTone();
   const { userName } = useProfilePrefs();
   const sync = useGlobalSyncStatus();
-  const [session, setSession] = useState<Session | null>(null);
-  const [deviceCount, setDeviceCount] = useState<number | null>(null);
-  const isFocused = useIsFocused();
-  useEffect(() => {
-    if (!isFocused || !isSupabaseConfigured()) return;
-    let active = true;
-    void (async () => {
-      try {
-        const current = await cloudAuthService.getSession();
-        if (!active) return;
-        setSession(current);
-        setDeviceCount(null);
-        if (!current) return;
-        const devices = await cloudAuthService.listEnrolledDevices();
-        const latest = await cloudAuthService.getSession();
-        if (active && latest?.user.id === current.user.id) setDeviceCount(devices.length);
-      } catch {
-        if (active) setDeviceCount(null);
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [isFocused]);
-  const firstSync = Array.from(sync.byWorkplace.values()).find(item => item.isSynced);
-  const syncSummary =
-    sync.hasAnyError || sync.totalIssueCount > 0 || sync.hasAuthRequired
-      ? cloudStrings.syncErrorStatus
-      : firstSync
-        ? syncHealthLabel(firstSync.health)
-        : session
-          ? cloudStrings.profileConnected
-          : cloudStrings.profileLocal;
+  const devices = useAccountDevices();
+  const syncSummary = globalSyncLabel(sync);
+  const statusCopy = syncProjectionCopy();
 
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef<TextInput>(null);
@@ -113,6 +84,13 @@ export function SettingsView({ actions }: { actions: SettingsActions }) {
           items={searchItems}
           inputRef={searchInputRef}
         />
+        {!searchQuery.trim() && sync.observation === 'error' && (
+          <ErrorStateView
+            variant="inline"
+            message={statusCopy.unavailable}
+            onRetry={retrySyncStatusObservation}
+          />
+        )}
         {!searchQuery.trim() &&
           hubSections.map(section => (
             <ListGroup
@@ -128,13 +106,19 @@ export function SettingsView({ actions }: { actions: SettingsActions }) {
                   title,
                   subtitle:
                     id === 'profile' && isSupabaseConfigured()
-                      ? session
-                        ? `${session.user.email ?? userName} · ${syncSummary}`
-                        : `${userName} · ${cloudStrings.profileLocal}`
+                      ? devices.status === 'ready'
+                        ? `${userName} · ${syncSummary}`
+                        : devices.status === 'signed_out'
+                          ? `${userName} · ${cloudStrings.profileLocal}`
+                          : `${userName} · ${devices.status === 'loading' || devices.status === 'unknown' ? statusCopy.checking : statusCopy.unavailable}`
                       : id === 'devices'
-                        ? session && deviceCount !== null
-                          ? cloudStrings.settingsDevicesCount(deviceCount)
-                          : cloudStrings.settingsThisDeviceOnly
+                        ? devices.status === 'ready'
+                          ? cloudStrings.settingsDevicesCount(devices.count)
+                          : devices.status === 'signed_out' || devices.status === 'unavailable'
+                            ? cloudStrings.settingsThisDeviceOnly
+                            : devices.status === 'loading' || devices.status === 'unknown'
+                              ? statusCopy.checking
+                              : statusCopy.devicesUnavailable
                         : description,
                   onPress: () => actions[action](),
                   testID,
@@ -157,6 +141,7 @@ const SETTINGS_SCREEN_ACTIONS: SettingsActions = {
   onPrivacy: AppNavigation.toPrivacySecuritySettings,
   onPrivacyNotice: AppNavigation.toPrivacyNotice,
   onCurrentWorkplace: AppNavigation.toWorkplaceManagement,
+  onManageSpaces: () => AppNavigation.toManageSpaces(),
   onDataManagement: AppNavigation.toDataManagementSettings,
   onMaintenance: AppNavigation.toMaintenanceSettings,
   onAbout: AppNavigation.toAboutSupportSettings,

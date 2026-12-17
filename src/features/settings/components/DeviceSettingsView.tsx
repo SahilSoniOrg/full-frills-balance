@@ -1,73 +1,73 @@
-import { useEffect, useState } from 'react';
+import { useCallback } from 'react';
 import { Platform } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import * as Device from 'expo-device';
-import { ListGroup, ListRow, Icon, AppText } from '@/src/components/core';
+import { AppButton, ListGroup, ListRow, Icon, AppText } from '@/src/components/core';
 import { AppConfig } from '@/src/constants';
-import { CLOUD_ACCOUNT_STRINGS as strings } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { Box } from '@/src/design-system';
 import {
   disambiguatedDeviceLabel,
-  formatDeviceLastActive,
+  formatDeviceRegistrationDate,
   formatDevicePlatform,
 } from '@/src/features/settings/utils/formatSyncSubtitle';
-import { cloudAuthService, isSupabaseConfigured, type EnrolledDevice } from '@/src/services/sync';
+import {
+  refreshAccountDevices,
+  useAccountDevices,
+} from '@/src/features/settings/hooks/useAccountDevices';
+import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { SettingsLayout } from '@/src/features/settings/components/SettingsLayout';
+import { deviceCopy } from './deviceCopy';
 
 export function DeviceSettingsView() {
-  const [signedIn, setSignedIn] = useState(false);
-  const [devices, setDevices] = useState<EnrolledDevice[]>([]);
-  const [loadFailed, setLoadFailed] = useState(false);
-  useEffect(() => {
-    if (!isSupabaseConfigured()) return;
-    let active = true;
-    void (async () => {
-      try {
-        const session = await cloudAuthService.getSession();
-        if (!active || !session) return;
-        setSignedIn(true);
-        const result = await cloudAuthService.listEnrolledDevices();
-        const current = await cloudAuthService.getSession();
-        if (active && current?.user.id === session.user.id) setDevices(result);
-      } catch {
-        if (active) setLoadFailed(true);
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, []);
-  const others = devices.filter(device => !device.isCurrentDevice);
+  const state = useAccountDevices();
+  const { copyTone } = useCopyTone();
+  const strings = deviceCopy(copyTone);
+  useFocusEffect(
+    useCallback(() => {
+      void refreshAccountDevices();
+    }, []),
+  );
+  const others =
+    state.status === 'ready' ? state.devices.filter(device => !device.isCurrentDevice) : [];
   return (
     <SettingsLayout title={AppConfig.strings.settings.sections.devicesAndSessions}>
-      <ListGroup variant="plain" header="This Device" focusId="devices">
+      <ListGroup variant="plain" header={strings.thisDevice} focusId="devices">
         <ListRow
           focusId="local-device"
           icon={Icon.Settings}
-          title={Device.deviceName || Device.modelName || 'This device'}
-          subtitle={`${formatDevicePlatform(Platform.OS)} · Preferences here apply only to this installation.`}
+          title={Device.deviceName || Device.modelName || strings.localName}
+          subtitle={`${formatDevicePlatform(Platform.OS)} · ${strings.localPreferences}`}
           disabled
         />
       </ListGroup>
-      <ListGroup variant="plain" header={strings.devicesOtherSectionTitle}>
-        {others.map(device => (
-          <ListRow
-            key={device.deviceId}
-            icon={Icon.ShieldCheck}
-            title={disambiguatedDeviceLabel(device, devices)}
-            subtitle={`${formatDevicePlatform(device.platform)} · ${strings.deviceLastSeen(formatDeviceLastActive(device.updatedAt))}`}
-          />
-        ))}
+      <ListGroup variant="plain" header={strings.otherDevices}>
+        {state.status === 'ready' &&
+          others.map(device => (
+            <ListRow
+              key={device.deviceId}
+              icon={Icon.ShieldCheck}
+              title={disambiguatedDeviceLabel(device, state.devices)}
+              subtitle={`${formatDevicePlatform(device.platform)} · ${strings.registered(formatDeviceRegistrationDate(device.updatedAt))}`}
+            />
+          ))}
       </ListGroup>
-      <Box paddingHorizontal="md">
-        <AppText variant="caption" color="secondary">
-          {loadFailed
-            ? strings.devicesLoadFailed
-            : !signedIn
-              ? strings.devicesSignInHint
-              : others.length
-                ? strings.devicesRemovalNote
-                : strings.devicesEmptyOther}
+      <Box paddingHorizontal="md" gap="md">
+        <AppText variant="caption" color="secondary" accessibilityLiveRegion="polite">
+          {state.status === 'unknown' || state.status === 'loading'
+            ? strings.loading
+            : state.status === 'signed_out'
+              ? strings.signedOut
+              : state.status === 'unavailable'
+                ? strings.unavailable
+                : state.status === 'error'
+                  ? strings.error
+                  : others.length === 0
+                    ? strings.empty
+                    : strings.note}
         </AppText>
+        {state.status === 'error' && (
+          <AppButton onPress={() => void refreshAccountDevices()}>{strings.retry}</AppButton>
+        )}
       </Box>
     </SettingsLayout>
   );

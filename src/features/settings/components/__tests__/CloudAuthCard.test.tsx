@@ -56,3 +56,31 @@ test.each([
   const screen = render(<CloudAuthCard {...props(overrides)} />);
   expect(screen.getByTestId('cloud-auth-email-input')).toBeTruthy();
 });
+
+test('confirmation actions use the submitted email and allow changing it', () => {
+  const input = props({
+    confirmationPending: true,
+    confirmationEmail: 'new@example.com',
+    resendConfirmation: jest.fn(),
+    changeConfirmationEmail: jest.fn(),
+    confirmedSignIn: jest.fn(),
+  });
+  const screen = render(<CloudAuthCard {...input} />);
+  expect(screen.getByText(/new@example.com/)).toBeTruthy();
+  expect(screen.queryByTestId('cloud-auth-email-input')).toBeNull();
+  fireEvent.press(screen.getByTestId('cloud-auth-resend'));
+  fireEvent.press(screen.getByTestId('cloud-auth-change-email'));
+  fireEvent.press(screen.getByTestId('cloud-auth-confirmed'));
+  expect(input.resendConfirmation).toHaveBeenCalledTimes(1);
+  expect(input.changeConfirmationEmail).toHaveBeenCalledTimes(1);
+  expect(input.confirmedSignIn).toHaveBeenCalledTimes(1);
+});
+
+test('signup always shows the required display name, including in profile', () => {
+  const screen = render(
+    <CloudAuthCard
+      {...props({ authMode: 'signUp', showSignUpName: false, initialEmailExpanded: true })}
+    />,
+  );
+  expect(screen.getByTestId('cloud-profile-signup-name')).toBeTruthy();
+});

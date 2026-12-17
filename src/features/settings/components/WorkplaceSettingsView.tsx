@@ -63,7 +63,10 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
     isCloudExpired ||
     openConflictCount > 0;
   const canRetrySync =
-    Boolean(vm.isWorkplaceSynced) && vm.syncMode === 'automatic' && !vm.isSyncing;
+    Boolean(vm.isWorkplaceSynced) &&
+    vm.syncMode === 'automatic' &&
+    !vm.isSyncing &&
+    vm.syncPausedReason !== 'installation_revoked';
   const busyDeleting = vm.deletingWorkplaceId !== null;
 
   return (
@@ -86,7 +89,12 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
         </ListGroup>
         {showSyncSection && (
           <ListGroup variant="plain" header={SYNC_CONFLICTS_STRINGS.settingsSectionHeader}>
-            {(isCloudExpired || isDeletionPending) && (
+            {!vm.syncStatusReady && (
+              <NoticeBanner tone="warning" message={CLOUD_ACCOUNT_STRINGS.syncStatusUnavailable} />
+            )}
+            {(isCloudExpired ||
+              isDeletionPending ||
+              vm.syncPausedReason === 'installation_revoked') && (
               <WorkplaceSyncStatusBanners
                 syncPausedReason={vm.syncPausedReason}
                 cloudDeletionExpiresAt={vm.cloudDeletionExpiresAt}
@@ -109,7 +117,7 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
               />
             )}
 
-            {!vm.isWorkplaceSynced && vm.isCloudConfigured && (
+            {vm.syncStatusReady && !vm.isWorkplaceSynced && vm.isCloudConfigured && (
               <ListRow
                 focusId="enable-cloud-sync"
                 icon={Icon.Refresh}
@@ -293,7 +301,7 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
               subtitle={strings.settings.hubSections.deleteWorkplaceDesc}
               onPress={vm.deleteWorkplace}
               destructive
-              disabled={busyDeleting}
+              disabled={busyDeleting || !vm.syncStatusReady}
               testID={`workplace-delete-${activeWorkplace.id}`}
             />
           )}
@@ -316,6 +324,7 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
       <PublishDisclosureSheet
         visible={vm.publishSheetVisible}
         workplaceName={activeWorkplace.name}
+        accountName={vm.cloudAccountName}
         busy={vm.isPublishing}
         onOpenPrivacyPolicy={vm.onOpenPrivacyPolicy}
         onConfirm={() => void vm.onConfirmEnableCloudSync()}

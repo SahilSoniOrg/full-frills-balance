@@ -7,6 +7,7 @@ export default class WorkplaceSyncState extends Model {
 
   @field('workplace_id') workplaceId!: WorkplaceId;
   @field('cloud_workplace_id') cloudWorkplaceId?: string;
+  @field('cloud_account_user_id') cloudAccountUserId?: string;
   @field('sync_mode') syncMode!: string;
   @field('last_accepted_checkpoint') lastAcceptedCheckpoint!: number;
   @field('last_synced_at') lastSyncedAt?: number;

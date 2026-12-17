@@ -151,6 +151,7 @@ export class WorkplaceService {
 
   async deleteWorkplace(
     id: WorkplaceId,
+    expectedFingerprint?: string,
   ): Promise<{ status: 'committed' | 'committed_with_warnings'; warnings: string[] }> {
     return this.serializeTransition(async () => {
       const workplaces = await this.getAllWorkplaces();
@@ -160,7 +161,11 @@ export class WorkplaceService {
       // Remove scoped data and the shell together. The resolver will expose the
       // creation gate when this was the last Workplace.
       const wasActive = preferences.device.activeWorkplaceId === id;
-      await databaseRepository.destroyWorkplace(id, WORKPLACE_SCOPED_TABLE_NAMES);
+      await databaseRepository.destroyWorkplace(
+        id,
+        WORKPLACE_SCOPED_TABLE_NAMES,
+        expectedFingerprint,
+      );
       const warnings: string[] = [];
       try {
         reactiveCacheCoordinator.clearAll(id);

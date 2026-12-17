@@ -1,34 +1,27 @@
 import { cloudBackupInsightService as service } from '../cloudBackupInsightService';
-import { cloudAuthService } from '../CloudAuthService';
-import { isSupabaseConfigured } from '../supabaseClient';
+import { getGlobalSyncStatus, subscribeGlobalSyncStatus } from '@/src/services/sync/syncStatus';
 import { insightService } from '@/src/services/insight/InsightService';
 import { preferences } from '@/src/services/preferences';
 import { asWorkplaceId } from '@/src/types/ids';
 
-jest.mock('../CloudAuthService', () => ({
-  cloudAuthService: { getSession: jest.fn(), subscribeToAuthStateChange: jest.fn() },
+jest.mock('@/src/services/sync/syncStatus', () => ({
+  getGlobalSyncStatus: jest.fn(),
+  subscribeGlobalSyncStatus: jest.fn(() => jest.fn()),
 }));
-jest.mock('../supabaseClient', () => ({ isSupabaseConfigured: jest.fn() }));
 jest.mock('@/src/services/insight/InsightService', () => ({
   insightService: { dismissPattern: jest.fn(), undismissPattern: jest.fn() },
 }));
 jest.mock('@/src/services/preferences', () => ({
   preferences: { insights: { dismissedPatternIds: jest.fn() } },
 }));
+
 const workplace = asWorkplaceId('11111111-1111-4111-8111-111111111111');
 let dismissed: string[];
-let authChange: (session: null | object) => void;
 
 beforeEach(() => {
   jest.clearAllMocks();
   dismissed = [];
-  jest.mocked(isSupabaseConfigured).mockReturnValue(true);
   jest.mocked(preferences.insights.dismissedPatternIds).mockImplementation(() => dismissed);
-  jest.mocked(cloudAuthService.getSession).mockResolvedValue(null);
-  jest.mocked(cloudAuthService.subscribeToAuthStateChange).mockImplementation(listener => {
-    authChange = listener as typeof authChange;
-    return jest.fn();
-  });
   jest.mocked(insightService.dismissPattern).mockImplementation(async (_wp, id) => {
     dismissed.push(id);
   });
@@ -37,31 +30,35 @@ beforeEach(() => {
   });
 });
 
-test('moves the prompt between active and dismissed, then hides it when signed in', async () => {
-  const listener = jest.fn();
-  const unsubscribe = service.subscribe(listener);
-  await Promise.resolve();
+function status(observation: 'loading' | 'ready' | 'error', health?: string) {
+  jest.mocked(getGlobalSyncStatus).mockReturnValue({
+    configured: true,
+    observation,
+    byWorkplace: new Map(health ? [[workplace, { health }]] : []),
+  } as ReturnType<typeof getGlobalSyncStatus>);
+}
+
+test('prompts for an observed local Space and supports dismissal', async () => {
+  status('ready', 'local_only');
+  const unsubscribe = service.subscribe(jest.fn());
+  expect(subscribeGlobalSyncStatus).toHaveBeenCalled();
   expect(service.observe(workplace, false)[0]?.id).toBe('cloud-backup-prompt');
   await service.dismiss(workplace, 'cloud-backup-prompt');
   expect(service.observe(workplace, false)).toHaveLength(0);
   expect(service.observe(workplace, true)).toHaveLength(1);
   await service.restore(workplace, 'cloud-backup-prompt');
   expect(service.observe(workplace, false)).toHaveLength(1);
-  authChange({});
-  expect(service.observe(workplace, false)).toHaveLength(0);
-  expect(listener).toHaveBeenCalled();
   unsubscribe();
 });
 
-test('handles missing configuration and rejected session checks', async () => {
-  jest.mocked(isSupabaseConfigured).mockReturnValueOnce(false);
-  let unsubscribe = service.subscribe(jest.fn());
-  expect(service.observe(workplace, false)).toHaveLength(0);
-  unsubscribe();
-  jest.mocked(cloudAuthService.getSession).mockRejectedValueOnce(new Error('offline'));
-  unsubscribe = service.subscribe(jest.fn());
-  await Promise.resolve();
-  await Promise.resolve();
-  expect(service.observe(workplace, false)).toHaveLength(0);
-  unsubscribe();
+test('does not infer local-only from unknown, missing, or synced state', () => {
+  for (const [observation, health] of [
+    ['loading', 'local_only'],
+    ['error', 'local_only'],
+    ['ready', undefined],
+    ['ready', 'synced'],
+  ] as const) {
+    status(observation, health);
+    expect(service.observe(workplace, false)).toHaveLength(0);
+  }
 });

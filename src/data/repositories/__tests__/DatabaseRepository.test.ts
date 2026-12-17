@@ -95,6 +95,30 @@ describe('DatabaseRepository', () => {
     ]);
   });
 
+  it.each([false, true])('rejects changed reviewed data inside the writer (raw=%s)', async raw => {
+    const workplaceId = 'workplace-1' as WorkplaceId;
+    const row = { _raw: { id: 'account-1', name: 'Before' }, prepareDestroyPermanently: jest.fn() };
+    const shell = { _raw: { id: workplaceId }, prepareDestroyPermanently: jest.fn() };
+    mockDatabase.collections.get.mockImplementation((table: string) =>
+      table === 'workplaces'
+        ? { find: jest.fn().mockResolvedValue(shell) }
+        : { query: jest.fn(() => ({ fetch: jest.fn().mockResolvedValue([row]) })) },
+    );
+    const executeRawBatch = jest.fn();
+    if (raw) mockGetRawAdapter.mockReturnValue({ executeRawBatch });
+    const reviewed = await repository.captureWorkplaceRemovalFingerprint(workplaceId, ['accounts']);
+    mockDatabase.write.mockImplementationOnce(async (work: () => Promise<unknown>) => {
+      row._raw.name = 'Changed before deletion';
+      return work();
+    });
+    await expect(repository.destroyWorkplace(workplaceId, ['accounts'], reviewed)).rejects.toThrow(
+      'Space data changed',
+    );
+    expect(executeRawBatch).not.toHaveBeenCalled();
+    expect(row.prepareDestroyPermanently).not.toHaveBeenCalled();
+    expect(mockDatabase.batch).not.toHaveBeenCalled();
+  });
+
   it('drops purged workplace rows from RecordCache after raw SQL purge', async () => {
     const queryRaw = jest.fn().mockResolvedValue(undefined);
     mockGetRawAdapter.mockReturnValue({ queryRaw });

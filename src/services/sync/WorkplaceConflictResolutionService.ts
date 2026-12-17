@@ -20,6 +20,8 @@ import {
   type IncrementalSyncRunResult,
   type WorkplaceIncrementalSyncService,
 } from './WorkplaceIncrementalSyncService';
+import { cloudAuthService } from './CloudAuthService';
+import { withAccountTransitionLock } from './accountTransitionLock';
 import { applySyncWorkplaceLocalEffects } from './syncWorkplaceLocalEffects';
 
 export type { SyncConflictRecord };
@@ -27,6 +29,7 @@ export type { SyncConflictRecord };
 interface KeepMineResolutionOptions {
   /** Immediately runs the normal push/pull path after enqueueing the reviewed proposal. */
   syncImmediately?: boolean;
+  reviewedScope: string;
 }
 
 export type KeepMineResolutionOutcome = 'queued' | 'reconflicted';
@@ -76,24 +79,29 @@ export class WorkplaceConflictResolutionService {
     return syncOutboxRepository.observeUnappliedActions(workplaceId);
   }
 
-  discardFailedValidationAction(workplaceId: WorkplaceId, actionId: string): Promise<void> {
-    return this.conflicts.discardFailedValidationAction(workplaceId, actionId);
-  }
-
   observeOpenConflictCount(workplaceId: WorkplaceId): Observable<number> {
     return this.conflicts.observeOpenConflictCount(workplaceId);
   }
 
-  keepCloud(workplaceId: WorkplaceId, conflictId: string): Promise<KeepCloudPersistenceResult> {
-    return this.conflicts.applyKeepCloud(workplaceId, conflictId);
+  keepCloud(
+    workplaceId: WorkplaceId,
+    conflictId: string,
+    reviewedScope: string,
+  ): Promise<KeepCloudPersistenceResult> {
+    return withAccountTransitionLock(async () => {
+      const state = await this.syncStates.findState(workplaceId);
+      const failure = await cloudAuthService.checkWorkplaceOwner(state?.cloudAccountUserId);
+      if (failure) throw new Error(failure);
+      return this.conflicts.applyKeepCloud(workplaceId, conflictId, reviewedScope);
+    });
   }
 
   async keepMine(
     workplaceId: WorkplaceId,
     conflictId: string,
-    options: KeepMineResolutionOptions = {},
+    options: KeepMineResolutionOptions,
   ): Promise<KeepMineResolutionResult> {
-    const res = await this.conflicts.applyKeepMine(workplaceId, conflictId);
+    const res = await this.conflicts.applyKeepMine(workplaceId, conflictId, options.reviewedScope);
     const result = (
       outcome: KeepMineResolutionOutcome,
       extra?: {
@@ -139,8 +147,16 @@ export class WorkplaceConflictResolutionService {
     return result('queued', { syncResult });
   }
 
-  discardMyConflicts(workplaceId: WorkplaceId): Promise<DiscardConflictsPersistenceResult> {
-    return this.conflicts.applyDiscardAllConflicts(workplaceId);
+  discardMyConflicts(
+    workplaceId: WorkplaceId,
+    reviewedScope: string,
+  ): Promise<DiscardConflictsPersistenceResult> {
+    return withAccountTransitionLock(async () => {
+      const state = await this.syncStates.findState(workplaceId);
+      const failure = await cloudAuthService.checkWorkplaceOwner(state?.cloudAccountUserId);
+      if (failure) throw new Error(failure);
+      return this.conflicts.applyDiscardAllConflicts(workplaceId, reviewedScope);
+    });
   }
 }
 
@@ -156,3 +172,5 @@ function settingsPayload(
 }
 
 export const workplaceConflictResolutionService = new WorkplaceConflictResolutionService();
+
+export { conflictScopeFingerprint } from '@/src/data/repositories/SyncConflictRepository';

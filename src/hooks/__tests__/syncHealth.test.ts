@@ -22,6 +22,18 @@ it('distinguishes validation failures, conflicts, pauses and errors', () => {
   expect(computeSyncHealth({ ...healthy, failedValidationCount: 1 })).toBe('validation_failed');
   expect(computeSyncHealth({ ...healthy, openConflictCount: 1 })).toBe('conflicted');
   expect(computeSyncHealth({ ...healthy, syncMode: 'off' })).toBe('paused');
-  expect(computeSyncHealth({ ...healthy, syncPausedReason: 'cloud_expired', isSynced: false })).toBe('cloud_expired');
+  expect(
+    computeSyncHealth({ ...healthy, syncPausedReason: 'cloud_expired', isSynced: false }),
+  ).toBe('cloud_expired');
   expect(computeSyncHealth({ ...healthy, lastSyncError: 'offline' })).toBe('error');
+});
+
+it('projects an installation revocation ahead of ordinary sync errors', () => {
+  expect(
+    computeSyncHealth({
+      ...healthy,
+      syncPausedReason: 'installation_revoked',
+      lastSyncError: 'error',
+    }),
+  ).toBe('installation_revoked');
 });

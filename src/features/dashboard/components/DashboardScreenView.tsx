@@ -19,11 +19,16 @@ import type { AccountFields } from '@/src/types/plainDtos';
 import { useDashboardFeatureActions } from '@/src/features/dashboard/hooks/useDashboardFeatureActions';
 import { mapSafeToSpendViewModel } from '@/src/features/dashboard/mappers/SafeToSpendMapper';
 import { useCopyTone } from '@/src/hooks/useCopyTone';
-import { useWorkplaceSyncStatus } from '@/src/hooks/useSyncStatus';
+import {
+  useGlobalSyncStatus,
+  useWorkplaceSyncStatus,
+  retrySyncStatusObservation,
+} from '@/src/hooks/useSyncStatus';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
-import { workplaceSyncWorker } from '@/src/services/sync';
+import { isSyncError, workplaceSyncWorker } from '@/src/services/sync';
 import React, { useCallback, useMemo } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
+import { syncProjectionCopy } from '@/src/constants/copy/domains/syncProjection';
 import { PlannedPaymentsSection } from '@/src/features/dashboard/components/PlannedPaymentsSection';
 import { JournalListModals } from '@/src/features/journal';
 import { SafeToSpendCard } from './SafeToSpendCard';
@@ -75,6 +80,7 @@ export function DashboardScreenView({
   const { copyTone } = useCopyTone();
   const activeWorkplaceId = useOptionalWorkplace()?.workplaceId;
   const syncStatus = useWorkplaceSyncStatus(activeWorkplaceId);
+  const syncObservation = useGlobalSyncStatus().observation;
   const fullSafeToSpendData =
     safeToSpendDetailsReady && safeToSpendData && !('snapshotKind' in safeToSpendData)
       ? safeToSpendData
@@ -229,7 +235,23 @@ export function DashboardScreenView({
           style={styles.feed}
           ListHeaderComponent={
             <View style={{ zIndex: 10 }}>
-              {syncStatus?.health === 'conflicted' || syncStatus?.health === 'validation_failed' ? (
+              {syncObservation === 'error' ? (
+                <Box marginBottom="md">
+                  <NoticeBanner
+                    tone="warning"
+                    icon={Icon.Alert}
+                    title={syncProjectionCopy().unavailable}
+                    message={CLOUD_ACCOUNT_STRINGS.error}
+                    action={
+                      <AppButton variant="secondary" size="sm" onPress={retrySyncStatusObservation}>
+                        {syncProjectionCopy().retry}
+                      </AppButton>
+                    }
+                    testID="dashboard-sync-observation-error"
+                  />
+                </Box>
+              ) : syncStatus?.health === 'conflicted' ||
+                syncStatus?.health === 'validation_failed' ? (
                 <Box marginBottom="md">
                   <NoticeBanner
                     tone="warning"
@@ -252,6 +274,16 @@ export function DashboardScreenView({
                       </AppButton>
                     }
                     testID="dashboard-sync-conflicts-banner"
+                  />
+                </Box>
+              ) : syncStatus?.health === 'installation_revoked' ? (
+                <Box marginBottom="md">
+                  <NoticeBanner
+                    tone="warning"
+                    icon={Icon.Alert}
+                    title={CLOUD_ACCOUNT_STRINGS.installationRevokedStatus}
+                    message={CLOUD_ACCOUNT_STRINGS.installationRevokedError}
+                    testID="dashboard-sync-revoked-banner"
                   />
                 </Box>
               ) : syncStatus?.health === 'auth_required' ? (
@@ -279,14 +311,39 @@ export function DashboardScreenView({
                     tone="warning"
                     icon={Icon.Alert}
                     title={CLOUD_ACCOUNT_STRINGS.dashboardErrorTitle}
-                    message={syncStatus.lastSyncError ?? CLOUD_ACCOUNT_STRINGS.error}
+                    message={CLOUD_ACCOUNT_STRINGS.error}
                     action={
                       activeWorkplaceId ? (
                         <AppButton
                           variant="secondary"
                           size="sm"
                           loading={syncStatus.isSyncing}
-                          onPress={() => void workplaceSyncWorker.syncNow(activeWorkplaceId)}
+                          onPress={() => {
+                            void workplaceSyncWorker
+                              .syncNow(activeWorkplaceId)
+                              .then(result => {
+                                if (
+                                  result.skippedReason ||
+                                  result.errorMessage ||
+                                  result.retryRequested
+                                ) {
+                                  Alert.alert(
+                                    CLOUD_ACCOUNT_STRINGS.dashboardErrorTitle,
+                                    result.skippedReason === 'installation_revoked'
+                                      ? CLOUD_ACCOUNT_STRINGS.installationRevokedError
+                                      : syncProjectionCopy().retryFailed,
+                                  );
+                                }
+                              })
+                              .catch(cause => {
+                                Alert.alert(
+                                  CLOUD_ACCOUNT_STRINGS.dashboardErrorTitle,
+                                  isSyncError(cause, 'installation_revoked')
+                                    ? CLOUD_ACCOUNT_STRINGS.installationRevokedError
+                                    : syncProjectionCopy().retryFailed,
+                                );
+                              });
+                          }}
                         >
                           {CLOUD_ACCOUNT_STRINGS.dashboardRetryAction}
                         </AppButton>

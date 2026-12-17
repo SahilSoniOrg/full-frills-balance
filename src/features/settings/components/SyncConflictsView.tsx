@@ -24,6 +24,7 @@ import type {
 } from '@/src/features/settings/utils/syncConflictPresentation';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { useTheme } from '@/src/hooks/use-theme';
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 function ConflictDiffTable({ fields }: { fields: readonly ConflictFieldDiff[] }) {
@@ -47,31 +48,25 @@ function ConflictDiffTable({ fields }: { fields: readonly ConflictFieldDiff[] })
         },
       ]}
     >
-      <View style={[styles.diffHeaderRow, { borderBottomColor: theme.borderSubtle }]}>
-        <View style={styles.diffLabelCol} />
-        <AppText variant="caption" color="secondary" style={styles.diffValueCol}>
-          {strings.cloudVersionLabel}
-        </AppText>
-        <AppText variant="caption" color="secondary" style={styles.diffValueCol}>
-          {strings.localVersionLabel}
-        </AppText>
-      </View>
       {fields.map((field, index) => (
         <View
           key={`${field.label}-${index}`}
           style={[
             styles.diffRow,
-            index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.borderSubtle },
+            index > 0 && {
+              borderTopWidth: StyleSheet.hairlineWidth,
+              borderTopColor: theme.borderSubtle,
+            },
           ]}
         >
-          <AppText variant="caption" color="secondary" style={styles.diffLabelCol}>
+          <AppText variant="caption" color="secondary">
             {field.label}
           </AppText>
-          <AppText variant="bodySmall" style={styles.diffValueCol}>
-            {field.cloudValue}
+          <AppText variant="bodySmall">
+            {strings.cloudVersionLabel}: {field.cloudValue}
           </AppText>
-          <AppText variant="bodySmall" style={styles.diffValueCol}>
-            {field.localValue}
+          <AppText variant="bodySmall">
+            {strings.localVersionLabel}: {field.localValue}
           </AppText>
         </View>
       ))}
@@ -86,6 +81,7 @@ interface SyncConflictCardProps {
   anyActionBusy: boolean;
   onKeepCloud: (conflictId: string) => void;
   onKeepMine: (conflictId: string) => void;
+  notice: SyncConflictsViewModel['notice'];
 }
 
 function SyncConflictCard({
@@ -95,6 +91,7 @@ function SyncConflictCard({
   anyActionBusy,
   onKeepCloud,
   onKeepMine,
+  notice,
 }: SyncConflictCardProps) {
   return (
     <AppCard
@@ -141,6 +138,23 @@ function SyncConflictCard({
         </Stack>
 
         <ConflictDiffTable fields={conflict.fields} />
+        <AppText variant="caption" color="secondary">
+          {strings.revisionLabel(conflict.acceptedRevision)} ·{' '}
+          {strings.baseRevisionLabel(conflict.proposedBaseRevision)} ·{' '}
+          {conflict.proposedActionLabel}
+        </AppText>
+        <AppText variant="bodySmall">{strings.affectedWritesNote}</AppText>
+        <AppText variant="subheading" accessibilityRole="header">
+          {strings.affectedWrites}
+        </AppText>
+        {conflict.scopeDetails.map((detail, index) => (
+          <AppText key={index} variant="bodySmall" selectable>
+            {detail}
+          </AppText>
+        ))}
+        {!conflict.reviewable && (
+          <NoticeBanner tone="warning" message={strings.reviewUnavailable} />
+        )}
 
         {conflict.isCloudDeleted && (
           <NoticeBanner
@@ -152,7 +166,7 @@ function SyncConflictCard({
           />
         )}
 
-        {!conflict.supportsKeepMine && (
+        {conflict.conflictReason === 'planned_occurrence_diverged' && (
           <NoticeBanner
             tone="warning"
             icon={Icon.Alert}
@@ -162,12 +176,13 @@ function SyncConflictCard({
           />
         )}
 
+        {notice && <NoticeBanner tone={notice.tone} message={notice.message} />}
         <Box flexDirection="row" gap="sm">
           <AppButton
             variant="secondary"
             size="sm"
             style={styles.actionButton}
-            disabled={anyActionBusy}
+            disabled={anyActionBusy || !conflict.reviewable}
             loading={isBusy && busyAction === 'keep_cloud'}
             onPress={() => onKeepCloud(conflict.conflictId)}
             accessibilityLabel={`${strings.keepCloud} for ${conflict.recordTitle}`}
@@ -176,7 +191,7 @@ function SyncConflictCard({
             {strings.keepCloud}
           </AppButton>
           <AppButton
-            variant="primary"
+            variant="secondary"
             size="sm"
             style={styles.actionButton}
             disabled={anyActionBusy || !conflict.supportsKeepMine}
@@ -195,19 +210,12 @@ function SyncConflictCard({
 
 interface FailedActionCardProps {
   action: PresentedFailedAction;
-  isBusy: boolean;
-  busyAction: SyncConflictsViewModel['busyAction'];
-  anyActionBusy: boolean;
-  onDiscardFailed: (actionId: string) => void;
+  disabled: boolean;
+  onRepair: (actionId: string, index: number) => void;
+  notice: SyncConflictsViewModel['notice'];
 }
 
-function FailedActionCard({
-  action,
-  isBusy,
-  busyAction,
-  anyActionBusy,
-  onDiscardFailed,
-}: FailedActionCardProps) {
+function FailedActionCard({ action, disabled, onRepair, notice }: FailedActionCardProps) {
   return (
     <AppCard
       elevation="none"
@@ -231,23 +239,42 @@ function FailedActionCard({
           {action.recordTitle}
         </AppText>
 
+        <AppText variant="caption" color="secondary">
+          {strings.failedRecords}
+        </AppText>
+        {action.records.map((record, index) => (
+          <AppText key={index} variant="bodySmall" selectable>
+            {record}
+          </AppText>
+        ))}
         <NoticeBanner
           tone="warning"
           title={action.warningTitle}
           message={action.warningMessage}
           testID={`sync-failed-action-notice-${action.actionId}`}
         />
-
-        <AppButton
-          variant="outline"
-          size="sm"
-          disabled={anyActionBusy}
-          loading={isBusy && busyAction === 'discard_failed'}
-          onPress={() => onDiscardFailed(action.actionId)}
-          testID={`sync-failed-action-discard-${action.actionId}`}
-        >
-          {strings.discardFailedAction}
-        </AppButton>
+        {notice && <NoticeBanner tone={notice.tone} message={notice.message} />}
+        {action.repairTargets.length > 0 && (
+          <AppText variant="bodySmall" color="secondary">
+            {strings.repairNote}
+          </AppText>
+        )}
+        {(action.hasUnsupportedRepair || action.repairTargets.length === 0) && (
+          <AppText variant="bodySmall" color="secondary">
+            {strings.repairUnavailable}
+          </AppText>
+        )}
+        {action.repairTargets.map((target, index) => (
+          <AppButton
+            key={`${target.entityType}-${target.entityId}`}
+            variant="secondary"
+            size="sm"
+            disabled={disabled}
+            onPress={() => onRepair(action.actionId, index)}
+          >
+            {strings.repairFailedAction(target.label)}
+          </AppButton>
+        ))}
       </Stack>
     </AppCard>
   );
@@ -255,6 +282,15 @@ function FailedActionCard({
 
 export function SyncConflictsView({ vm }: { vm: SyncConflictsViewModel }) {
   const anyActionBusy = vm.busyAction !== null;
+  const [page, setPage] = useState(0);
+  const pageSize = 5;
+  const issues = [
+    ...vm.failedActions.map(action => ({ kind: 'failed' as const, action })),
+    ...vm.conflicts.map(conflict => ({ kind: 'conflict' as const, conflict })),
+  ];
+  const pageCount = Math.max(1, Math.ceil(issues.length / pageSize));
+  const currentPage = Math.min(page, pageCount - 1);
+  const visibleIssues = issues.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
   const showEmpty =
     !vm.loading &&
     !vm.error &&
@@ -294,13 +330,19 @@ export function SyncConflictsView({ vm }: { vm: SyncConflictsViewModel }) {
           />
         )}
 
-        {vm.notice && (
-          <NoticeBanner
-            tone={vm.notice.tone}
-            message={vm.notice.message}
-            testID="sync-conflicts-notice"
-          />
-        )}
+        {vm.notice &&
+          (!vm.notice.actionId ||
+            !visibleIssues.some(issue =>
+              issue.kind === 'failed'
+                ? issue.action.actionId === vm.notice?.actionId
+                : issue.conflict.conflictId === vm.notice?.actionId,
+            )) && (
+            <NoticeBanner
+              tone={vm.notice.tone}
+              message={vm.notice.message}
+              testID="sync-conflicts-notice"
+            />
+          )}
 
         {vm.blockedEditCount > 0 && (
           <NoticeBanner
@@ -309,39 +351,6 @@ export function SyncConflictsView({ vm }: { vm: SyncConflictsViewModel }) {
             message={strings.blockedEditsNotice(vm.blockedEditCount)}
             testID="sync-conflicts-blocked-notice"
           />
-        )}
-
-        {showDiscardAll && (
-          <Box flexDirection="row" justifyContent="flex-end">
-            <AppButton
-              variant="destructive-outline"
-              size="sm"
-              disabled={anyActionBusy}
-              loading={vm.busyAction === 'discard_all'}
-              onPress={vm.onDiscardMyConflicts}
-              testID="sync-conflicts-discard-all"
-            >
-              {strings.discardMyConflicts}
-            </AppButton>
-          </Box>
-        )}
-
-        {vm.failedActions.length > 0 && (
-          <Stack gap="sm">
-            <AppText variant="subheading" accessibilityRole="header">
-              {strings.failedActionsTitle}
-            </AppText>
-            {vm.failedActions.map(action => (
-              <FailedActionCard
-                key={action.actionId}
-                action={action}
-                isBusy={vm.busyConflictId === action.actionId}
-                busyAction={vm.busyAction}
-                anyActionBusy={anyActionBusy}
-                onDiscardFailed={vm.onDiscardFailedAction}
-              />
-            ))}
-          </Stack>
         )}
 
         {showNotSynced ? (
@@ -359,17 +368,66 @@ export function SyncConflictsView({ vm }: { vm: SyncConflictsViewModel }) {
             subtitle={strings.emptySubtitle(vm.workplaceName)}
           />
         ) : (
-          vm.conflicts.map(conflict => (
-            <SyncConflictCard
-              key={conflict.conflictId}
-              conflict={conflict}
-              isBusy={vm.busyConflictId === conflict.conflictId}
-              busyAction={vm.busyAction}
-              anyActionBusy={anyActionBusy}
-              onKeepCloud={vm.onKeepCloud}
-              onKeepMine={vm.onKeepMine}
-            />
-          ))
+          visibleIssues.map(issue =>
+            issue.kind === 'failed' ? (
+              <FailedActionCard
+                key={issue.action.actionId}
+                action={issue.action}
+                disabled={anyActionBusy}
+                onRepair={vm.onRepairFailedAction}
+                notice={vm.notice?.actionId === issue.action.actionId ? vm.notice : null}
+              />
+            ) : (
+              <SyncConflictCard
+                key={issue.conflict.conflictId}
+                conflict={issue.conflict}
+                isBusy={vm.busyConflictId === issue.conflict.conflictId}
+                busyAction={vm.busyAction}
+                anyActionBusy={anyActionBusy}
+                onKeepCloud={vm.onKeepCloud}
+                onKeepMine={vm.onKeepMine}
+                notice={vm.notice?.actionId === issue.conflict.conflictId ? vm.notice : null}
+              />
+            ),
+          )
+        )}
+        {pageCount > 1 && (
+          <Box flexDirection="row" alignItems="center" gap="sm">
+            <AppButton
+              variant="secondary"
+              size="sm"
+              disabled={currentPage === 0}
+              onPress={() => setPage(currentPage - 1)}
+            >
+              {strings.previousPage}
+            </AppButton>
+            <AppText variant="caption">{strings.pageLabel(currentPage + 1, pageCount)}</AppText>
+            <AppButton
+              variant="secondary"
+              size="sm"
+              disabled={currentPage === pageCount - 1}
+              onPress={() => setPage(currentPage + 1)}
+            >
+              {strings.nextPage}
+            </AppButton>
+          </Box>
+        )}
+        {showDiscardAll && pageCount === 1 && (
+          <Stack gap="sm">
+            <AppText variant="caption" color="secondary">
+              {strings.reviewBeforeDiscard}
+            </AppText>
+            <AppButton
+              variant="destructive-outline"
+              size="sm"
+              disabled={anyActionBusy || vm.conflicts.some(conflict => !conflict.reviewable)}
+              loading={vm.busyAction === 'discard_all'}
+              onPress={vm.onDiscardMyConflicts}
+              testID="sync-conflicts-discard-all"
+            >
+              {strings.discardMyConflicts}
+            </AppButton>
+          </Stack>
         )}
       </Stack>
     </SettingsLayout>
@@ -385,25 +443,11 @@ const styles = StyleSheet.create({
     borderRadius: Shape.radius.md,
     overflow: 'hidden',
   },
-  diffHeaderRow: {
-    flexDirection: 'row',
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: Spacing.xs,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    gap: Spacing.sm,
-  },
   diffRow: {
-    flexDirection: 'row',
     paddingHorizontal: Spacing.sm,
     paddingVertical: Spacing.sm,
     gap: Spacing.sm,
     alignItems: 'flex-start',
-  },
-  diffLabelCol: {
-    width: '28%',
-  },
-  diffValueCol: {
-    flex: 1,
   },
 });
 

@@ -1,3 +1,4 @@
+import { stableDigest } from '@/src/utils/stableDigest';
 import { database } from '@/src/data/database/Database';
 import Collection from '@nozbe/watermelondb/Collection';
 import Model from '@nozbe/watermelondb/Model';
@@ -121,16 +122,89 @@ export class DatabaseRepository {
     });
   }
 
+  async captureWorkplaceRemovalFingerprint(
+    workplaceId: WorkplaceId,
+    tables: readonly string[],
+  ): Promise<string> {
+    const workplaces = this.getCollection('workplaces');
+    if (!workplaces) throw new Error('Cannot inspect Space before removal');
+    const workplace = await workplaces.find(workplaceId);
+    const adapter = getRawAdapter(database);
+    const scoped = await Promise.all(
+      tables.map(async table => {
+        const collection = this.getCollection(table);
+        if (!collection || !/^[a-z][a-z0-9_]*$/.test(table))
+          throw new Error(`Cannot inspect ${table} before removal`);
+        if (adapter?.executeRawBatch) {
+          // Match the raw DELETE, including Watermelon tombstones. Page by primary key
+          // so a large Space does not require materializing every model at once.
+          let after = '';
+          let digest = stableDigest(table);
+          for (;;) {
+            const result = await adapter.queryRaw(
+              `SELECT * FROM ${table} WHERE workplace_id = ? AND id > ? ORDER BY id LIMIT 500`,
+              [workplaceId, after],
+            );
+            const rows = Array.isArray(result)
+              ? result
+              : result && typeof result === 'object' && 'rows' in result
+                ? Reflect.get(result, 'rows')
+                : null;
+            if (!Array.isArray(rows)) throw new Error(`Cannot inspect ${table} before removal`);
+            for (const row of rows) {
+              if (
+                !row ||
+                typeof row !== 'object' ||
+                typeof row.id !== 'string' ||
+                row.id <= after
+              ) {
+                throw new Error(`Cannot inspect ${table} before removal`);
+              }
+              after = row.id;
+            }
+            digest = stableDigest(JSON.stringify([digest, rows]));
+            if (rows.length < 500) return digest;
+          }
+        }
+        const rows = await collection.query(Q.where('workplace_id', workplaceId)).fetch();
+        return stableDigest(
+          JSON.stringify(rows.map(row => stableDigest(JSON.stringify(row._raw))).sort()),
+        );
+      }),
+    );
+    return stableDigest(
+      JSON.stringify({ workplace: stableDigest(JSON.stringify(workplace._raw)), scoped }),
+    );
+  }
+
+  private async assertReviewedWorkplace(
+    workplaceId: WorkplaceId,
+    tables: readonly string[],
+    expected?: string,
+  ) {
+    if (
+      expected !== undefined &&
+      (await this.captureWorkplaceRemovalFingerprint(workplaceId, tables)) !== expected
+    ) {
+      throw new Error('Space data changed. Review removal again.');
+    }
+  }
+
   /**
    * Removes a workplace shell and every scoped row in the same database write.
    * Callers can safely rerun this after a failed pointer repair: the operation
    * is a no-op when the shell is already gone.
    */
-  async destroyWorkplace(workplaceId: WorkplaceId, tables: readonly string[]): Promise<void> {
+  async destroyWorkplace(
+    workplaceId: WorkplaceId,
+    tables: readonly string[],
+    expectedFingerprint?: string,
+  ): Promise<void> {
     const adapter = getRawAdapter(database);
     if (adapter?.executeRawBatch) {
       const executeRawBatch = adapter.executeRawBatch;
       await database.write(async () => {
+        await this.assertReviewedWorkplace(workplaceId, tables, expectedFingerprint);
         await executeRawBatch([
           ...tables.map(
             table =>
@@ -151,6 +225,7 @@ export class DatabaseRepository {
     }
 
     await database.write(async () => {
+      await this.assertReviewedWorkplace(workplaceId, tables, expectedFingerprint);
       const batchOps: Model[] = [];
       for (const table of tables) {
         const records = await this.getCollection(table)

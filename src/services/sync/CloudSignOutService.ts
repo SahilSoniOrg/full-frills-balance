@@ -1,3 +1,7 @@
+import { stableDigest } from '@/src/utils/stableDigest';
+import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
+import { databaseRepository } from '@/src/data/repositories/DatabaseRepository';
+import { WORKPLACE_SCOPED_TABLE_NAMES } from '@/src/services/workplace/workplaceDataTables';
 import { syncConflictRepository } from '@/src/data/repositories/SyncConflictRepository';
 import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import { workplaceSnapshotRepository } from '@/src/data/repositories/WorkplaceSnapshotRepository';
@@ -9,9 +13,11 @@ import { workplaceService } from '@/src/services/WorkplaceService';
 import { evictWorkplaceReactiveCaches } from '@/src/services/reactive/evictWorkplaceReactiveCaches';
 import type { WorkplaceId } from '@/src/types/ids';
 import { CloudAuthService, cloudAuthService } from './CloudAuthService';
+import { withAccountTransitionLock } from './accountTransitionLock';
 import { clearPlaintextUploadDisclosureAccepted } from './deviceEnrollmentStore';
 import type { IncrementalSyncOptions } from './WorkplaceIncrementalSyncService';
 import { WorkplaceSyncWorker, workplaceSyncWorker } from './WorkplaceSyncWorker';
+import { isSyncError } from './contracts';
 
 export interface SignOutWorkSummary {
   localOnlyWorkplaceCount: number;
@@ -23,7 +29,12 @@ export interface SignOutWorkSummary {
   conflictCount: number;
   failedUploadCount: number;
   pausedWorkplaceCount: number;
+  pausedWorkplaceNames: string[];
   syncErrors: string[];
+  reviewKey: string;
+  accountId: string | null;
+  removalFingerprints: Record<string, string>;
+  workplaceReviewKeys: Record<string, string>;
 }
 
 interface SyncBeforeSignOutResult {
@@ -47,6 +58,7 @@ interface CloudSignOutDependencies {
   worker?: WorkplaceSyncWorker;
   deleteLocalWorkplace?: (
     id: WorkplaceId,
+    expectedFingerprint?: string,
   ) => Promise<{ status: 'committed' | 'committed_with_warnings'; warnings: string[] }>;
 }
 
@@ -64,27 +76,65 @@ export class CloudSignOutService {
   private readonly worker: WorkplaceSyncWorker;
   private readonly deleteLocalWorkplace: (
     id: WorkplaceId,
+    expectedFingerprint?: string,
   ) => Promise<{ status: 'committed' | 'committed_with_warnings'; warnings: string[] }>;
 
   constructor(deps: CloudSignOutDependencies = {}) {
     this.auth = deps.auth ?? cloudAuthService;
     this.worker = deps.worker ?? workplaceSyncWorker;
     this.deleteLocalWorkplace =
-      deps.deleteLocalWorkplace ?? (id => workplaceService.deleteWorkplace(id));
+      deps.deleteLocalWorkplace ??
+      ((id, expectedFingerprint) => workplaceService.deleteWorkplace(id, expectedFingerprint));
   }
 
-  async inspectPreSignOutState(): Promise<SignOutWorkSummary> {
+  async inspectPreSignOutState(
+    includeFingerprints = true,
+    adoptOAuth = true,
+  ): Promise<SignOutWorkSummary> {
     const [workplaces, outboxActions, openConflictCount] = await Promise.all([
       workplaceSnapshotRepository.listLocalWorkplacesWithSyncState(),
       syncOutboxRepository.listAllActions(),
       syncConflictRepository.countOpenConflicts(),
     ]);
 
+    const conflicts = await Promise.all(
+      workplaces.map(wp => syncConflictRepository.listOpenConflicts(wp.workplaceId)),
+    );
+    const fingerprints = includeFingerprints
+      ? await Promise.all(
+          workplaces.map(wp =>
+            databaseRepository.captureWorkplaceRemovalFingerprint(
+              wp.workplaceId,
+              WORKPLACE_SCOPED_TABLE_NAMES,
+            ),
+          ),
+        )
+      : [];
+    const removalFingerprints = Object.fromEntries(
+      workplaces
+        .map((wp, index) => [wp.workplaceId, fingerprints[index]])
+        .filter(([, fingerprint]) => fingerprint !== undefined),
+    );
+    const accountId = (await this.auth.getSession(adoptOAuth))?.user.id ?? null;
+    const workplaceReviewKeys = Object.fromEntries(
+      workplaces.map((wp, index) => [
+        wp.workplaceId,
+        stableDigest(
+          JSON.stringify({
+            wp,
+            actions: outboxActions.filter(action => action.workplaceId === wp.workplaceId),
+            conflicts: conflicts[index],
+          }),
+        ),
+      ]),
+    );
+    const reviewKey = stableDigest(JSON.stringify({ workplaceReviewKeys, accountId }));
     const syncedWorkplaceIds = new Set<WorkplaceId>();
     const syncedWorkplaceNames: string[] = [];
     const localOnlyWorkplaceNames: string[] = [];
     let pendingPublishCount = 0;
     let pausedWorkplaceCount = 0;
+    const pausedWorkplaceNames: string[] = [];
     const syncErrors: string[] = [];
 
     for (const wp of workplaces) {
@@ -94,9 +144,10 @@ export class CloudSignOutService {
         syncedWorkplaceNames.push(wp.name);
         if (wp.syncMode !== 'automatic' || wp.syncPausedReason != null) {
           pausedWorkplaceCount++;
+          pausedWorkplaceNames.push(wp.name);
         }
         if (wp.lastSyncError) {
-          syncErrors.push(wp.lastSyncError);
+          syncErrors.push(`${wp.name}: ${wp.lastSyncError}`);
         }
       } else {
         localOnlyWorkplaceNames.push(wp.name);
@@ -117,19 +168,30 @@ export class CloudSignOutService {
       conflictCount: openConflictCount,
       failedUploadCount: workload.failedUploadCount,
       pausedWorkplaceCount,
+      pausedWorkplaceNames,
       syncErrors,
+      reviewKey,
+      accountId,
+      removalFingerprints,
+      workplaceReviewKeys,
     };
   }
 
   async syncBeforeSignOut(options: IncrementalSyncOptions = {}): Promise<SyncBeforeSignOutResult> {
     const syncStates = await workplaceSyncStateRepository.listSyncedStates();
+    const workplaces = await workplaceSnapshotRepository.listLocalWorkplacesWithSyncState();
+    const names = new Map(workplaces.map(wp => [wp.workplaceId, wp.name]));
 
     let attemptedWorkplaceCount = 0;
     let failedWorkplaceCount = 0;
     const errors: string[] = [];
 
     for (const state of syncStates) {
-      if (state.syncMode !== 'automatic') {
+      if (state.syncMode !== 'automatic' || state.syncPausedReason) {
+        failedWorkplaceCount++;
+        errors.push(
+          `${names.get(state.workplaceId) ?? 'Space'}: ${state.syncPausedReason === 'installation_revoked' ? CLOUD_ACCOUNT_STRINGS.installationRevokedError : 'sync is off or paused'}`,
+        );
         continue;
       }
       attemptedWorkplaceCount++;
@@ -137,16 +199,22 @@ export class CloudSignOutService {
         const res = await this.worker.syncNow(state.workplaceId, options);
         const refreshedState = await workplaceSyncStateRepository.findState(state.workplaceId);
 
-        if (res.skippedReason === 'auth_required') {
+        if (res.skippedReason || res.errorMessage || res.retryRequested) {
           failedWorkplaceCount++;
-          errors.push(refreshedState?.lastSyncError || 'Sign in required to sync');
+          errors.push(
+            `${names.get(state.workplaceId) ?? 'Space'}: ${res.skippedReason === 'installation_revoked' ? CLOUD_ACCOUNT_STRINGS.installationRevokedError : res.errorMessage || refreshedState?.lastSyncError || `Sync did not complete (${res.skippedReason ?? 'retry pending'})`}`,
+          );
         } else if (refreshedState?.lastSyncError) {
           failedWorkplaceCount++;
-          errors.push(refreshedState.lastSyncError);
+          errors.push(
+            `${names.get(state.workplaceId) ?? 'Space'}: ${refreshedState.lastSyncError}`,
+          );
         }
       } catch (cause) {
         failedWorkplaceCount++;
-        errors.push(cause instanceof Error ? cause.message : 'Sync failed before sign-out');
+        errors.push(
+          `${names.get(state.workplaceId) ?? 'Space'}: ${isSyncError(cause, 'installation_revoked') ? CLOUD_ACCOUNT_STRINGS.installationRevokedError : cause instanceof Error ? cause.message : 'Sync failed before sign-out'}`,
+        );
       }
     }
 
@@ -169,95 +237,134 @@ export class CloudSignOutService {
    * - Distinguishes post-commit cleanup warnings from a failed deletion.
    * - If the active Workplace was removed and a local-only Workplace remains, activates it.
    */
-  async confirmSignOutAndReset(): Promise<CloudSignOutResult> {
+  async confirmSignOutAndReset(reviewed: SignOutWorkSummary): Promise<CloudSignOutResult> {
     try {
       await this.worker.stop();
-      const workplaces = await workplaceSnapshotRepository.listLocalWorkplacesWithSyncState();
-      const syncedWorkplaces = workplaces.filter(wp => wp.cloudWorkplaceId !== null);
-
-      const warnings: string[] = [];
-      const syncedIds = new Set(syncedWorkplaces.map(wp => wp.workplaceId));
-      const activeBeforeCleanup = preferences.device.activeWorkplaceId;
-      for (const wp of syncedWorkplaces) {
-        try {
-          const result = await this.deleteLocalWorkplace(wp.workplaceId);
-          warnings.push(...result.warnings);
-        } catch (cause) {
-          logger.warn('[CloudSignOutService] Workplace removal failed', { error: cause });
-          throw new Error(`Could not remove synced workplaces from this device: ${wp.name}`);
+      return await withAccountTransitionLock(async () => {
+        const current = await this.inspectPreSignOutState(false, false);
+        if (!reviewed?.accountId || current.reviewKey !== reviewed.reviewKey) {
+          throw new Error(
+            'The account or Space changes have changed. Close and review sign-out again.',
+          );
         }
-      }
-      for (const wp of workplaces) {
-        if (wp.cloudWorkplaceId !== null || !wp.hasPendingPublish) continue;
-        await workplaceSyncStateRepository.upsertState(wp.workplaceId, {
-          pendingPublishId: null,
-          lastSyncError: null,
-          syncPausedReason: null,
-        });
-      }
-      const remainingAfterCleanup =
-        await workplaceSnapshotRepository.listLocalWorkplacesWithSyncState();
-      if (
-        remainingAfterCleanup.some(
-          wp => wp.cloudWorkplaceId !== null || syncedIds.has(wp.workplaceId),
-        )
-      ) {
-        throw new Error('Could not remove synced workplaces from this device');
-      }
-      if (remainingAfterCleanup.some(wp => wp.hasPendingPublish)) {
-        throw new Error('Could not clear pending publication on this device');
-      }
+        const workplaces = await workplaceSnapshotRepository.listLocalWorkplacesWithSyncState();
+        const syncedWorkplaces = workplaces.filter(wp => wp.cloudWorkplaceId !== null);
+        for (const wp of workplaces.filter(
+          item => item.cloudWorkplaceId || item.hasPendingPublish,
+        )) {
+          const failure = await this.auth.checkWorkplaceOwner(wp.cloudAccountUserId);
+          if (failure) throw new Error(failure);
+        }
 
-      for (const wp of syncedWorkplaces) {
-        try {
-          if (remainingAfterCleanup.length > 0) {
-            evictWorkplaceReactiveCaches({
-              from: wp.workplaceId,
-              to: remainingAfterCleanup[0].workplaceId,
-            });
-          } else {
-            evictWorkplaceReactiveCaches();
-            break;
+        const removed = new Set<WorkplaceId>();
+        const warnings: string[] = [];
+        const syncedIds = new Set(syncedWorkplaces.map(wp => wp.workplaceId));
+        const activeBeforeCleanup = preferences.device.activeWorkplaceId;
+        for (const wp of syncedWorkplaces) {
+          const latest = await this.inspectPreSignOutState(false, false);
+          const expectedKeys = Object.fromEntries(
+            Object.entries(reviewed.workplaceReviewKeys).filter(
+              ([id]) => !removed.has(id as WorkplaceId),
+            ),
+          );
+          if (
+            latest.accountId !== reviewed.accountId ||
+            JSON.stringify(latest.workplaceReviewKeys) !== JSON.stringify(expectedKeys)
+          ) {
+            throw new Error(
+              'The account or Space changes changed during cleanup. Some Spaces may already be removed. Review sign-out again to continue.',
+            );
           }
-        } catch (error) {
-          logger.warn('[CloudSignOutService] Reactive cache cleanup failed', { error });
-          warnings.push('Reactive cache cleanup failed');
+          const failure = await this.auth.checkWorkplaceOwner(wp.cloudAccountUserId);
+          if (failure) throw new Error(failure);
+          const fingerprint = reviewed.removalFingerprints[wp.workplaceId];
+          if (!fingerprint || (await this.auth.getSession(false))?.user.id !== reviewed.accountId) {
+            throw new Error('The account or reviewed Space changed. Review sign-out again.');
+          }
+          try {
+            const result = await this.deleteLocalWorkplace(wp.workplaceId, fingerprint);
+            warnings.push(...result.warnings);
+            removed.add(wp.workplaceId);
+          } catch (cause) {
+            logger.warn('[CloudSignOutService] Workplace removal failed', { error: cause });
+            throw new Error(`Could not remove synced workplaces from this device: ${wp.name}`);
+          }
         }
-      }
+        for (const wp of workplaces) {
+          if (wp.cloudWorkplaceId !== null || !wp.hasPendingPublish) continue;
+          await workplaceSyncStateRepository.upsertState(wp.workplaceId, {
+            pendingPublishId: null,
+            lastSyncError: null,
+            syncPausedReason: null,
+          });
+        }
+        const remainingAfterCleanup =
+          await workplaceSnapshotRepository.listLocalWorkplacesWithSyncState();
+        if (
+          remainingAfterCleanup.some(
+            wp => wp.cloudWorkplaceId !== null || syncedIds.has(wp.workplaceId),
+          )
+        ) {
+          throw new Error('Could not remove synced workplaces from this device');
+        }
+        if (remainingAfterCleanup.some(wp => wp.hasPendingPublish)) {
+          throw new Error('Could not clear pending publication on this device');
+        }
 
-      if (
-        (!preferences.device.activeWorkplaceId ||
-          (activeBeforeCleanup && syncedIds.has(activeBeforeCleanup))) &&
-        remainingAfterCleanup.length > 0
-      ) {
-        workplaceService.publishActiveWorkplace(remainingAfterCleanup[0].workplaceId);
-      }
+        for (const wp of syncedWorkplaces) {
+          try {
+            if (remainingAfterCleanup.length > 0) {
+              evictWorkplaceReactiveCaches({
+                from: wp.workplaceId,
+                to: remainingAfterCleanup[0].workplaceId,
+              });
+            } else {
+              evictWorkplaceReactiveCaches();
+              break;
+            }
+          } catch (error) {
+            logger.warn('[CloudSignOutService] Reactive cache cleanup failed', { error });
+            warnings.push('Reactive cache cleanup failed');
+          }
+        }
 
-      let remoteSignOutSucceeded = true;
-      let remoteSignOutError: string | null = null;
-      try {
-        await this.auth.signOutLocal();
-      } catch (cause) {
-        if (await this.auth.getSession()) throw cause;
-        remoteSignOutSucceeded = false;
-        remoteSignOutError =
-          cause instanceof Error ? cause.message : 'Device cloud sign-out failed';
-        logger.warn(
-          '[CloudSignOutService] Device Supabase sign-out failed; local identity was still cleared',
-          { error: cause },
-        );
-      }
+        if (
+          (!preferences.device.activeWorkplaceId ||
+            (activeBeforeCleanup && syncedIds.has(activeBeforeCleanup))) &&
+          remainingAfterCleanup.length > 0
+        ) {
+          workplaceService.publishActiveWorkplace(remainingAfterCleanup[0].workplaceId);
+        }
 
-      clearPlaintextUploadDisclosureAccepted();
+        if ((await this.auth.getSession(false))?.user.id !== reviewed.accountId) {
+          throw new Error('The signed-in account changed. Review sign-out again.');
+        }
+        let remoteSignOutSucceeded = true;
+        let remoteSignOutError: string | null = null;
+        try {
+          await this.auth.signOutLocal(true);
+        } catch (cause) {
+          if (await this.auth.getSession(false)) throw cause;
+          remoteSignOutSucceeded = false;
+          remoteSignOutError =
+            cause instanceof Error ? cause.message : 'Device cloud sign-out failed';
+          logger.warn(
+            '[CloudSignOutService] Device Supabase sign-out failed; local identity was still cleared',
+            { error: cause },
+          );
+        }
 
-      return {
-        remoteSignOutSucceeded,
-        remoteSignOutError,
-        removedSyncedWorkplaceCount: syncedWorkplaces.length,
-        remainingLocalWorkplaceCount: remainingAfterCleanup.length,
-        resetStatus: warnings.length > 0 ? 'committed_with_warnings' : 'committed',
-        resetWarnings: warnings,
-      };
+        clearPlaintextUploadDisclosureAccepted();
+
+        return {
+          remoteSignOutSucceeded,
+          remoteSignOutError,
+          removedSyncedWorkplaceCount: syncedWorkplaces.length,
+          remainingLocalWorkplaceCount: remainingAfterCleanup.length,
+          resetStatus: warnings.length > 0 ? 'committed_with_warnings' : 'committed',
+          resetWarnings: warnings,
+        };
+      });
     } finally {
       this.worker.start();
     }

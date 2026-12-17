@@ -53,6 +53,7 @@ export interface LocalWorkplaceSummary {
   icon: string;
   defaultCurrencyCode: string;
   cloudWorkplaceId: string | null;
+  cloudAccountUserId: string | null;
   hasPendingPublish?: boolean;
   syncMode: SyncMode;
   lastAcceptedCheckpoint: number;
@@ -167,6 +168,7 @@ export class WorkplaceSnapshotRepository {
         icon: wp.icon || 'briefcase',
         defaultCurrencyCode: wp.defaultCurrencyCode,
         cloudWorkplaceId: state?.cloudWorkplaceId ?? null,
+        cloudAccountUserId: state?.cloudAccountUserId ?? null,
         hasPendingPublish: Boolean(state?.pendingPublishId),
         syncMode: state?.syncMode === 'automatic' ? 'automatic' : 'off',
         lastAcceptedCheckpoint: state?.lastAcceptedCheckpoint ?? 0,
@@ -188,6 +190,7 @@ export class WorkplaceSnapshotRepository {
 
   async beginLocalPublishSnapshot(
     workplaceId: WorkplaceId,
+    cloudAccountUserId: string,
     chunkSize = Infinity,
   ): Promise<BeginLocalPublishResult> {
     return database.write(async (): Promise<BeginLocalPublishResult> => {
@@ -203,6 +206,13 @@ export class WorkplaceSnapshotRepository {
       }
 
       const isRetry = existingState?.hasPendingPublish ?? false;
+      if (isRetry && existingState?.cloudAccountUserId !== cloudAccountUserId) {
+        throw new Error(
+          existingState?.cloudAccountUserId
+            ? 'Pending publication belongs to a different cloud account.'
+            : 'Pending publication has an unknown cloud account and requires reconciliation.',
+        );
+      }
       const pendingRow = isRetry
         ? (
             await database
@@ -236,6 +246,7 @@ export class WorkplaceSnapshotRepository {
         workplaceId,
         pendingPublishId,
         snapshotJson,
+        cloudAccountUserId,
       );
       await batchPreparedModels([...prepared.prepareRevisionOps(), prepared.prepareStateOp()]);
       return {
@@ -377,6 +388,7 @@ export class WorkplaceSnapshotRepository {
     workplaceId: WorkplaceId,
     params: {
       pendingPublishId: string;
+      cloudAccountUserId: string;
       recordKeys: readonly SyncRecordKey[];
       checkpoint: number;
       serverAcceptedAt: number;
@@ -388,7 +400,10 @@ export class WorkplaceSnapshotRepository {
       const revisions = Object.fromEntries(params.recordKeys.map(key => [key, 1]));
       const prepared = await workplaceSyncStateRepository.prepareCommitPublishedState(
         workplaceId,
-        { pendingPublishId: params.pendingPublishId },
+        {
+          pendingPublishId: params.pendingPublishId,
+          cloudAccountUserId: params.cloudAccountUserId,
+        },
         revisions,
         params.checkpoint,
         {
@@ -434,6 +449,7 @@ export class WorkplaceSnapshotRepository {
     snapshot: SyncWorkplaceSnapshot,
     params: {
       cloudWorkplaceId: string;
+      cloudAccountUserId: string;
       checkpoint: number;
       serverAcceptedAt: number;
     },
@@ -462,7 +478,6 @@ export class WorkplaceSnapshotRepository {
           ).map(row => row.prepareDestroyPermanently()),
         );
       }
-      if (stray.length) await batchPreparedModels(stray);
       const body = snapshot.records.filter(
         record => record.entityType !== 'workplace' && record.entityType !== 'workplace_settings',
       );
@@ -502,6 +517,7 @@ export class WorkplaceSnapshotRepository {
         revisions,
         {
           cloudWorkplaceId: params.cloudWorkplaceId,
+          cloudAccountUserId: params.cloudAccountUserId,
           syncMode: 'automatic',
           lastAcceptedCheckpoint: params.checkpoint,
           lastSyncedAt: params.serverAcceptedAt,
@@ -512,6 +528,7 @@ export class WorkplaceSnapshotRepository {
       // Commit body, shell, revisions, and sync state together so a crash cannot leave a
       // half-applied download without shell/state linkage.
       await batchPreparedModels([
+        ...stray,
         ...applied.ops,
         ...prepareRebuilds(),
         ...shell.ops,

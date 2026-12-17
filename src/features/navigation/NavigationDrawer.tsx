@@ -23,9 +23,9 @@ import {
 import { CLOUD_ACCOUNT_STRINGS as cloudStrings } from '@/src/constants/copy/domains/cloudAccountStrings';
 import {
   cloudAuthService,
+  isSyncError,
   isSupabaseConfigured,
   listLocalWorkplacesWithSyncState,
-  workplaceSnapshotSyncService,
   type ActiveCloudWorkplace,
 } from '@/src/services/sync';
 import type { Session } from '@supabase/supabase-js';
@@ -35,10 +35,13 @@ import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useObservable } from '@/src/hooks/useObservable';
 import {
   useGlobalSyncStatus,
+  retrySyncStatusObservation,
   syncHealthLabel,
   type WorkplaceSyncStatusSummary,
 } from '@/src/hooks/useSyncStatus';
 import { useTheme } from '@/src/hooks/use-theme';
+import { globalSyncLabel } from '@/src/hooks/syncStatusPresentation';
+import { syncProjectionCopy } from '@/src/constants/copy/domains/syncProjection';
 import {
   MultipleWorkplacesProvider,
   usePrimaryNavigation,
@@ -50,14 +53,7 @@ import { getReadableColor } from '@/src/design-system/colorMath';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { useGlobalSearchParams, usePathname, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import {
-  AccessibilityInfo,
-  ActivityIndicator,
-  ScrollView,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { AccessibilityInfo, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavigationDrawerFrame } from './primaryNavigationPresentation';
 
@@ -205,8 +201,10 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
   const [selectorOpen, setSelectorOpen] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
   const [cloudSpaces, setCloudSpaces] = useState<ActiveCloudWorkplace[]>([]);
-  const [downloadingId, setDownloadingId] = useState<WorkplaceId | null>(null);
-  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [cloudLoading, setCloudLoading] = useState(false);
+  const [sessionKnown, setSessionKnown] = useState(false);
+  const [cloudRefresh, setCloudRefresh] = useState(0);
+  const [cloudError, setCloudError] = useState<'revoked' | 'load_failed' | null>(null);
   useEffect(() => {
     if (!drawerVisible || !isSupabaseConfigured()) return;
     let active = true;
@@ -214,11 +212,16 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const refresh = async () => {
       const request = ++generation;
+      setCloudLoading(true);
+      setSessionKnown(false);
+      setCloudSpaces([]);
+      setCloudError(null);
       try {
         const current = await cloudAuthService.getSession();
         if (!active || request !== generation) return;
         setCloudError(null);
         setSession(current);
+        setSessionKnown(true);
         if (!current) {
           setCloudSpaces([]);
           return;
@@ -235,12 +238,19 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
               item.lifecycleStatus === 'active' && !ids.has(item.workplaceId),
           ),
         );
-      } catch {
-        if (active && request === generation) setCloudSpaces([]);
+      } catch (cause) {
+        if (active && request === generation)
+          setCloudError(isSyncError(cause, 'installation_revoked') ? 'revoked' : 'load_failed');
+      } finally {
+        if (active && request === generation) setCloudLoading(false);
       }
     };
     void refresh();
     const unsubscribe = cloudAuthService.subscribeToAuthStateChange?.(() => {
+      generation++;
+      setSessionKnown(false);
+      setCloudSpaces([]);
+      setCloudLoading(true);
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => void refresh(), 0);
     });
@@ -249,7 +259,7 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
       if (timer) clearTimeout(timer);
       unsubscribe?.();
     };
-  }, [drawerVisible]);
+  }, [drawerVisible, cloudRefresh]);
   const [selectorPosition, setSelectorPosition] = useState<{
     top: number;
     left: number;
@@ -337,34 +347,13 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
     </AppText>
   ) : null;
 
-  const downloadSpace = async (space: ActiveCloudWorkplace) => {
-    if (downloadingId) return;
-    setDownloadingId(space.workplaceId);
-    setCloudError(null);
-    try {
-      const downloaded = await workplaceSnapshotSyncService.downloadCloudWorkplace(
-        space.workplaceId,
-      );
-      await workplace.setWorkplaceId(downloaded.workplaceId);
-      closeDrawer();
-    } catch (cause) {
-      setCloudError(cause instanceof Error ? cause.message : cloudStrings.cloudLoadFailed);
-    } finally {
-      setDownloadingId(null);
-    }
-  };
-  const hasSyncedWorkplace = Array.from(globalSync.byWorkplace.values()).some(
-    item => item.isSynced,
-  );
   const attention =
-    globalSync.hasAuthRequired || globalSync.hasAnyError || globalSync.totalIssueCount > 0;
-  const accountStatus = globalSync.hasAuthRequired
-    ? 'Sign in required'
-    : attention
-      ? 'Sync needs attention'
-      : hasSyncedWorkplace
-        ? cloudStrings.synced
-        : 'Connected';
+    globalSync.observation === 'error' ||
+    globalSync.hasAuthRequired ||
+    globalSync.hasAnyError ||
+    globalSync.totalIssueCount > 0;
+  const accountStatus = globalSyncLabel(globalSync);
+  const statusCopy = syncProjectionCopy();
 
   const drawerContent = (
     <View
@@ -410,9 +399,13 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
               numberOfLines={1}
               style={{ color: session && attention ? theme.warning : theme.textSecondary }}
             >
-              {session
-                ? [session.user.email, accountStatus].filter(Boolean).join(' · ')
-                : cloudStrings.drawerLocalAccountHint}
+              {!isSupabaseConfigured()
+                ? cloudStrings.drawerLocalAccountHint
+                : !sessionKnown
+                  ? (cloudError ?? statusCopy.checking)
+                  : session
+                    ? [session.user.email, accountStatus].filter(Boolean).join(' · ')
+                    : cloudStrings.drawerLocalAccountHint}
             </AppText>
           </View>
         </PressScaleTouchable>
@@ -515,6 +508,8 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
                     );
                   }
                   if (
+                    activeSync.health === 'installation_revoked' ||
+                    activeSync.health === 'owner_unknown' ||
                     activeSync.health === 'auth_required' ||
                     activeSync.health === 'error' ||
                     activeSync.health === 'deletion_pending' ||
@@ -541,7 +536,7 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
                   level={1}
                   chevron={false}
                   disabled={isSwitching}
-                  onPress={() => runNavigationAction(AppNavigation.toWorkplaceManagement)}
+                  onPress={() => runNavigationAction(() => AppNavigation.toManageSpaces())}
                 />
               </ListGroup>
             ) : null}
@@ -624,6 +619,8 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
                     syncStatus &&
                     (syncStatus.health === 'conflicted' ||
                       syncStatus.health === 'validation_failed' ||
+                      syncStatus.health === 'installation_revoked' ||
+                      syncStatus.health === 'owner_unknown' ||
                       syncStatus.health === 'auth_required' ||
                       syncStatus.health === 'error' ||
                       syncStatus.health === 'deletion_pending' ||
@@ -691,22 +688,30 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
                     key={space.workplaceId}
                     title={space.name}
                     subtitle={space.defaultCurrencyCode}
-                    disabled={!!downloadingId || isSwitching}
-                    onPress={() => void downloadSpace(space)}
-                    trailing={
-                      downloadingId === space.workplaceId ? (
-                        <ActivityIndicator size="small" color={theme.primary} />
-                      ) : undefined
+                    disabled={isSwitching}
+                    onPress={() =>
+                      runNavigationAction(() => AppNavigation.toManageSpaces(space.workplaceId))
                     }
                     testID={`navigation-drawer-cloud-${space.workplaceId}`}
                   />
                 ))}
             </ListGroup>
           )}
-          {cloudError && (
-            <AppText variant="caption" color="warning">
-              {cloudError}
-            </AppText>
+          {cloudLoading && <AppText variant="caption">{statusCopy.checking}</AppText>}
+          {cloudError === 'revoked' && <ListRow title={cloudStrings.installationRevokedError} />}
+          {cloudError === 'load_failed' && (
+            <ListRow
+              title={cloudStrings.cloudLoadFailed}
+              subtitle={statusCopy.retry}
+              onPress={() => setCloudRefresh(value => value + 1)}
+            />
+          )}
+          {globalSync.observation === 'error' && (
+            <ListRow
+              title={statusCopy.unavailable}
+              subtitle={statusCopy.retry}
+              onPress={retrySyncStatusObservation}
+            />
           )}
           {switchError}
           <View

@@ -150,6 +150,7 @@ export function useWorkplaceTransitions(state: LaunchCoordinatorState) {
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [transitionError, setTransitionError] = useState<string | null>(null);
   const [pendingDeletionId, setPendingDeletionId] = useState<WorkplaceId | null>(null);
+  const pendingDeletionFingerprint = useRef<string | undefined>(undefined);
   const transitionSequence = useRef(0);
   const transitionInFlightRef = useRef<Promise<void> | null>(null);
   const deletionInFlightRef = useRef<Promise<DeleteWorkplaceResult> | null>(null);
@@ -340,7 +341,10 @@ export function useWorkplaceTransitions(state: LaunchCoordinatorState) {
     let cancelled = false;
     const deletion = async () => {
       try {
-        const result = await workplaceService.deleteWorkplace(pendingDeletionId);
+        const result = await workplaceService.deleteWorkplace(
+          pendingDeletionId,
+          pendingDeletionFingerprint.current,
+        );
         evictWorkplaceReactiveCaches({ from: pendingDeletionId, to: pendingDeletionId });
         deletionWaiterRef.current?.resolve(result);
         return result;
@@ -371,7 +375,7 @@ export function useWorkplaceTransitions(state: LaunchCoordinatorState) {
   }, [pendingDeletionId]);
 
   const deleteWorkplace = useCallback(
-    async (targetId: WorkplaceId): Promise<DeleteWorkplaceResult> => {
+    async (targetId: WorkplaceId, expectedFingerprint?: string): Promise<DeleteWorkplaceResult> => {
       const releaseSharing = sharingRuntime.beginWorkplaceTransition(targetId, 'delete');
       try {
         if (transitionInFlightRef.current) await transitionInFlightRef.current;
@@ -382,6 +386,7 @@ export function useWorkplaceTransitions(state: LaunchCoordinatorState) {
         if (previousId === targetId) {
           const promise = new Promise<DeleteWorkplaceResult>((resolve, reject) => {
             deletionWaiterRef.current = { resolve, reject };
+            pendingDeletionFingerprint.current = expectedFingerprint;
             setPendingDeletionId(targetId);
             setIsTransitioning(true);
           });
@@ -390,7 +395,7 @@ export function useWorkplaceTransitions(state: LaunchCoordinatorState) {
         }
 
         try {
-          const result = await workplaceService.deleteWorkplace(targetId);
+          const result = await workplaceService.deleteWorkplace(targetId, expectedFingerprint);
           evictWorkplaceReactiveCaches({ from: targetId, to: targetId });
           return result;
         } catch (error) {

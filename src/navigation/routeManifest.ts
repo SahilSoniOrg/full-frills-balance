@@ -107,6 +107,7 @@ const detailRoutes = [
   ['workplace-management', 'workplace_management', 'workplace_management', false],
   ['device-settings', 'settings', 'device_settings', false],
   ['cloud-account', 'settings', 'cloud_account', false],
+  ['manage-spaces', 'workplace_management', 'manage_spaces', false],
   ['reset-password', 'settings', 'password_recovery', false],
   ['sync-conflicts', 'settings', 'sync_conflicts', false],
   ['personalization-settings', 'settings', 'personalization', false],

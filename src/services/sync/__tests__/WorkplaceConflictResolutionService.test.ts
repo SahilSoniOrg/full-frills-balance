@@ -8,7 +8,10 @@ import { database } from '@/src/data/database/Database';
 import Workplace from '@/src/data/models/Workplace';
 import { workplaceRepository } from '@/src/data/repositories/WorkplaceRepository';
 import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
-import { syncConflictRepository } from '@/src/data/repositories/SyncConflictRepository';
+import {
+  conflictScopeFingerprint,
+  syncConflictRepository,
+} from '@/src/data/repositories/SyncConflictRepository';
 import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceSyncStateRepository';
 import { syncPullApplyRepository } from '@/src/data/repositories/SyncPullApplyRepository';
 import { formatRecordKey } from '@/src/domain/sync/keys';
@@ -68,6 +71,12 @@ async function seedConflict() {
   return { action, cloud, conflict };
 }
 
+async function reviewedScope(actionId?: string) {
+  const conflicts = await syncConflictRepository.listOpenConflicts(workplaceId);
+  const selected = actionId ? conflicts.filter(row => row.actionId === actionId) : conflicts;
+  return conflictScopeFingerprint(selected, await syncOutboxRepository.listActions(workplaceId));
+}
+
 beforeEach(resetDatabase);
 
 it('applies a newer pull immediately and keep-cloud only closes the conflict', async () => {
@@ -89,7 +98,7 @@ it('applies a newer pull immediately and keep-cloud only closes the conflict', a
   });
   expect((await database.get<Workplace>('workplaces').find(workplaceId)).name).toBe('Cloud newer');
   const service = new WorkplaceConflictResolutionService();
-  await service.keepCloud(workplaceId, conflict.conflictId);
+  await service.keepCloud(workplaceId, conflict.conflictId, await reviewedScope(conflict.actionId));
   expect((await database.get<Workplace>('workplaces').find(workplaceId)).name).toBe('Cloud newer');
   expect(await service.listOpenConflicts(workplaceId)).toEqual([]);
 });
@@ -110,13 +119,16 @@ it('reports applied only after the exact Keep Mine replacement has an acceptance
     return emptyIncrementalSyncRunResult(workplaceId, null);
   });
   const service = new WorkplaceConflictResolutionService(syncConflictRepository, incremental);
-  const first = await service.keepMine(workplaceId, conflict.conflictId, { syncImmediately: true });
+  const first = await service.keepMine(workplaceId, conflict.conflictId, {
+    syncImmediately: true,
+    reviewedScope: await reviewedScope(conflict.actionId),
+  });
   expect(first.outcome).toBe('queued');
   expect(first.newActionId).not.toBe(action.actionId);
   expect(first.rebasedBaseRevisions[key]).toBe(2);
   expect(first.conflict.replacementActionId).toBe(first.newActionId);
   await apply(first.newActionId!);
-  const second = await service.keepMine(workplaceId, conflict.conflictId);
+  const second = await service.keepMine(workplaceId, conflict.conflictId, { reviewedScope: '' });
   expect(second.alreadyResolved).toBe(true);
   expect(second.outcome).toBe('queued');
   expect(second.newActionId).toBe(first.newActionId);
@@ -170,7 +182,19 @@ it('keeps the accepted cloud workplace when a compound local action conflicts', 
     action,
   );
   expect((await database.get<Workplace>('workplaces').find(workplaceId)).name).toBe('Cloud');
-  const result = await new WorkplaceConflictResolutionService().discardMyConflicts(workplaceId);
+  const result = await new WorkplaceConflictResolutionService().discardMyConflicts(
+    workplaceId,
+    await reviewedScope(),
+  );
   expect(result.removedActionIds).toContain(action.actionId);
   expect((await database.get<Workplace>('workplaces').find(workplaceId)).name).toBe('Cloud');
+});
+
+it('refuses a decision when the reviewed action scope has changed', async () => {
+  const { conflict } = await seedConflict();
+  const service = new WorkplaceConflictResolutionService();
+  await expect(service.keepCloud(workplaceId, conflict.conflictId, 'stale scope')).rejects.toThrow(
+    'Review them again',
+  );
+  expect(await service.listOpenConflicts(workplaceId)).toHaveLength(1);
 });

@@ -6,6 +6,7 @@ import { logger } from '@/src/services/observability/logger';
 import type { WorkplaceId } from '@/src/types/ids';
 import type { SyncMode } from '@/src/domain/sync/outboxState';
 import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
+import { getAccountTransitionSnapshot, subscribeAccountTransition } from './accountTransitionLock';
 import {
   computeRetryBackoffMs,
   emptyIncrementalSyncRunResult,
@@ -34,6 +35,7 @@ export class WorkplaceSyncWorker {
   private appStateSub: { remove: () => void } | null = null;
   private authSub: { unsubscribe: () => void } | null = null;
   private outboxCleanup: (() => void) | null = null;
+  private transitionCleanup: (() => void) | null = null;
   private syncLinkCleanup: (() => void) | null = null;
   private onlineCleanup: (() => void) | null = null;
   private readonly channelsByWorkplace = new Map<WorkplaceId, RealtimeChannel>();
@@ -88,6 +90,11 @@ export class WorkplaceSyncWorker {
     if (this.running) return () => this.stop();
     this.stopping = false;
     this.running = true;
+    this.transitionCleanup = subscribeAccountTransition(() => {
+      for (const id of [...this.channelsByWorkplace.keys()]) this.pauseWorkplace(id);
+      if (!getAccountTransitionSnapshot().pending && this.appState === 'active')
+        void this.catchUpAll('reconnect');
+    });
     this.outboxCleanup = syncOutboxRepository.subscribeToCommittedEnqueues(workplaceId => {
       if (this.appState === 'active') this.handleRealtimeHint(workplaceId);
     });
@@ -115,6 +122,7 @@ export class WorkplaceSyncWorker {
       const { data } = client.auth.onAuthStateChange(event => {
         if (!this.running || this.stopping) return;
         if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+          for (const id of [...this.channelsByWorkplace.keys()]) this.pauseWorkplace(id);
           void this.catchUpAll('reconnect');
         } else if (event === 'SIGNED_OUT') {
           for (const workplaceId of [...this.channelsByWorkplace.keys()]) {
@@ -145,6 +153,8 @@ export class WorkplaceSyncWorker {
     try {
       if (this.running) {
         this.running = false;
+        this.transitionCleanup?.();
+        this.transitionCleanup = null;
         this.outboxCleanup?.();
         this.outboxCleanup = null;
         this.syncLinkCleanup?.();
@@ -239,7 +249,8 @@ export class WorkplaceSyncWorker {
       state?.cloudWorkplaceId &&
       state.syncMode === 'automatic' &&
       state.syncPausedReason !== 'deletion_pending' &&
-      state.syncPausedReason !== 'cloud_expired',
+      state.syncPausedReason !== 'cloud_expired' &&
+      state.syncPausedReason !== 'installation_revoked',
     );
   }
 
@@ -252,14 +263,23 @@ export class WorkplaceSyncWorker {
     } | null,
     runRes: IncrementalSyncRunResult,
   ): void {
-    if (runRes.skippedReason === 'deletion_pending' || runRes.skippedReason === 'cloud_expired') {
+    if (runRes.skippedReason !== null) {
       this.pauseWorkplace(workplaceId);
     } else if (
       state?.cloudWorkplaceId &&
       state.syncMode === 'automatic' &&
       runRes.skippedReason === null
     ) {
-      this.ensureRealtimeSubscription(workplaceId, state?.cloudWorkplaceId ?? workplaceId);
+      void this.ensureRealtimeSubscription(
+        workplaceId,
+        state?.cloudWorkplaceId ?? workplaceId,
+      ).catch(error => {
+        this.pauseWorkplace(workplaceId);
+        logger.warn('[WorkplaceSyncWorker] Realtime ownership check failed', {
+          workplaceId,
+          error,
+        });
+      });
     }
   }
 
@@ -286,9 +306,13 @@ export class WorkplaceSyncWorker {
 
     if (mode === 'off') {
       this.pauseWorkplace(workplaceId);
-      return emptyIncrementalSyncRunResult(workplaceId, 'sync_off', {
-        checkpoint: updated.lastAcceptedCheckpoint,
-      });
+      return emptyIncrementalSyncRunResult(
+        workplaceId,
+        updated.syncPausedReason === 'installation_revoked' ? 'installation_revoked' : 'sync_off',
+        {
+          checkpoint: updated.lastAcceptedCheckpoint,
+        },
+      );
     }
 
     return this.runAutomatic(workplaceId, updated, options, true);
@@ -314,7 +338,11 @@ export class WorkplaceSyncWorker {
       const results: IncrementalSyncRunResult[] = [];
       for (const state of states) {
         if (this.stopping) break;
-        if (state.syncMode !== 'automatic' || state.syncPausedReason === 'cloud_expired') {
+        if (
+          state.syncMode !== 'automatic' ||
+          state.syncPausedReason === 'cloud_expired' ||
+          state.syncPausedReason === 'installation_revoked'
+        ) {
           this.pauseWorkplace(state.workplaceId);
           continue;
         }
@@ -344,14 +372,27 @@ export class WorkplaceSyncWorker {
       cloudWorkplaceId?: string | null;
       syncMode: SyncMode;
       syncPausedReason: string | null;
+      lastAcceptedCheckpoint?: number;
     } | null,
     options: IncrementalSyncOptions,
     forceRetry = false,
   ): Promise<IncrementalSyncRunResult> {
-    if (this.canSubscribeRealtime(state)) {
-      this.ensureRealtimeSubscription(workplaceId, state?.cloudWorkplaceId ?? workplaceId);
-    } else {
+    if (state?.syncPausedReason === 'installation_revoked') {
       this.pauseWorkplace(workplaceId);
+      return emptyIncrementalSyncRunResult(workplaceId, 'installation_revoked', {
+        checkpoint: state.lastAcceptedCheckpoint ?? 0,
+      });
+    }
+    let ownerFailure: IncrementalSyncRunResult['skippedReason'];
+    try {
+      ownerFailure = await this.syncService.checkOwner(workplaceId, options.enrollment);
+    } catch (error) {
+      this.pauseWorkplace(workplaceId);
+      throw error;
+    }
+    if (ownerFailure) {
+      this.pauseWorkplace(workplaceId);
+      return emptyIncrementalSyncRunResult(workplaceId, ownerFailure);
     }
     this.setWorkplaceSyncing(workplaceId, true);
     try {
@@ -452,11 +493,26 @@ export class WorkplaceSyncWorker {
   }
 
   /** Subscribes to Realtime INSERT hints on workplace_sync_hints for one Workplace. */
-  ensureRealtimeSubscription(
+  async ensureRealtimeSubscription(
     workplaceId: WorkplaceId,
     cloudWorkplaceId: string = workplaceId,
-  ): void {
+  ): Promise<void> {
     if (this.channelsByWorkplace.has(workplaceId)) return;
+    const transition = getAccountTransitionSnapshot();
+    if (await this.syncService.checkOwner(workplaceId)) {
+      this.pauseWorkplace(workplaceId);
+      return;
+    }
+    const current = await workplaceSyncStateRepository.findState(workplaceId);
+    const latestTransition = getAccountTransitionSnapshot();
+    if (
+      !this.running ||
+      latestTransition.pending ||
+      latestTransition.generation !== transition.generation ||
+      !this.canSubscribeRealtime(current) ||
+      current?.cloudWorkplaceId !== cloudWorkplaceId
+    )
+      return;
     const client = this.client;
     if (!client) return;
 

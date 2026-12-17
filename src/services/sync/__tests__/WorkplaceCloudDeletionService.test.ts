@@ -152,14 +152,17 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
       return { data: null, error: null };
     });
     const worker = new WorkplaceSyncWorker(client);
-    const pauseSpy = jest.spyOn(worker, 'pauseWorkplace');
+    const stopSpy = jest.spyOn(worker, 'stop');
     const deleteLocalWorkplace = jest.fn().mockResolvedValue({ status: 'committed', warnings: [] });
     const service = new WorkplaceCloudDeletionService(client, new CloudAuthService(client), worker);
 
-    const res = await service.removeFromThisDevice(TEST_WP_ID, { deleteLocalWorkplace });
+    const res = await service.removeFromThisDevice(TEST_WP_ID, {
+      deleteLocalWorkplace,
+      reviewedImpact: await service.inspectRemovalImpact(TEST_WP_ID),
+    });
     expect(res.status).toBe('committed');
-    expect(pauseSpy).toHaveBeenCalledWith(TEST_WP_ID);
-    expect(deleteLocalWorkplace).toHaveBeenCalledWith(TEST_WP_ID);
+    expect(stopSpy).toHaveBeenCalled();
+    expect(deleteLocalWorkplace).toHaveBeenCalledWith(TEST_WP_ID, expect.any(String));
     expect(rpcCalls).toEqual([]);
   });
 
@@ -180,7 +183,8 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
     );
     await expect(
       offlineService.deleteFromCloudAndThisDevice(TEST_WP_ID, {
-        enrollment: TEST_ENROLLMENT,
+        reviewedImpact: await offlineService.inspectRemovalImpact(TEST_WP_ID),
+        enrollment: { ...TEST_ENROLLMENT, userId: 'auth-u1' as AuthUserId },
         deleteLocalWorkplace: deleteLocalNever,
       }),
     ).rejects.toThrow('Network request failed');
@@ -214,12 +218,13 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
     );
 
     const outcome = await recoveryService.deleteFromCloudAndThisDevice(TEST_WP_ID, {
-      enrollment: TEST_ENROLLMENT,
+      reviewedImpact: await recoveryService.inspectRemovalImpact(TEST_WP_ID),
+      enrollment: { ...TEST_ENROLLMENT, userId: 'auth-u1' as AuthUserId },
       deleteLocalWorkplace: deleteLocalAfterConfirm,
     });
     expect(outcome.cloudDeletion.lifecycleStatus).toBe('deletion_pending');
     expect(outcome.cloudDeletion.deletionExpiresAt).toBe(expiresAt);
-    expect(deleteLocalAfterConfirm).toHaveBeenCalledWith(TEST_WP_ID);
+    expect(deleteLocalAfterConfirm).toHaveBeenCalledWith(TEST_WP_ID, expect.any(String));
   });
 
   it('pauses sync on another Device on typed WORKPLACE_DELETION_PENDING without advancing checkpoint or dropping outbox actions', async () => {
@@ -367,6 +372,41 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
     expect(worker.syncNow).toHaveBeenCalledWith(TEST_WP_ID, { enrollment: TEST_ENROLLMENT });
   });
 
+  it('does not apply local restore effects when the account changes during the RPC', async () => {
+    await seedSyncedWorkplace(TEST_WP_ID, { syncPausedReason: 'deletion_pending' });
+    let account = 'auth-u1';
+    const client = createMockClient(async name => {
+      if (name === 'restore_workplace') {
+        account = 'other-account';
+        return { data: { workplaceId: TEST_WP_ID, lifecycleStatus: 'active' }, error: null };
+      }
+      return { data: null, error: null };
+    });
+    jest.mocked(client.auth.getSession).mockImplementation(
+      async () =>
+        ({
+          data: { session: { user: { id: account } } },
+          error: null,
+        }) as never,
+    );
+    const worker = { syncNow: jest.fn() };
+    const service = new WorkplaceCloudDeletionService(
+      client,
+      new CloudAuthService(client),
+      worker as unknown as WorkplaceSyncWorker,
+    );
+    await expect(
+      service.restoreCloudWorkplace(TEST_WP_ID, {
+        expectedAccountId: 'auth-u1',
+        enrollment: { ...TEST_ENROLLMENT, userId: 'auth-u1' as AuthUserId },
+      }),
+    ).rejects.toThrow('Cloud Space was restored');
+    expect((await workplaceSyncStateRepository.findState(TEST_WP_ID))?.syncPausedReason).toBe(
+      'deletion_pending',
+    );
+    expect(worker.syncNow).not.toHaveBeenCalled();
+  });
+
   it('rejects restore after server-side deadline with deletion_expired SyncError', async () => {
     await seedSyncedWorkplace(TEST_WP_ID, { syncPausedReason: 'deletion_pending' });
     const expiredAt = 1796200000000;
@@ -448,8 +488,8 @@ describe('PR 9b: Cloud Workplace deletion, recovery, restore, and expiry', () =>
       deleteLocalWorkplace,
     });
 
-    await signOutService.confirmSignOutAndReset();
-    expect(deleteLocalWorkplace).toHaveBeenCalledWith(TEST_WP_ID);
+    await signOutService.confirmSignOutAndReset(await signOutService.inspectPreSignOutState());
+    expect(deleteLocalWorkplace).toHaveBeenCalledWith(TEST_WP_ID, expect.any(String));
     expect(rpcCalls).not.toContain('request_workplace_deletion');
   });
 });

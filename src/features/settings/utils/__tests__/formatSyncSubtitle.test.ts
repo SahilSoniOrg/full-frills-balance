@@ -1,6 +1,7 @@
 import {
   disambiguatedDeviceLabel,
   formatDeviceLastActive,
+  formatDeviceRegistrationDate,
   formatSyncSubtitle,
 } from '../formatSyncSubtitle';
 import type { EnrolledDevice } from '@/src/services/sync/contracts';
@@ -29,10 +30,26 @@ test('preserves status and omits timestamps for local or never synced workplaces
   expect(formatSyncSubtitle('synced', null, now)).toBe('Synced');
 });
 
-test('only adds a short identifier when resolved device names match', () => {
+test('only adds an identifier when resolved device names match', () => {
   const a = { deviceName: 'Phone', deviceId: 'aaaa-1234' } as EnrolledDevice;
   const b = { deviceName: 'Phone', deviceId: 'bbbb-5678' } as EnrolledDevice;
   const c = { deviceName: 'Tablet', deviceId: 'cccc-9876' } as EnrolledDevice;
-  expect(disambiguatedDeviceLabel(a, [a, b, c])).toBe('Phone #1234');
+  expect(disambiguatedDeviceLabel(a, [a, b, c])).toBe('Phone #aaaa-1234');
   expect(disambiguatedDeviceLabel(c, [a, b, c])).toBe('Tablet');
+});
+
+test('duplicate names stay distinct even when identifiers share a suffix', () => {
+  const a = { deviceName: 'Phone', deviceId: 'aaaa-1234' } as EnrolledDevice;
+  const b = { deviceName: 'Phone', deviceId: 'bbbb-1234' } as EnrolledDevice;
+  expect(disambiguatedDeviceLabel(a, [a, b])).not.toBe(disambiguatedDeviceLabel(b, [a, b]));
+});
+
+test('registration date includes the year using the device locale', () => {
+  expect(formatDeviceRegistrationDate(now)).toBe(
+    new Date(now).toLocaleDateString(undefined, {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    }),
+  );
 });

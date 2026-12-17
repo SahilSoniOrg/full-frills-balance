@@ -103,3 +103,33 @@ print(json.dumps(dict(
   expect(data.indexes).not.toContain('idx_sync_outbox_actions_wp_action');
   expect(data.indexes).not.toContain('idx_sync_conflicts_wp_action');
 });
+
+test('v43 preserves every v42 sync state column and legacy rows with unknown owners', () => {
+  const v42 = migrations.sortedMigrations.find(item => item.toVersion === 42);
+  const v43 = migrations.sortedMigrations.find(item => item.toVersion === 43);
+  const result = runMigrationSqlFixture(
+    `
+db.execute("CREATE TABLE audit_logs (id TEXT PRIMARY KEY)")
+apply_steps(payload['v42'])
+before = [row[1] for row in db.execute('PRAGMA table_info(workplace_sync_states)')]
+db.execute("INSERT INTO workplace_sync_states (id, workplace_id, cloud_workplace_id, pending_publish_id, sync_mode, last_accepted_checkpoint) VALUES ('wp', 'wp', 'cloud', 'pending', 'automatic', 7)")
+apply_steps(payload['v43'])
+after = [row[1] for row in db.execute('PRAGMA table_info(workplace_sync_states)')]
+row = db.execute("SELECT cloud_workplace_id, pending_publish_id, last_accepted_checkpoint, cloud_account_user_id FROM workplace_sync_states WHERE id = 'wp'").fetchone()
+print(json.dumps(dict(before=before, after=after, row=row)))
+`,
+    { v42: v42?.steps, v43: v43?.steps },
+  );
+  expect(result.status).toBe(0);
+  const data = JSON.parse(result.stdout);
+  expect(data.before).not.toContain('cloud_account_user_id');
+  expect(data.after).toEqual([...data.before, 'cloud_account_user_id']);
+  expect(data.row).toEqual(['cloud', 'pending', 7, null]);
+  const current = SYNC_TABLES.find(table => table.name === 'workplace_sync_states')!;
+  expect(data.before.slice(3).sort()).toEqual(
+    current.columns
+      .map(column => column.name)
+      .filter(name => name !== 'cloud_account_user_id')
+      .sort(),
+  );
+});

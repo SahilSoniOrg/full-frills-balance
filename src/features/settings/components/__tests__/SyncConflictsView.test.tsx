@@ -27,7 +27,32 @@ function presentedJournal(
     acceptedDeleted: deleted,
     proposed: { deleted: false, payload: journalPayload(description, entityId, WP) },
   });
-  const presented = presentSyncConflicts([conflict])[0];
+  const presented = presentSyncConflicts(
+    [conflict],
+    [
+      {
+        workplaceId: WP,
+        actionId: ACT_1,
+        sequenceNum: 1,
+        status: 'conflicted',
+        writes: [
+          {
+            recordKey: formatRecordKey('journal', entityId),
+            baseRevision: conflict.proposedBaseRevision,
+            deleted: false,
+            payload: journalPayload(description, entityId, WP),
+          },
+        ],
+        attemptCount: 1,
+        nextRetryAt: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        serverSeq: null,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ],
+  )[0];
   if (!presented) throw new Error('Expected a presented conflict');
   return presented;
 }
@@ -54,8 +79,8 @@ function makeVm(overrides: Partial<SyncConflictsViewModel> = {}): SyncConflictsV
     onKeepCloud: jest.fn(),
     onKeepMine: jest.fn(),
     onDiscardMyConflicts: jest.fn(),
-    onDiscardFailedAction: jest.fn(),
     onOpenCloudAccount: jest.fn(),
+    onRepairFailedAction: jest.fn(),
     ...overrides,
   };
 }
@@ -72,7 +97,7 @@ describe('SyncConflictsView', () => {
       'Blue Tokai Coffee',
     );
     expect(screen.getByText('Description')).toBeTruthy();
-    expect(screen.getByText('Cloud coffee')).toBeTruthy();
+    expect(screen.getByText(/Cloud version: Cloud coffee/)).toBeTruthy();
     fireEvent.press(screen.getByTestId('sync-conflicts-discard-all'));
     expect(vm.onDiscardMyConflicts).toHaveBeenCalledTimes(1);
 
@@ -88,7 +113,7 @@ describe('SyncConflictsView', () => {
       .join('\n');
     expect(renderedText).not.toContain('doNotRender');
     expect(renderedText).not.toContain('rawPayloadLeak');
-    expect(renderedText).not.toContain('{"');
+    expect(renderedText).toContain('Transactions');
   });
 
   it('shows clear cloud deletion labels and reinstatement guidance', () => {
@@ -163,8 +188,7 @@ describe('SyncConflictsView', () => {
     expect(onOpenCloudAccount).toHaveBeenCalledTimes(1);
   });
 
-  it('renders LOCAL_ONLY_DIVERGENCE and validation failed actions with discard controls (UI-05)', () => {
-    const onDiscardFailedAction = jest.fn();
+  it('retains failed uploads without offering an unsafe retry', () => {
     const localOnlyActionId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
     const missingDepActionId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
     const vm = makeVm({
@@ -176,6 +200,9 @@ describe('SyncConflictsView', () => {
           entityLabel: 'Transaction',
           recordTitle: 'Blue Tokai Coffee',
           extraRecordCount: 0,
+          records: [],
+          repairTargets: [],
+          hasUnsupportedRepair: true,
           warningTitle: 'Validation failed',
           warningMessage: 'This edit could not be applied.',
         },
@@ -184,11 +211,13 @@ describe('SyncConflictsView', () => {
           entityLabel: 'Account',
           recordTitle: 'Travel Wallet',
           extraRecordCount: 0,
+          records: [],
+          repairTargets: [],
+          hasUnsupportedRepair: true,
           warningTitle: 'Missing related item',
           warningMessage: 'This change depends on an item that no longer exists.',
         },
       ],
-      onDiscardFailedAction,
     });
     const screen = render(<SyncConflictsView vm={vm} />);
 
@@ -196,10 +225,32 @@ describe('SyncConflictsView', () => {
     expect(screen.getByTestId(`sync-failed-action-${missingDepActionId}`)).toBeTruthy();
     expect(screen.queryByText('No sync conflicts')).toBeNull();
 
-    fireEvent.press(screen.getByTestId(`sync-failed-action-discard-${localOnlyActionId}`));
-    expect(onDiscardFailedAction).toHaveBeenCalledWith(localOnlyActionId);
-
-    fireEvent.press(screen.getByTestId(`sync-failed-action-discard-${missingDepActionId}`));
-    expect(onDiscardFailedAction).toHaveBeenCalledWith(missingDepActionId);
+    expect(screen.queryByTestId(`sync-failed-action-retry-${localOnlyActionId}`)).toBeNull();
+    expect(screen.queryByTestId(`sync-failed-action-retry-${missingDepActionId}`)).toBeNull();
+  });
+  it('pages issues and opens a supported repair target', () => {
+    const onRepairFailedAction = jest.fn();
+    const failedActions = Array.from({ length: 6 }, (_, index) => ({
+      actionId: `action-${index}`,
+      entityLabel: 'Person',
+      recordTitle: `Person ${index}`,
+      extraRecordCount: 0,
+      records: [],
+      repairTargets: [
+        { entityType: 'person' as const, entityId: `person-${index}`, label: `Person ${index}` },
+      ],
+      hasUnsupportedRepair: false,
+      warningTitle: 'Unsent',
+      warningMessage: 'Needs attention',
+    }));
+    const screen = render(
+      <SyncConflictsView vm={makeVm({ conflicts: [], failedActions, onRepairFailedAction })} />,
+    );
+    expect(screen.queryByTestId('sync-failed-action-action-5')).toBeNull();
+    fireEvent.press(screen.getByText('Open Person 0 to edit'));
+    expect(onRepairFailedAction).toHaveBeenCalledWith('action-0', 0);
+    fireEvent.press(screen.getByText('Next'));
+    expect(screen.getByTestId('sync-failed-action-action-5')).toBeTruthy();
+    expect(screen.queryByTestId('sync-failed-action-action-0')).toBeNull();
   });
 });

@@ -25,3 +25,5 @@ export { default as ResetPasswordScreen } from './components/ResetPasswordScreen
 export { default as SyncConflictsScreen } from './components/SyncConflictsView';
 
 export type { CloudAccountViewModel } from './hooks/useCloudAccountViewModel';
+
+export { default as ManageSpacesScreen } from './components/ManageSpacesView';

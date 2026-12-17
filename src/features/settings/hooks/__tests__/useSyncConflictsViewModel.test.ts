@@ -5,11 +5,12 @@ import { useSyncConflictsViewModel } from '@/src/features/settings/hooks/useSync
 import { confirm } from '@/src/services/feedback/alerts';
 import { workplaceConflictResolutionService, type SyncConflictRecord } from '@/src/services/sync';
 import { formatRecordKey, parseSyncActionId } from '@/src/domain/sync/keys';
+import type { SyncRecordWrite } from '@/src/domain/sync/actions';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { asWorkplaceId, type WorkplaceId } from '@/src/types/ids';
 import { act, render, renderHook, waitFor } from '@testing-library/react-native';
 import React from 'react';
-import { BehaviorSubject, of, Subject } from 'rxjs';
+import { BehaviorSubject, map, of, Subject } from 'rxjs';
 
 const WP_A = asWorkplaceId('11111111-1111-4111-8111-111111111111');
 const WP_B = asWorkplaceId('22222222-2222-4222-8222-222222222222');
@@ -79,6 +80,7 @@ jest.mock('@/src/services/sync', () => ({
     failedValidationCount: 0,
     blockedByConflictCount: 0,
   })),
+  workplaceSyncWorker: { syncNow: jest.fn() },
   workplaceConflictResolutionService: {
     observeIsWorkplaceSynced: jest.fn(),
     observeOpenConflicts: jest.fn(),
@@ -87,7 +89,6 @@ jest.mock('@/src/services/sync', () => ({
     keepCloud: jest.fn(),
     keepMine: jest.fn(),
     discardMyConflicts: jest.fn(),
-    discardFailedValidationAction: jest.fn(),
   },
 }));
 
@@ -121,9 +122,33 @@ describe('useSyncConflictsViewModel', () => {
     jest
       .mocked(workplaceConflictResolutionService.observeFailedValidationActions)
       .mockReturnValue(of([]));
-    jest
-      .mocked(workplaceConflictResolutionService.observeUnappliedActions)
-      .mockReturnValue(of([]));
+    jest.mocked(workplaceConflictResolutionService.observeUnappliedActions).mockReturnValue(
+      conflictsSubject.pipe(
+        map(rows =>
+          rows.map((row, index) => ({
+            workplaceId: row.workplaceId,
+            actionId: row.actionId,
+            sequenceNum: index + 1,
+            status: 'conflicted' as const,
+            writes: [
+              {
+                recordKey: row.recordKey,
+                baseRevision: row.proposedBaseRevision,
+                deleted: row.proposed?.deleted ?? false,
+                payload: row.proposed?.payload ?? null,
+              } as SyncRecordWrite,
+            ],
+            attemptCount: 1,
+            nextRetryAt: null,
+            lastErrorCode: null,
+            lastErrorMessage: null,
+            serverSeq: null,
+            createdAt: 1,
+            updatedAt: 1,
+          })),
+        ),
+      ),
+    );
   });
 
   it('does not claim the workplace is unsynced while the first load is in flight', async () => {
@@ -209,7 +234,11 @@ describe('useSyncConflictsViewModel', () => {
     });
 
     await waitFor(() => expect(result.current.busyConflictId).toBeNull());
-    expect(workplaceConflictResolutionService.keepCloud).toHaveBeenCalledWith(WP_A, 'cnf-1');
+    expect(workplaceConflictResolutionService.keepCloud).toHaveBeenCalledWith(
+      WP_A,
+      'cnf-1',
+      expect.any(String),
+    );
     expect(result.current.notice?.tone).toBe('info');
   });
 
@@ -242,6 +271,7 @@ describe('useSyncConflictsViewModel', () => {
     await waitFor(() => expect(result.current.busyConflictId).toBeNull());
     expect(workplaceConflictResolutionService.keepMine).toHaveBeenCalledWith(WP_A, 'cnf-1', {
       syncImmediately: true,
+      reviewedScope: expect.any(String),
     });
     expect(result.current.notice?.message).toBe(SYNC_CONFLICTS_STRINGS.keepMineQueued);
 
@@ -311,7 +341,10 @@ describe('useSyncConflictsViewModel', () => {
     });
 
     await waitFor(() => expect(result.current.busyAction).toBeNull());
-    expect(workplaceConflictResolutionService.discardMyConflicts).toHaveBeenCalledWith(WP_A);
+    expect(workplaceConflictResolutionService.discardMyConflicts).toHaveBeenCalledWith(
+      WP_A,
+      expect.any(String),
+    );
     expect(result.current.notice).toEqual({
       tone: 'info',
       message: SYNC_CONFLICTS_STRINGS.discardMyConflictsSuccess(2),

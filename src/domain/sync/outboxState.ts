@@ -5,11 +5,13 @@ export type SyncOutboxActionStatus =
   'pending' | 'in_flight' | 'conflicted' | 'failed_validation' | 'applied';
 
 export type SyncMode = 'automatic' | 'off';
-export type SyncPausedReason = 'auth_required' | 'deletion_pending' | 'cloud_expired' | null;
+export type SyncPausedReason =
+  'auth_required' | 'installation_revoked' | 'deletion_pending' | 'cloud_expired' | null;
 
 export interface WorkplaceSyncStateRecord {
   workplaceId: WorkplaceId;
   cloudWorkplaceId: string | null;
+  cloudAccountUserId: string | null;
   syncMode: SyncMode;
   lastAcceptedCheckpoint: number;
   lastSyncedAt: number | null;
@@ -37,7 +39,12 @@ export interface SyncOutboxActionRecord {
 }
 
 export function isSyncPausedReason(value: unknown): value is Exclude<SyncPausedReason, null> {
-  return value === 'auth_required' || value === 'deletion_pending' || value === 'cloud_expired';
+  return (
+    value === 'auth_required' ||
+    value === 'installation_revoked' ||
+    value === 'deletion_pending' ||
+    value === 'cloud_expired'
+  );
 }
 
 interface SyncWorkloadAction {

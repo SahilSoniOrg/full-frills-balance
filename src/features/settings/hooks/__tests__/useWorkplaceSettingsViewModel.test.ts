@@ -165,6 +165,9 @@ describe('workplace settings', () => {
       conflictCount: 0,
       estimatedDeletionExpiresAt: 0,
       cloudDeletionExpiresAt: null,
+      accountId: 'account',
+      reviewKey: 'review',
+      removalFingerprint: 'fingerprint',
     });
     jest
       .mocked(workplaceCloudDeletionService.removeFromThisDevice)

@@ -18,6 +18,7 @@ import { preferences } from '@/src/services/preferences';
 import { generator } from '@/src/utils/idGenerator';
 import type { WorkplaceId } from '@/src/types/ids';
 import { CloudAuthService, cloudAuthService } from './CloudAuthService';
+import { withAccountTransitionLock } from './accountTransitionLock';
 import {
   classifySyncRpcError,
   isSyncError,
@@ -51,12 +52,14 @@ interface PublishWorkplaceResult {
 
 interface PublishLocalWorkplaceOptions {
   disclosureAccepted?: boolean;
+  expectedAccountId?: string;
   enrollment?: DeviceEnrollment;
 }
 
 interface DownloadCloudWorkplaceOptions {
   enrollment?: DeviceEnrollment;
   activate?: boolean;
+  expectedAccountId?: string;
 }
 
 interface DownloadCloudWorkplaceResult {
@@ -107,11 +110,45 @@ export class WorkplaceSnapshotSyncService {
         'Acknowledge the plaintext cloud upload disclosure before publishing.',
       );
     }
-    const enrollment = await this.auth.resolveEnrollment(options.enrollment);
-    const pending = await workplaceSnapshotRepository.beginLocalPublishSnapshot(
-      workplaceId,
-      DOWNLOAD_PAGE_SIZE,
-    );
+    let enrollment = await this.auth.resolveEnrollment(options.enrollment);
+    let retriedEnrollment = false;
+    const assertAccount = async () => {
+      const session = await this.auth.getSession(false);
+      if (
+        !session ||
+        session.user.id !== enrollment.userId ||
+        (options.expectedAccountId && session.user.id !== options.expectedAccountId)
+      ) {
+        throw new Error('The cloud account changed. Try again.');
+      }
+    };
+    const withEnrollmentRetry = async <T extends { error: { message: string } | null }>(
+      request: () => PromiseLike<T>,
+    ): Promise<T> => {
+      const response = await request();
+      if (
+        !response.error ||
+        retriedEnrollment ||
+        !isSyncError(classifySyncRpcError(response.error), 'device_not_enrolled')
+      ) {
+        return response;
+      }
+      retriedEnrollment = true;
+      clearDeviceEnrollment();
+      const fresh = await this.auth.resolveEnrollment();
+      if (fresh.userId !== enrollment.userId)
+        throw new Error('The cloud account changed. Try again.');
+      enrollment = fresh;
+      return request();
+    };
+    const pending = await withAccountTransitionLock(async () => {
+      await assertAccount();
+      return workplaceSnapshotRepository.beginLocalPublishSnapshot(
+        workplaceId,
+        enrollment.userId,
+        DOWNLOAD_PAGE_SIZE,
+      );
+    });
     const cloudWorkplaceId = pending.pendingPublishId as WorkplaceId;
 
     const allRecords = pending.snapshot.records;
@@ -123,32 +160,47 @@ export class WorkplaceSnapshotSyncService {
       const stagedCount = allRecords.length - chunkSize;
       for (let offset = 0; offset < stagedCount; offset += chunkSize) {
         const chunk = allRecords.slice(offset, Math.min(offset + chunkSize, stagedCount));
-        const stageRes = await this.client.rpc('stage_workplace_publish_chunk', {
-          p_workplace_id: cloudWorkplaceId,
-          p_origin_device_id: enrollment.deviceId,
-          p_records: chunk,
-          p_attempt_id: attemptId,
-        });
+        const stageRes = await withEnrollmentRetry(() =>
+          withAccountTransitionLock(async () => {
+            await assertAccount();
+            return this.client.rpc('stage_workplace_publish_chunk', {
+              p_workplace_id: cloudWorkplaceId,
+              p_origin_device_id: enrollment.deviceId,
+              p_records: chunk,
+              p_attempt_id: attemptId,
+            });
+          }),
+        );
         if (stageRes.error) {
           const error = classifySyncRpcError(stageRes.error);
           if (isSyncError(error, 'device_not_enrolled')) clearDeviceEnrollment();
-          await workplaceSyncStateRepository.recordPendingPublishError(workplaceId, error.message);
+          await workplaceSyncStateRepository.recordPendingPublishError(workplaceId, error.message, {
+            pendingPublishId: pending.pendingPublishId,
+          });
           throw error;
         }
       }
       finalRecords = allRecords.slice(stagedCount);
     }
     if (pending.phase === 'staging') {
-      await workplaceSnapshotRepository.freezeStagedPublish(workplaceId, pending);
+      await withAccountTransitionLock(async () => {
+        await assertAccount();
+        await workplaceSnapshotRepository.freezeStagedPublish(workplaceId, pending);
+      });
     }
 
-    const publishRes = await this.client.rpc('publish_workplace', {
-      p_workplace_id: cloudWorkplaceId,
-      p_origin_device_id: enrollment.deviceId,
-      p_records: finalRecords,
-      p_attempt_id: attemptId,
-      p_expected_record_keys: expectedRecordKeys,
-    });
+    const publishRes = await withEnrollmentRetry(() =>
+      withAccountTransitionLock(async () => {
+        await assertAccount();
+        return this.client.rpc('publish_workplace', {
+          p_workplace_id: cloudWorkplaceId,
+          p_origin_device_id: enrollment.deviceId,
+          p_records: finalRecords,
+          p_attempt_id: attemptId,
+          p_expected_record_keys: expectedRecordKeys,
+        });
+      }),
+    );
     if (publishRes.error) {
       const error = classifySyncRpcError(publishRes.error);
       if (isSyncError(error, 'device_not_enrolled')) clearDeviceEnrollment();
@@ -160,15 +212,22 @@ export class WorkplaceSnapshotSyncService {
           // Auth may have changed or expired while the RPC was in flight. Keep the pending ID.
         }
         if (sameOwnerSession) {
-          await workplaceSnapshotRepository.abortPendingPublish(
-            workplaceId,
-            pending.pendingPublishId,
-          );
+          await withAccountTransitionLock(async () => {
+            await assertAccount();
+            await workplaceSnapshotRepository.abortPendingPublish(
+              workplaceId,
+              pending.pendingPublishId,
+            );
+          });
         } else {
-          await workplaceSyncStateRepository.recordPendingPublishError(workplaceId, error.message);
+          await workplaceSyncStateRepository.recordPendingPublishError(workplaceId, error.message, {
+            pendingPublishId: pending.pendingPublishId,
+          });
         }
       } else {
-        await workplaceSyncStateRepository.recordPendingPublishError(workplaceId, error.message);
+        await workplaceSyncStateRepository.recordPendingPublishError(workplaceId, error.message, {
+          pendingPublishId: pending.pendingPublishId,
+        });
       }
       throw error;
     }
@@ -194,10 +253,13 @@ export class WorkplaceSnapshotSyncService {
       } else {
         const originatedOnThisDevice = published.publishedByDeviceId === enrollment.deviceId;
         if (!pending.isRetry || !originatedOnThisDevice) {
-          await workplaceSnapshotRepository.abortPendingPublish(
-            workplaceId,
-            pending.pendingPublishId,
-          );
+          await withAccountTransitionLock(async () => {
+            await assertAccount();
+            await workplaceSnapshotRepository.abortPendingPublish(
+              workplaceId,
+              pending.pendingPublishId,
+            );
+          });
           throw new SyncError(
             'already_published',
             `Workplace "${workplaceId}" is already published to cloud sync`,
@@ -207,18 +269,24 @@ export class WorkplaceSnapshotSyncService {
     } catch (error) {
       // A successful RPC may already have committed. Keep the pending ID for retry reconciliation.
       if (error instanceof SyncContractValidationError) {
-        await workplaceSyncStateRepository.recordPendingPublishError(workplaceId, error.message);
+        await workplaceSyncStateRepository.recordPendingPublishError(workplaceId, error.message, {
+          pendingPublishId: pending.pendingPublishId,
+        });
       }
       throw error;
     }
 
     const baselineRecords = pending.snapshot.records;
-    const committed = await workplaceSnapshotRepository.commitPublishedWorkplaceState(workplaceId, {
-      pendingPublishId: pending.pendingPublishId,
-      recordKeys: baselineRecords.map(record => record.recordKey),
-      checkpoint: 1,
-      serverAcceptedAt: published.serverAcceptedAt,
-      recoveryBaseline: pending.isRetry ? baselineRecords : undefined,
+    const committed = await withAccountTransitionLock(async () => {
+      await assertAccount();
+      return workplaceSnapshotRepository.commitPublishedWorkplaceState(workplaceId, {
+        cloudAccountUserId: enrollment.userId,
+        pendingPublishId: pending.pendingPublishId,
+        recordKeys: baselineRecords.map(record => record.recordKey),
+        checkpoint: 1,
+        serverAcceptedAt: published.serverAcceptedAt,
+        recoveryBaseline: pending.isRetry ? baselineRecords : undefined,
+      });
     });
     if (!committed) {
       throw new Error('Publish finished after its local Workplace was removed or changed');
@@ -230,7 +298,20 @@ export class WorkplaceSnapshotSyncService {
     workplaceId: WorkplaceId,
     options: DownloadCloudWorkplaceOptions = {},
   ): Promise<DownloadCloudWorkplaceResult> {
+    const assertAccount = async () => {
+      if (
+        options.expectedAccountId &&
+        (await this.auth.getSession())?.user.id !== options.expectedAccountId
+      ) {
+        throw new Error('The cloud account changed. Refresh the Space list and try again.');
+      }
+    };
+    await assertAccount();
     const enrollment = await this.auth.resolveEnrollment(options.enrollment);
+    if (options.expectedAccountId && enrollment.userId !== options.expectedAccountId) {
+      throw new Error('The cloud account changed. Refresh the Space list and try again.');
+    }
+    await assertAccount();
     const linkedWorkplaces = await workplaceSnapshotRepository.listLocalWorkplacesWithSyncState();
     if (linkedWorkplaces.some(workplace => workplace.cloudWorkplaceId === workplaceId)) {
       throw new SyncError(
@@ -238,40 +319,73 @@ export class WorkplaceSnapshotSyncService {
         `Workplace "${workplaceId}" already exists on this device`,
       );
     }
-    const snapshot = await this.downloadSnapshotWithCatchUp(workplaceId, enrollment.deviceId);
+    await assertAccount();
+    let snapshot: Awaited<ReturnType<WorkplaceSnapshotSyncService['downloadSnapshotWithCatchUp']>>;
+    try {
+      snapshot = await this.downloadSnapshotWithCatchUp(workplaceId, enrollment.deviceId);
+    } catch (error) {
+      if (!isSyncError(error, 'device_not_enrolled')) throw error;
+      clearDeviceEnrollment();
+      const fresh = await this.auth.resolveEnrollment();
+      if (fresh.userId !== enrollment.userId) {
+        throw new Error('The cloud account changed. Refresh the Space list and try again.');
+      }
+      await assertAccount();
+      try {
+        snapshot = await this.downloadSnapshotWithCatchUp(workplaceId, fresh.deviceId);
+      } catch (retryError) {
+        if (isSyncError(retryError, 'device_not_enrolled')) clearDeviceEnrollment();
+        throw retryError;
+      }
+    }
+    await assertAccount();
     validateSyncSnapshot(snapshot.snapshot);
     const settings = snapshot.snapshot.records.find(
       record => record.entityType === 'workplace_settings',
     );
-    const committed = await workplaceSnapshotRepository.commitDownloadedWorkplaceSnapshot(
-      snapshot.snapshot,
-      {
-        cloudWorkplaceId: snapshot.cloudWorkplaceId,
-        checkpoint: snapshot.checkpoint,
-        serverAcceptedAt: Date.now(),
-      },
-    );
-    applySyncWorkplaceLocalEffects(committed.workplaceId, {
-      updatedSettings: settings?.entityType === 'workplace_settings' ? settings.payload : undefined,
-      clearCaches: true,
-      flushRebuilds: false,
-      logLabel: 'Cloud download',
-    });
-    await currencyInitService.initialize();
-    if (committed.accounts.length > 0) {
-      await rebuildAllAccountBalancesAfterImport(
-        committed.workplaceId,
-        committed.accounts,
-        AppConfig.performance.import.postImportAccountRebuildConcurrency,
+    return withAccountTransitionLock(async () => {
+      const session = await this.auth.getSession(false);
+      if (
+        !session ||
+        session.user.id !== enrollment.userId ||
+        (options.expectedAccountId && session.user.id !== options.expectedAccountId)
+      ) {
+        throw new Error('The cloud account changed. Refresh the Space list and try again.');
+      }
+      const committed = await workplaceSnapshotRepository.commitDownloadedWorkplaceSnapshot(
+        snapshot.snapshot,
+        {
+          cloudWorkplaceId: snapshot.cloudWorkplaceId,
+          cloudAccountUserId: enrollment.userId,
+          checkpoint: snapshot.checkpoint,
+          serverAcceptedAt: Date.now(),
+        },
       );
-    }
-    if (options.activate) preferences.device.setActiveWorkplaceId(committed.workplaceId);
-    return {
-      workplaceId: committed.workplaceId,
-      checkpoint: snapshot.checkpoint,
-      serverSnapshotAt: Date.now(),
-      rebuiltAccountCount: committed.accounts.length,
-    };
+      applySyncWorkplaceLocalEffects(committed.workplaceId, {
+        updatedSettings:
+          settings?.entityType === 'workplace_settings' ? settings.payload : undefined,
+        clearCaches: true,
+        flushRebuilds: false,
+        logLabel: 'Cloud download',
+      });
+      await currencyInitService.initialize();
+      if (committed.accounts.length > 0) {
+        await rebuildAllAccountBalancesAfterImport(
+          committed.workplaceId,
+          committed.accounts,
+          AppConfig.performance.import.postImportAccountRebuildConcurrency,
+        );
+      }
+      if (options.activate) {
+        preferences.device.setActiveWorkplaceId(committed.workplaceId);
+      }
+      return {
+        workplaceId: committed.workplaceId,
+        checkpoint: snapshot.checkpoint,
+        serverSnapshotAt: Date.now(),
+        rebuiltAccountCount: committed.accounts.length,
+      };
+    });
   }
 
   /**

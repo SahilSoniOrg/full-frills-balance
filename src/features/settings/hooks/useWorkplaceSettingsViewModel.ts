@@ -1,3 +1,4 @@
+import { isSyncError } from '@/src/domain/sync/wire';
 import { AppConfig } from '@/src/constants/app-config';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
@@ -39,6 +40,7 @@ export interface WorkplaceSettingsViewModel {
   isCloudConfigured: boolean;
   isCloudSignedIn: boolean;
   isWorkplaceSynced: boolean;
+  syncStatusReady: boolean;
   syncHealth?: WorkplaceSyncHealth;
   syncMode: SyncMode;
   lastSyncedAt: number | null;
@@ -51,6 +53,7 @@ export interface WorkplaceSettingsViewModel {
   isRestoringCloud: boolean;
   isPublishing: boolean;
   publishSheetVisible: boolean;
+  cloudAccountName: string;
   cloudDeleteImpact: WorkplaceRemovalImpact | null;
   onRequestEnableCloudSync: () => void;
   onConfirmEnableCloudSync: () => Promise<void>;
@@ -92,10 +95,12 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
   );
 
   const [isCloudSignedIn, setIsCloudSignedIn] = useState(false);
+  const [cloudAccount, setCloudAccount] = useState<{ id: string; name: string } | null>(null);
   const [deletingWorkplaceId, setDeletingWorkplaceId] = useState<string | null>(null);
   const [isActionSyncing, setIsActionSyncing] = useState(false);
   const [isRestoringCloud, setIsRestoringCloud] = useState(false);
   const [publishSheetVisible, setPublishSheetVisible] = useState(false);
+  const [publishAccount, setPublishAccount] = useState<{ id: string; name: string } | null>(null);
   const [isPublishing, setIsPublishing] = useState(false);
   const [cloudDeleteImpact, setCloudDeleteImpact] = useState<WorkplaceRemovalImpact | null>(null);
 
@@ -106,10 +111,18 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
       void cloudAuthService
         .getSession()
         .then(session => {
-          if (active) setIsCloudSignedIn(Boolean(session));
+          if (active) {
+            setIsCloudSignedIn(Boolean(session));
+            setCloudAccount(
+              session ? { id: session.user.id, name: session.user.email ?? session.user.id } : null,
+            );
+          }
         })
         .catch(() => {
-          if (active) setIsCloudSignedIn(false);
+          if (active) {
+            setIsCloudSignedIn(false);
+            setCloudAccount(null);
+          }
         });
       return () => {
         active = false;
@@ -123,7 +136,13 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
       try {
         await task();
       } catch (cause) {
-        toast.error(cause instanceof Error ? cause.message : CLOUD_ACCOUNT_STRINGS.error);
+        toast.error(
+          isSyncError(cause, 'installation_revoked')
+            ? CLOUD_ACCOUNT_STRINGS.installationRevokedError
+            : cause instanceof Error
+              ? cause.message
+              : CLOUD_ACCOUNT_STRINGS.error,
+        );
       } finally {
         setBusy(false);
       }
@@ -132,12 +151,15 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
   );
 
   const onRequestEnableCloudSync = useCallback(() => {
+    if (!syncStatus || syncStatus.isSynced) return;
     if (!isCloudSignedIn) {
       AppNavigation.toCloudAccount({ publishWorkplaceId: activeWorkplace.id });
       return;
     }
+    if (!cloudAccount) return;
+    setPublishAccount(cloudAccount);
     setPublishSheetVisible(true);
-  }, [activeWorkplace.id, isCloudSignedIn]);
+  }, [activeWorkplace.id, cloudAccount, isCloudSignedIn, syncStatus]);
 
   const onClosePublishSheet = useCallback(() => {
     if (isPublishing) return;
@@ -149,34 +171,43 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
   }, []);
 
   const onConfirmEnableCloudSync = useCallback(async () => {
-    if (isPublishing) return;
+    if (isPublishing || !syncStatus || syncStatus.isSynced) return;
     setIsPublishing(true);
     try {
+      if (!publishAccount || (await cloudAuthService.getSession())?.user.id !== publishAccount.id) {
+        throw new Error(CLOUD_ACCOUNT_STRINGS.profileAccountChanged);
+      }
       await workplaceSnapshotSyncService.publishLocalWorkplace(activeWorkplace.id, {
         disclosureAccepted: true,
       });
       setPublishSheetVisible(false);
       toast.success(CLOUD_ACCOUNT_STRINGS.publishSuccess);
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : CLOUD_ACCOUNT_STRINGS.error);
+      toast.error(
+        isSyncError(cause, 'installation_revoked')
+          ? CLOUD_ACCOUNT_STRINGS.installationRevokedError
+          : cause instanceof Error
+            ? cause.message
+            : CLOUD_ACCOUNT_STRINGS.error,
+      );
       setPublishSheetVisible(false);
     } finally {
       setIsPublishing(false);
     }
-  }, [activeWorkplace.id, isPublishing]);
+  }, [activeWorkplace.id, publishAccount, isPublishing, syncStatus]);
 
   const onChangeSyncMode = useCallback(
     (mode: SyncMode) =>
       runSyncAction(setIsActionSyncing, async () => {
         const result = await workplaceSyncWorker.setSyncMode(activeWorkplace.id, mode);
-        if (mode === 'off') {
+        if (mode === 'off' && result.skippedReason !== 'installation_revoked') {
           toast.info(CLOUD_ACCOUNT_STRINGS.syncPausedNotice);
         } else {
           const notice = syncOutcomeNotice(result, CLOUD_ACCOUNT_STRINGS.syncResumedNotice);
           toast[notice.severity](notice.message);
         }
       }),
-    [activeWorkplace.id, runSyncAction],
+    [activeWorkplace.id, cloudAccount, runSyncAction],
   );
 
   const onRetrySync = useCallback(
@@ -192,7 +223,10 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
   const onRestoreCloudWorkplace = useCallback(
     () =>
       runSyncAction(setIsRestoringCloud, async () => {
-        await workplaceCloudDeletionService.restoreCloudWorkplace(activeWorkplace.id);
+        if (!cloudAccount) throw new Error(CLOUD_ACCOUNT_STRINGS.profileAccountChanged);
+        await workplaceCloudDeletionService.restoreCloudWorkplace(activeWorkplace.id, {
+          expectedAccountId: cloudAccount.id,
+        });
         toast.success(CLOUD_ACCOUNT_STRINGS.restoreCloudSuccess);
       }),
     [activeWorkplace.id, runSyncAction],
@@ -323,19 +357,9 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
       onConfirm: async () => {
         setDeletingWorkplaceId(activeWorkplace.id);
         try {
-          const latest = await workplaceCloudDeletionService.inspectRemovalImpact(
-            activeWorkplace.id,
-          );
-          if (
-            latest.pendingEditCount > impact.pendingEditCount ||
-            latest.conflictCount > impact.conflictCount
-          ) {
-            toast.warning(CLOUD_ACCOUNT_STRINGS.removeFromDeviceImpactChanged);
-            return;
-          }
           const result = await workplaceCloudDeletionService.removeFromThisDevice(
             activeWorkplace.id,
-            { deleteLocalWorkplace: deleteActiveWorkplace },
+            { deleteLocalWorkplace: deleteActiveWorkplace, reviewedImpact: impact },
           );
           if (result.status === 'committed_with_warnings') {
             toast.warning(CLOUD_ACCOUNT_STRINGS.removeFromDeviceWarning, {
@@ -346,10 +370,15 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
               retainOnRemount: isLast,
             });
           }
-        } catch {
-          toast.error(CLOUD_ACCOUNT_STRINGS.removeFromDeviceError(spaceLower), {
-            retainOnRemount: isLast,
-          });
+        } catch (cause) {
+          toast.error(
+            cause instanceof Error
+              ? cause.message
+              : CLOUD_ACCOUNT_STRINGS.removeFromDeviceError(spaceLower),
+            {
+              retainOnRemount: isLast,
+            },
+          );
         } finally {
           setDeletingWorkplaceId(null);
         }
@@ -362,7 +391,13 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
       const impact = await workplaceCloudDeletionService.inspectRemovalImpact(activeWorkplace.id);
       setCloudDeleteImpact(impact);
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : CLOUD_ACCOUNT_STRINGS.error);
+      toast.error(
+        isSyncError(cause, 'installation_revoked')
+          ? CLOUD_ACCOUNT_STRINGS.installationRevokedError
+          : cause instanceof Error
+            ? cause.message
+            : CLOUD_ACCOUNT_STRINGS.error,
+      );
     }
   }, [activeWorkplace.id]);
 
@@ -372,12 +407,12 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
   }, [deletingWorkplaceId]);
 
   const onConfirmCloudDeletion = useCallback(async () => {
-    if (deletingWorkplaceId !== null) return;
+    if (deletingWorkplaceId !== null || !cloudDeleteImpact) return;
     setDeletingWorkplaceId(activeWorkplace.id);
     try {
       const { cloudDeletion } = await workplaceCloudDeletionService.deleteFromCloudAndThisDevice(
         activeWorkplace.id,
-        { deleteLocalWorkplace: deleteActiveWorkplace },
+        { deleteLocalWorkplace: deleteActiveWorkplace, reviewedImpact: cloudDeleteImpact },
       );
       setCloudDeleteImpact(null);
       toast.success(
@@ -386,12 +421,18 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
         ),
       );
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : CLOUD_ACCOUNT_STRINGS.error);
+      toast.error(
+        isSyncError(cause, 'installation_revoked')
+          ? CLOUD_ACCOUNT_STRINGS.installationRevokedError
+          : cause instanceof Error
+            ? cause.message
+            : CLOUD_ACCOUNT_STRINGS.error,
+      );
       setCloudDeleteImpact(null);
     } finally {
       setDeletingWorkplaceId(null);
     }
-  }, [activeWorkplace.id, deleteActiveWorkplace, deletingWorkplaceId]);
+  }, [activeWorkplace.id, cloudDeleteImpact, deleteActiveWorkplace, deletingWorkplaceId]);
 
   return {
     activeWorkplace,
@@ -405,7 +446,8 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
     isCloudConfigured,
     isCloudSignedIn,
     isWorkplaceSynced: syncStatus?.isSynced ?? false,
-    syncHealth: syncStatus?.health ?? 'local_only',
+    syncStatusReady: syncStatus !== null,
+    syncHealth: syncStatus?.health,
     syncMode: syncStatus?.syncMode ?? 'off',
     lastSyncedAt: syncStatus?.lastSyncedAt ?? null,
     lastSyncError: syncStatus?.lastSyncError ?? null,
@@ -417,6 +459,7 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
     isRestoringCloud,
     isPublishing,
     publishSheetVisible,
+    cloudAccountName: publishAccount?.name ?? '',
     cloudDeleteImpact,
     onRequestEnableCloudSync,
     onConfirmEnableCloudSync,

@@ -66,3 +66,7 @@ export function observeAllUnappliedSyncActions() {
 export function listLocalWorkplacesWithSyncState() {
   return workplaceSnapshotRepository.listLocalWorkplacesWithSyncState();
 }
+
+export function findWorkplaceSyncState(workplaceId: WorkplaceId) {
+  return workplaceSyncStateRepository.findState(workplaceId);
+}

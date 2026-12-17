@@ -50,7 +50,10 @@ import {
   type DeviceEnrollment,
   type DeviceEnrollmentId,
 } from '../contracts';
-import { clearPlaintextUploadDisclosureAccepted } from '../deviceEnrollmentStore';
+import {
+  clearPlaintextUploadDisclosureAccepted,
+  getInstallationKey,
+} from '../deviceEnrollmentStore';
 import { WorkplaceSnapshotSyncService } from '../WorkplaceSnapshotSyncService';
 
 jest.mock('@/src/services/import/importAccountBalanceRebuild', () => ({
@@ -310,7 +313,9 @@ interface UploadedWorkplaceRecord {
 function makeSyncService(rpc: jest.Mock): WorkplaceSnapshotSyncService {
   return new WorkplaceSnapshotSyncService({
     rpc,
-    auth: { getSession: async () => ({ data: { session: {} }, error: null }) },
+    auth: {
+      getSession: async () => ({ data: { session: { user: { id: USER_A } } }, error: null }),
+    },
   } as unknown as SupabaseClient);
 }
 
@@ -322,7 +327,7 @@ beforeEach(async () => {
 
 it('uploads only allowed snapshot fields and imports the same snapshot with its audit history', async () => {
   await seedLocalWorkplace();
-  const { snapshot } = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID);
+  const { snapshot } = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID, USER_A);
   let publishedCloudWorkplaceId = '';
   const rpc = jest.fn(async (name: string, params: Record<string, unknown>) => {
     switch (name) {
@@ -367,7 +372,12 @@ it('uploads only allowed snapshot fields and imports the same snapshot with its 
   });
   const service = new WorkplaceSnapshotSyncService({
     rpc,
-    auth: { getSession: async () => ({ data: { session: {} }, error: null }) },
+    auth: {
+      getSession: async () => ({
+        data: { session: { user: { id: ENROLLMENT_A.userId } } },
+        error: null,
+      }),
+    },
   } as unknown as SupabaseClient);
   await service.publishLocalWorkplace(WP_ID, {
     enrollment: ENROLLMENT_A,
@@ -402,6 +412,7 @@ it('uploads only allowed snapshot fields and imports the same snapshot with its 
     { enrollment: ENROLLMENT_A },
   );
   expect(downloaded.workplaceId).toBe(WP_ID);
+  expect((await workplaceSyncStateRepository.findState(WP_ID))?.cloudAccountUserId).toBe(USER_A);
   expect(downloaded.rebuiltAccountCount).toBe(2);
   expect(rebuildAllAccountBalancesAfterImport).toHaveBeenCalled();
   expect((await database.get<Person>('people').find(PERSON_1)).email).toBe('alice@example.com');
@@ -424,7 +435,7 @@ it('recovers cleanly when a publish response is lost and retries idempotently', 
       writes: [workplaceWrite(WP_ID, name)],
     });
   const original = await enqueue('Original');
-  const { snapshot } = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID);
+  const { snapshot } = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID, USER_A);
   let publishedOnce = false;
   const rpc = jest.fn(async (name: string, params: Record<string, unknown>) => {
     if (name !== 'publish_workplace') throw new Error(name);
@@ -460,6 +471,7 @@ it('holds the shared write lock for the publish RPC and releases it after commit
 
     expect(isWorkplacePublishInFlight(WP_ID)).toBe(true);
     const pendingRow = await database.get<WorkplaceSyncState>('workplace_sync_states').find(WP_ID);
+    expect(pendingRow.cloudAccountUserId).toBe(USER_A);
     expect(JSON.parse(pendingRow.pendingPublishSnapshotJson ?? '{}')).toMatchObject({
       phase: 'frozen',
     });
@@ -492,13 +504,14 @@ it('holds the shared write lock for the publish RPC and releases it after commit
       .then(state => Boolean(state?.hasPendingPublish)),
   ).toBe(false);
   const committedRow = await database.get<WorkplaceSyncState>('workplace_sync_states').find(WP_ID);
+  expect(committedRow.cloudAccountUserId).toBe(USER_A);
   expect(committedRow.pendingPublishId).toBeFalsy();
   expect(committedRow.pendingPublishSnapshotJson).toBeFalsy();
 });
 
 it('reuses the pending cloud ID on lost-response retry after offline edits', async () => {
   await seedLocalWorkplace();
-  const { snapshot } = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID);
+  const { snapshot } = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID, USER_A);
   const sentNames: (string | undefined)[] = [];
   const sentCloudIds: unknown[] = [];
   let attempt = 0;
@@ -555,7 +568,7 @@ it('reuses the pending cloud ID on lost-response retry after offline edits', asy
 
 it('rejects uninitiated alreadyPublished, foreign device retry, and mismatched publish receipts', async () => {
   await seedLocalWorkplace();
-  const { snapshot } = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID);
+  const { snapshot } = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID, USER_A);
   const pendingState = await workplaceSyncStateRepository.findState(WP_ID);
   if (pendingState?.hasPendingPublish) {
     const pendingRow = await database.get<WorkplaceSyncState>('workplace_sync_states').find(WP_ID);
@@ -780,17 +793,17 @@ it('clears leftover conflicted proposals during republish', async () => {
 
 it('refreshes an interrupted staging snapshot but freezes it before final publication', async () => {
   await seedLocalWorkplace();
-  const first = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID, 1);
+  const first = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID, USER_A, 1);
   expect(first.phase).toBe('staging');
   const workplace = await database.get<Workplace>('workplaces').find(WP_ID);
   await workplaceRepository.update(workplace, { name: 'After interrupted staging' });
-  const retry = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID, 1);
+  const retry = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID, USER_A, 1);
   expect(retry.pendingPublishId).toBe(first.pendingPublishId);
   expect(retry.phase).toBe('staging');
   expect(retry.snapshot.records).not.toEqual(first.snapshot.records);
   await workplaceSnapshotRepository.freezeStagedPublish(WP_ID, retry);
   await workplaceRepository.update(workplace, { name: 'After final request' });
-  const replay = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID, 1);
+  const replay = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID, USER_A, 1);
   expect(replay.phase).toBe('frozen');
   expect(
     replay.snapshot.records.find(record => record.entityType === 'workplace')?.payload,
@@ -801,7 +814,7 @@ it.each([true, false])(
   'queues edits after a publication retry, alreadyPublished = %s',
   async alreadyPublished => {
     await seedLocalWorkplace();
-    const { snapshot } = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID);
+    const { snapshot } = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID, USER_A);
     let attempt = 0;
     const rpc = jest.fn(async (name: string, params: Record<string, unknown>) => {
       if (name !== 'publish_workplace') throw new Error(name);
@@ -898,7 +911,7 @@ it('skips snapshot download on a confirmed own frozen publish retry', async () =
 
 it('clears pending publish columns together when a publish is aborted', async () => {
   await seedLocalWorkplace();
-  const pending = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID);
+  const pending = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID, USER_A);
   const pendingRow = await database.get<WorkplaceSyncState>('workplace_sync_states').find(WP_ID);
   expect(pendingRow.pendingPublishId).toBe(pending.pendingPublishId);
   expect(pendingRow.pendingPublishSnapshotJson).toBeTruthy();
@@ -912,7 +925,9 @@ it('requires disclosure before publishing', async () => {
   const rpc = jest.fn();
   const service = new WorkplaceSnapshotSyncService({
     rpc,
-    auth: { getSession: async () => ({ data: { session: {} }, error: null }) },
+    auth: {
+      getSession: async () => ({ data: { session: { user: { id: USER_A } } }, error: null }),
+    },
   } as unknown as SupabaseClient);
   await expect(
     service.publishLocalWorkplace(WP_ID, { enrollment: ENROLLMENT_A }),
@@ -925,3 +940,95 @@ it('requires disclosure before publishing', async () => {
   ).rejects.toBeInstanceOf(SyncError);
   expect(rpc).not.toHaveBeenCalled();
 });
+
+it('rejects a reviewed account change before downloading any snapshot', async () => {
+  const rpc = jest.fn();
+  const auth = {
+    getSession: jest.fn().mockResolvedValue({ user: { id: 'other' } }),
+    resolveEnrollment: jest.fn(),
+  };
+  const service = new WorkplaceSnapshotSyncService(
+    { rpc } as unknown as SupabaseClient,
+    auth as never,
+  );
+  await expect(
+    service.downloadCloudWorkplace(WP_ID, { expectedAccountId: 'reviewed' }),
+  ).rejects.toThrow('The cloud account changed');
+  expect(auth.resolveEnrollment).not.toHaveBeenCalled();
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+it('preserves an unowned legacy pending publication without sending it under a new account', async () => {
+  await seedLocalWorkplace();
+  const pending = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID, USER_A);
+  await workplaceSyncStateRepository.upsertState(WP_ID, { cloudAccountUserId: null });
+  const rpc = jest.fn();
+  await expect(
+    makeSyncService(rpc).publishLocalWorkplace(WP_ID, {
+      enrollment: ENROLLMENT_A,
+      disclosureAccepted: true,
+    }),
+  ).rejects.toThrow('unknown cloud account');
+  expect(rpc).not.toHaveBeenCalled();
+  const row = await database.get<WorkplaceSyncState>('workplace_sync_states').find(WP_ID);
+  expect(row.pendingPublishId).toBe(pending.pendingPublishId);
+  expect(row.pendingPublishSnapshotJson).toBeTruthy();
+  expect(row.cloudAccountUserId).toBeFalsy();
+});
+
+it('does not retry a pending publication under a different account', async () => {
+  await seedLocalWorkplace();
+  const pending = await workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID, USER_A);
+  await expect(
+    workplaceSnapshotRepository.beginLocalPublishSnapshot(WP_ID, 'other-account'),
+  ).rejects.toThrow('different cloud account');
+  const row = await database.get<WorkplaceSyncState>('workplace_sync_states').find(WP_ID);
+  expect(row.pendingPublishId).toBe(pending.pendingPublishId);
+  expect(row.cloudAccountUserId).toBe(USER_A);
+});
+
+it.each(['publish', 'download'] as const)(
+  '%s reports a tombstoned installation when a stale enrollment is rejected',
+  async operation => {
+    if (operation === 'publish') await seedLocalWorkplace();
+    const key = getInstallationKey();
+    const rpc = jest.fn(async (name: string) => ({
+      data: null,
+      error: { message: name === 'enroll_device' ? 'INSTALLATION_REVOKED' : 'DEVICE_NOT_ENROLLED' },
+    }));
+    const service = makeSyncService(rpc);
+    const run =
+      operation === 'publish'
+        ? service.publishLocalWorkplace(WP_ID, {
+            enrollment: ENROLLMENT_A,
+            disclosureAccepted: true,
+          })
+        : service.downloadCloudWorkplace(WP_ID, { enrollment: ENROLLMENT_A });
+    await expect(run).rejects.toMatchObject({ code: 'installation_revoked' });
+    expect(rpc.mock.calls.filter(([name]) => name === 'enroll_device')).toHaveLength(1);
+    expect(getInstallationKey()).toBe(key);
+  },
+);
+
+it.each(['publish', 'download'] as const)(
+  '%s retries a stale enrollment only once',
+  async operation => {
+    if (operation === 'publish') await seedLocalWorkplace();
+    const rpc = jest.fn(async (name: string, args: Record<string, unknown>) =>
+      name === 'enroll_device'
+        ? { data: { ...ENROLLMENT_A, installationKey: args.p_installation_key }, error: null }
+        : { data: null, error: { message: 'DEVICE_NOT_ENROLLED' } },
+    );
+    const service = makeSyncService(rpc);
+    const run =
+      operation === 'publish'
+        ? service.publishLocalWorkplace(WP_ID, {
+            enrollment: ENROLLMENT_A,
+            disclosureAccepted: true,
+          })
+        : service.downloadCloudWorkplace(WP_ID, { enrollment: ENROLLMENT_A });
+    await expect(run).rejects.toMatchObject({ code: 'device_not_enrolled' });
+    expect(rpc.mock.calls.filter(([name]) => name === 'enroll_device')).toHaveLength(1);
+    expect(rpc.mock.calls.filter(([name]) => name !== 'enroll_device')).toHaveLength(2);
+  },
+);

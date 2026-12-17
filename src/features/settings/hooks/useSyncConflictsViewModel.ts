@@ -1,11 +1,9 @@
+import { conflictScopeFingerprint } from '@/src/services/sync/WorkplaceConflictResolutionService';
 import { SYNC_CONFLICTS_STRINGS } from '@/src/constants/copy/domains/syncConflictsStrings';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { confirm } from '@/src/services/feedback/alerts';
-import {
-  summarizeWorkplaceOutbox,
-  workplaceConflictResolutionService,
-} from '@/src/services/sync';
+import { summarizeWorkplaceOutbox, workplaceConflictResolutionService } from '@/src/services/sync';
 import {
   presentFailedSyncActions,
   presentSyncConflicts,
@@ -18,9 +16,10 @@ import { catchError, combineLatest, map, of, switchMap } from 'rxjs';
 interface SyncConflictsNotice {
   tone: 'info' | 'warning' | 'error';
   message: string;
+  actionId?: string;
 }
 
-type SyncConflictBusyAction = 'keep_cloud' | 'keep_mine' | 'discard_all' | 'discard_failed' | null;
+type SyncConflictBusyAction = 'keep_cloud' | 'keep_mine' | 'discard_all' | null;
 type ConflictResolutionChoice = 'cloud' | 'mine';
 
 export interface SyncConflictsViewModel {
@@ -40,8 +39,8 @@ export interface SyncConflictsViewModel {
   onKeepCloud: (conflictId: string) => void;
   onKeepMine: (conflictId: string) => void;
   onDiscardMyConflicts: () => void;
-  onDiscardFailedAction: (actionId: string) => void;
   onOpenCloudAccount: () => void;
+  onRepairFailedAction: (actionId: string, index: number) => void;
 }
 
 function formatConflictError(cause: unknown, fallback: string): string {
@@ -59,6 +58,7 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
   const { workplaceId, activeWorkplace } = useWorkplace();
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [isWorkplaceSynced, setIsWorkplaceSynced] = useState(false);
+  const [allScope, setAllScope] = useState('');
   const [conflicts, setConflicts] = useState<PresentedSyncConflict[]>([]);
   const [failedActions, setFailedActions] = useState<PresentedFailedAction[]>([]);
   const [blockedEditCount, setBlockedEditCount] = useState(0);
@@ -81,7 +81,8 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
           ]).pipe(
             map(([rows, failed, unapplied]) => ({
               synced,
-              conflicts: presentSyncConflicts(rows),
+              conflicts: presentSyncConflicts(rows, unapplied),
+              allScope: conflictScopeFingerprint(rows, unapplied),
               failedActions: presentFailedSyncActions(failed),
               blockedEditCount: summarizeWorkplaceOutbox(unapplied).blockedByConflictCount,
               error: null as string | null,
@@ -90,6 +91,7 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
               of({
                 synced,
                 conflicts: [] as PresentedSyncConflict[],
+                allScope: '',
                 failedActions: [] as PresentedFailedAction[],
                 blockedEditCount: 0,
                 error: formatConflictError(cause, SYNC_CONFLICTS_STRINGS.loadError),
@@ -103,6 +105,7 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
           if (!active) return;
           setIsWorkplaceSynced(result.synced);
           setConflicts(result.conflicts);
+          setAllScope(result.allScope);
           setFailedActions(result.failedActions);
           setBlockedEditCount(result.blockedEditCount);
           setError(result.error);
@@ -128,7 +131,13 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
 
   const resolveConflict = useCallback(
     (conflictId: string, choice: ConflictResolutionChoice) => {
-      if (busyAction !== null) return;
+      const conflict = conflicts.find(item => item.conflictId === conflictId);
+      if (
+        busyAction !== null ||
+        !conflict?.reviewable ||
+        (choice === 'mine' && !conflict.supportsKeepMine)
+      )
+        return;
       const action: Exclude<SyncConflictBusyAction, null> =
         choice === 'cloud' ? 'keep_cloud' : 'keep_mine';
       setBusyConflictId(conflictId);
@@ -138,9 +147,14 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
 
       const request =
         choice === 'cloud'
-          ? workplaceConflictResolutionService.keepCloud(workplaceId, conflictId)
+          ? workplaceConflictResolutionService.keepCloud(
+              workplaceId,
+              conflictId,
+              conflict.scopeFingerprint,
+            )
           : workplaceConflictResolutionService.keepMine(workplaceId, conflictId, {
               syncImmediately: true,
+              reviewedScope: conflict.scopeFingerprint,
             });
 
       void request
@@ -148,21 +162,26 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
           if (choice === 'cloud') {
             setNotice({
               tone: 'info',
+              actionId: conflictId,
               message: SYNC_CONFLICTS_STRINGS.keepCloudSuccess,
             });
           } else if ('outcome' in result) {
-            setNotice(noticeForMineOutcome(result.outcome));
+            setNotice({ ...noticeForMineOutcome(result.outcome), actionId: conflictId });
           }
         })
         .catch(cause => {
-          setError(formatConflictError(cause, SYNC_CONFLICTS_STRINGS.resolveError));
+          setNotice({
+            tone: 'error',
+            actionId: conflictId,
+            message: formatConflictError(cause, SYNC_CONFLICTS_STRINGS.resolveError),
+          });
         })
         .finally(() => {
           setBusyConflictId(null);
           setBusyAction(null);
         });
     },
-    [busyAction, workplaceId],
+    [busyAction, conflicts, workplaceId],
   );
 
   const onKeepCloud = useCallback(
@@ -176,7 +195,12 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
   );
 
   const onDiscardMyConflicts = useCallback(() => {
-    if (busyAction !== null || conflicts.length === 0) return;
+    if (
+      busyAction !== null ||
+      conflicts.length === 0 ||
+      conflicts.some(conflict => !conflict.reviewable)
+    )
+      return;
     confirm.show({
       title: SYNC_CONFLICTS_STRINGS.discardMyConflictsConfirmTitle,
       message: SYNC_CONFLICTS_STRINGS.discardMyConflictsConfirmMessage(conflicts.length),
@@ -189,7 +213,7 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
         setNotice(null);
 
         void workplaceConflictResolutionService
-          .discardMyConflicts(workplaceId)
+          .discardMyConflicts(workplaceId, allScope)
           .then(res => {
             setNotice({
               tone: 'info',
@@ -206,39 +230,26 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
           });
       },
     });
-  }, [busyAction, conflicts.length, workplaceId]);
+  }, [busyAction, conflicts, workplaceId, allScope]);
 
-  const onDiscardFailedAction = useCallback(
-    (actionId: string) => {
-      const target = failedActions.find(action => action.actionId === actionId);
-      if (busyAction !== null || !target) return;
-      confirm.show({
-        title: SYNC_CONFLICTS_STRINGS.discardFailedActionConfirmTitle,
-        message: SYNC_CONFLICTS_STRINGS.discardFailedActionConfirmMessage,
-        confirmText: SYNC_CONFLICTS_STRINGS.discardFailedAction,
-        destructive: true,
-        onConfirm: () => {
-          setBusyConflictId(actionId);
-          setBusyAction('discard_failed');
-          setError(null);
-          setNotice(null);
-          void workplaceConflictResolutionService
-            .discardFailedValidationAction(workplaceId, actionId)
-            .then(() => {
-              setNotice({
-                tone: 'info',
-                message: SYNC_CONFLICTS_STRINGS.discardFailedActionSuccess,
-              });
-            })
-            .catch(cause => {
-              setError(formatConflictError(cause, SYNC_CONFLICTS_STRINGS.resolveError));
-            })
-            .finally(() => {
-              setBusyConflictId(null);
-              setBusyAction(null);
-            });
-        },
-      });
+  const onRepairFailedAction = useCallback(
+    (actionId: string, index: number) => {
+      if (busyAction !== null) return;
+      const target = failedActions.find(action => action.actionId === actionId)?.repairTargets[
+        index
+      ];
+      if (!target) return;
+      switch (target.entityType) {
+        case 'journal':
+          AppNavigation.toJournalEntry({ journalId: target.entityId, workplaceId });
+          break;
+        case 'person':
+          AppNavigation.toPersonEdit(target.entityId, workplaceId);
+          break;
+        case 'planned_payment':
+          AppNavigation.toPlannedPaymentForm(target.entityId, undefined, workplaceId);
+          break;
+      }
     },
     [busyAction, failedActions, workplaceId],
   );
@@ -264,7 +275,7 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
     onKeepCloud,
     onKeepMine,
     onDiscardMyConflicts,
-    onDiscardFailedAction,
     onOpenCloudAccount,
+    onRepairFailedAction,
   };
 }

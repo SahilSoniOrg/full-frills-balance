@@ -34,9 +34,26 @@ describe('syncOutcomeNotice', () => {
     expect(notice.message).not.toBe(CLOUD_ACCOUNT_STRINGS.syncSuccess);
   });
 
+  it('does not report success for failed or skipped runs', () => {
+    for (const run of [
+      result({ errorMessage: 'connection lost', retryRequested: true }),
+      result({ errorMessage: 'invalid response' }),
+      result({ skippedReason: 'not_configured' }),
+      result({ skippedReason: 'not_synced' }),
+    ]) {
+      expect(syncOutcomeNotice(run, 'ok').severity).toBe('warning');
+    }
+  });
+
   it('keeps skip reasons ahead of conflict counts', () => {
     expect(
       syncOutcomeNotice(result({ skippedReason: 'sync_off', pushedConflictCount: 4 }), 'ok'),
     ).toEqual({ severity: 'info', message: CLOUD_ACCOUNT_STRINGS.syncOffStatusLabel });
   });
+});
+
+it('explains that a removed installation cannot register again with its current identity', () => {
+  const notice = syncOutcomeNotice(result({ skippedReason: 'installation_revoked' }), 'ok');
+  expect(notice.message).toBe(CLOUD_ACCOUNT_STRINGS.installationRevokedError);
+  expect(notice.message).toMatch(/removed.*cannot register again/i);
 });

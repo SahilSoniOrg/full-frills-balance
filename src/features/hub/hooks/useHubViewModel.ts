@@ -136,35 +136,38 @@ export function useHubViewModel(): HubViewModel {
     AppNavigation.toTransactionInbox();
   }, []);
 
-  const onOpenInsight = useCallback((insight: Insight) => {
-    if (insight.type === 'cloud-backup') {
-      AppNavigation.toPersonalizationSettings();
-      return;
-    }
-    if (insight.type === 'app-update') {
-      void appUpdateService.update();
-      return;
-    }
-    if (insight.type === 'unbalanced-journals') {
-      analytics.track('entrypoint_selected', {
-        screen: 'hub',
-        entrypoint: 'notification',
-        target: 'journal_balance_review',
+  const onOpenInsight = useCallback(
+    (insight: Insight) => {
+      if (insight.type === 'cloud-backup') {
+        AppNavigation.toCloudAccount({ publishWorkplaceId: workplaceId });
+        return;
+      }
+      if (insight.type === 'app-update') {
+        void appUpdateService.update();
+        return;
+      }
+      if (insight.type === 'unbalanced-journals') {
+        analytics.track('entrypoint_selected', {
+          screen: 'hub',
+          entrypoint: 'notification',
+          target: 'journal_balance_review',
+        });
+        AppNavigation.toJournalBalanceReview();
+        return;
+      }
+      AppNavigation.toInsightDetails({
+        id: insight.id,
+        message: insight.message,
+        description: insight.description,
+        suggestion: insight.suggestion,
+        journalIds: insight.journalIds,
+        severity: insight.severity,
+        amount: insight.amount,
+        currencyCode: insight.currencyCode,
       });
-      AppNavigation.toJournalBalanceReview();
-      return;
-    }
-    AppNavigation.toInsightDetails({
-      id: insight.id,
-      message: insight.message,
-      description: insight.description,
-      suggestion: insight.suggestion,
-      journalIds: insight.journalIds,
-      severity: insight.severity,
-      amount: insight.amount,
-      currencyCode: insight.currencyCode,
-    });
-  }, []);
+    },
+    [workplaceId],
+  );
 
   const onCreateEmergencyAccount = useCallback(() => {
     AppNavigation.toAccountCreation('ASSET');

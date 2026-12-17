@@ -10,6 +10,7 @@ import { useState } from 'react';
 interface PublishDisclosureSheetProps {
   visible: boolean;
   workplaceName: string;
+  accountName: string;
   busy: boolean;
   onOpenPrivacyPolicy: () => void;
   onConfirm: () => void;
@@ -19,6 +20,7 @@ interface PublishDisclosureSheetProps {
 export function PublishDisclosureSheet({
   visible,
   workplaceName,
+  accountName,
   busy,
   onOpenPrivacyPolicy,
   onConfirm,
@@ -55,6 +57,7 @@ export function PublishDisclosureSheet({
     >
       <Stack gap="md">
         <AppText variant="subheading">{workplaceName}</AppText>
+        <AppText variant="bodySmall">{strings.disclosureAccount(accountName)}</AppText>
         <AppText variant="bodySmall" color="secondary">
           {strings.disclosureBody}
         </AppText>
@@ -100,15 +103,14 @@ export function SignOutReviewSheet({
 
   const hasUnsyncedRisk = Boolean(
     summary &&
-      (summary.pendingEditCount > 0 ||
-        summary.pendingPublishCount > 0 ||
-        summary.conflictCount > 0 ||
-        summary.failedUploadCount > 0),
+    (summary.pendingEditCount > 0 ||
+      summary.pendingPublishCount > 0 ||
+      summary.conflictCount > 0 ||
+      summary.failedUploadCount > 0),
   );
   const needsTypedConfirm = hasUnsyncedRisk;
   const typedMatches =
-    !needsTypedConfirm ||
-    confirmText.trim().toUpperCase() === strings.signOutTypeToConfirmToken;
+    !needsTypedConfirm || confirmText.trim().toUpperCase() === strings.signOutTypeToConfirmToken;
   const busy = isSyncingBefore || isSigningOut;
 
   const metrics: { testID: string; label: string }[] = [];
@@ -162,7 +164,7 @@ export function SignOutReviewSheet({
               variant: 'destructive',
               onPress: onConfirm,
               loading: isSigningOut,
-              disabled: busy || !typedMatches,
+              disabled: busy || !summary || !typedMatches,
               testID: 'sign-out-confirm-button',
             },
             {
@@ -188,6 +190,32 @@ export function SignOutReviewSheet({
             message={strings.signOutLocalPreservedNote(summary.localOnlyWorkplaceCount)}
             testID="sign-out-local-preserved-notice"
           />
+        )}
+
+        {summary && (
+          <Stack gap="xs">
+            {summary.syncedWorkplaceNames.length > 0 && (
+              <AppText variant="bodySmall">
+                {strings.signOutRemovedNames(summary.syncedWorkplaceNames.join(', '))}
+              </AppText>
+            )}
+            {summary.localOnlyWorkplaceNames.length > 0 && (
+              <AppText variant="bodySmall">
+                {strings.signOutRetainedNames(summary.localOnlyWorkplaceNames.join(', '))}
+              </AppText>
+            )}
+            {summary.pausedWorkplaceCount > 0 && (
+              <AppText variant="bodySmall">
+                {strings.signOutPausedCount(summary.pausedWorkplaceCount)}:{' '}
+                {summary.pausedWorkplaceNames.join(', ')}
+              </AppText>
+            )}
+            {summary.syncErrors.map((error, index) => (
+              <AppText key={`${index}-${error}`} variant="bodySmall">
+                {strings.syncErrorPrefix(error)}
+              </AppText>
+            ))}
+          </Stack>
         )}
 
         {hasUnsyncedRisk && (
@@ -237,22 +265,19 @@ export function SignOutReviewSheet({
             >
               {isSyncingBefore ? strings.signOutSyncingLabel : strings.signOutSyncBefore}
             </AppButton>
-            {hasUnsyncedRisk && (
-              <AppButton
-                variant="outline"
-                disabled={busy}
-                onPress={() => {
-                  onClose();
-                  onExport();
-                }}
-                testID="sign-out-export-backup"
-              >
-                {strings.signOutExportBackup}
-              </AppButton>
-            )}
+            <AppButton
+              variant="outline"
+              disabled={busy}
+              onPress={() => {
+                onClose();
+                onExport();
+              }}
+              testID="sign-out-export-backup"
+            >
+              {strings.signOutExportBackup}
+            </AppButton>
           </Stack>
         )}
-
       </Stack>
     </ModalSurface>
   );
@@ -282,9 +307,7 @@ export function CloudDeletionSheet({
     if (!visible) setConfirmText('');
   }
 
-  const deadline = impact
-    ? new Date(impact.estimatedDeletionExpiresAt).toLocaleDateString()
-    : '';
+  const deadline = impact ? new Date(impact.estimatedDeletionExpiresAt).toLocaleDateString() : '';
   const nameMatches = confirmText.trim() === workplaceName.trim();
 
   return (

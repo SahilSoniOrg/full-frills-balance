@@ -14,6 +14,7 @@ import { map, type Observable } from 'rxjs';
 
 type WorkplaceSyncStatePatch = Partial<{
   cloudWorkplaceId: string | null;
+  cloudAccountUserId: string | null;
   pendingPublishId: string | null;
   pendingPublishSnapshotJson: string | null;
   syncMode: SyncMode;
@@ -35,6 +36,7 @@ function stateRecord(row: WorkplaceSyncState): WorkplaceSyncStateRecord {
   return {
     workplaceId: row.workplaceId,
     cloudWorkplaceId: row.cloudWorkplaceId ?? null,
+    cloudAccountUserId: row.cloudAccountUserId ?? null,
     syncMode: row.syncMode === 'automatic' ? 'automatic' : 'off',
     lastAcceptedCheckpoint: row.lastAcceptedCheckpoint,
     lastSyncedAt: row.lastSyncedAt ?? null,
@@ -50,6 +52,8 @@ function stateRecord(row: WorkplaceSyncState): WorkplaceSyncStateRecord {
 function applyPatch(row: WorkplaceSyncState, patch: WorkplaceSyncStatePatch): void {
   if (patch.cloudWorkplaceId !== undefined)
     row.cloudWorkplaceId = patch.cloudWorkplaceId ?? undefined;
+  if (patch.cloudAccountUserId !== undefined)
+    row.cloudAccountUserId = patch.cloudAccountUserId ?? undefined;
   if (patch.pendingPublishId !== undefined)
     row.pendingPublishId = patch.pendingPublishId ?? undefined;
   if (patch.pendingPublishId === null) row.pendingPublishSnapshotJson = undefined;
@@ -108,6 +112,7 @@ export class WorkplaceSyncStateRepository {
       .query(Q.where('workplace_id', id))
       .observeWithColumns([
         'cloud_workplace_id',
+        'cloud_account_user_id',
         'sync_mode',
         'last_accepted_checkpoint',
         'last_synced_at',
@@ -125,6 +130,7 @@ export class WorkplaceSyncStateRepository {
       .query()
       .observeWithColumns([
         'cloud_workplace_id',
+        'cloud_account_user_id',
         'sync_mode',
         'last_accepted_checkpoint',
         'last_synced_at',
@@ -176,6 +182,31 @@ export class WorkplaceSyncStateRepository {
       const row = this.prepareState(id, await this.findRow(id), patch);
       await database.batch(row);
       return stateRecord(row);
+    });
+  }
+
+  /** Assigns a legacy owner only when the exact cloud link is still unknown. */
+  async assignVerifiedOwnerIfUnknown(
+    id: WorkplaceId,
+    expectedCloudWorkplaceId: string,
+    userId: string,
+    isStillCurrent: () => boolean,
+  ): Promise<boolean> {
+    return database.write(async () => {
+      const row = await this.findRow(id);
+      if (
+        !row ||
+        row.cloudWorkplaceId !== expectedCloudWorkplaceId ||
+        row.cloudAccountUserId ||
+        !isStillCurrent()
+      )
+        return false;
+      await database.batch(
+        row.prepareUpdate(record => {
+          record.cloudAccountUserId = userId;
+        }),
+      );
+      return true;
     });
   }
 
@@ -269,6 +300,7 @@ export class WorkplaceSyncStateRepository {
     id: WorkplaceId,
     pendingPublishId: string,
     pendingPublishSnapshotJson: string,
+    cloudAccountUserId: string,
   ) {
     const [prepareRevisionOps, existing] = await Promise.all([
       this.prepareClearEntityRevisions(id),
@@ -279,6 +311,7 @@ export class WorkplaceSyncStateRepository {
       prepareStateOp: () =>
         this.prepareState(id, existing, {
           pendingPublishId,
+          cloudAccountUserId,
           lastSyncError: null,
           pendingPublishSnapshotJson,
         }),
@@ -287,7 +320,7 @@ export class WorkplaceSyncStateRepository {
 
   async prepareCommitPublishedState(
     id: WorkplaceId,
-    expected: { pendingPublishId: string },
+    expected: { pendingPublishId: string; cloudAccountUserId: string },
     values: Readonly<Record<string, number>>,
     checkpoint: number,
     patch: WorkplaceSyncStatePatch,
@@ -299,6 +332,7 @@ export class WorkplaceSyncStateRepository {
     if (
       !existing ||
       existing.pendingPublishId !== expected.pendingPublishId ||
+      existing.cloudAccountUserId !== expected.cloudAccountUserId ||
       existing.cloudWorkplaceId
     )
       return { status: 'aborted' };
@@ -329,6 +363,7 @@ export class WorkplaceSyncStateRepository {
       prepareStateOp: () =>
         this.prepareState(id, existing, {
           pendingPublishId: null,
+          cloudAccountUserId: null,
         }),
     };
   }

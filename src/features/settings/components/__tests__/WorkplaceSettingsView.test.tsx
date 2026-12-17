@@ -24,6 +24,7 @@ type SyncControls = Pick<
   | 'isCloudConfigured'
   | 'isCloudSignedIn'
   | 'isWorkplaceSynced'
+  | 'syncStatusReady'
   | 'syncMode'
   | 'lastSyncedAt'
   | 'lastSyncError'
@@ -53,6 +54,7 @@ function makeSync(overrides: Partial<SyncControls> = {}): SyncControls {
     isCloudConfigured: false,
     isCloudSignedIn: false,
     isWorkplaceSynced: false,
+    syncStatusReady: true,
     syncMode: 'off',
     lastSyncedAt: null,
     lastSyncError: null,
@@ -102,6 +104,21 @@ const mockVm: WorkplaceSettingsViewModel = {
 };
 
 describe('WorkplaceSettingsView', () => {
+  it('does not offer publication or local deletion before sync state is known', () => {
+    const screen = render(
+      <WorkplaceSettingsView
+        vm={{
+          ...mockVm,
+          ...makeSync({ isCloudConfigured: true, syncStatusReady: false }),
+        }}
+      />,
+    );
+    expect(screen.queryByTestId('workplace-enable-cloud-sync-button')).toBeNull();
+    expect(screen.getByText('Sync status unavailable')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('workplace-delete-home'));
+    expect(mockVm.deleteWorkplace).not.toHaveBeenCalled();
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
     setActiveCopyTone(DEFAULT_COPY_TONE_ID);
@@ -212,6 +229,26 @@ describe('WorkplaceSettingsView', () => {
 
     fireEvent.press(view.getByTestId(`workplace-delete-cloud-${mockVm.activeWorkplace.id}`));
     expect(requestCloudDeletionReview).toHaveBeenCalledTimes(1);
+  });
+
+  it('explains that a removed installation cannot register again', () => {
+    const view = render(
+      <WorkplaceSettingsView
+        vm={{
+          ...mockVm,
+          ...makeSync({
+            isCloudConfigured: true,
+            isWorkplaceSynced: true,
+            syncMode: 'automatic',
+            syncPausedReason: 'installation_revoked',
+          }),
+        }}
+      />,
+    );
+    expect(view.getByText(/This installation was removed.*cannot register again/i)).toBeTruthy();
+    expect(view.getByTestId('workplace-sync-retry-button').props.accessibilityState.disabled).toBe(
+      true,
+    );
   });
 
   it('shows pending cloud deletion banner with Owner restore button and cloud expired local-only banner', () => {
