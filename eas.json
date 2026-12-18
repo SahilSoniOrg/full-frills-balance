@@ -26,6 +26,13 @@
         "APP_VARIANT": "preview"
       }
     },
+    "preview-dev-supabase": {
+      "extends": "preview",
+      "environment": "development",
+      "cache": {
+        "key": "v1-preview-dev"
+      }
+    },
     "production": {
       "autoIncrement": true,
       "cache": {
