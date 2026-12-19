@@ -38,6 +38,12 @@ export interface SimpleCrossCurrencySyncInput {
   destinationLine: Pick<JournalEntryLine, 'id' | 'exchangeRate' | 'amount'>;
 }
 
+// Six decimals can shift the journal total when multiplied by a large native amount.
+function formatSimpleLineRate(rate: number): string {
+  const formatted = formatManualBaseRate(rate);
+  return Number(formatted) === rate ? formatted : String(rate);
+}
+
 /** Builds line patch map for simple-mode cross-currency amount/rate sync. */
 export function buildSimpleCrossCurrencyLineUpdates(
   input: SimpleCrossCurrencySyncInput,
@@ -70,7 +76,7 @@ export function buildSimpleCrossCurrencyLineUpdates(
     const formattedConverted = formatRoundedAmount(convertedAmount, destPrecision);
 
     if (sourceCurrency !== baseCurrency && sourceBaseRate) {
-      const srcRateStr = formatManualBaseRate(sourceBaseRate);
+      const srcRateStr = formatSimpleLineRate(sourceBaseRate);
       if (sourceLine.exchangeRate !== srcRateStr) {
         updates[sourceLine.id] = { exchangeRate: srcRateStr };
       }
@@ -79,7 +85,7 @@ export function buildSimpleCrossCurrencyLineUpdates(
     }
 
     if (destCurrency !== baseCurrency && destBaseRate) {
-      const dstRateStr = formatManualBaseRate(destBaseRate);
+      const dstRateStr = formatSimpleLineRate(destBaseRate);
       if (destinationLine.exchangeRate !== dstRateStr) {
         updates[destinationLine.id] = { exchangeRate: dstRateStr };
       }

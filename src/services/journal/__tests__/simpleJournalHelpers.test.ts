@@ -5,6 +5,8 @@ import {
   parseSimpleAmountInput,
   resolveSimpleHeroAmount,
 } from '@/src/services/journal/simpleJournalHelpers';
+import { resolveFxPair } from '@/src/domain/accounting/fxPair';
+import { convertJournalCurrencyAmount } from '@/src/domain/accounting/journalFx';
 import { hasNegativeAmountSign } from '@/src/domain/money/amountInput';
 import { AccountType } from '@/src/types/enums';
 import { EMPTY_ACCOUNT_ID } from '@/src/types/ids';
@@ -80,6 +82,50 @@ describe('simpleJournalHelpers cross-currency', () => {
     sourceLine: { id: 'source' as any, exchangeRate: '', amount: '10.00' },
     destinationLine: { id: 'destination' as any, exchangeRate: '', amount: '' },
   };
+
+  it.each([
+    ['USD', 'IDR', 100, 1790000],
+    ['IDR', 'USD', 1790000, 100],
+  ] as const)(
+    'balances %s to %s in INR without changing native amounts',
+    (sourceCurrency, destCurrency, sourceAmount, destinationAmount) => {
+      const rates = { USD: 89.8217, IDR: 8982.17 / 1790000 };
+      const input = {
+        sourceCurrency,
+        destCurrency,
+        sourceAmount,
+        destPrecision: 2,
+        baseCurrency: 'INR',
+      };
+      const pair = resolveFxPair({
+        ...input,
+        saved: { sourceRate: rates[sourceCurrency], destRate: rates[destCurrency] },
+      });
+      const amount = String(sourceAmount);
+      const updates = buildSimpleCrossCurrencyLineUpdates({
+        ...crossCurrencyInput,
+        ...input,
+        amount,
+        sourceLine: { ...crossCurrencyInput.sourceLine, amount },
+        exchangeRate: pair.pairRate,
+        sourceBaseRate: pair.sourceBaseRate,
+        destBaseRate: pair.destBaseRate,
+        convertedAmount: pair.convertedAmount!,
+      });
+
+      expect(updates.source.amount).toBeUndefined();
+      expect(updates.destination.amount).toBe(destinationAmount.toFixed(2));
+      const inPaise = (nativeAmount: number, rate?: string) =>
+        convertJournalCurrencyAmount({
+          nativeAmount,
+          nativePrecision: 2,
+          exchangeRate: Number(rate),
+          journalPrecision: 2,
+        }).journalAmountMinorUnits;
+      expect(inPaise(sourceAmount, updates.source.exchangeRate)).toBe(898217);
+      expect(inPaise(destinationAmount, updates.destination.exchangeRate)).toBe(898217);
+    },
+  );
 
   it('formats the converted amount with the supplied destination precision', () => {
     expect(
