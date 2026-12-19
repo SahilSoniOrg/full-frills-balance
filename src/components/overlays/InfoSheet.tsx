@@ -36,7 +36,7 @@ export function InfoSheet({
   position = 'center',
   primaryAction,
   secondaryAction,
-  useNativeModal = true,
+  useNativeModal,
   contentTestID,
 }: InfoSheetProps) {
   const footer =

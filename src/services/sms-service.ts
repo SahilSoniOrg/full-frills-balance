@@ -93,6 +93,13 @@ class SmsService {
     return transactionInboxRepository.findAllByLinkedJournalId(workplaceId, journalId);
   }
 
+  observeAllByLinkedJournalId(
+    workplaceId: WorkplaceId,
+    journalId: JournalId,
+  ): Observable<InboxRecordSnapshot[]> {
+    return transactionInboxRepository.observeByLinkedJournalId(workplaceId, journalId);
+  }
+
   async markInboxRecordStatus(
     workplaceId: WorkplaceId,
     id: string,

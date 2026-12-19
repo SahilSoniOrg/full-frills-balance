@@ -19,7 +19,7 @@ import type { JournalSourceModel } from '../journalDetailsPresentation';
 import { journalHistoryAccountIds, mapJournalHistory } from '../journalHistoryPresentation';
 import { buildJournalSource, type JournalSourceInfo } from '../journalSourcePresentation';
 
-/** Metadata and inbox rows are read once per journal version; neither is observable. */
+/** Metadata is read once per journal version; linked inbox rows stay observable. */
 export function useJournalSource(
   journalId: JournalId,
   workplaceId: WorkplaceId,
@@ -35,7 +35,7 @@ export function useJournalSource(
       journalId
         ? combineLatest([
             from(journalReadService.findMetadataByJournalId(journalId, workplaceId)),
-            from(smsService.findAllByLinkedJournalId(workplaceId, journalId)),
+            smsService.observeAllByLinkedJournalId(workplaceId, journalId),
           ]).pipe(map(([metadata, inboxRecords]) => buildJournalSource(metadata, inboxRecords)))
         : of({}),
     [journalId, workplaceId, journalVersion],
@@ -70,17 +70,29 @@ export function useJournalSource(
     [data.sms, defaultCurrencyCode, hourCycle, journal, privateMode, retry, workplaceId],
   );
 
+  const firstLinkedInboxId = useMemo(
+    () => data.sms?.find(item => item.inboxRecordId)?.inboxRecordId,
+    [data.sms],
+  );
+
+  const onOpenSmsInbox = useCallback(() => {
+    if (!firstLinkedInboxId) return;
+    AppNavigation.toTransactionInbox({
+      filter: 'processed',
+      focusRecordId: firstLinkedInboxId,
+      linkedJournalId: journalId,
+    });
+  }, [firstLinkedInboxId, journalId]);
+
   return useMemo(
     (): JournalSourceModel => ({
       ...data,
       error: hasError,
       onRetry: retry,
-      onOpenSmsInbox: data.sms?.some(item => item.inboxRecordId)
-        ? AppNavigation.toTransactionInbox
-        : undefined,
+      onOpenSmsInbox: firstLinkedInboxId ? onOpenSmsInbox : undefined,
       onDetachSms: data.sms?.some(item => item.inboxRecordId) ? onDetachSms : undefined,
     }),
-    [data, hasError, onDetachSms, retry],
+    [data, firstLinkedInboxId, hasError, onDetachSms, onOpenSmsInbox, retry],
   );
 }
 

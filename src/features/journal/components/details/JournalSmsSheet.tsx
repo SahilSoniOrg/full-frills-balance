@@ -205,6 +205,7 @@ export function JournalSmsSheet({
           ? {
               label: strings.inbox,
               variant: 'primary',
+              testID: 'journal-sms-open-inbox',
               onPress: () => {
                 afterDismiss.run(onOpenSmsInbox);
                 onClose();

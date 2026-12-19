@@ -42,6 +42,7 @@ interface TransactionInboxItemCardViewProps {
   onOpenJournal: (item: TransactionInboxItem) => void;
   onSplitImport: (item: TransactionInboxItem) => void;
   onEditReparse: (item: TransactionInboxItem) => void;
+  isHighlighted?: boolean;
   testID?: string;
 }
 
@@ -57,6 +58,7 @@ export function TransactionInboxItemCardView({
   onOpenJournal,
   onSplitImport,
   onEditReparse,
+  isHighlighted = false,
   testID,
 }: TransactionInboxItemCardViewProps) {
   const { theme } = useTheme();
@@ -102,7 +104,13 @@ export function TransactionInboxItemCardView({
   });
 
   return (
-    <AppCard style={styles.card} testID={testID}>
+    <AppCard
+      style={styles.card}
+      borderColor={isHighlighted ? 'primary' : undefined}
+      borderWidth={isHighlighted ? 2 : undefined}
+      accessibilityState={isHighlighted ? { selected: true } : undefined}
+      testID={testID}
+    >
       <View style={styles.cardTop}>
         <View style={{ flex: 1 }}>
           <View style={styles.channelHeader}>

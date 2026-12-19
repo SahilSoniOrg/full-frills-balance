@@ -17,8 +17,9 @@ import { TransactionInboxItemCardView } from '@/src/features/settings/components
 import { TransactionInboxViewModel } from '@/src/features/settings/hooks/useTransactionInboxViewModel';
 import { transactionCaptureStrings as strings } from '@/src/constants/copy/domains/transactionCaptureStrings';
 import { shortcutSmsIntakeService } from '@/src/services/sms/ShortcutSmsIntakeService';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { FlatList, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import type { TransactionInboxItem } from '@/src/types/domainJournal';
 
 interface TransactionInboxViewProps {
   vm: TransactionInboxViewModel;
@@ -63,7 +64,32 @@ export function TransactionInboxView({ vm, headerActions }: TransactionInboxView
     handleViewJournalFromDuplicate,
     filterButtons,
     defaultCurrencyCode,
+    focusedItemIds,
+    focusedIndex,
+    focusKey,
   } = vm;
+
+  const flatListRef = useRef<FlatList<TransactionInboxItem>>(null);
+  const [hasListLayout, setHasListLayout] = useState(false);
+  const scrolledFocusKeyRef = useRef<string | null>(null);
+  const scrollRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (scrollRetryTimerRef.current) clearTimeout(scrollRetryTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hasListLayout || !focusKey || focusedIndex < 0) return;
+    if (scrolledFocusKeyRef.current === focusKey) return;
+    scrolledFocusKeyRef.current = focusKey;
+    flatListRef.current?.scrollToIndex({
+      index: focusedIndex,
+      animated: true,
+      viewPosition: 0.2,
+    });
+  }, [focusKey, focusedIndex, hasListLayout]);
 
   const isAndroid = Platform.OS === 'android';
   const showSmsPlatformNotice = !isAndroid && !shortcutSmsIntakeService.canSetUp;
@@ -99,8 +125,30 @@ export function TransactionInboxView({ vm, headerActions }: TransactionInboxView
           ) : null}
 
           <FlatList
+            ref={flatListRef}
             data={items}
+            extraData={focusKey}
+            initialNumToRender={focusedIndex >= 10 ? focusedIndex + 5 : 10}
             keyExtractor={item => item.id}
+            onLayout={() => {
+              if (!hasListLayout) setHasListLayout(true);
+            }}
+            onScrollToIndexFailed={info => {
+              if (info.averageItemLength > 0) {
+                flatListRef.current?.scrollToOffset({
+                  offset: info.averageItemLength * info.index,
+                  animated: false,
+                });
+              }
+              if (scrollRetryTimerRef.current) clearTimeout(scrollRetryTimerRef.current);
+              scrollRetryTimerRef.current = setTimeout(() => {
+                flatListRef.current?.scrollToIndex({
+                  index: info.index,
+                  animated: true,
+                  viewPosition: 0.2,
+                });
+              }, 50);
+            }}
             ListHeaderComponent={
               <View style={styles.listHeader}>
                 <AppText variant="caption" color="secondary" weight="medium">
@@ -154,6 +202,7 @@ export function TransactionInboxView({ vm, headerActions }: TransactionInboxView
                 onOpenJournal={handleOpenJournal}
                 onSplitImport={handleSplitImport}
                 onEditReparse={handleOpenEditReparseModal}
+                isHighlighted={focusedItemIds.has(item.id)}
                 testID={`inbox-item-${item.deviceSourceId}`}
               />
             )}

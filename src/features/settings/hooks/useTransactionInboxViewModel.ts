@@ -42,6 +42,9 @@ export interface TransactionInboxViewModel extends TransactionInboxModals {
   showOldUpiMerchantRepair: boolean;
   filterButtons: { key: SmsInboxFilterStatus; label: string }[];
   defaultCurrencyCode: string;
+  focusedItemIds: ReadonlySet<string>;
+  focusedIndex: number;
+  focusKey: string | null;
 }
 
 export function useTransactionInboxViewModel(): TransactionInboxViewModel {
@@ -139,6 +142,9 @@ export function useTransactionInboxViewModel(): TransactionInboxViewModel {
     showOldUpiMerchantRepair: scan.showOldUpiMerchantRepair,
     filterButtons: data.filterButtons,
     defaultCurrencyCode: data.defaultCurrencyCode,
+    focusedItemIds: data.focusedItemIds,
+    focusedIndex: data.focusedIndex,
+    focusKey: data.focusKey,
     ...modals,
   };
 }
