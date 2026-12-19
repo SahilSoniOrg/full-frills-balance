@@ -3,7 +3,10 @@ import { loadAccountMatcherContext } from '@/src/services/accounts/accountMatche
 import { preferences } from '@/src/services/preferences';
 import type { AccountMatcherContext } from '@/src/types/accountMatcher';
 import type { AccountId, WorkplaceId } from '@/src/types/ids';
-import { categoryDefaultKey } from '@/src/domain/transaction-intelligence/categoryDefaults';
+import {
+  categoryDefaultKey,
+  indexCategoryDefaults,
+} from '@/src/domain/transaction-intelligence/categoryDefaults';
 import { createCaptureAccountIndex } from '@/src/domain/transaction-intelligence/captureAccountEligibility';
 
 export interface CaptureContext {
@@ -32,6 +35,9 @@ export async function loadCaptureContext(workplaceId: WorkplaceId): Promise<Capt
   const snapshot = preferences.workplace.getSnapshot(workplaceId);
   const config = snapshot.automaticTransactionCapture;
   const categoryDefaults = snapshot.captureCategoryDefaults ?? [];
+  // A single capture needs only one scan. Build a context-local index on reuse.
+  let searchedDefaults = false;
+  let defaultsByKey: ReturnType<typeof indexCategoryDefaults> | undefined;
   const accountIndex = createCaptureAccountIndex(accounts, config?.uncategorizedAccountIds);
   return {
     matchers,
@@ -43,9 +49,14 @@ export async function loadCaptureContext(workplaceId: WorkplaceId): Promise<Capt
     descriptionDefaults: preferences.workplace.getSnapshot(workplaceId).captureDescriptionDefaults,
     openMerchants: preferences.workplace.getSnapshot(workplaceId).openCaptureMerchants,
     categoryDefault: (merchant, financialAccountId, kind, currencyCode) => {
+      if (!categoryDefaults.length) return undefined;
+      if (searchedDefaults) defaultsByKey ??= indexCategoryDefaults(categoryDefaults);
+      searchedDefaults = true;
       const key = categoryDefaultKey({ merchant, financialAccountId, kind, currencyCode });
-      const matching = categoryDefaults.filter(value => categoryDefaultKey(value) === key);
-      if (matching.length !== 1) return undefined;
+      const matching = defaultsByKey
+        ? defaultsByKey.get(key)
+        : categoryDefaults.filter(value => categoryDefaultKey(value) === key);
+      if (matching?.length !== 1) return undefined;
       const selected = matching[0];
       if (selected.conflictingCategoryAccountIds?.length) return undefined;
       const uncategorizedId = config?.uncategorizedAccountIds[`${kind}:${currencyCode}`];

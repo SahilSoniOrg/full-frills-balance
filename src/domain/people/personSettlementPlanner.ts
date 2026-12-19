@@ -6,7 +6,7 @@ import type { AccountId, OpenItemId } from '@/src/types/ids';
 import { allocatePersonRepaymentMinorUnits } from './personRepaymentAllocation';
 import type { JournalWriteLine } from '@/src/types/journalWrite';
 import type { OpenItem, SettlementAllocation, AccountUnassignedState } from './personTypes';
-import { openItemRemainder } from './personBalanceProjection';
+import { indexAllocations, openItemRemainder } from './personBalanceProjection';
 
 export interface PlannedAllocation {
   openItemId: OpenItemId;
@@ -20,7 +20,7 @@ export interface PlannedSettlement {
 
 function repaymentItemCapacities(
   items: readonly OpenItem[],
-  allocations: readonly SettlementAllocation[],
+  allocations: ReturnType<typeof indexAllocations>,
   precision: number,
 ) {
   return items.map(item => ({
@@ -28,7 +28,7 @@ function repaymentItemCapacities(
     accountId: item.accountId,
     availableMinor: Math.max(
       0,
-      toMinorUnits(openItemRemainder(item, allocations, precision), precision),
+      toMinorUnits(openItemRemainder(item, allocations.get(item.id) ?? [], precision), precision),
     ),
     journalDate: item.journalDate ?? item.createdAt ?? 0,
     createdAt: item.createdAt ?? 0,
@@ -57,7 +57,7 @@ export function planSameCurrencyRepayment(x: {
     amountMinor: toMinorUnits(x.repaymentLegAmount, precision),
     items: repaymentItemCapacities(
       x.items.filter(item => item.accountId === x.targetAccountId),
-      x.activeAllocations,
+      indexAllocations(x.activeAllocations),
       precision,
     ),
     requestedAllocations: x.assigned.map(row => ({
@@ -119,7 +119,7 @@ export function planCrossCurrencyRepayment(x: {
     amountMinor: toMinorUnits(targetAmount, precision),
     items: repaymentItemCapacities(
       (x.items ?? [x.openItem]).filter(item => item.accountId === x.openItem.accountId),
-      x.activeAllocations ?? [],
+      indexAllocations(x.activeAllocations ?? []),
       precision,
     ),
     requestedAllocations: assignments.map(row => ({
@@ -170,7 +170,7 @@ type SettlementAccount = Pick<
 function settlementAccountBalance(
   account: SettlementAccount,
   items: readonly OpenItem[],
-  allocations: readonly SettlementAllocation[],
+  allocations: ReturnType<typeof indexAllocations>,
   precision: number,
 ) {
   const accountItems = items.filter(item => item.accountId === account.accountId);
@@ -197,6 +197,7 @@ export function planAutoSettle(x: {
 }): PlannedSettlement {
   const lines: JournalWriteLine[] = [];
   const allocations: PlannedAllocation[] = [];
+  const byItem = indexAllocations(x.activeAllocations);
   for (const currency of new Set(x.accounts.map(a => a.currencyCode))) {
     const precision = x.precisionByCurrency?.get(currency) ?? getCurrencyPrecision(currency);
     const balancesForRole = (role: 'receivable' | 'payable') =>
@@ -204,7 +205,7 @@ export function planAutoSettle(x: {
         .filter(
           account => account.currencyCode === currency && x.roles.get(account.accountId) === role,
         )
-        .map(account => settlementAccountBalance(account, x.items, x.activeAllocations, precision));
+        .map(account => settlementAccountBalance(account, x.items, byItem, precision));
     const recv = balancesForRole('receivable');
     const pay = balancesForRole('payable');
     const total = (accounts: SettlementAccountBalance[]) =>
@@ -273,6 +274,7 @@ export function planWeAreSettled(x: {
       precisionByCurrency.set(account.currencyCode, getCurrencyPrecision(account.currencyCode));
     }
   }
+  const byItem = indexAllocations(x.activeAllocations);
   const workplacePrecision = precisionByCurrency.get(x.workplaceCurrency)!;
   let netMinorUnits = 0;
   const lines: JournalWriteLine[] = [];
@@ -285,7 +287,7 @@ export function planWeAreSettled(x: {
     const { ledgerMinor: closeUnits, openItems } = settlementAccountBalance(
       account,
       x.items,
-      x.activeAllocations,
+      byItem,
       precision,
     );
     if (closeUnits <= 0) continue;

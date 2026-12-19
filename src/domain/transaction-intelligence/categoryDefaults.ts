@@ -22,6 +22,18 @@ export function categoryDefaultKey(
   ]);
 }
 
+/** Preserve all matches in snapshot order so callers can detect ambiguous defaults. */
+export function indexCategoryDefaults(defaults: readonly CaptureCategoryDefault[]) {
+  const byKey = new Map<string, CaptureCategoryDefault[]>();
+  for (const value of defaults) {
+    const key = categoryDefaultKey(value);
+    const matches = byKey.get(key);
+    if (matches) matches.push(value);
+    else byKey.set(key, [value]);
+  }
+  return byKey;
+}
+
 function mergeChoices(
   current: CaptureCategoryDefault,
   incoming: CaptureCategoryDefault,

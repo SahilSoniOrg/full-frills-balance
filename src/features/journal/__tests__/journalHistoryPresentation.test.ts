@@ -254,3 +254,33 @@ it('titles reversals and handles malformed changes without inventing details', (
   expect(mapJournalHistory([reversal])[0].title).toBe('Reversed');
   expect(mapJournalHistory([{ ...event('bad', 1), changes: '{invalid' }])[0].detail).toEqual([]);
 });
+
+it('preserves first-match amounts and retarget labels for large split edits', () => {
+  const unchanged = Array.from({ length: 30 }, (_, i) => ({
+    accountId: String(i),
+    accountName: 'Account ' + i,
+    amount: i + 1,
+    type: 'DEBIT',
+  }));
+  const before = [
+    ...unchanged,
+    { ...unchanged[0], amount: 9 },
+    { accountId: 'old', accountName: 'Old', amount: 5, type: 'DEBIT' },
+  ];
+  const after = [
+    ...unchanged.slice(1).reverse(),
+    { ...unchanged[0], amount: 7 },
+    { accountId: 'new', accountName: 'New', amount: 5, type: 'DEBIT' },
+  ];
+  const entry = {
+    ...event('split', 1),
+    changes: JSON.stringify({
+      before: { transactions: before },
+      after: { transactions: after },
+    }),
+  };
+  expect(mapJournalHistory([entry])[0].detail).toMatchObject([
+    { before: 'Old', after: 'New', format: 'text' },
+    { field: 'Account 0', before: 1, after: 7, format: 'money' },
+  ]);
+});

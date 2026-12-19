@@ -155,14 +155,39 @@ export function granularityFor(
 
 type ZonedDateParts = { year: number; month: number; day: number; weekday: number };
 
-function zonedParts(timestamp: number, timeZone: string): ZonedDateParts {
-  const parts = new Intl.DateTimeFormat('en-US', {
+// Keep only the last report zone so switching zones cannot grow the cache.
+let cachedFormatters:
+  | {
+      timeZone: string;
+      date: Intl.DateTimeFormat;
+      dateTime: Intl.DateTimeFormat;
+    }
+  | undefined;
+
+function reportFormatters(timeZone: string) {
+  if (cachedFormatters?.timeZone === timeZone) return cachedFormatters;
+  const options: Intl.DateTimeFormatOptions = {
     timeZone,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-    weekday: 'short',
-  }).formatToParts(timestamp);
+  };
+  cachedFormatters = {
+    timeZone,
+    date: new Intl.DateTimeFormat('en-US', { ...options, weekday: 'short' }),
+    dateTime: new Intl.DateTimeFormat('en-US', {
+      ...options,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    }),
+  };
+  return cachedFormatters;
+}
+
+function zonedParts(timestamp: number, timeZone: string): ZonedDateParts {
+  const parts = reportFormatters(timeZone).date.formatToParts(timestamp);
   const value = (type: string) => parts.find(part => part.type === type)?.value ?? '';
   const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(value('weekday'));
   return {
@@ -175,10 +200,10 @@ function zonedParts(timestamp: number, timeZone: string): ZonedDateParts {
 
 /** Converts a local calendar midnight in an IANA zone to its UTC timestamp. */
 function zonedMidnight(parts: Omit<ZonedDateParts, 'weekday'>, timeZone: string): number {
-  let candidate = Date.UTC(parts.year, parts.month - 1, parts.day);
+  const desired = Date.UTC(parts.year, parts.month - 1, parts.day);
+  let candidate = desired;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const actual = zonedPartsWithTime(candidate, timeZone);
-    const desired = Date.UTC(parts.year, parts.month - 1, parts.day);
     const actualAsUtc = Date.UTC(
       actual.year,
       actual.month - 1,
@@ -195,16 +220,7 @@ function zonedMidnight(parts: Omit<ZonedDateParts, 'weekday'>, timeZone: string)
 }
 
 function zonedPartsWithTime(timestamp: number, timeZone: string) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(timestamp);
+  const parts = reportFormatters(timeZone).dateTime.formatToParts(timestamp);
   const value = (type: string) => Number(parts.find(part => part.type === type)?.value ?? 0);
   return {
     year: value('year'),
@@ -237,11 +253,10 @@ function calendarStart(
 }
 
 function nextCalendarStart(
-  startDate: number,
+  date: ZonedDateParts,
   granularity: CalendarGranularity,
   timeZone: string,
 ): number {
-  const date = zonedParts(startDate, timeZone);
   const utcDate = new Date(Date.UTC(date.year, date.month - 1, date.day));
   if (granularity === 'YEAR') utcDate.setUTCFullYear(utcDate.getUTCFullYear() + 1, 0, 1);
   else if (granularity === 'MONTH') utcDate.setUTCMonth(utcDate.getUTCMonth() + 1, 1);
@@ -252,12 +267,7 @@ function nextCalendarStart(
   );
 }
 
-function bucketLabel(
-  startDate: number,
-  granularity: CalendarGranularity,
-  timeZone: string,
-): string {
-  const date = zonedParts(startDate, timeZone);
+function bucketLabel(date: ZonedDateParts, granularity: CalendarGranularity): string {
   const iso = `${date.year}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`;
   if (granularity === 'YEAR') return String(date.year);
   if (granularity === 'MONTH') return iso.slice(0, 7);
@@ -310,13 +320,17 @@ function calendarBuckets(
   const finalBucketStart = calendarStart(period.endDate, granularity, timeZone);
 
   while (cursor <= finalBucketStart) {
-    const next = nextCalendarStart(cursor, granularity, timeZone);
+    const date = zonedParts(cursor, timeZone);
+    const next = nextCalendarStart(date, granularity, timeZone);
     if (next <= cursor) break;
     buckets.push({
       startDate: Math.max(cursor, period.startDate),
       endDate: Math.min(next - 1, period.endDate),
-      label: bucketLabel(cursor, granularity, timeZone),
+      label: bucketLabel(date, granularity),
     });
+    // Over-limit series are discarded and rebuilt at a coarser granularity.
+    // At the coarsest level, merging still needs the complete series.
+    if (buckets.length > MAX_REPORT_BUCKETS && COARSER_GRANULARITY[granularity]) break;
     cursor = next;
   }
   return buckets;

@@ -2,6 +2,7 @@ import {
   classifyPersonDebtPosting,
   isCompatiblePersonAccount,
   isEligiblePostedExpense,
+  indexAllocations,
   openItemRemainder,
   projectLinkedAccount,
   summarizePerson,
@@ -137,7 +138,7 @@ async function loadPersonProjection(
   return {
     linksByPerson: groupBy(linked, row => row.link.personId),
     itemsByPerson: groupBy(domainItems, row => row.personId),
-    allocationsByItem: groupBy(asDomainAllocations(allocations), row => row.openItemId),
+    allocationsByItem: indexAllocations(asDomainAllocations(allocations)),
     allocations,
     precisionByCurrency,
     quotes,
@@ -173,7 +174,7 @@ function projectPerson(
         currencyCode: account.currencyCode,
         ledgerBalanceInNormalDirection: data.balances.get(account.id) ?? 0,
         items: accountItems,
-        allocations: accountItems.flatMap(item => data.allocationsByItem.get(item.id) ?? []),
+        allocations: data.allocationsByItem,
         precision: precision(account.currencyCode),
       }),
     };
@@ -338,7 +339,7 @@ export class PeopleReadService {
               currencyReadService.getAllPrecisions(),
             ]);
             const dates = new Map(journals.map(journal => [journal.id, journal.journalDate]));
-            const byItem = groupBy(asDomainAllocations(allocations), row => row.openItemId);
+            const byItem = indexAllocations(asDomainAllocations(allocations));
             return asDomainItems(scoped)
               .map(item => ({
                 item: { ...item, journalDate: dates.get(item.originatingJournalId) },

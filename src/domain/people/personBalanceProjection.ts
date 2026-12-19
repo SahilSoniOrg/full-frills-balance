@@ -14,6 +14,17 @@ import type {
   PersonBalanceSummary,
   PersonLinkedAccount,
 } from './personTypes';
+
+export function indexAllocations(allocations: readonly SettlementAllocation[]) {
+  const byItem = new Map<OpenItem['id'], SettlementAllocation[]>();
+  for (const allocation of allocations) {
+    const rows = byItem.get(allocation.openItemId);
+    if (rows) rows.push(allocation);
+    else byItem.set(allocation.openItemId, [allocation]);
+  }
+  return byItem;
+}
+
 export function openItemRemainder(
   item: OpenItem,
   allocations: readonly SettlementAllocation[],
@@ -30,13 +41,15 @@ export function projectLinkedAccount(input: {
   currencyCode: string;
   ledgerBalanceInNormalDirection: number;
   items: readonly OpenItem[];
-  allocations: readonly SettlementAllocation[];
+  allocations: readonly SettlementAllocation[] | ReturnType<typeof indexAllocations>;
   precision?: number;
 }): AccountUnassignedState {
   const p = input.precision ?? getCurrencyPrecision(input.currencyCode);
+  const byItem =
+    input.allocations instanceof Map ? input.allocations : indexAllocations(input.allocations);
   const tracked = input.items
     .filter(i => i.accountId === input.accountId)
-    .reduce((s, i) => safeAdd(s, openItemRemainder(i, input.allocations, p), p), 0);
+    .reduce((s, i) => safeAdd(s, openItemRemainder(i, byItem.get(i.id) ?? [], p), p), 0);
   const unassigned = safeSubtract(input.ledgerBalanceInNormalDirection, tracked, p);
   return {
     accountId: input.accountId,
@@ -74,11 +87,12 @@ export function summarizePerson(input: {
       map.set(acc.currencyCode, b);
     }
   } else {
+    const byItem = indexAllocations(input.allocations);
     for (const i of input.items) {
       const acc = input.accounts.find(a => a.accountId === i.accountId);
       if (!acc) continue;
       const p = precision(i.currencyCode);
-      const v = openItemRemainder(i, input.allocations, p);
+      const v = openItemRemainder(i, byItem.get(i.id) ?? [], p);
       const b = map.get(i.currencyCode) ?? { owedToYou: 0, youOwe: 0 };
       if (acc.role === 'receivable') b.owedToYou = safeAdd(b.owedToYou, v, p);
       if (acc.role === 'payable') b.youOwe = safeAdd(b.youOwe, v, p);

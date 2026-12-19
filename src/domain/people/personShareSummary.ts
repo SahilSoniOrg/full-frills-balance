@@ -1,7 +1,7 @@
 import { safeAdd } from '@/src/domain/money/money';
 import { getCurrencyPrecision } from '@/src/domain/money/currencyPrecision';
 import type { OpenItem, PersonCurrencyBalance, SettlementAllocation } from './personTypes';
-import { openItemRemainder } from './personBalanceProjection';
+import { indexAllocations, openItemRemainder } from './personBalanceProjection';
 
 export function buildPersonShareSummary(input: {
   recipientName: string;
@@ -21,6 +21,7 @@ export function buildPersonShareSummary(input: {
   if (input.includePaymentHandle && input.paymentHandle?.trim()) {
     lines.push(`Payment handle: ${input.paymentHandle.trim()}`);
   }
+  const byItem = indexAllocations(input.allocations);
   const items = [...input.items].sort(
     (a, b) =>
       (a.journalDate ?? a.createdAt ?? 0) - (b.journalDate ?? b.createdAt ?? 0) ||
@@ -29,7 +30,7 @@ export function buildPersonShareSummary(input: {
   if (input.includeOpenItems !== false) {
     lines.push('Open items:');
     for (const item of items) {
-      const remainder = openItemRemainder(item, input.allocations);
+      const remainder = openItemRemainder(item, byItem.get(item.id) ?? []);
       if (remainder > 0)
         lines.push(
           `- ${item.direction === 'payable' ? 'I owe you' : 'You owe me'} ${item.currencyCode} ${remainder} remaining of ${item.originalAmount}${item.journalDate ? ` (${new Date(item.journalDate).toLocaleDateString()})` : ''}`,
@@ -54,7 +55,7 @@ export function buildPersonShareSummary(input: {
       const p = getCurrencyPrecision(item.currencyCode);
       const balance = totals.get(item.currencyCode) ?? { owedToYou: 0, youOwe: 0 };
       const key = item.direction === 'payable' ? 'youOwe' : 'owedToYou';
-      balance[key] = safeAdd(balance[key], openItemRemainder(item, input.allocations), p);
+      balance[key] = safeAdd(balance[key], openItemRemainder(item, byItem.get(item.id) ?? []), p);
       totals.set(item.currencyCode, balance);
     }
     lines.push('Remaining balances:');

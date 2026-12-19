@@ -218,6 +218,40 @@ describe('historical capture suggestions', () => {
     ]);
   });
 
+  it('matches normalized merchant defaults and keeps conflicting suggestions visible', async () => {
+    await addEntry(1, 'Shop');
+    await addEntry(2, 'Shop');
+    const choice = {
+      merchant: 'shop',
+      financialAccountId: cash,
+      kind: 'expense' as const,
+      currencyCode: 'USD',
+      categoryAccountId: food,
+    };
+    jest.spyOn(journalCaptureQueries, 'listReview').mockResolvedValue([
+      {
+        journalId: asJournalId('captured'),
+        journalDate: 1000,
+        totalAmount: 10,
+        currencyCode: 'USD',
+        reviewState: 'confirmed',
+        merchantKey: 'shop',
+        suggestedDefault: choice,
+      },
+    ]);
+    const saved = { ...choice, merchant: ' SHOP ' };
+    preferences.workplace.update(workplaceId, { captureCategoryDefaults: [saved] });
+    const matched = await listCaptureItems(workplaceId, { includeHistorical: true });
+    expect(matched.categoryCandidates).toHaveLength(0);
+    expect(matched.historicalCategorySuggestions).toHaveLength(0);
+    preferences.workplace.update(workplaceId, {
+      captureCategoryDefaults: [{ ...saved, conflictingCategoryAccountIds: [other] }],
+    });
+    const conflicted = await listCaptureItems(workplaceId, { includeHistorical: true });
+    expect(conflicted.categoryCandidates).toHaveLength(1);
+    expect(conflicted.historicalCategorySuggestions).toHaveLength(1);
+  });
+
   it('rejects live category overwrites and names that cannot be persisted', async () => {
     const choice = {
       merchant: 'shop',

@@ -214,7 +214,10 @@ describe('Reports V2 core calculators', () => {
       cashOutflows: 100,
       netCashFlow: 120,
     });
-    expect(calculateOverview(reportInput)).toMatchObject({
+    const overview = calculateOverview(reportInput);
+    expect(overview.topSpendingCategories).toEqual(calculateSpending(reportInput).bySubtype);
+    expect(overview.buckets[4]).toMatchObject({ netIncome: 200, refunds: 20, netFlow: 120 });
+    expect(overview).toMatchObject({
       netIncome: 200,
       netExpense: 80,
       netFlow: 120,
@@ -297,12 +300,35 @@ describe('Reports V2 core calculators', () => {
       }),
     ];
 
-    const result = calculateOverview({ ...input(currentFacts), comparisonFacts: previousFacts });
+    const priorDate = Date.UTC(2025, 11, 5);
+    const adjustments = [
+      fact({
+        accountId: 'salary',
+        accountType: AccountType.INCOME,
+        transactionType: TransactionType.DEBIT,
+        amount: 10,
+      }),
+      fact({
+        accountId: 'food',
+        accountType: AccountType.EXPENSE,
+        transactionType: TransactionType.CREDIT,
+        amount: 5,
+      }),
+    ];
+    const comparisonFacts = [...previousFacts, ...adjustments].map(row => ({
+      ...row,
+      journalDate: priorDate,
+      transactionDate: priorDate,
+    }));
+    const result = calculateOverview({
+      ...input([...currentFacts, ...comparisonFacts]),
+      comparisonFacts,
+    });
 
     expect(result.comparison).toMatchObject({
-      netIncome: { current: 200, previous: 100, change: 100, percentChange: 100 },
-      netExpense: { current: 80, previous: 40, change: 40, percentChange: 100 },
-      netFlow: { current: 120, previous: 60, change: 60, percentChange: 100 },
+      netIncome: { current: 200, previous: 90, change: 110, percentChange: 122.22 },
+      netExpense: { current: 80, previous: 35, change: 45, percentChange: 128.57 },
+      netFlow: { current: 120, previous: 55, change: 65, percentChange: 118.18 },
     });
   });
 });

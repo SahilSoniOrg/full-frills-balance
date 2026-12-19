@@ -6,6 +6,7 @@ import { resetDatabase } from '@/src/testing/resetDatabase';
 import { preferences } from '@/src/services/preferences';
 import { AccountType } from '@/src/types/enums';
 import { asWorkplaceId } from '@/src/types/ids';
+import { loadCaptureContext } from '../captureContext';
 import { transactionCaptureService } from '../transactionCaptureService';
 
 const workplaceId = asWorkplaceId('capture-account-setup');
@@ -121,3 +122,33 @@ it.each(['enable', 'configure'] as const)(
     expect((await transactionCaptureService.getSettings(workplaceId)).enabled).toBe(false);
   },
 );
+
+it('keeps batch category defaults scoped to the current snapshot and rejects conflicts', async () => {
+  const [cash] = await accountQueryRepository.findAll(workplaceId);
+  const food = await accountWriteRepository.create({
+    workplaceId,
+    name: 'Food',
+    accountType: AccountType.EXPENSE,
+    currencyCode: 'USD',
+  });
+  const choice = {
+    merchant: 'Shop',
+    financialAccountId: cash.id,
+    kind: 'expense' as const,
+    currencyCode: 'USD',
+    categoryAccountId: food.id,
+  };
+  preferences.workplace.update(workplaceId, { captureCategoryDefaults: [choice] });
+  const lookup = (await loadCaptureContext(workplaceId)).categoryDefault!;
+  expect(lookup(' SHOP ', cash.id, 'expense', 'USD')).toBe(food.id);
+  expect(lookup('Shop', cash.id, 'expense', 'EUR')).toBeUndefined();
+  expect(lookup('Shop', cash.id, 'income', 'USD')).toBeUndefined();
+  expect(lookup('shop', cash.id, 'expense', 'USD')).toBe(food.id);
+
+  preferences.workplace.update(workplaceId, {
+    captureCategoryDefaults: [{ ...choice, conflictingCategoryAccountIds: [cash.id] }],
+  });
+  const refreshed = (await loadCaptureContext(workplaceId)).categoryDefault!;
+  expect(refreshed('Shop', cash.id, 'expense', 'USD')).toBeUndefined();
+  expect(refreshed('Shop', cash.id, 'expense', 'USD')).toBeUndefined();
+});

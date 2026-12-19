@@ -225,6 +225,9 @@ describe('PatternService', () => {
         },
       ];
 
+      // A split adds a trigger without adding a second journal to the evidence.
+      mockTransactions.push({ ...mockTransactions[3], id: 't5' });
+
       (accountObserveQueries.observeAll as jest.Mock).mockReturnValue(of(mockAccounts));
       (transactionInsightQueries.findActiveMetadata as jest.Mock).mockResolvedValue(
         mockTransactions,
@@ -242,8 +245,8 @@ describe('PatternService', () => {
       );
 
       const leakPattern = patterns.find((p: Insight) => p.id === 'leak_test-wp_FOOD');
-      expect(leakPattern?.journalIds).toContain('j3');
-      expect(leakPattern?.journalIds).toContain('j4');
+      expect(leakPattern?.journalIds).toEqual(['j3', 'j4']);
+      expect(leakPattern?.context?.triggersCount).toBe(3);
     });
 
     it.each([

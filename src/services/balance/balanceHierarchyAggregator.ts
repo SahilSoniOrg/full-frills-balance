@@ -29,19 +29,9 @@ export class BalanceHierarchyAggregator {
         targetDefaultCurrency = await workplaceService.getCurrency(accounts[0].workplaceId);
       }
 
-      // 1. Build/Retrieve hierarchy (Memoized)
-      // Optimization: String serialization for absolute collision resistance
-      const fingerPrint = accounts
-        .map(a => `${a.id}:${a.parentAccountId || ''}:${a.updatedAt?.getTime() || 0}`)
-        .sort()
-        .join('|');
-
-      if (!this.hierarchyCache || this.hierarchyCache.fingerprint !== fingerPrint) {
-        this.rebuildHierarchyCache(accounts, fingerPrint);
-      }
+      const hierarchy = this.getHierarchy(accounts);
       trace.metric('hierarchyBuilt');
-
-      const { parentIdMap, levelMap, maxDepth } = this.hierarchyCache!;
+      const { accountsById, levelMap, maxDepth } = hierarchy;
 
       // 2. Pre-fetch all required exchange rates for the entire hierarchy in parallel
       const uniqueBaseCurrencies = new Set<string>();
@@ -94,7 +84,7 @@ export class BalanceHierarchyAggregator {
         const accountIdsAtLevel = levelMap.get(d) || [];
 
         for (const accountId of accountIdsAtLevel) {
-          const parentId = parentIdMap.get(accountId);
+          const parentId = accountsById.get(accountId)?.parentId;
           if (!parentId) continue;
 
           const parentStaged = stagedResults.get(parentId);
@@ -251,11 +241,30 @@ export class BalanceHierarchyAggregator {
     }
   }
 
-  private rebuildHierarchyCache(accounts: Account[], fingerprint: string): void {
-    const parentIdMap = new Map<string, string>();
-    accounts.forEach(a => {
-      if (a.parentAccountId) parentIdMap.set(a.id, a.parentAccountId);
-    });
+  private getHierarchy(accounts: Account[]): CachedHierarchy {
+    const cached = this.hierarchyCache;
+    if (cached && cached.accountsById.size === accounts.length) {
+      // Mark each ID once per check so a duplicate cannot hide a missing account.
+      const check = {};
+      const unchanged = accounts.every(account => {
+        const entry = cached.accountsById.get(account.id);
+        if (!entry || entry.lastCheck === check) return false;
+        entry.lastCheck = check;
+        return (
+          entry.parentId === (account.parentAccountId || undefined) &&
+          entry.updatedAt === (account.updatedAt?.getTime() || 0)
+        );
+      });
+      if (unchanged) return cached;
+    }
+
+    const accountsById: CachedHierarchy['accountsById'] = new Map();
+    for (const account of accounts) {
+      accountsById.set(account.id, {
+        parentId: account.parentAccountId || undefined,
+        updatedAt: account.updatedAt?.getTime() || 0,
+      });
+    }
 
     const depthCache = new Map<string, number>();
     const levelMap = new Map<number, string[]>();
@@ -275,7 +284,7 @@ export class BalanceHierarchyAggregator {
         }
         visited.add(current);
         path.push(current);
-        current = parentIdMap.get(current);
+        current = accountsById.get(current)?.parentId;
       }
       for (let i = path.length - 1; i >= 0; i--) depthCache.set(path[i], path.length - i - 1);
       return depthCache.get(id)!;
@@ -289,13 +298,9 @@ export class BalanceHierarchyAggregator {
       levelMap.set(d, itemsInLevel);
     }
 
-    this.hierarchyCache = {
-      parentIdMap,
-      depthCache,
-      levelMap,
-      maxDepth,
-      fingerprint,
-    };
+    const hierarchy = { accountsById, levelMap, maxDepth };
+    this.hierarchyCache = accountsById.size === accounts.length ? hierarchy : null;
+    return hierarchy;
   }
 }
 

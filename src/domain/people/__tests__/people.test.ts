@@ -15,6 +15,7 @@ import {
   expectedPersonAccount,
   isCompatiblePersonAccount,
   isEligiblePostedExpense,
+  indexAllocations,
   openItemRemainder,
   planAutoSettle,
   planCrossCurrencyRepayment,
@@ -173,6 +174,21 @@ describe('people domain policy & balance projections', () => {
       amount: 200,
       active: true,
     };
+    const second = { ...item, id: asOpenItemId('second'), originalAmount: 50 };
+    const allocations = [
+      alloc,
+      { ...alloc, id: asSettlementAllocationId('void'), active: false },
+      { ...alloc, id: asSettlementAllocationId('other'), openItemId: second.id, amount: 15 },
+    ];
+    const input = {
+      accountId,
+      currencyCode: 'INR',
+      ledgerBalanceInNormalDirection: 900,
+      items: [item, second],
+    };
+    const indexed = projectLinkedAccount({ ...input, allocations: indexAllocations(allocations) });
+    expect(indexed.trackedOpenRemainderSum).toBe(835);
+    expect(indexed).toEqual(projectLinkedAccount({ ...input, allocations }));
     expect(openItemRemainder(item, [alloc])).toBe(800);
     expect(
       projectLinkedAccount({

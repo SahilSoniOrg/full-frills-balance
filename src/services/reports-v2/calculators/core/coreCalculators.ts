@@ -230,11 +230,34 @@ function flowBuckets(facts: readonly ReportingFact[], buckets: readonly ReportBu
   });
 }
 
-function spendingResult(input: CalculatorInput, facts: readonly ReportingFact[]): SpendingResult {
+function flowTotals(selected: readonly ReportingFact[]) {
+  let gross = 0;
+  let reversals = 0;
+  for (const fact of selected) {
+    const delta = signedDelta(fact);
+    gross += positive(delta);
+    reversals += negativeMagnitude(delta);
+  }
+  gross = round(gross);
+  reversals = round(reversals);
+  return { gross, reversals, net: round(gross - reversals) };
+}
+
+function spendingBySubtype(selected: readonly ReportingFact[], netExpense: number) {
+  return withPercentages(
+    groupFacts(
+      selected,
+      fact => String(fact.accountSubtype ?? 'OTHER'),
+      fact => String(fact.accountSubtype ?? 'OTHER'),
+    ).map(asSpendingGroup),
+    netExpense,
+  );
+}
+
+export function calculateSpending(input: CalculatorInput): SpendingResult {
+  const facts = factsInPeriod(input.facts, input.query.period);
   const selected = expenseFacts(facts);
-  const grossExpense = sum(selected.map(fact => positive(signedDelta(fact))));
-  const refunds = sum(selected.map(fact => negativeMagnitude(signedDelta(fact))));
-  const netExpense = round(grossExpense - refunds);
+  const { gross: grossExpense, reversals: refunds, net: netExpense } = flowTotals(selected);
   const accountGroups = withPercentages(
     groupFacts(
       selected,
@@ -243,14 +266,7 @@ function spendingResult(input: CalculatorInput, facts: readonly ReportingFact[])
     ).map(asSpendingGroup),
     netExpense,
   );
-  const subtypeGroups = withPercentages(
-    groupFacts(
-      selected,
-      fact => String(fact.accountSubtype ?? 'OTHER'),
-      fact => String(fact.accountSubtype ?? 'OTHER'),
-    ).map(asSpendingGroup),
-    netExpense,
-  );
+  const subtypeGroups = spendingBySubtype(selected, netExpense);
   const period = input.query.period;
   const buckets = makeBuckets(period, granularityFor(input.query, period));
   const bucketRows = flowBuckets(facts, buckets).map(bucket => ({
@@ -294,16 +310,10 @@ function spendingResult(input: CalculatorInput, facts: readonly ReportingFact[])
   };
 }
 
-export function calculateSpending(input: CalculatorInput): SpendingResult {
-  return spendingResult(input, factsInPeriod(input.facts, input.query.period));
-}
-
 export function calculateIncome(input: CalculatorInput): IncomeResult {
   const period = input.query.period;
   const selected = incomeFacts(factsInPeriod(input.facts, period));
-  const grossIncome = sum(selected.map(fact => positive(signedDelta(fact))));
-  const incomeReversals = sum(selected.map(fact => negativeMagnitude(signedDelta(fact))));
-  const netIncome = round(grossIncome - incomeReversals);
+  const { gross: grossIncome, reversals: incomeReversals, net: netIncome } = flowTotals(selected);
   const accountGroups = withPercentages(
     groupFacts(
       selected,
@@ -329,7 +339,7 @@ export function calculateIncome(input: CalculatorInput): IncomeResult {
     incomeReversals: bucket.incomeReversals,
     netIncome: bucket.netIncome,
   }));
-  const previous = input.comparisonFacts ? incomeFacts(input.comparisonFacts) : null;
+  const previous = input.comparisonFacts ? flowTotals(incomeFacts(input.comparisonFacts)) : null;
   return {
     startDate: period.startDate,
     endDate: period.endDate,
@@ -344,21 +354,9 @@ export function calculateIncome(input: CalculatorInput): IncomeResult {
     buckets: bucketRows,
     comparison: previous
       ? {
-          grossIncome: comparisonMetric(
-            grossIncome,
-            sum(previous.map(fact => positive(signedDelta(fact)))),
-          ),
-          incomeReversals: comparisonMetric(
-            incomeReversals,
-            sum(previous.map(fact => negativeMagnitude(signedDelta(fact)))),
-          ),
-          netIncome: comparisonMetric(
-            netIncome,
-            round(
-              sum(previous.map(fact => positive(signedDelta(fact)))) -
-                sum(previous.map(fact => negativeMagnitude(signedDelta(fact)))),
-            ),
-          ),
+          grossIncome: comparisonMetric(grossIncome, previous.gross),
+          incomeReversals: comparisonMetric(incomeReversals, previous.reversals),
+          netIncome: comparisonMetric(netIncome, previous.net),
         }
       : null,
   };
@@ -510,39 +508,35 @@ export function calculateCashFlow(input: CalculatorInput): CashFlowResult {
 export function calculateOverview(input: CalculatorInput): OverviewResult {
   const period = input.query.period;
   const facts = factsInPeriod(input.facts, period);
-  const income = calculateIncome({ ...input, facts });
-  const spending = spendingResult(input, facts);
-  const netFlow = round(income.netIncome - spending.netExpense);
+  const income = flowTotals(incomeFacts(facts));
+  const expenses = expenseFacts(facts);
+  const spending = flowTotals(expenses);
+  const netFlow = round(income.net - spending.net);
   const previous = input.comparisonFacts
     ? {
-        netIncome: round(
-          sum(incomeFacts(input.comparisonFacts).map(fact => positive(signedDelta(fact)))) -
-            sum(
-              incomeFacts(input.comparisonFacts).map(fact => negativeMagnitude(signedDelta(fact))),
-            ),
-        ),
-        netExpense: spendingResult(input, input.comparisonFacts).netExpense,
+        netIncome: flowTotals(incomeFacts(input.comparisonFacts)).net,
+        netExpense: flowTotals(expenseFacts(input.comparisonFacts)).net,
       }
     : null;
-  const topSpendingCategories = spending.bySubtype.slice(0, 5);
+  const topSpendingCategories = spendingBySubtype(expenses, spending.net).slice(0, 5);
   return {
     startDate: period.startDate,
     endDate: period.endDate,
     currencyCode: input.query.targetCurrency,
-    grossIncome: income.grossIncome,
-    netIncome: income.netIncome,
-    grossExpense: spending.grossExpense,
-    refunds: spending.refunds,
-    netExpense: spending.netExpense,
+    grossIncome: income.gross,
+    netIncome: income.net,
+    grossExpense: spending.gross,
+    refunds: spending.reversals,
+    netExpense: spending.net,
     netFlow,
-    savingsRate: income.netIncome > 0 ? round((netFlow / income.netIncome) * 100) : null,
+    savingsRate: income.net > 0 ? round((netFlow / income.net) * 100) : null,
     netWorthChange: null,
     buckets: flowBuckets(facts, makeBuckets(period, granularityFor(input.query, period))),
     topSpendingCategories,
     comparison: previous
       ? {
-          netIncome: comparisonMetric(income.netIncome, previous.netIncome),
-          netExpense: comparisonMetric(spending.netExpense, previous.netExpense),
+          netIncome: comparisonMetric(income.net, previous.netIncome),
+          netExpense: comparisonMetric(spending.net, previous.netExpense),
           netFlow: comparisonMetric(netFlow, round(previous.netIncome - previous.netExpense)),
         }
       : null,

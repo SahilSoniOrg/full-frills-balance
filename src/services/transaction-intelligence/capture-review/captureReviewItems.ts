@@ -6,7 +6,10 @@ import type { JournalId, WorkplaceId } from '@/src/types/ids';
 import { preferences } from '@/src/services/preferences';
 import { journalPersistenceService } from '@/src/services/journal/JournalPersistenceService';
 import { journalHistoricalCaptureQueries } from '@/src/data/repositories/journal/JournalHistoricalCaptureQueries';
-import { categoryDefaultKey } from '@/src/domain/transaction-intelligence/categoryDefaults';
+import {
+  categoryDefaultKey,
+  indexCategoryDefaults,
+} from '@/src/domain/transaction-intelligence/categoryDefaults';
 import { ensureHistoricalSmsBackfill } from './captureReviewHistorical';
 
 /** Lightweight overview count; it deliberately avoids loading transaction lines. */
@@ -59,12 +62,12 @@ export async function listCaptureItems(
   const confirmed = items.filter(item => item.reviewState === 'confirmed');
   const categoryDefaults =
     preferences.workplace.getSnapshot(workplaceId).captureCategoryDefaults ?? [];
+  // Keep snapshot order for the first-match rule. Historical suggestions check all matches.
+  const defaultsByKey = indexCategoryDefaults(categoryDefaults);
   const categoryCandidates = confirmed.filter(item => {
     const suggestion = item.suggestedDefault;
     if (!suggestion) return false;
-    const saved = categoryDefaults.find(
-      value => categoryDefaultKey(value) === categoryDefaultKey(suggestion),
-    );
+    const saved = defaultsByKey.get(categoryDefaultKey(suggestion))?.[0];
     return (
       !!saved?.conflictingCategoryAccountIds?.length ||
       saved?.categoryAccountId !== suggestion.categoryAccountId
@@ -101,18 +104,13 @@ export async function listCaptureItems(
     const category = pattern.categories.length === 1 ? pattern.categories[0] : undefined;
     const hasSuggestedDefault =
       !!category &&
-      categoryDefaults.some(
-        value =>
-          !value.conflictingCategoryAccountIds?.length &&
-          categoryDefaultKey(value) ===
-            categoryDefaultKey({
-              merchant: pattern.merchant,
-              financialAccountId: pattern.financialAccountId,
-              kind: pattern.kind,
-              currencyCode: pattern.currencyCode,
-            }) &&
-          value.categoryAccountId === category.accountId,
-      );
+      defaultsByKey
+        .get(categoryDefaultKey(pattern))
+        ?.some(
+          value =>
+            !value.conflictingCategoryAccountIds?.length &&
+            value.categoryAccountId === category.accountId,
+        );
     return !merchantOpen && !hasSuggestedDefault;
   });
   const mixedHistoricalCategoryPatterns = visibleHistoricalPatterns.filter(

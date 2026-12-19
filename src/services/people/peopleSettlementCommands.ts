@@ -13,6 +13,7 @@ import { personQueryRepository, personWriteRepository } from '@/src/data/reposit
 import { transactionQueryRepository } from '@/src/data/repositories/transaction';
 import {
   classifyPersonDebtPosting,
+  indexAllocations,
   openItemRemainder,
   planAutoSettle,
   planCrossCurrencyRepayment,
@@ -143,6 +144,7 @@ async function readSettlementFacts(workplaceId: WorkplaceId, personId: PersonId)
     journalDate: dates.get(item.originatingJournalId),
   }));
   const activeAllocations = asDomainAllocations(allocations);
+  const byItem = indexAllocations(activeAllocations);
   const roles = new Map<string, 'receivable' | 'payable'>();
   const states = await Promise.all(
     accounts
@@ -161,7 +163,7 @@ async function readSettlementFacts(workplaceId: WorkplaceId, personId: PersonId)
             precisionByCurrency,
           ),
           items: domainItems,
-          allocations: activeAllocations,
+          allocations: byItem,
           precision: precisionByCurrency.get(account.currencyCode),
         }),
       ),
@@ -186,6 +188,7 @@ function buildClosingPlan(
   exchangeRateByCurrency: ReadonlyMap<string, number>,
 ) {
   const activeAllocations = [...facts.activeAllocations];
+  const byItem = indexAllocations(activeAllocations);
   const repaymentAllocations: {
     openItemId: OpenItemId;
     accountId: AccountId;
@@ -208,7 +211,10 @@ function buildClosingPlan(
             openItemId: item.id,
             availableMinor: Math.max(
               0,
-              toMinorUnits(openItemRemainder(item, activeAllocations, precision), precision),
+              toMinorUnits(
+                openItemRemainder(item, byItem.get(item.id) ?? [], precision),
+                precision,
+              ),
             ),
             journalDate: item.journalDate ?? item.createdAt ?? 0,
             createdAt: item.createdAt ?? 0,
@@ -223,14 +229,18 @@ function buildClosingPlan(
           settlementJournalId: repayment.journalId,
           amount,
         });
-        activeAllocations.push({
+        const preview = {
           id: asSettlementAllocationId(`preview-${repaymentAllocations.length}`),
           openItemId: allocation.openItemId,
           journalId: repayment.journalId,
           amount,
           active: true,
-          kind: 'repayment',
-        });
+          kind: 'repayment' as const,
+        };
+        activeAllocations.push(preview);
+        const rows = byItem.get(preview.openItemId);
+        if (rows) rows.push(preview);
+        else byItem.set(preview.openItemId, [preview]);
         remaining -= allocation.amountMinor;
       }
     }
@@ -654,14 +664,14 @@ export async function allocateUnassignedRepayment(
       ),
       precision,
     );
-    const domainAllocations = asDomainAllocations(existingAllocations);
+    const byItem = indexAllocations(asDomainAllocations(existingAllocations));
     allocatePersonRepaymentMinorUnits({
       amountMinor: available,
       items: asDomainItems(items).map(item => ({
         openItemId: item.id,
         availableMinor: Math.max(
           0,
-          toMinorUnits(openItemRemainder(item, domainAllocations, precision), precision),
+          toMinorUnits(openItemRemainder(item, byItem.get(item.id) ?? [], precision), precision),
         ),
         journalDate: item.createdAt ?? 0,
         createdAt: item.createdAt ?? 0,

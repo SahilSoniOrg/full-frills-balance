@@ -87,33 +87,36 @@ export function calculateInsights(input: CalculationInput): Insight[] {
     return !isAlreadyPlanned;
   });
 
-  const currentWeekTransactions = expenseTransactions.filter(t => t.transactionDate >= last7Days);
-  const previousWeeksTransactions = expenseTransactions.filter(t => t.transactionDate < last7Days);
+  const current = new Map<string, { amount: number; count: number; journalIds: Set<string> }>();
+  const history = new Map<string, { total: number; oldest: number | null }>();
+  for (const transaction of expenseTransactions) {
+    const rawSubtype = accountMap.get(transaction.accountId)?.accountSubtype;
+    const subtype = rawSubtype || 'UNKNOWN';
+    // Missing subtypes contribute to fallback totals, but only explicit matches
+    // establish history or supply evidence for a spike.
+    if (transaction.transactionDate >= last7Days) {
+      const row = current.get(subtype) ?? { amount: 0, count: 0, journalIds: new Set<string>() };
+      row.amount += Math.abs(transaction.amount);
+      if (rawSubtype === subtype) {
+        row.count++;
+        row.journalIds.add(transaction.journalId);
+      }
+      current.set(subtype, row);
+    } else if (transaction.transactionDate < last7Days) {
+      const row = history.get(subtype) ?? { total: 0, oldest: null };
+      row.total += Math.abs(transaction.amount);
+      if (rawSubtype === subtype)
+        row.oldest = Math.min(row.oldest ?? Infinity, transaction.transactionDate);
+      history.set(subtype, row);
+    }
+  }
 
-  const currentWeekBySubtype = new Map<string, number>();
-  currentWeekTransactions.forEach(t => {
-    const acc = accountMap.get(t.accountId);
-    const subcat = acc?.accountSubtype || 'UNKNOWN';
-    currentWeekBySubtype.set(subcat, (currentWeekBySubtype.get(subcat) || 0) + Math.abs(t.amount));
-  });
-
-  const totalBySubtype = new Map<string, number>();
-  previousWeeksTransactions.forEach(t => {
-    const acc = accountMap.get(t.accountId);
-    const subcat = acc?.accountSubtype || 'UNKNOWN';
-    totalBySubtype.set(subcat, (totalBySubtype.get(subcat) || 0) + Math.abs(t.amount));
-  });
-
-  currentWeekBySubtype.forEach((amount, subtype) => {
-    const historyTotal = totalBySubtype.get(subtype) || 0;
-
-    const MIN_WEEKS = 4;
-    const WEEK_MS = 7 * AppConfig.time.msPerDay;
-    const historicalTxs = previousWeeksTransactions.filter(
-      t => accountMap.get(t.accountId)?.accountSubtype === subtype,
-    );
-    const oldestDate =
-      historicalTxs.length > 0 ? Math.min(...historicalTxs.map(t => t.transactionDate)) : null;
+  const MIN_WEEKS = 4;
+  const WEEK_MS = 7 * AppConfig.time.msPerDay;
+  current.forEach(({ amount, count, journalIds }, subtype) => {
+    const previous = history.get(subtype);
+    const historyTotal = previous?.total || 0;
+    const oldestDate = previous?.oldest;
     const weeksOfHistory = oldestDate ? Math.max(1, (last7Days - oldestDate) / WEEK_MS) : 0;
 
     if (weeksOfHistory < MIN_WEEKS) return;
@@ -137,18 +140,10 @@ export function calculateInsights(input: CalculationInput): Insight[] {
           percentIncrease,
         ),
         suggestion: AppConfig.strings.dashboard.hub.spendingSpike.suggestion,
-        journalIds: Array.from(
-          new Set(
-            currentWeekTransactions
-              .filter(t => accountMap.get(t.accountId)?.accountSubtype === subtype)
-              .map(t => t.journalId),
-          ),
-        ),
+        journalIds: [...journalIds],
         context: {
           basis: { kind: 'lookback', days: insightsConfig.lookbackDays },
-          triggersCount: currentWeekTransactions.filter(
-            t => accountMap.get(t.accountId)?.accountSubtype === subtype,
-          ).length,
+          triggersCount: count,
         },
       });
     }

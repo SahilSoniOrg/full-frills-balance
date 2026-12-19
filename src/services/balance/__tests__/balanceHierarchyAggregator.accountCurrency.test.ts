@@ -77,3 +77,25 @@ describe('BalanceHierarchyAggregator account currency', () => {
     expect(balances.get('child')?.balance).toBeCloseTo(40, 8);
   });
 });
+
+it('keeps reordered accounts and invalidates changed parents and replaced IDs', async () => {
+  (exchangeRateService.fetchRatesForBase as jest.Mock).mockResolvedValue({});
+  const a = account('a', 'USD');
+  const b = account('b', 'USD');
+  const child = account('c', 'USD', 'a');
+  const totals = async (accounts: Account[]) => {
+    const balances = new Map(accounts.map(row => [row.id, balance(row.id, 10, 'USD')] as const));
+    await balanceHierarchyAggregator.aggregateBalances(
+      accounts,
+      balances,
+      new Map([['USD', 2]]),
+      'USD',
+    );
+    return [balances.get(a.id)?.balance, balances.get(b.id)?.balance];
+  };
+  expect(await totals([a, b, child])).toEqual([20, 10]);
+  expect(await totals([child, b, a])).toEqual([20, 10]);
+  expect(await totals([a, b, account('c', 'USD', 'b')])).toEqual([10, 20]);
+  expect(await totals([a, b, account('d', 'USD', 'b')])).toEqual([10, 20]);
+  expect(await totals([a, b])).toEqual([10, 10]);
+});

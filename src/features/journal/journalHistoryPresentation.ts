@@ -110,6 +110,9 @@ export function journalHistoryAccountIds(logs: readonly AuditLogEntry[]): Accoun
   return [...ids].sort();
 }
 
+// Direct scans avoid building indexes for ordinary two-leg edits.
+const INDEX_LEG_COMPARISONS_AT = 20 * 20;
+
 function diffTransactionLegs(
   beforeValue: AuditChangeValue | undefined,
   afterValue: AuditChangeValue | undefined,
@@ -125,10 +128,23 @@ function diffTransactionLegs(
   const detail: JournalHistoryDetail[] = [];
 
   // Match unchanged accounts first; pair retargeted legs only when there is one unambiguous pair.
-  const removed = beforeLegs.filter(
-    leg => !afterLegs.some(item => item.accountId === leg.accountId),
+  const useIndex = beforeLegs.length * afterLegs.length >= INDEX_LEG_COMPARISONS_AT;
+  const beforeById = useIndex ? new Map<string, AuditTransactionSnapshot>() : undefined;
+  const afterIds = useIndex ? new Set(afterLegs.map(leg => leg.accountId)) : undefined;
+  if (beforeById) {
+    for (const leg of beforeLegs) {
+      // Preserve Array.find's first match when several legs use the same account.
+      if (!beforeById.has(leg.accountId)) beforeById.set(leg.accountId, leg);
+    }
+  }
+  const previousLeg = (id: string) =>
+    beforeById ? beforeById.get(id) : beforeLegs.find(item => item.accountId === id);
+  const removed = beforeLegs.filter(leg =>
+    afterIds
+      ? !afterIds.has(leg.accountId)
+      : !afterLegs.some(item => item.accountId === leg.accountId),
   );
-  const added = afterLegs.filter(leg => !beforeLegs.some(item => item.accountId === leg.accountId));
+  const added = afterLegs.filter(leg => !previousLeg(leg.accountId));
   if (removed.length === 1 && added.length === 1 && removed[0].type === added[0].type) {
     detail.push({
       field: removed[0].type === 'DEBIT' ? strings.field.category : strings.field.account,
@@ -149,7 +165,7 @@ function diffTransactionLegs(
     (leg.currencyCode ?? currencies.after) === currencies.after;
   let coveredByTotal = false;
   for (const leg of afterLegs) {
-    const old = beforeLegs.find(item => item.accountId === leg.accountId);
+    const old = previousLeg(leg.accountId);
     if (!old || shouldHideUnchangedTransactionLeg(old, leg)) continue;
     if (movedWithTotal(old, leg)) {
       coveredByTotal = true;
