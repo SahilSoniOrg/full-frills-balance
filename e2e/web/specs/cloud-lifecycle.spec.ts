@@ -288,7 +288,7 @@ async function renameProfile(page: Page, name: string) {
   await page.goto('/personalization-settings');
   const field = page.getByRole('textbox');
   await field.fill(name);
-  await page.getByRole('button', { name: 'Save to account and device' }).click();
+  await page.getByTestId('profile-name-save').click();
 }
 
 for (const choice of [useCloud, useLocal]) {

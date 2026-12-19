@@ -152,7 +152,7 @@ export function SignOutReviewSheet({
       visible={visible}
       title={strings.signOutReviewTitle}
       onClose={busy ? () => {} : onClose}
-      position="bottomSheet"
+      position="center"
       fixedHeight={false}
       keyboardAvoiding={needsTypedConfirm}
       contentTestID="cloud-sign-out-review"

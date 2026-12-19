@@ -3,11 +3,12 @@ import {
   AppInput,
   ErrorStateView,
   Icon,
+  IconButton,
   ListGroup,
   ListRow,
   LoadingView,
 } from '@/src/components/core';
-import { AppConfig } from '@/src/constants';
+import { AppConfig, Size } from '@/src/constants';
 import { CLOUD_ACCOUNT_STRINGS as strings } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { PRIVACY_NOTICE_STRINGS } from '@/src/constants/copy/domains/privacyNoticeStrings';
 import { Stack } from '@/src/design-system';
@@ -38,7 +39,22 @@ export function PersonalizationSettingsView({ vm, cloudVm }: PersonalizationSett
   const devices = useAccountDevices();
   return (
     <>
-      <SettingsLayout title={copy.account}>
+      <SettingsLayout
+        title={copy.account}
+        headerActions={
+          cloudVm?.session ? (
+            <IconButton
+              name={Icon.Eject}
+              size={Size.iconSm}
+              variant="surface"
+              disabled={cloudVm.isSigningOut}
+              onPress={() => void cloudVm.requestSignOut()}
+              accessibilityLabel={strings.signOut}
+              testID="cloud-account-sign-out"
+            />
+          ) : undefined
+        }
+      >
         <Stack gap="md">
           <ListGroup variant="plain" header={copy.account}>
             <ListRow
@@ -52,25 +68,32 @@ export function PersonalizationSettingsView({ vm, cloudVm }: PersonalizationSett
                   value={vm.draftName}
                   onChangeText={vm.setDraftName}
                   onBlur={cloudVm?.session ? undefined : () => vm.commitName('device')}
-                  onSubmitEditing={cloudVm?.session ? undefined : () => vm.commitName('device')}
+                  onSubmitEditing={() => vm.commitName(cloudVm?.session ? 'account' : 'device')}
                   placeholder={AppConfig.strings.settings.personalization.yourName}
                 />
-                {cloudVm?.session && (
+                {cloudVm?.session && vm.isDirty && (
                   <>
                     <AppButton
                       size="sm"
-                      variant="secondary"
-                      onPress={() => vm.commitName('device')}
-                    >
-                      {copy.saveDevice}
-                    </AppButton>
-                    <AppButton
-                      size="sm"
-                      variant="secondary"
+                      variant="primary"
+                      disabled={vm.isSaving}
+                      loading={vm.isSaving}
                       onPress={() => vm.commitName('account')}
+                      testID="profile-name-save"
                     >
-                      {copy.saveAccount}
+                      {copy.save}
                     </AppButton>
+                    {vm.canSaveLocalFallback && (
+                      <AppButton
+                        size="sm"
+                        variant="secondary"
+                        disabled={vm.isSaving}
+                        onPress={() => vm.commitName('device')}
+                        testID="profile-name-save-device"
+                      >
+                        {copy.saveDeviceOnly}
+                      </AppButton>
+                    )}
                   </>
                 )}
               </Stack>
@@ -121,16 +144,6 @@ export function PersonalizationSettingsView({ vm, cloudVm }: PersonalizationSett
               testID="settings-privacy-notice"
             />
           </ListGroup>
-          {cloudVm?.session && (
-            <AppButton
-              variant="secondary"
-              disabled={cloudVm.isSigningOut}
-              onPress={() => void cloudVm.requestSignOut()}
-              testID="cloud-account-sign-out"
-            >
-              {strings.signOut}
-            </AppButton>
-          )}
         </Stack>
       </SettingsLayout>
       {cloudVm && <CloudAccountSheets vm={cloudVm} />}

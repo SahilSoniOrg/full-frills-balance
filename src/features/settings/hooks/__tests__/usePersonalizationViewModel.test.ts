@@ -87,18 +87,34 @@ describe('usePersonalizationViewModel', () => {
     expect(mockPersistUserName).not.toHaveBeenCalled();
     expect(result.current.draftName).toBe('Alice');
   });
-  it('shows a failed account name update and keeps the previous local name', async () => {
+  it('tracks dirty state, offers a local fallback after an account failure, and clears it on device save', async () => {
     jest.mocked(isSupabaseConfigured).mockReturnValue(true);
     jest
       .mocked(cloudAuthService.getSession)
       .mockResolvedValue({ user: { id: 'account', email: 'a@example.test' } } as never);
     jest.mocked(cloudAuthService.updateDisplayName).mockRejectedValue(new Error('offline'));
     const { result } = renderHook(() => usePersonalizationViewModel());
+    expect(result.current.isDirty).toBe(false);
+    expect(result.current.canSaveLocalFallback).toBe(false);
+
+    act(() => result.current.setDraftName('   '));
+    expect(result.current.isDirty).toBe(false);
+
     act(() => result.current.setDraftName('New name'));
+    expect(result.current.isDirty).toBe(true);
+
     act(() => result.current.commitName());
     await waitFor(() => expect(result.current.profileError).toBe('offline'));
     expect(mockPersistUserName).not.toHaveBeenCalled();
     expect(result.current.draftName).toBe('New name');
+    expect(result.current.isDirty).toBe(true);
+    expect(result.current.canSaveLocalFallback).toBe(true);
+
+    act(() => result.current.commitName('device'));
+    await waitFor(() => expect(mockPersistUserName).toHaveBeenCalledWith('New name'));
+    expect(result.current.profileError).toBeNull();
+    expect(result.current.canSaveLocalFallback).toBe(false);
+    expect(result.current.isDirty).toBe(false);
   });
   it('does not send a draft to a different account after switching', async () => {
     jest.mocked(isSupabaseConfigured).mockReturnValue(true);

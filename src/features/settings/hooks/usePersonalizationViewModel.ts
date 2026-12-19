@@ -13,6 +13,9 @@ export interface PersonalizationViewModel {
   onOpenPrivacyNotice: () => void;
   profileStatus?: string;
   profileError?: string | null;
+  isDirty?: boolean;
+  isSaving?: boolean;
+  canSaveLocalFallback?: boolean;
 }
 
 export function usePersonalizationViewModel(): PersonalizationViewModel {
@@ -21,6 +24,8 @@ export function usePersonalizationViewModel(): PersonalizationViewModel {
   const [isDraftDirty, setIsDraftDirty] = useState(false);
   const [profileStatus, setProfileStatus] = useState(CLOUD_ACCOUNT_STRINGS.profileLocal);
   const [profileError, setProfileError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [canSaveLocalFallback, setCanSaveLocalFallback] = useState(false);
   const saving = useRef(false);
 
   const account = useRef<Promise<string | null | undefined>>(Promise.resolve(null));
@@ -63,10 +68,16 @@ export function usePersonalizationViewModel(): PersonalizationViewModel {
   const draftAccount = useRef<typeof account.current | null>(null);
   const setDraftName = useCallback(
     (value: string) => {
-      if (value.trim() === userName) draftAccount.current = null;
-      else draftAccount.current ??= account.current;
+      const trimmed = value.trim();
+      if (trimmed === userName) {
+        draftAccount.current = null;
+        setProfileError(null);
+        setCanSaveLocalFallback(false);
+      } else {
+        draftAccount.current ??= account.current;
+      }
       setDraftNameState(value);
-      setIsDraftDirty(value.trim() !== userName);
+      setIsDraftDirty(trimmed !== userName);
     },
     [userName],
   );
@@ -78,11 +89,15 @@ export function usePersonalizationViewModel(): PersonalizationViewModel {
         draftAccount.current = null;
         setDraftNameState(userName);
         setIsDraftDirty(false);
+        setProfileError(null);
+        setCanSaveLocalFallback(false);
         return;
       }
       if (normalizedName === userName || saving.current) return;
       saving.current = true;
+      setIsSaving(true);
       setProfileError(null);
+      setCanSaveLocalFallback(false);
       void (async () => {
         try {
           if (scope === 'account' && isSupabaseConfigured()) {
@@ -103,17 +118,22 @@ export function usePersonalizationViewModel(): PersonalizationViewModel {
           });
           setDraftNameState(normalizedName);
           setIsDraftDirty(false);
+          setCanSaveLocalFallback(false);
         } catch (cause) {
           setProfileError(
             cause instanceof Error ? cause.message : CLOUD_ACCOUNT_STRINGS.profileSaveFailed,
           );
+          if (scope === 'account') setCanSaveLocalFallback(true);
         } finally {
           saving.current = false;
+          setIsSaving(false);
         }
       })();
     },
     [draftName, persistUserName, userName],
   );
+
+  const isDirty = isDraftDirty && draftName.trim().length > 0;
 
   return {
     draftName,
@@ -121,6 +141,9 @@ export function usePersonalizationViewModel(): PersonalizationViewModel {
     commitName,
     profileStatus,
     profileError,
+    isDirty,
+    isSaving,
+    canSaveLocalFallback,
     onOpenPrivacyNotice: AppNavigation.toPrivacyNotice,
   };
 }

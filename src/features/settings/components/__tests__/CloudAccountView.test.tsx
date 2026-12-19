@@ -277,13 +277,47 @@ test('shows synced Spaces without per-row sync mode controls', () => {
   expect(screen.queryByTestId(`cloud-workplace-sync-mode-${CLOUD_WP}`)).toBeNull();
 });
 
-test('starts sign-out from the signed-in account card', () => {
+test('starts sign-out from the header button and opens the confirmation popup', () => {
+  const signedOut = render(<CloudAccountView vm={makeVm()} />);
+  expect(signedOut.queryByTestId('cloud-account-sign-out')).toBeNull();
+
   const vm = makeVm({
     session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
   });
   const screen = render(<CloudAccountView vm={vm} />);
-  fireEvent.press(screen.getByTestId('cloud-account-sign-out'));
+  const signOutButton = screen.getByTestId('cloud-account-sign-out');
+  expect(signOutButton.props.accessibilityLabel).toBe(CLOUD_ACCOUNT_STRINGS.signOut);
+  expect(screen.queryByText(CLOUD_ACCOUNT_STRINGS.signOut)).toBeNull();
+  fireEvent.press(signOutButton);
   expect(vm.requestSignOut).toHaveBeenCalledTimes(1);
+
+  const openConfirmation = render(
+    <CloudAccountView
+      vm={makeVm({
+        session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
+        signOutSheetOpen: true,
+        signOutSummary: {
+          syncedWorkplaceCount: 0,
+          syncedWorkplaceNames: [],
+          localOnlyWorkplaceCount: 1,
+          localOnlyWorkplaceNames: ['Personal'],
+          pausedWorkplaceCount: 0,
+          pausedWorkplaceNames: [],
+          pendingEditCount: 0,
+          pendingPublishCount: 0,
+          conflictCount: 0,
+          failedUploadCount: 0,
+          syncErrors: [],
+          reviewKey: 'review-1',
+          accountId: 'owner',
+          removalFingerprints: {},
+          workplaceReviewKeys: {},
+        },
+      })}
+    />,
+  );
+  expect(openConfirmation.getByTestId('cloud-sign-out-review')).toBeTruthy();
+  expect(openConfirmation.getByText(CLOUD_ACCOUNT_STRINGS.signOutReviewTitle)).toBeTruthy();
 });
 
 test('shows pending cloud deletions section with Owner restore button and cloud expired notice', () => {

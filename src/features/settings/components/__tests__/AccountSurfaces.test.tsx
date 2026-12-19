@@ -54,6 +54,47 @@ test('profile offers sign-in and opens the devices screen', () => {
   expect(AppNavigation.toDeviceSettings).toHaveBeenCalled();
 });
 
+test('signed-in profile shows Save only while editing and offers device fallback after a failure', () => {
+  const signedInCloud = {
+    ...cloud,
+    session: { user: { id: 'owner', email: 'owner@example.test' } },
+  } as unknown as CloudAccountViewModel;
+
+  const clean = render(
+    <PersonalizationSettingsView vm={{ ...profile, isDirty: false }} cloudVm={signedInCloud} />,
+  );
+  expect(clean.queryByTestId('profile-name-save')).toBeNull();
+  expect(clean.queryByTestId('profile-name-save-device')).toBeNull();
+
+  const commitDirty = jest.fn();
+  const dirty = render(
+    <PersonalizationSettingsView
+      vm={{ ...profile, draftName: 'Alex 2', isDirty: true, commitName: commitDirty }}
+      cloudVm={signedInCloud}
+    />,
+  );
+  fireEvent.press(dirty.getByTestId('profile-name-save'));
+  expect(commitDirty).toHaveBeenCalledWith('account');
+  expect(dirty.queryByTestId('profile-name-save-device')).toBeNull();
+
+  const commitFallback = jest.fn();
+  const failed = render(
+    <PersonalizationSettingsView
+      vm={{
+        ...profile,
+        draftName: 'Alex 2',
+        isDirty: true,
+        canSaveLocalFallback: true,
+        profileError: 'offline',
+        commitName: commitFallback,
+      }}
+      cloudVm={signedInCloud}
+    />,
+  );
+  fireEvent.press(failed.getByTestId('profile-name-save-device'));
+  expect(commitFallback).toHaveBeenCalledWith('device');
+});
+
 test('devices screen describes registrations without claiming remote sign-out', async () => {
   jest.mocked(cloudAuthService.getSession).mockResolvedValue({ user: { id: 'owner' } } as never);
   jest.mocked(cloudAuthService.listEnrolledDevices).mockResolvedValue([
