@@ -1,11 +1,11 @@
 import { render, screen } from '@/src/testing/render';
 import { PrivacyAcknowledgementSheet } from '../PrivacyAcknowledgementSheet';
 
-jest.mock('@/src/components/overlays/ModalSurface', () => {
+jest.mock('@/src/components/overlays/InfoSheet', () => {
   const { View } = jest.requireActual('react-native') as typeof import('react-native');
   return {
-    ModalSurface: ({ useNativeModal }: { useNativeModal?: boolean }) =>
-      useNativeModal ? <View testID="privacy-modal" /> : null,
+    InfoSheet: ({ visible }: { visible: boolean }) =>
+      visible ? <View testID="privacy-modal" /> : null,
   };
 });
 
