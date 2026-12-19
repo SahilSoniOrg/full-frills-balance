@@ -99,6 +99,29 @@ export function buildRoute(
   return (query ? `${pathname}?${query}` : pathname) as Href;
 }
 
+type TransactionInboxRouteParams = {
+  filter?: 'pending' | 'processed' | 'auto_posted' | 'duplicates' | 'failed';
+  focusRecordId?: string;
+  linkedJournalId?: string;
+};
+
+function navigateToTransactionInbox(): void;
+function navigateToTransactionInbox(params: TransactionInboxRouteParams): void;
+function navigateToTransactionInbox(params?: TransactionInboxRouteParams): void {
+  const filter = typeof params?.filter === 'string' ? params.filter : undefined;
+  const focusRecordId =
+    typeof params?.focusRecordId === 'string' ? params.focusRecordId : undefined;
+  const linkedJournalId =
+    typeof params?.linkedJournalId === 'string' ? params.linkedJournalId : undefined;
+  router.push(
+    buildRoute('/sms-inbox', {
+      filter,
+      focusRecordId,
+      linkedJournalId,
+    }),
+  );
+}
+
 /**
  * Centralized navigation utility to handle routing across the application.
  * Addresses FINDING-004 by removing ad-hoc router.push calls from ViewModels.
@@ -687,9 +710,7 @@ export const AppNavigation = {
   /**
    * Navigate to the unified Transaction Inbox.
    */
-  toTransactionInbox: () => {
-    router.push('/sms-inbox' as Href);
-  },
+  toTransactionInbox: navigateToTransactionInbox,
 
   /** Navigate to the Review hub. */
   toHub: () => {

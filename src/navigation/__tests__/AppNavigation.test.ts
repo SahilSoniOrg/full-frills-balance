@@ -596,4 +596,21 @@ describe('workplace switch history', () => {
     AppNavigation.returnToSettings();
     expect(router.dismissTo).toHaveBeenCalledWith('/settings');
   });
+
+  it('routes to Transaction Inbox with or without focus params and ignores press events', () => {
+    router.push.mockClear();
+    AppNavigation.toTransactionInbox();
+    AppNavigation.toTransactionInbox({ nativeEvent: { pageX: 10 } } as never);
+    AppNavigation.toTransactionInbox({
+      filter: 'processed',
+      focusRecordId: 'rec-1',
+      linkedJournalId: 'j-1',
+    });
+
+    expect(router.push.mock.calls).toEqual([
+      ['/sms-inbox'],
+      ['/sms-inbox'],
+      ['/sms-inbox?filter=processed&focusRecordId=rec-1&linkedJournalId=j-1'],
+    ]);
+  });
 });

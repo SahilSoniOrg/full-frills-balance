@@ -4,7 +4,7 @@ import { InboxProcessingStatus } from '@/src/types/enums';
 import { AccountId, JournalId, WorkplaceId } from '@/src/types/ids';
 import type { AccountingWriteSession } from '@/src/data/repositories/AccountingWriteSession';
 import { Model, Q } from '@nozbe/watermelondb';
-import { Observable, combineLatest, filter, map, merge, startWith } from 'rxjs';
+import { Observable, combineLatest, filter, from, map, merge, startWith, switchMap } from 'rxjs';
 import { deviceSmsInboxRepository, type DeviceSmsWriteOptions } from './DeviceSmsInboxRepository';
 import { workplaceRepository } from './WorkplaceRepository';
 import type DeviceSmsInboxRecord from '@/src/data/models/DeviceSmsInboxRecord';
@@ -88,6 +88,18 @@ export class TransactionInboxRepository {
     journalId: JournalId,
   ): Promise<InboxRecordSnapshot[]> {
     return findSmsAllByLinkedJournalId(workplaceId, journalId);
+  }
+
+  observeByLinkedJournalId(
+    workplaceId: WorkplaceId,
+    journalId: JournalId,
+  ): Observable<InboxRecordSnapshot[]> {
+    return combineLatest([
+      inboxCollection()
+        .query(Q.where('workplace_id', workplaceId), Q.where('linked_journal_id', journalId))
+        .observeWithColumns(['processing_status', 'linked_journal_id', 'last_scanned_at']),
+      deviceSmsInboxRepository.observe(),
+    ]).pipe(switchMap(() => from(this.findAllByLinkedJournalId(workplaceId, journalId))));
   }
 
   /** The database selects a bounded SMS page before any Account history is hydrated. */
