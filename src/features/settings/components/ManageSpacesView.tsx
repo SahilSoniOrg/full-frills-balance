@@ -110,9 +110,9 @@ export default function ManageSpacesView() {
                     status?.health === 'owner_unknown',
                   );
                   const access = accessFor(item.localWorkplaceId!, linked);
-                  const canOpen = access === 'allowed';
+                  const canPublish = access === 'allowed';
                   const subtitle =
-                    accessLabel(access) ??
+                    (access !== 'checking' ? accessLabel(access) : null) ??
                     `${item.defaultCurrencyCode}${status ? ` · ${syncHealthLabel(status.health)}` : ''}`;
                   return (
                     <ListRow
@@ -126,7 +126,7 @@ export default function ManageSpacesView() {
                           <AppButton
                             size="sm"
                             variant="secondary"
-                            disabled={!workplace || !canOpen}
+                            disabled={!workplace}
                             onPress={() => {
                               if (!workplace || !item.localWorkplaceId) return;
                               if (item.isActive) AppNavigation.toWorkplaceManagement();
@@ -144,7 +144,7 @@ export default function ManageSpacesView() {
                           >
                             {item.isActive ? copy.manage : copy.open}
                           </AppButton>
-                          {!item.isSynced && canOpen && (
+                          {!item.isSynced && canPublish && (
                             <AppButton
                               size="sm"
                               variant="secondary"
@@ -177,20 +177,20 @@ export default function ManageSpacesView() {
                     sync.observation === 'ready' ? sync.byWorkplace.get(item.id) : undefined;
                   const linked = Boolean(status?.isSynced || status?.health === 'owner_unknown');
                   const access = accessFor(item.id, linked);
-                  const canOpen = access === 'allowed';
                   return (
                     <ListRow
                       key={item.id}
                       icon={parseIconName(item.icon, Icon.Briefcase)}
                       title={item.name}
                       subtitle={
-                        accessLabel(access) ?? (status ? syncHealthLabel(status.health) : undefined)
+                        (access !== 'checking' ? accessLabel(access) : null) ??
+                        (status ? syncHealthLabel(status.health) : undefined)
                       }
                       trailing={
                         <AppButton
                           size="sm"
                           variant="secondary"
-                          disabled={!workplace || !canOpen}
+                          disabled={!workplace}
                           onPress={() => {
                             if (item.id === workplace?.workplaceId)
                               AppNavigation.toWorkplaceManagement();

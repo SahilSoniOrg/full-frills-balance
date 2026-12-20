@@ -9,6 +9,8 @@ import { Layout, Spacing } from '@/src/constants';
 import { SYNC_CONFLICTS_STRINGS } from '@/src/constants/copy/domains/syncConflictsStrings';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { useOptionalWorkplace } from '@/src/contexts/WorkplaceContext';
+import { useWorkplaceAccessMap } from '@/src/contexts/WorkplaceAccessContext';
+import { ownerAccessCopy } from '@/src/constants/copy/domains/ownerAccessCopy';
 import { Box } from '@/src/design-system';
 import { DashboardViewModel } from '@/src/features/dashboard/hooks/useDashboardViewModel';
 import type {
@@ -79,6 +81,8 @@ export function DashboardScreenView({
 }) {
   const { copyTone } = useCopyTone();
   const activeWorkplaceId = useOptionalWorkplace()?.workplaceId;
+  const accessMap = useWorkplaceAccessMap();
+  const activeAccess = activeWorkplaceId ? accessMap.get(activeWorkplaceId) : undefined;
   const syncStatus = useWorkplaceSyncStatus(activeWorkplaceId);
   const syncObservation = useGlobalSyncStatus().observation;
   const fullSafeToSpendData =
@@ -286,7 +290,46 @@ export function DashboardScreenView({
                     testID="dashboard-sync-revoked-banner"
                   />
                 </Box>
-              ) : syncStatus?.health === 'auth_required' ? (
+              ) : syncStatus?.health === 'owner_unknown' || activeAccess === 'owner_unknown' ? (
+                <Box marginBottom="md">
+                  <NoticeBanner
+                    tone="warning"
+                    icon={Icon.Alert}
+                    title={syncProjectionCopy().ownerUnknown}
+                    message={ownerAccessCopy().ownerUnknown}
+                    action={
+                      <AppButton
+                        variant="secondary"
+                        size="sm"
+                        onPress={() => AppNavigation.toManageSpaces()}
+                      >
+                        {CLOUD_ACCOUNT_STRINGS.dashboardReviewAction}
+                      </AppButton>
+                    }
+                    testID="dashboard-sync-owner-unknown-banner"
+                  />
+                </Box>
+              ) : activeAccess === 'account_mismatch' ? (
+                <Box marginBottom="md">
+                  <NoticeBanner
+                    tone="warning"
+                    icon={Icon.Alert}
+                    title={CLOUD_ACCOUNT_STRINGS.authRequiredToSync}
+                    message={ownerAccessCopy().accountMismatch}
+                    action={
+                      <AppButton
+                        variant="secondary"
+                        size="sm"
+                        onPress={() => AppNavigation.toManageSpaces()}
+                      >
+                        {CLOUD_ACCOUNT_STRINGS.dashboardReviewAction}
+                      </AppButton>
+                    }
+                    testID="dashboard-sync-account-mismatch-banner"
+                  />
+                </Box>
+              ) : syncStatus?.health === 'auth_required' ||
+                (syncStatus?.isSynced && activeAccess === 'signed_out') ? (
                 <Box marginBottom="md">
                   <NoticeBanner
                     tone="warning"

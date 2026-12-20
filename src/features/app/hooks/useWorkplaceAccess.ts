@@ -6,7 +6,6 @@ import {
   getAccountTransitionSnapshot,
   subscribeAccountTransition,
 } from '@/src/services/sync/accountTransitionLock';
-import { retrySyncStatusObservation } from '@/src/hooks/useSyncStatus';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
 function transitionSnapshot(): string {
@@ -52,7 +51,6 @@ export function useWorkplaceAccess(enabled: boolean, retryToken: number) {
       const current = ++revision;
       setAccount(null);
       setAccountError(false);
-      retrySyncStatusObservation();
       if (getAccountTransitionSnapshot().pending) return;
       // Supabase callbacks run under its auth lock. Read the session in a later task.
       void new Promise<void>(resolve => setTimeout(resolve, 0))

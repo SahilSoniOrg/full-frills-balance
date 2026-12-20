@@ -49,9 +49,10 @@ export function WorkplacePicker({
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [reconciling, setReconciling] = useState(false);
-  const blocked = workplaces.filter(
-    workplace => (access?.get(workplace.id) ?? 'allowed') !== 'allowed',
-  );
+  const blocked = workplaces.filter(workplace => {
+    const value = access?.get(workplace.id) ?? 'allowed';
+    return value !== 'allowed' && value !== 'checking';
+  });
   const reason = (value: WorkplaceAccess | undefined) => {
     switch (value) {
       case 'checking':
@@ -146,7 +147,7 @@ export function WorkplacePicker({
             leading: tile(parseIconName(workplace.icon, Icon.Briefcase)),
             title: workplace.name,
             subtitle: reason(access?.get(workplace.id)),
-            disabled: isTransitioning || (access?.get(workplace.id) ?? 'allowed') !== 'allowed',
+            disabled: isTransitioning,
             onPress: () => onSelect(workplace.id),
             testID: `workplace-picker-option-${workplace.id}`,
           })}

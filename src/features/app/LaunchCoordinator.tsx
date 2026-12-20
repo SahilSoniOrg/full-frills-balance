@@ -26,11 +26,6 @@ import { workplaceService } from '@/src/services/WorkplaceService';
 import { applyDeviceRecovery, decideDeviceRecovery } from '@/src/services/launch/deviceRecovery';
 import { resolveLaunchGate } from '@/src/services/launch/launchResolver';
 import { cloudAuthService } from '@/src/services/sync/CloudAuthService';
-import { findWorkplaceSyncState } from '@/src/services/sync';
-import {
-  getAccountTransitionSnapshot,
-  withAccountTransitionLock,
-} from '@/src/services/sync/accountTransitionLock';
 import {
   hasAcknowledgedCurrentPrivacyPolicy,
   subscribeToPrivacyPolicyAcknowledgement,
@@ -334,27 +329,10 @@ export function LaunchCoordinatorProvider({
         throw new Error(ownerAccessCopy().reconcileError);
       }
     };
-    if (ownership.error) return { kind: 'error' as const, error: ownership.error, retry };
-    if (!ownership.states) return { kind: 'loading' as const, retry };
     if (
       creationOpeningTarget?.validatedWorkplace &&
       activeWorkplaceId === creationOpeningTarget.id
     ) {
-      if (
-        workplaceAccess(
-          ownership.states.find(row => row.workplaceId === creationOpeningTarget.id),
-          ownership.accountId,
-          ownership.accountError,
-        ) !== 'allowed'
-      ) {
-        return {
-          kind: 'picker' as const,
-          workplaces: discovery.workplaces,
-          access,
-          retryOwnership: retry,
-          reconcileOwners,
-        };
-      }
       return {
         kind: 'open' as const,
         workplaceId: creationOpeningTarget.id,
@@ -380,21 +358,6 @@ export function LaunchCoordinatorProvider({
       };
     }
     if (next.kind !== 'open') return next;
-    if (
-      workplaceAccess(
-        ownership.states.find(row => row.workplaceId === next.workplaceId),
-        ownership.accountId,
-        ownership.accountError,
-      ) !== 'allowed'
-    ) {
-      return {
-        kind: 'picker' as const,
-        workplaces: discovery.workplaces,
-        access,
-        retryOwnership: retry,
-        reconcileOwners,
-      };
-    }
     const workplace = discovery.workplaces.find(item => item.id === next.workplaceId);
     if (workplace) return { ...next, workplace };
     const probe = probedWorkplace?.id === next.workplaceId ? probedWorkplace : undefined;
@@ -416,10 +379,6 @@ export function LaunchCoordinatorProvider({
   }, [
     activeWorkplaceId,
     deviceClaimed,
-    ownership.states,
-    ownership.accountId,
-    ownership.accountError,
-    ownership.error,
     access,
     setupDraft,
     discovery.error,
@@ -549,8 +508,6 @@ export function LaunchCoordinatorContent({
   gateChildren?: React.ReactNode;
 }) {
   const state = useLaunchCoordinator();
-  const accessById = useContext(WorkplaceAccessContext);
-  const [accessError, setAccessError] = useState<string | null>(null);
   const { isRestartRequired, isResetInProgress } = useAppRestart();
   const hasGateChildren = gateChildren !== undefined && gateChildren !== null;
   const router = useRouter();
@@ -575,55 +532,10 @@ export function LaunchCoordinatorContent({
     isTransitioning,
     onCommittedWorkplace,
     pendingDeletionId,
+    switchWorkplace,
     transitionError,
     transitionToWorkplace,
   } = useWorkplaceTransitions(state);
-  const guardedTransition = React.useCallback<typeof transitionToWorkplace>(
-    async (id, previousId, options) => {
-      try {
-        const observedAccess = accessById.get(id);
-        if (observedAccess !== undefined && observedAccess !== 'allowed') {
-          throw new Error(ownerAccessCopy().cannotOpen);
-        }
-        const initial = await findWorkplaceSyncState(id);
-        const ownerScoped = Boolean(
-          initial?.cloudWorkplaceId || initial?.cloudAccountUserId || initial?.hasPendingPublish,
-        );
-        if (ownerScoped) {
-          await withAccountTransitionLock(async () => {
-            const transition = getAccountTransitionSnapshot();
-            if (transition.pending) throw new Error(ownerAccessCopy().cannotOpen);
-            const state = await findWorkplaceSyncState(id);
-            const session = await cloudAuthService.getSession(false);
-            if (workplaceAccess(state ?? undefined, session?.user.id ?? null) !== 'allowed') {
-              throw new Error(ownerAccessCopy().cannotOpen);
-            }
-            const failure = await cloudAuthService.checkWorkplaceOwner(state?.cloudAccountUserId);
-            const latest = getAccountTransitionSnapshot();
-            if (failure || latest.pending || latest.generation !== transition.generation) {
-              throw new Error(ownerAccessCopy().cannotOpen);
-            }
-            await transitionToWorkplace(id, previousId, options);
-          });
-        } else {
-          await transitionToWorkplace(id, previousId, options);
-        }
-        setAccessError(null);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : ownerAccessCopy().cannotOpen;
-        setAccessError(message);
-        if (options?.rejectOnError) throw error;
-      }
-    },
-    [accessById, transitionToWorkplace],
-  );
-  const guardedSwitch = React.useCallback(
-    async (id: WorkplaceId) => {
-      if (state.kind === 'open' && state.workplaceId !== id)
-        await guardedTransition(id, state.workplaceId);
-    },
-    [guardedTransition, state],
-  );
   const creationOpening = useCreationOpeningCoordinator();
   const openCreatedWorkplace = React.useCallback(
     async (id: WorkplaceId) => {
@@ -632,7 +544,7 @@ export function LaunchCoordinatorContent({
       }
       creationOpening.request(id);
       try {
-        await guardedTransition(id, state.kind === 'open' ? state.workplaceId : undefined, {
+        await transitionToWorkplace(id, state.kind === 'open' ? state.workplaceId : undefined, {
           rejectOnError: true,
           onTargetValidated: workplace => creationOpening.markValidated(id, workplace),
           onTransitionCommitted: () => router.replace('/(tabs)'),
@@ -643,7 +555,7 @@ export function LaunchCoordinatorContent({
         throw error;
       }
     },
-    [creationOpening, guardedTransition, router, state],
+    [creationOpening, router, state, transitionToWorkplace],
   );
   const returnToWorkplacePicker = React.useCallback(() => {
     preferences.device.setActiveWorkplaceId(undefined);
@@ -657,7 +569,7 @@ export function LaunchCoordinatorContent({
   );
   const { isWidgetWorkplaceSwitchPending } = useWidgetWorkplaceIntent(
     state,
-    guardedTransition,
+    transitionToWorkplace,
     isPrivacyPolicyAcknowledged,
   );
   const privacyRedirectInFlight = React.useRef(false);
@@ -738,11 +650,11 @@ export function LaunchCoordinatorContent({
           key={state.workplaceId}
           targetWorkplaceId={state.workplaceId}
           initialWorkplace={state.workplace}
-          onSwitchWorkplace={guardedSwitch}
+          onSwitchWorkplace={switchWorkplace}
           onDeleteWorkplace={deleteWorkplace}
           onCommittedWorkplace={onCommittedWorkplace}
           isSwitchingWorkplace={isTransitioning}
-          workplaceSwitchError={accessError ?? transitionError}
+          workplaceSwitchError={transitionError}
         >
           <CreationLaunchProvider
             value={{ openCreatedWorkplace, returnToWorkplacePicker, entry: creationEntry }}
@@ -805,9 +717,9 @@ export function LaunchCoordinatorContent({
       <WorkplacePicker
         workplaces={state.workplaces}
         access={state.access}
-        transitionError={accessError ?? transitionError}
+        transitionError={transitionError}
         isTransitioning={isTransitioning}
-        onSelect={id => void guardedTransition(id)}
+        onSelect={id => void transitionToWorkplace(id)}
         onRetry={state.retryOwnership}
         onReconcileOwners={state.reconcileOwners}
         onCreate={() => AppNavigation.toAddWorkplace({ context: 'workplace_picker', origin: '/' })}
