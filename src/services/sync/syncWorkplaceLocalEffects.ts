@@ -24,7 +24,9 @@ export function applySyncWorkplaceLocalEffects(
   }
   if (options.clearCaches) {
     reactiveDataService.clearCache(workplaceId);
-    snapshotService.clearSnapshotsForWorkplace(workplaceId);
+    if (snapshotService.clearSnapshotsForWorkplace(workplaceId)) {
+      snapshotService.resumeSnapshotsForWorkplace(workplaceId);
+    }
   }
   if (options.flushRebuilds) {
     void rebuildQueueService.flush().catch(error => {

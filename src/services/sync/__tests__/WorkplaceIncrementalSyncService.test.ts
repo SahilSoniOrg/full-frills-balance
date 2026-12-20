@@ -415,6 +415,10 @@ it('applies committed pull-page effects when a later page fails', async () => {
   expect(result.errorMessage).toBe('Pull page lost');
   expect(clearSpy).toHaveBeenCalledWith(workplaceId);
   clearSpy.mockRestore();
+  snapshotService.saveCustomSnapshot(workplaceId, 'safe_to_spend', { freshAfterSync: true });
+  expect(snapshotService.getCustomSnapshot(workplaceId, 'safe_to_spend')).toEqual({
+    freshAfterSync: true,
+  });
 });
 
 it('pushes the next offline edit only after the earlier overlapping action is accepted', async () => {
