@@ -1,7 +1,4 @@
 export const classicRecoverySetup = {
-  openCloud: 'Open a cloud Space',
-  closeCloud: 'Close cloud and choose another option',
-  startFresh: 'Start a fresh Space',
   switchAccount: 'Use another account',
   accountChanged: 'The cloud account changed. Refresh the Space list and try again.',
   signedInAs: (identity: string) => `Signed in as ${identity}`,

@@ -273,7 +273,6 @@ async function restore(page: Page, login: Login) {
   await expect(page.getByTestId('onboarding-name-input')).toHaveValue('');
   await page.getByTestId('onboarding-restore-button').click();
   await page.getByTestId('privacy-acknowledgement-continue-button').click();
-  await page.getByRole('button', { name: 'Open a cloud Space' }).click();
   await page.getByTestId('cloud-auth-email-toggle').click();
   await submit(page, login);
   await expect(page.getByText(`Signed in as ${login.email}`, { exact: true })).toBeVisible();

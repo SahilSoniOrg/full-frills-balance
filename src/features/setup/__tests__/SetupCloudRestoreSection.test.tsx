@@ -136,12 +136,12 @@ beforeEach(() => {
 });
 it('shows cloud authentication when signed out', async () => {
   mockSession.mockResolvedValueOnce(null);
-  render(<SetupCloudRestoreSection onStartFreshSpace={jest.fn()} />);
+  render(<SetupCloudRestoreSection />);
   expect(await screen.findByText('Cloud sign in')).toBeTruthy();
 });
 it('requires selection of the only cloud space before completing setup', async () => {
   mockCloud.mockResolvedValue({ workplaces: [space('one')] } as never);
-  render(<SetupCloudRestoreSection onStartFreshSpace={jest.fn()} />);
+  render(<SetupCloudRestoreSection />);
   const option = await screen.findByTestId('setup-cloud-space-one');
   expect(workplaceSnapshotSyncService.downloadCloudWorkplace).not.toHaveBeenCalled();
   fireEvent.press(option);
@@ -156,7 +156,7 @@ it('requires selection of the only cloud space before completing setup', async (
 });
 it('lets the user choose among several cloud spaces', async () => {
   mockCloud.mockResolvedValue({ workplaces: [space('one'), space('two')] } as never);
-  render(<SetupCloudRestoreSection onStartFreshSpace={jest.fn()} />);
+  render(<SetupCloudRestoreSection />);
   fireEvent.press(await screen.findByTestId('setup-cloud-space-two'));
   await waitFor(() => expect(AppNavigation.finishSetupToDashboard).toHaveBeenCalled());
   expect(workplaceSnapshotSyncService.downloadCloudWorkplace).toHaveBeenCalledWith('two', {
@@ -166,7 +166,7 @@ it('lets the user choose among several cloud spaces', async () => {
 });
 it('restores a pending deletion for the reviewed account', async () => {
   mockCloud.mockResolvedValue({ workplaces: [pending] } as never);
-  render(<SetupCloudRestoreSection onStartFreshSpace={jest.fn()} />);
+  render(<SetupCloudRestoreSection />);
   fireEvent.press(await screen.findByTestId('setup-cloud-restore-recover'));
   await waitFor(() =>
     expect(workplaceCloudDeletionService.restoreCloudWorkplace).toHaveBeenCalledWith('recover', {
@@ -181,7 +181,7 @@ it('offers cloud-only spaces when a local space already exists', async () => {
     .mocked(listLocalWorkplacesWithSyncState)
     .mockResolvedValue([{ cloudWorkplaceId: 'one' }] as never);
   mockCloud.mockResolvedValue({ workplaces: [space('one'), space('two')] } as never);
-  render(<SetupCloudRestoreSection onStartFreshSpace={jest.fn()} />);
+  render(<SetupCloudRestoreSection />);
   fireEvent.press(await screen.findByTestId('setup-cloud-space-two'));
   expect(screen.queryByTestId('setup-cloud-space-one')).toBeNull();
   await waitFor(() => expect(AppNavigation.toDashboard).toHaveBeenCalled());
@@ -190,7 +190,7 @@ it('offers cloud-only spaces when a local space already exists', async () => {
 
 it('rejects a selection when the account changes after the list was reviewed', async () => {
   mockCloud.mockResolvedValue({ workplaces: [space('one')] } as never);
-  render(<SetupCloudRestoreSection onStartFreshSpace={jest.fn()} />);
+  render(<SetupCloudRestoreSection />);
   const option = await screen.findByTestId('setup-cloud-space-one');
   mockSession.mockResolvedValue({ user: { id: 'another' } } as never);
   fireEvent.press(option);
@@ -205,7 +205,7 @@ it('routes account switching to the sign-out review when synced Spaces exist', a
     .mocked(listLocalWorkplacesWithSyncState)
     .mockResolvedValue([{ cloudWorkplaceId: 'local' }] as never);
   mockCloud.mockResolvedValue({ workplaces: [space('one')] } as never);
-  render(<SetupCloudRestoreSection onStartFreshSpace={jest.fn()} />);
+  render(<SetupCloudRestoreSection />);
   fireEvent.press(await screen.findByTestId('setup-cloud-switch-account'));
   await waitFor(() =>
     expect(AppNavigation.toCloudAccount).toHaveBeenCalledWith({ signOutReview: '1' }),
@@ -215,7 +215,7 @@ it('routes account switching to the sign-out review when synced Spaces exist', a
 
 it('signs out locally to switch accounts when no synced Space exists', async () => {
   mockCloud.mockResolvedValue({ workplaces: [] } as never);
-  render(<SetupCloudRestoreSection onStartFreshSpace={jest.fn()} />);
+  render(<SetupCloudRestoreSection />);
   fireEvent.press(await screen.findByTestId('setup-cloud-switch-account'));
   await waitFor(() => expect(cloudAuthService.signOutLocal).toHaveBeenCalled());
   expect(await screen.findByText('Cloud sign in')).toBeTruthy();
@@ -224,7 +224,7 @@ it('signs out locally to switch accounts when no synced Space exists', async () 
 test('reset request explains where to open the newest link', async () => {
   mockSession.mockResolvedValueOnce(null);
   jest.mocked(cloudAuthService.requestPasswordReset).mockResolvedValueOnce(undefined);
-  render(<SetupCloudRestoreSection onStartFreshSpace={jest.fn()} />);
+  render(<SetupCloudRestoreSection />);
   fireEvent.changeText(await screen.findByTestId('setup-auth-email'), 'ada@example.com');
   fireEvent.press(screen.getByTestId('setup-reset'));
   expect(await screen.findByText(recoverySetupCopy().resetSent('ada@example.com'))).toBeTruthy();
@@ -235,7 +235,7 @@ test('reset request hides provider error details', async () => {
   jest
     .mocked(cloudAuthService.requestPasswordReset)
     .mockRejectedValueOnce(new Error('provider secret'));
-  render(<SetupCloudRestoreSection onStartFreshSpace={jest.fn()} />);
+  render(<SetupCloudRestoreSection />);
   fireEvent.changeText(await screen.findByTestId('setup-auth-email'), 'ada@example.com');
   fireEvent.press(screen.getByTestId('setup-reset'));
   expect(await screen.findByText(CLOUD_ACCOUNT_STRINGS.error)).toBeTruthy();
@@ -244,7 +244,7 @@ test('reset request hides provider error details', async () => {
 
 it('shows a terminal error without retry when cloud loading is revoked', async () => {
   mockCloud.mockRejectedValueOnce(new SyncError('installation_revoked', 'INSTALLATION_REVOKED'));
-  render(<SetupCloudRestoreSection onStartFreshSpace={jest.fn()} />);
+  render(<SetupCloudRestoreSection />);
   expect(await screen.findByText(CLOUD_ACCOUNT_STRINGS.installationRevokedError)).toBeTruthy();
   expect(screen.queryByText('Try again')).toBeNull();
   expect(screen.queryByText('INSTALLATION_REVOKED')).toBeNull();
@@ -254,7 +254,7 @@ it('retries a transient cloud loading error', async () => {
   mockCloud
     .mockRejectedValueOnce(new Error('Network unavailable'))
     .mockResolvedValueOnce({ workplaces: [space('one')] } as never);
-  render(<SetupCloudRestoreSection onStartFreshSpace={jest.fn()} />);
+  render(<SetupCloudRestoreSection />);
   expect(await screen.findByText('Network unavailable')).toBeTruthy();
   fireEvent.press(screen.getByText('Try again'));
   expect(await screen.findByTestId('setup-cloud-space-one')).toBeTruthy();
@@ -265,7 +265,7 @@ it('shows safe revocation copy without retry when a selected Space cannot be dow
   jest
     .mocked(workplaceSnapshotSyncService.downloadCloudWorkplace)
     .mockRejectedValueOnce(new SyncError('installation_revoked', 'INSTALLATION_REVOKED'));
-  render(<SetupCloudRestoreSection onStartFreshSpace={jest.fn()} />);
+  render(<SetupCloudRestoreSection />);
   fireEvent.press(await screen.findByTestId('setup-cloud-space-one'));
   expect(await screen.findByText(CLOUD_ACCOUNT_STRINGS.installationRevokedError)).toBeTruthy();
   expect(screen.queryByText('INSTALLATION_REVOKED')).toBeNull();
@@ -277,7 +277,7 @@ it('does not offer retry when restoring a pending Space is revoked', async () =>
   jest
     .mocked(workplaceCloudDeletionService.restoreCloudWorkplace)
     .mockRejectedValueOnce(new SyncError('installation_revoked', 'INSTALLATION_REVOKED'));
-  render(<SetupCloudRestoreSection onStartFreshSpace={jest.fn()} />);
+  render(<SetupCloudRestoreSection />);
   fireEvent.press(await screen.findByTestId('setup-cloud-restore-recover'));
   expect(await screen.findByText(CLOUD_ACCOUNT_STRINGS.installationRevokedError)).toBeTruthy();
   expect(screen.queryByText('Try again')).toBeNull();

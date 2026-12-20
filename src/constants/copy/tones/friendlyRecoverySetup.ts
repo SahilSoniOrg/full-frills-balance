@@ -2,7 +2,6 @@ import { classicRecoverySetup } from '../classic/domains/recoverySetup';
 
 export const friendlyRecoverySetup: typeof classicRecoverySetup = {
   ...classicRecoverySetup,
-  closeCloud: 'Close cloud and explore other options',
   passwordRule: 'Choose at least 6 characters.',
   accountOptional:
     'Your cloud account is optional. Your data stays here until you choose a Workplace to upload.',

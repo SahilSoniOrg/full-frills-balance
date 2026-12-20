@@ -1,9 +1,8 @@
 import { isSupabaseConfigured } from '@/src/services/sync';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
-import { recoverySetupCopy } from '@/src/constants/copy/domains/recoverySetup';
 import { ONBOARDING_STRINGS } from '@/src/constants/copy/domains/onboardingStrings';
 import { SetupCloudRestoreSection } from './SetupCloudRestoreSection';
-import { AppButton, AppText } from '@/src/components/core';
+import { AppText } from '@/src/components/core';
 import { useAfterDismiss } from '@/src/components/overlays/useAfterDismiss';
 import { AppConfig, Spacing } from '@/src/constants';
 import { ImportPluginCard } from '@/src/components/settings/ImportPluginCard';
@@ -59,22 +58,18 @@ function pendingSelection(sources: readonly RestoreSourceOutput[]): PendingResto
 export function RestoreSourceSlice({
   isCompleting,
   onContinue,
-  onStartFreshSpace,
   showCloudRestore = true,
   candidateName,
   onBusyChange,
 }: {
   readonly isCompleting: boolean;
-  readonly onStartFreshSpace: () => void;
   readonly onContinue: (sources: readonly RestoreSourceOutput[]) => void;
   readonly showCloudRestore?: boolean;
   readonly candidateName?: string;
   readonly onBusyChange?: (busy: boolean) => void;
 }) {
   const { theme } = useTheme();
-  const recoveryCopy = recoverySetupCopy();
   const plugins = useMemo(() => importRegistry.getAll(), []);
-  const [cloudOpen, setCloudOpen] = useState(false);
   const [cloudBusy, setCloudBusy] = useState(false);
   const cloudBusyRef = useRef(false);
   const [progressMessage, setProgressMessage] = useState<string | undefined>();
@@ -114,7 +109,6 @@ export function RestoreSourceSlice({
   const onSelect = useCallback(
     async (pluginId: string) => {
       if (cloudBusyRef.current) return;
-      setCloudOpen(false);
       setProgressMessage('Preparing restore source...');
       try {
         const result = await pickAndPrepareRestore(pluginId, (message, progress) => {
@@ -164,38 +158,14 @@ export function RestoreSourceSlice({
           <Stack gap="xl">
             {cloudRestoreAvailable && (
               <>
-                {!cloudOpen && (
-                  <AppButton
-                    variant="secondary"
-                    disabled={fileBusy}
-                    onPress={() => setCloudOpen(true)}
-                  >
-                    {recoveryCopy.openCloud}
-                  </AppButton>
-                )}
-                {cloudOpen && (
-                  <AppButton
-                    variant="ghost"
-                    disabled={cloudBusy}
-                    onPress={() => setCloudOpen(false)}
-                  >
-                    {recoveryCopy.closeCloud}
-                  </AppButton>
-                )}
-                {cloudOpen && (
-                  <SetupCloudRestoreSection
-                    onStartFreshSpace={onStartFreshSpace}
-                    candidateName={candidateName}
-                    onBusyChange={handleCloudBusyChange}
-                    disabled={fileBusy}
-                  />
-                )}
+                <SetupCloudRestoreSection
+                  candidateName={candidateName}
+                  onBusyChange={handleCloudBusyChange}
+                  disabled={fileBusy}
+                />
                 <View style={[styles.divider, { backgroundColor: theme.borderSubtle }]} />
               </>
             )}
-            <AppButton variant="secondary" disabled={preparing} onPress={onStartFreshSpace}>
-              {recoveryCopy.startFresh}
-            </AppButton>
             <Stack gap="md">
               <Stack gap="xs">
                 <AppText

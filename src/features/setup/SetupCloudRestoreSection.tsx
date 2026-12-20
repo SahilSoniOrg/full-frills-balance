@@ -66,7 +66,6 @@ export function SetupCloudRestoreSection({
   onBusyChange,
   disabled = false,
 }: {
-  onStartFreshSpace: () => void;
   candidateName?: string;
   onBusyChange?: (busy: boolean) => void;
   disabled?: boolean;

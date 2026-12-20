@@ -346,22 +346,6 @@ function SetupJourneyScreen({
             candidateName={draft.restore.deviceCandidate?.value}
             onBusyChange={setCloudRestoreBusy}
             onContinue={output => void advance('restore_source', output)}
-            onStartFreshSpace={() => {
-              const name = draft.restore.deviceCandidate?.value;
-              clearSetupDraft();
-              if (journeyId === 'first_run_restore') AppNavigation.toFirstRun(name);
-              else
-                AppNavigation.toAddWorkplace({
-                  context:
-                    journeyId === 'empty_device_restore'
-                      ? 'registered_empty_device'
-                      : journeyId === 'picker_restore'
-                        ? 'workplace_picker'
-                        : 'existing_workplace_entry',
-                  origin: '/onboarding',
-                  navigation: 'replace',
-                });
-            }}
           />
         );
       case 'workplace': {
