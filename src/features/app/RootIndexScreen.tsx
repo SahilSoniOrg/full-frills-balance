@@ -4,7 +4,7 @@ import { useLaunchCoordinator } from './LaunchCoordinator';
 import { acquireRootIndexSplashHold } from './splashHandoff';
 import * as Linking from 'expo-linking';
 import { isRecoveryLinkConsumed } from '@/src/services/sync/recoveryLink';
-import { Redirect } from 'expo-router';
+import { Redirect, useIsFocused } from 'expo-router';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { View } from 'react-native';
 
@@ -20,6 +20,7 @@ export function RootIndexScreen() {
   const { isAppReady } = useAppReady();
   const launch = useLaunchCoordinator();
   const { theme } = useTheme();
+  const isFocused = useIsFocused();
   // undefined = still loading, null = no initial URL
   const [initialUrl, setInitialUrl] = useState<string | null | undefined>(undefined);
   const carrier = <View style={{ flex: 1, backgroundColor: theme.background }} />;
@@ -52,10 +53,19 @@ export function RootIndexScreen() {
       launch.kind === 'open' &&
       parsedInitial?.queryParams?.workplaceId === launch.workplaceId);
 
+  const isMismatchedSubpath = Boolean(
+    hasInitialSubpath &&
+    parsedInitial &&
+    launch.kind === 'open' &&
+    parsedInitial.queryParams?.workplaceId !== launch.workplaceId,
+  );
+  const shouldHoldSplash =
+    isFocused && launch.kind === 'open' && !isPassthroughDeepLink && !isMismatchedSubpath;
+
   useLayoutEffect(() => {
-    if (isPassthroughDeepLink) return;
+    if (!shouldHoldSplash) return;
     return acquireRootIndexSplashHold();
-  }, [isPassthroughDeepLink]);
+  }, [shouldHoldSplash]);
 
   if (!isAppReady || launch.kind === 'loading' || launch.kind === 'error') {
     return carrier;

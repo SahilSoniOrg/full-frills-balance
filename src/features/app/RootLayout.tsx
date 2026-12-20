@@ -200,17 +200,18 @@ function SplashOrchestrator() {
   );
   const hasTrackedColdStartRef = React.useRef(false);
 
+  const launchState =
+    launch.kind === 'open'
+      ? 'open'
+      : launch.kind === 'loading' || launch.kind === 'error'
+        ? 'loading'
+        : 'gate';
   const canHideSplash =
-    !rootIndexPending &&
+    (launchState !== 'open' || !rootIndexPending) &&
     shouldHideNativeSplash({
       isAppReady,
       isDataHydrated,
-      launchState:
-        launch.kind === 'open'
-          ? 'open'
-          : launch.kind === 'loading' || launch.kind === 'error'
-            ? 'loading'
-            : 'gate',
+      launchState,
       hasSafeAreaInsets: hasMeasuredSafeAreaInsets(insets),
     });
 
