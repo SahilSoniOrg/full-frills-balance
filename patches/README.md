@@ -31,9 +31,12 @@ through Google Play. The lower build must already contain the updater.
 
 `@nozbe/watermelondb@0.28.1-0.patch` updates the iOS JSI installer to use the
 runtime exposed by React Native's `RCTBridge` proxy. React Native 0.88 removed
-`RCTCxxBridge`, which the published WatermelonDB package still references. The
-patch is applied by Bun through `patchedDependencies`; keep it with `bun.lock`
-and recheck it when upgrading either package.
+`RCTCxxBridge`, which the published WatermelonDB package still references. It
+also enables Android `buildConfig` for AGP 9 and makes `native/android-jsi`
+honor `reactNativeArchitectures` via `ndk.abiFilters` so unwanted ABIs (such as
+`x86`/`x86_64` or `armeabi-v7a` on `arm64-v8a` preview builds) are not compiled.
+The patch is applied by Bun through `patchedDependencies`; keep it with
+`bun.lock` and recheck it when upgrading either package.
 
 ## Drawer layout reduced motion
 

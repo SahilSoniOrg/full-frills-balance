@@ -73,3 +73,31 @@ diff --git a/native/android/build.gradle b/native/android/build.gradle
 +    }
  
      defaultConfig {
+diff --git a/native/android-jsi/build.gradle b/native/android-jsi/build.gradle
+--- a/native/android-jsi/build.gradle
++++ b/native/android-jsi/build.gradle
+@@ -7,6 +7,11 @@
+ def DEFAULT_TARGET_SDK_VERSION = 28
+ def DEFAULT_NDK_VERSION = "20.1.5948944"
+ 
++def reactNativeArchitectures() {
++    def value = project.findProperty('reactNativeArchitectures')
++    return value ? value.toString().split(',').collect { it.trim() }.findAll { it } : null
++}
++
+ android {
+     compileSdkVersion rootProject.hasProperty('compileSdkVersion') ? rootProject.compileSdkVersion : DEFAULT_COMPILE_SDK_VERSION
+     buildToolsVersion rootProject.hasProperty('buildToolsVersion') ? rootProject.buildToolsVersion : DEFAULT_BUILD_TOOLS_VERSION
+@@ -19,6 +24,12 @@
+         targetSdkVersion rootProject.hasProperty('targetSdkVersion') ? rootProject.targetSdkVersion : DEFAULT_TARGET_SDK_VERSION
+         versionCode 1
+         versionName "1.0"
++        def requestedAbis = reactNativeArchitectures()
++        if (requestedAbis) {
++            ndk {
++                abiFilters(*requestedAbis)
++            }
++        }
+         externalNativeBuild {
+             cmake {
+                 // Not sure if this is necessary. I added this in attempt to fix catching
