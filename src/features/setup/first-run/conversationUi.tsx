@@ -27,6 +27,7 @@ export function ConversationStep({
   primaryDisabled,
   primaryLoading,
   skipLabel,
+  skipTestID = 'onboarding-skip',
   onSkip,
   onBack,
   backDisabled,
@@ -45,6 +46,7 @@ export function ConversationStep({
   readonly primaryDisabled?: boolean;
   readonly primaryLoading?: boolean;
   readonly skipLabel?: string;
+  readonly skipTestID?: string;
   readonly onSkip?: () => void;
   readonly onBack: () => void;
   readonly backDisabled?: boolean;
@@ -68,7 +70,7 @@ export function ConversationStep({
               onSkip();
             }}
             disabled={primaryLoading}
-            testID="onboarding-skip"
+            testID={skipTestID}
           >
             {skipLabel ?? copy.addLater}
           </AppButton>

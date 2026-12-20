@@ -3,7 +3,7 @@ import { confirm, toast } from '@/src/services/feedback/alerts';
 import { AppButton, AppText, LoadingView } from '@/src/components/core';
 import { Spacing } from '@/src/constants/design-tokens';
 import { ONBOARDING_STRINGS as copy } from '@/src/constants/copy/domains/onboardingStrings';
-import { Box, Page, Stack } from '@/src/design-system';
+import { Box, Stack } from '@/src/design-system';
 import { PostedJournalImportError } from '@/src/domain/accounting/PostedJournalImportError';
 import {
   readSetupDraftSnapshot,
@@ -15,6 +15,8 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { ScrollView } from 'react-native-gesture-handler';
 import { withPrivacyScope } from '@/src/contexts/PrivacyScope';
 import { useCreationLaunch } from '@/src/contexts/CreationLaunchContext';
+import { OnboardingChrome } from './first-run/chrome';
+import { ConversationStep } from './first-run/conversationUi';
 import { DeviceSetupSlice } from './DeviceSetupSlice';
 import { RestoreSourceSlice } from './RestoreSourceSlice';
 import { RestoreSummarySlice } from './RestoreSummarySlice';
@@ -508,50 +510,33 @@ function SetupDraftContention({
 }) {
   const publishedCreation = existing.kind === 'cash_clarity' && existing.publication !== undefined;
   return (
-    <Page testID="setup-draft-contention">
-      <Box flex={1} padding="lg" justifyContent="center">
-        <Stack gap="md">
-          <AppText variant="title">{copy.sessionConflictTitle}</AppText>
-          <AppText variant="body" color="secondary">
-            {copy.sessionConflictBody}
-          </AppText>
-          <AppButton testID="setup-draft-resume" variant="primary" onPress={onResume}>
-            {publishedCreation ? copy.retryOpen : copy.resumeSetup}
-          </AppButton>
-          {publishedCreation ? null : (
-            <AppButton
-              testID="setup-draft-discard"
-              variant="secondary"
-              onPress={() => clearSetupDraft()}
-            >
-              {copy.discardAndContinue}
-            </AppButton>
-          )}
-          <AppButton variant="ghost" onPress={() => AppNavigation.back()}>
-            {copy.back}
-          </AppButton>
-        </Stack>
-      </Box>
-    </Page>
+    <OnboardingChrome testID="setup-draft-contention" stage={null}>
+      <ConversationStep
+        title={copy.sessionConflictTitle}
+        subtitle={publishedCreation ? copy.openFailed : copy.sessionConflictBody}
+        primaryTestID="setup-draft-resume"
+        primaryLabel={publishedCreation ? copy.retryOpen : copy.resumeSetup}
+        onPrimary={onResume}
+        skipTestID="setup-draft-discard"
+        skipLabel={copy.discardAndRestore}
+        onSkip={publishedCreation ? undefined : () => clearSetupDraft()}
+        onBack={() => AppNavigation.back()}
+      />
+    </OnboardingChrome>
   );
 }
 
 function UnreadableSetupDraft() {
   return (
-    <Page testID="setup-unreadable-draft">
-      <Box flex={1} padding="lg" justifyContent="center">
-        <Stack gap="md">
-          <AppText variant="title">Setup could not be resumed</AppText>
-          <AppText variant="body" color="secondary">
-            The saved setup draft is invalid. Discard it to start again. Published restore books, if
-            any, stay on this device until you delete them from Settings.
-          </AppText>
-          <AppButton variant="primary" onPress={() => discardUnreadableSetupDraft()}>
-            Discard saved setup
-          </AppButton>
-        </Stack>
-      </Box>
-    </Page>
+    <OnboardingChrome testID="setup-unreadable-draft" stage={null}>
+      <ConversationStep
+        title={copy.unreadableDraftTitle}
+        subtitle={copy.unreadableRestoreBody}
+        primaryLabel={copy.discardSavedSetup}
+        onPrimary={discardUnreadableSetupDraft}
+        onBack={() => AppNavigation.back()}
+      />
+    </OnboardingChrome>
   );
 }
 

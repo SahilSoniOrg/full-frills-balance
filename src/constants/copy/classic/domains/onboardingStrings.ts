@@ -202,6 +202,12 @@ export const ONBOARDING_STRINGS = {
   resumeAfterThis: 'After this',
   resumeFinishSetup: 'Finish setup',
   resumeSetup: 'Resume setup',
+  discardAndRestore: 'Discard setup and restore a backup',
+  discardSavedSetup: 'Discard saved setup',
+  unreadableRestoreBody:
+    'Discard the unreadable setup to start again. Any workplaces already restored will stay on this device.',
+  chooseBackupFile: 'Choose backup file',
+  otherFormats: 'Other file formats',
   discardAndContinue: 'Discard and continue',
   unreadableDraftTitle: 'Saved setup needs recovery',
   unreadableDraftBody:

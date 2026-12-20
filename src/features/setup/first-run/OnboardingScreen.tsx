@@ -935,14 +935,11 @@ export function OnboardingScreen() {
       <OnboardingChrome testID="onboarding-screen" stage={null}>
         <ConversationStep
           title={copy.unreadableDraftTitle}
+          subtitle={copy.unreadableDraftBody}
           onBack={() => AppNavigation.back()}
           primaryLabel={copy.startOver}
           onPrimary={discardAndBeginRequested}
-        >
-          <AppText variant="body" color="secondary">
-            {copy.unreadableDraftBody}
-          </AppText>
-        </ConversationStep>
+        />
       </OnboardingChrome>
     );
   }
@@ -953,6 +950,7 @@ export function OnboardingScreen() {
       <OnboardingChrome testID="onboarding-screen" stage={null}>
         <ConversationStep
           title={copy.sessionConflictTitle}
+          subtitle={copy.sessionConflictBody}
           onBack={() => AppNavigation.back()}
           primaryLabel={publishedCreation ? copy.retryOpen : copy.resumeSetup}
           onPrimary={
@@ -968,11 +966,7 @@ export function OnboardingScreen() {
           }
           skipLabel={publishedCreation ? undefined : copy.discardAndContinue}
           onSkip={publishedCreation ? undefined : discardAndBeginRequested}
-        >
-          <AppText variant="body" color="secondary">
-            {copy.sessionConflictBody}
-          </AppText>
-        </ConversationStep>
+        />
       </OnboardingChrome>
     );
   }
@@ -982,16 +976,13 @@ export function OnboardingScreen() {
       <OnboardingChrome testID="onboarding-screen" stage={null}>
         <ConversationStep
           title={copy.sessionConflictTitle}
+          subtitle={copy.sessionConflictBody}
           onBack={() => setPendingRestore(false)}
           primaryLabel={copy.resumeSetup}
           onPrimary={() => setPendingRestore(false)}
-          skipLabel={copy.discardAndContinue}
+          skipLabel={copy.discardAndRestore}
           onSkip={beginRestoreAfterDiscard}
-        >
-          <AppText variant="body" color="secondary">
-            {copy.sessionConflictBody}
-          </AppText>
-        </ConversationStep>
+        />
       </OnboardingChrome>
     );
   }
