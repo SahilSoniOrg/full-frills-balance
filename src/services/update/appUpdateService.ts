@@ -8,7 +8,13 @@ import {
   type PlayUpdateEvent,
   type PlayUpdateInfo,
 } from './playUpdateTypes';
-import { checkVersion, getCurrentBuild, isVersionPolicyConfigured } from './versionPolicyService';
+import {
+  checkVersion,
+  evaluateVersionPolicy,
+  getCurrentBuild,
+  isVersionPolicyConfigured,
+  readCachedVersionPolicy,
+} from './versionPolicyService';
 import { isUpdateRestartBlocked } from './updateRestartGuard';
 import type { VersionCheckResult, VersionPolicy } from './types';
 import {
@@ -54,9 +60,20 @@ export class AppUpdateService {
   constructor(
     private readonly deps: AppUpdateDependencies,
     configured = false,
+    initialPolicy?: VersionCheckResult,
   ) {
-    this.state = { access: configured ? 'checking' : 'allowed', phase: 'idle' };
-    this.policyResolved = !configured;
+    if (initialPolicy?.kind === 'required') {
+      this.policy = initialPolicy;
+      this.policyResolved = true;
+      this.state = {
+        access: 'required',
+        policy: initialPolicy.policy,
+        phase: 'idle',
+      };
+    } else {
+      this.state = { access: configured ? 'checking' : 'allowed', phase: 'idle' };
+      this.policyResolved = !configured;
+    }
   }
 
   getSnapshot = (): AppUpdateSnapshot => this.state;
@@ -328,7 +345,17 @@ const e2eDependencies: AppUpdateDependencies | null =
       require('@/src/testing/e2eAppUpdates').createE2eAppUpdateDependencies()
     : null;
 
+const initialCachedRequiredPolicy = (): VersionCheckResult | undefined => {
+  if (e2eDependencies || (Platform.OS !== 'ios' && Platform.OS !== 'android')) return undefined;
+  if (!isVersionPolicyConfigured()) return undefined;
+  const cached = readCachedVersionPolicy();
+  if (!cached) return undefined;
+  const evaluated = evaluateVersionPolicy(cached[Platform.OS], getCurrentBuild(), 'cache');
+  return evaluated.kind === 'required' ? evaluated : undefined;
+};
+
 export const appUpdateService = new AppUpdateService(
   e2eDependencies ?? realDependencies,
   Boolean(e2eDependencies) || (Platform.OS !== 'web' && isVersionPolicyConfigured()),
+  initialCachedRequiredPolicy(),
 );

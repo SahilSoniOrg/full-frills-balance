@@ -553,6 +553,17 @@ describe('AppUpdateService', () => {
     expect(play.start).toHaveBeenCalledWith('immediate');
   });
 
+  it('starts in required access immediately when seeded with a cached required policy', () => {
+    const { play, deps } = harness(allowed, null, true);
+    const service = new AppUpdateService(deps, true, {
+      kind: 'required',
+      source: 'cache',
+      policy,
+    });
+    expect(service.getSnapshot()).toMatchObject({ access: 'required', policy });
+    expect(play.check).not.toHaveBeenCalled();
+  });
+
   it('releases the native subscription only when its last lifecycle owner leaves', () => {
     const { service, stop, play } = harness();
     const disconnect = service.connect();

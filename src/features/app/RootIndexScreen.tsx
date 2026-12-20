@@ -1,10 +1,11 @@
 import { useAppReady } from '@/src/contexts/app-shell/AppReadyProvider';
 import { useTheme } from '@/src/hooks/use-theme';
 import { useLaunchCoordinator } from './LaunchCoordinator';
+import { acquireRootIndexSplashHold } from './splashHandoff';
 import * as Linking from 'expo-linking';
 import { isRecoveryLinkConsumed } from '@/src/services/sync/recoveryLink';
 import { Redirect } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { View } from 'react-native';
 
 /**
@@ -24,28 +25,54 @@ export function RootIndexScreen() {
   const carrier = <View style={{ flex: 1, backgroundColor: theme.background }} />;
 
   useEffect(() => {
-    Linking.getInitialURL().then(url => setInitialUrl(url ?? null));
+    let active = true;
+    Linking.getInitialURL()
+      .then(url => {
+        if (active) setInitialUrl(url ?? null);
+      })
+      .catch(() => {
+        if (active) setInitialUrl(null);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
+
+  const canResolve = isAppReady && launch.kind === 'open' && initialUrl !== undefined;
+  const isResetPassword =
+    canResolve && Boolean(initialUrl && /(?:\/\/|\/)reset-password(?:[?#]|$)/.test(initialUrl));
+  const parsedInitial =
+    canResolve && !isResetPassword && initialUrl ? Linking.parse(initialUrl) : null;
+  const hasInitialSubpath = Boolean(
+    parsedInitial?.path && parsedInitial.path !== '/' && parsedInitial.path !== '',
+  );
+  const isPassthroughDeepLink =
+    (isResetPassword && !isRecoveryLinkConsumed()) ||
+    (hasInitialSubpath &&
+      launch.kind === 'open' &&
+      parsedInitial?.queryParams?.workplaceId === launch.workplaceId);
+
+  useLayoutEffect(() => {
+    if (isPassthroughDeepLink) return;
+    return acquireRootIndexSplashHold();
+  }, [isPassthroughDeepLink]);
 
   if (!isAppReady || launch.kind === 'loading' || launch.kind === 'error') {
     return carrier;
   }
   if (launch.kind !== 'open') return carrier;
   if (initialUrl === undefined) return carrier;
-  if (initialUrl && /(?:\/\/|\/)reset-password(?:[?#]|$)/.test(initialUrl)) {
+  if (isResetPassword) {
     if (!isRecoveryLinkConsumed()) return null;
     return <Redirect href="/(tabs)" />;
   }
 
   // Bare books deep links are ambiguous before a Workplace is open. Only links
   // carrying the exact resolved Workplace identity may pass through.
-  if (initialUrl) {
-    const parsed = Linking.parse(initialUrl);
-    if (parsed.path && parsed.path !== '/' && parsed.path !== '') {
-      const linkedWorkplaceId = parsed.queryParams?.workplaceId;
-      if (linkedWorkplaceId !== launch.workplaceId) return <Redirect href="/" />;
-      return null;
-    }
+  if (hasInitialSubpath && parsedInitial) {
+    const linkedWorkplaceId = parsedInitial.queryParams?.workplaceId;
+    if (linkedWorkplaceId !== launch.workplaceId) return <Redirect href="/" />;
+    return null;
   }
 
   return <Redirect href="/(tabs)" />;

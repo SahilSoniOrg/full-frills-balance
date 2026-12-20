@@ -231,6 +231,19 @@ describe('UpdateGate presentation', () => {
     expect(screen.queryByTestId('update-download-status')).toBeNull();
   });
 
+  it('renders books immediately while update policy check is still pending', () => {
+    mockSnapshot = { access: 'checking', phase: 'idle' };
+    const screen = render(
+      <UpdateGate>
+        <Text>Books</Text>
+      </UpdateGate>,
+    );
+    expect(screen.getByText('Books')).toBeTruthy();
+    expect(screen.queryByText(AppConfig.strings.update.checking)).toBeNull();
+    publish({ access: 'allowed' });
+    expect(screen.getByText('Books')).toBeTruthy();
+  });
+
   it('retains required-update backup and retry actions while showing download status', () => {
     mockSnapshot = { access: 'required', policy: notice, phase: 'downloading', progress: 0.25 };
     const screen = render(

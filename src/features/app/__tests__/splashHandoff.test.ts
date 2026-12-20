@@ -2,10 +2,13 @@ import { ThemeIds, ThemeSchemes } from '@/src/constants/design-tokens';
 import {
   NATIVE_SPLASH_BACKGROUND,
   NATIVE_SPLASH_BACKGROUND_LIGHT,
+  acquireRootIndexSplashHold,
   hasMeasuredSafeAreaInsets,
+  isRootIndexPending,
   resolveLaunchBackground,
   resolveSafeAreaInitialMetrics,
   shouldHideNativeSplash,
+  subscribeRootIndexPending,
 } from '@/src/features/app/splashHandoff';
 import type { Metrics } from 'react-native-safe-area-context';
 
@@ -151,5 +154,26 @@ describe('resolveLaunchBackground', () => {
         systemColorScheme: null,
       }),
     ).toBe(NATIVE_SPLASH_BACKGROUND);
+  });
+});
+
+describe('root index splash hold', () => {
+  it('tracks active holds until released idempotently', () => {
+    const listener = jest.fn();
+    const unsubscribe = subscribeRootIndexPending(listener);
+    expect(isRootIndexPending()).toBe(false);
+
+    const releaseFirst = acquireRootIndexSplashHold();
+    const releaseSecond = acquireRootIndexSplashHold();
+    expect(isRootIndexPending()).toBe(true);
+
+    releaseFirst();
+    releaseFirst();
+    expect(isRootIndexPending()).toBe(true);
+
+    releaseSecond();
+    expect(isRootIndexPending()).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(4);
+    unsubscribe();
   });
 });

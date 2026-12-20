@@ -147,7 +147,7 @@ export function UpdateGate({ children }: { children: React.ReactNode }) {
     setIsBackupScopeVisible(true);
   };
 
-  if (state.access === 'allowed') {
+  if (state.access === 'allowed' || state.access === 'checking') {
     return (
       <Box flex={1}>
         {children}
@@ -186,16 +186,6 @@ export function UpdateGate({ children }: { children: React.ReactNode }) {
               )}
             </Box>
           )}
-      </Box>
-    );
-  }
-
-  if (state.access === 'checking') {
-    return (
-      <Box flex={1} background="background" justifyContent="center" alignItems="center">
-        <AppText variant="body" color="secondary">
-          {AppConfig.strings.update.checking}
-        </AppText>
       </Box>
     );
   }

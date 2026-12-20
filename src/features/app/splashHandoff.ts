@@ -107,3 +107,29 @@ export function shouldHideNativeSplash({
   const isFullyReady = isAppReady && (!requiresDataHydration || isDataHydrated);
   return isFullyReady && hasSafeAreaInsets;
 }
+
+let rootIndexPendingCount = 0;
+const rootIndexListeners = new Set<() => void>();
+
+export function acquireRootIndexSplashHold(): () => void {
+  rootIndexPendingCount += 1;
+  rootIndexListeners.forEach(listener => listener());
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    rootIndexPendingCount = Math.max(0, rootIndexPendingCount - 1);
+    rootIndexListeners.forEach(listener => listener());
+  };
+}
+
+export function subscribeRootIndexPending(listener: () => void): () => void {
+  rootIndexListeners.add(listener);
+  return () => {
+    rootIndexListeners.delete(listener);
+  };
+}
+
+export function isRootIndexPending(): boolean {
+  return rootIndexPendingCount > 0;
+}

@@ -63,8 +63,10 @@ import { UpdateGate } from './UpdateGate';
 import {
   getLaunchBackgroundSnapshot,
   hasMeasuredSafeAreaInsets,
+  isRootIndexPending,
   resolveSafeAreaInitialMetrics,
   shouldHideNativeSplash,
+  subscribeRootIndexPending,
 } from './splashHandoff';
 
 const subscribeToLaunchTheme = (onStoreChange: () => void) => {
@@ -191,19 +193,26 @@ function SplashOrchestrator() {
   const { isAppReady, isDataHydrated } = useAppReady();
   const launch = useLaunchCoordinator();
   const { insets } = useWindowSafeAreaLayout();
+  const rootIndexPending = useSyncExternalStore(
+    subscribeRootIndexPending,
+    isRootIndexPending,
+    isRootIndexPending,
+  );
   const hasTrackedColdStartRef = React.useRef(false);
 
-  const canHideSplash = shouldHideNativeSplash({
-    isAppReady,
-    isDataHydrated,
-    launchState:
-      launch.kind === 'open'
-        ? 'open'
-        : launch.kind === 'loading' || launch.kind === 'error'
-          ? 'loading'
-          : 'gate',
-    hasSafeAreaInsets: hasMeasuredSafeAreaInsets(insets),
-  });
+  const canHideSplash =
+    !rootIndexPending &&
+    shouldHideNativeSplash({
+      isAppReady,
+      isDataHydrated,
+      launchState:
+        launch.kind === 'open'
+          ? 'open'
+          : launch.kind === 'loading' || launch.kind === 'error'
+            ? 'loading'
+            : 'gate',
+      hasSafeAreaInsets: hasMeasuredSafeAreaInsets(insets),
+    });
 
   useEffect(() => {
     logger.debug(
