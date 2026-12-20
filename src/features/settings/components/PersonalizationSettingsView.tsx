@@ -37,6 +37,13 @@ export function PersonalizationSettingsView({ vm, cloudVm }: PersonalizationSett
   const { copyTone } = useCopyTone();
   const copy = accountSpacesCopy(copyTone);
   const devices = useAccountDevices();
+  const profileSubtitle = vm.profileError
+    ? vm.profileError
+    : cloudVm?.session
+      ? (cloudVm.session.user.email ?? strings.profileConnected)
+      : cloudVm && !cloudVm.isLoading
+        ? strings.profileLocal
+        : vm.profileStatus;
   return (
     <>
       <SettingsLayout
@@ -61,7 +68,7 @@ export function PersonalizationSettingsView({ vm, cloudVm }: PersonalizationSett
               focusId="profile-name"
               icon={Icon.User}
               title={cloudVm?.session ? copy.nameShared : copy.nameLocal}
-              subtitle={vm.profileError || (cloudVm?.session?.user.email ?? vm.profileStatus)}
+              subtitle={profileSubtitle}
             >
               <Stack gap="sm">
                 <AppInput

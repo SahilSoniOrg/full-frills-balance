@@ -29,6 +29,18 @@ export function usePersonalizationViewModel(): PersonalizationViewModel {
   const saving = useRef(false);
 
   const account = useRef<Promise<string | null | undefined>>(Promise.resolve(null));
+  const applySessionStatus = useCallback(
+    (session: { user: { id: string; email?: string | null } } | null) => {
+      setProfileStatus(
+        session
+          ? `${CLOUD_ACCOUNT_STRINGS.profileConnected} · ${session.user.email ?? ''}`
+          : CLOUD_ACCOUNT_STRINGS.profileLocal,
+      );
+      setProfileError(null);
+    },
+    [],
+  );
+
   useFocusEffect(
     useCallback(() => {
       if (!isSupabaseConfigured()) return;
@@ -36,14 +48,7 @@ export function usePersonalizationViewModel(): PersonalizationViewModel {
       account.current = cloudAuthService
         .getSession()
         .then(session => {
-          if (active) {
-            setProfileStatus(
-              session
-                ? `${CLOUD_ACCOUNT_STRINGS.profileConnected} · ${session.user.email ?? ''}`
-                : CLOUD_ACCOUNT_STRINGS.profileLocal,
-            );
-            setProfileError(null);
-          }
+          if (active) applySessionStatus(session);
           return session?.user.id ?? null;
         })
         .catch(() => {
@@ -53,8 +58,21 @@ export function usePersonalizationViewModel(): PersonalizationViewModel {
       return () => {
         active = false;
       };
-    }, []),
+    }, [applySessionStatus]),
   );
+
+  useEffect(() => {
+    if (
+      !isSupabaseConfigured() ||
+      typeof cloudAuthService.subscribeToAuthStateChange !== 'function'
+    ) {
+      return;
+    }
+    return cloudAuthService.subscribeToAuthStateChange(session => {
+      account.current = Promise.resolve(session?.user.id ?? null);
+      applySessionStatus(session);
+    });
+  }, [applySessionStatus]);
   const previousUserNameRef = useRef(userName);
 
   useEffect(() => {

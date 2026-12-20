@@ -95,6 +95,17 @@ test('signed-in profile shows Save only while editing and offers device fallback
   expect(commitFallback).toHaveBeenCalledWith('device');
 });
 
+test('signed-out profile shows Local profile rather than stale connected status', () => {
+  const screen = render(
+    <PersonalizationSettingsView
+      vm={{ ...profile, profileStatus: 'Connected profile · stale@example.test' }}
+      cloudVm={cloud}
+    />,
+  );
+  expect(screen.getByText('Local profile on this device')).toBeTruthy();
+  expect(screen.queryByText(/stale@example\.test/)).toBeNull();
+});
+
 test('devices screen describes registrations without claiming remote sign-out', async () => {
   jest.mocked(cloudAuthService.getSession).mockResolvedValue({ user: { id: 'owner' } } as never);
   jest.mocked(cloudAuthService.listEnrolledDevices).mockResolvedValue([

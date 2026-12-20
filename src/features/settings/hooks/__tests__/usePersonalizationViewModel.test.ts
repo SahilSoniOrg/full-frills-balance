@@ -14,7 +14,11 @@ jest.mock('@/src/hooks/useProfilePrefs', () => ({
 
 jest.mock('@/src/services/sync', () => ({
   isSupabaseConfigured: jest.fn(() => false),
-  cloudAuthService: { getSession: jest.fn(), updateDisplayName: jest.fn() },
+  cloudAuthService: {
+    getSession: jest.fn(),
+    updateDisplayName: jest.fn(),
+    subscribeToAuthStateChange: jest.fn(() => jest.fn()),
+  },
 }));
 
 jest.mock('@/src/services/analytics', () => ({
@@ -128,5 +132,23 @@ describe('usePersonalizationViewModel', () => {
     await waitFor(() => expect(result.current.profileError).toBeTruthy());
     expect(cloudAuthService.updateDisplayName).not.toHaveBeenCalled();
     expect(mockPersistUserName).not.toHaveBeenCalled();
+  });
+
+  it('clears connected profile status immediately when auth state signs out', async () => {
+    let listener: ((session: null) => void) | undefined;
+    jest.mocked(isSupabaseConfigured).mockReturnValue(true);
+    jest
+      .mocked(cloudAuthService.getSession)
+      .mockResolvedValue({ user: { id: 'account', email: 'a@example.test' } } as never);
+    jest.mocked(cloudAuthService.subscribeToAuthStateChange).mockImplementation(cb => {
+      listener = cb;
+      return jest.fn();
+    });
+
+    const { result } = renderHook(() => usePersonalizationViewModel());
+    await waitFor(() => expect(result.current.profileStatus).toContain('a@example.test'));
+
+    act(() => listener?.(null));
+    expect(result.current.profileStatus).toBe('Local profile on this device');
   });
 });
