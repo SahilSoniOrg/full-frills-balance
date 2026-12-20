@@ -4,6 +4,15 @@ const { getSentryExpoConfig } = require('@sentry/react-native/metro');
 
 const config = getSentryExpoConfig(__dirname);
 
+// Defer module evaluation until first use in native release bundles. Keep Expo's
+// web and development transforms (including Fast Refresh) unchanged.
+const getTransformOptions = config.transformer.getTransformOptions;
+config.transformer.getTransformOptions = async (entries, options, getDependencies) => {
+  const result = await getTransformOptions(entries, options, getDependencies);
+  if (options.dev || !['android', 'ios'].includes(options.platform)) return result;
+  return { ...result, transform: { ...result.transform, inlineRequires: true } };
+};
+
 config.maxWorkers = os.cpus().length;
 
 // Ensure web-specific extensions are prioritized for web platform
