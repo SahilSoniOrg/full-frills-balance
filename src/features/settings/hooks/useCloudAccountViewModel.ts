@@ -675,7 +675,7 @@ export function useCloudAccountViewModel() {
       setSignOutWarning(null);
       if (result.remainingLocalWorkplaceCount === 0) clearSetupDraft();
       if (result.resetWarnings.length > 0) {
-        toast.warning(CLOUD_ACCOUNT_STRINGS.resetCleanupWarning);
+        toast.warning(CLOUD_ACCOUNT_STRINGS.resetCleanupWarning, { retainOnRemount: true });
       } else {
         toast.success(CLOUD_ACCOUNT_STRINGS.signOutSuccess, { retainOnRemount: true });
       }
