@@ -1,0 +1,20 @@
+def nativeNdkVersion = System.getenv("NATIVE_NDK_VERSION") ?: error("NATIVE_NDK_VERSION must be set")
+def nativeHermesc = System.getenv("NATIVE_HERMESC_PATH") ?: error("NATIVE_HERMESC_PATH must be set")
+
+gradle.beforeProject { proj ->
+    proj.ext.set("ndkVersion", nativeNdkVersion)
+}
+
+gradle.allprojects { proj ->
+    proj.afterEvaluate {
+        if (proj.plugins.hasPlugin("com.android.application") || proj.plugins.hasPlugin("com.android.library")) {
+            proj.android.ndkVersion = nativeNdkVersion
+        }
+        if (proj.plugins.hasPlugin("com.facebook.react")) {
+            def reactExt = proj.extensions.findByName("react")
+            if (reactExt != null) {
+                reactExt.hermesCommand.set(nativeHermesc)
+            }
+        }
+    }
+}

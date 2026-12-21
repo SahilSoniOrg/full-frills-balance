@@ -6,6 +6,7 @@
     "start": "expo start",
     "android": "node scripts/run-android.mjs development",
     "android:preview": "node scripts/run-android.mjs preview",
+    "android:build:arm64": "bash scripts/android-build-arm64.sh",
     "android:install:production": "node scripts/run-android.mjs production",
     "android:publish": "node scripts/publish-android.mjs",
     "android:submit:direct": "node scripts/submit-android-local.mjs",
