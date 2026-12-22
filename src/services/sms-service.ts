@@ -13,7 +13,7 @@ import { smsSyncPipeline } from '@/src/services/sms/pipeline/smsSyncPipeline';
 import { map, Observable } from 'rxjs';
 
 export type SmsInboxFilterStatus =
-  'pending' | 'processed' | 'auto_posted' | 'duplicates' | 'failed';
+  'pending' | 'processed' | 'auto_posted' | 'duplicates' | 'failed' | 'dismissed';
 
 export interface SmsInboxFilterOptions {
   status?: SmsInboxFilterStatus;
@@ -32,6 +32,7 @@ const FILTER_STATUSES: Record<SmsInboxFilterStatus | 'all', InboxProcessingStatu
   auto_posted: [InboxProcessingStatus.AUTO_POSTED],
   duplicates: [InboxProcessingStatus.DUPLICATE_FLAGGED],
   failed: [InboxProcessingStatus.PARSE_FAILED],
+  dismissed: [InboxProcessingStatus.DISMISSED],
 };
 
 class SmsService {

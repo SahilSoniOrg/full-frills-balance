@@ -1,5 +1,5 @@
 import { PrivacyToggleButton } from '@/src/components/shared/PrivacyToggleButton';
-import { AppButton, IconButton } from '@/src/components/core';
+import { IconButton } from '@/src/components/core';
 import { transactionCaptureStrings } from '@/src/constants/copy/domains/transactionCaptureStrings';
 import { Size, Spacing } from '@/src/constants';
 import { Icon } from '@/src/types/domainIcons';
@@ -20,9 +20,14 @@ export function TransactionInboxHeaderActions({
 
   return (
     <View style={styles.headerActions}>
-      <AppButton variant="ghost" size="sm" onPress={onOpenCaptureWorkspace}>
-        {transactionCaptureStrings.title}
-      </AppButton>
+      <IconButton
+        name={Icon.Zap}
+        size={Size.iconSm}
+        variant="clear"
+        onPress={onOpenCaptureWorkspace}
+        testID="inbox-open-capture-workspace"
+        accessibilityLabel={transactionCaptureStrings.title}
+      />
       {isMobile ? (
         <IconButton
           name={Icon.Refresh}

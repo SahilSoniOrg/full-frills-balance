@@ -9,7 +9,7 @@ import { useInboxScanActions } from '@/src/features/settings/hooks/useInboxScanA
 import { useTransactionInboxData } from '@/src/features/settings/hooks/useTransactionInboxData';
 import { analytics } from '@/src/services/analytics';
 import { smsService, type SmsInboxFilterStatus } from '@/src/services/sms-service';
-import { InboxProcessingStatus } from '@/src/types/enums';
+import { InboxParseStatus, InboxProcessingStatus } from '@/src/types/enums';
 import { TransactionInboxItem } from '@/src/types/domainJournal';
 import { WorkplaceId } from '@/src/types/ids';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
@@ -89,13 +89,13 @@ export function useTransactionInboxViewModel(): TransactionInboxViewModel {
   const handleUndismiss = useCallback(
     async (item: TransactionInboxItem) => {
       try {
-        await smsService.markInboxRecordStatus(
-          data.workplaceId,
-          item.id,
-          item.duplicateCandidate
-            ? InboxProcessingStatus.DUPLICATE_FLAGGED
-            : InboxProcessingStatus.PENDING,
-        );
+        const restoreStatus =
+          item.parseStatus === InboxParseStatus.PARSE_FAILED
+            ? InboxProcessingStatus.PARSE_FAILED
+            : item.duplicateCandidate
+              ? InboxProcessingStatus.DUPLICATE_FLAGGED
+              : InboxProcessingStatus.PENDING;
+        await smsService.markInboxRecordStatus(data.workplaceId, item.id, restoreStatus);
       } catch (error) {
         showErrorAlert(error, transactionCaptureStrings.inboxActionErrorTitle, true);
       }

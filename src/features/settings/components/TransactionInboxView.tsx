@@ -19,7 +19,51 @@ import { transactionCaptureStrings as strings } from '@/src/constants/copy/domai
 import { shortcutSmsIntakeService } from '@/src/services/sms/ShortcutSmsIntakeService';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { FlatList, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import type { SmsInboxFilterStatus } from '@/src/services/sms-service';
 import type { TransactionInboxItem } from '@/src/types/domainJournal';
+
+function emptyStateForFilter(filter: SmsInboxFilterStatus, isAndroid: boolean) {
+  switch (filter) {
+    case 'pending':
+      return {
+        title: 'Inbox is clear',
+        subtitle: isAndroid
+          ? 'Try refreshing or scanning older messages.'
+          : 'No pending drafts to review.',
+        icon: Icon.Check,
+      };
+    case 'processed':
+      return {
+        title: 'No processed items',
+        subtitle: 'Imported and auto-posted items will appear here.',
+        icon: Icon.Check,
+      };
+    case 'auto_posted':
+      return {
+        title: 'No auto-posted items',
+        subtitle: 'Transactions posted automatically will appear here.',
+        icon: Icon.Zap,
+      };
+    case 'duplicates':
+      return {
+        title: 'No duplicates to review',
+        subtitle: 'Messages that look like existing transactions will appear here.',
+        icon: Icon.Check,
+      };
+    case 'failed':
+      return {
+        title: 'No failed imports',
+        subtitle: 'Messages that could not be read automatically will appear here.',
+        icon: Icon.Check,
+      };
+    case 'dismissed':
+      return {
+        title: 'No dismissed items',
+        subtitle: 'Items you dismiss appear here so you can review or restore them.',
+        icon: Icon.Archive,
+      };
+  }
+}
 
 interface TransactionInboxViewProps {
   vm: TransactionInboxViewModel;
@@ -218,17 +262,7 @@ export function TransactionInboxView({ vm, headerActions }: TransactionInboxView
                   style={styles.center}
                 />
               ) : (
-                <EmptyStateView
-                  title={filter === 'pending' ? 'Inbox is clear' : 'No matching inbox items'}
-                  icon={Icon.Check}
-                  subtitle={
-                    filter === 'pending'
-                      ? isAndroid
-                        ? 'Try refreshing or loading older messages.'
-                        : 'No pending drafts to review.'
-                      : 'No inbox items match the selected filter.'
-                  }
-                />
+                <EmptyStateView {...emptyStateForFilter(filter, isAndroid)} />
               )
             }
             ListFooterComponent={

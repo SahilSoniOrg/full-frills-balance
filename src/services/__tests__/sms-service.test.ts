@@ -7,6 +7,7 @@ import { smsService } from '@/src/services/sms-service';
 import { smsSyncPipeline } from '@/src/services/sms/pipeline/smsSyncPipeline';
 import { database } from '@/src/data/database/Database';
 import { PermissionsAndroid, Platform } from 'react-native';
+import { firstValueFrom } from 'rxjs';
 import { resetDatabase } from '@/src/testing/resetDatabase';
 
 jest.mock('@/modules/expo-sms-inbox', () => ({
@@ -231,5 +232,42 @@ describe('smsService pagination', () => {
       permission.mockRestore();
       Object.defineProperty(Platform, 'OS', { value: previousOs, configurable: true });
     }
+  });
+});
+
+describe('smsService inbox filtering', () => {
+  beforeEach(async () => {
+    await resetDatabase();
+  });
+
+  it('returns only dismissed records for the dismissed filter', async () => {
+    const inbox = database.collections.get<TransactionInboxRecord>('transaction_inbox_records');
+    const workplaceId = 'wp-dismissed' as WorkplaceId;
+    const createRecord = async (sourceId: string, status: InboxProcessingStatus) =>
+      database.write(async () =>
+        inbox.create(record => {
+          record.workplaceId = workplaceId;
+          record.channel = 'voice';
+          record.deviceSourceId = sourceId;
+          record.senderAddress = 'VOICE';
+          record.rawBody = `Draft ${sourceId}`;
+          record.inputDate = Date.now();
+          record.inputFingerprint = `fp-${sourceId}`;
+          record.parseStatus = InboxParseStatus.PARSED;
+          record.direction = TransactionDirection.DEBIT;
+          record.processingStatus = status;
+          record.firstSeenAt = Date.now();
+          record.lastScannedAt = Date.now();
+        }),
+      );
+
+    await createRecord('pending-1', InboxProcessingStatus.PENDING);
+    await createRecord('dismissed-1', InboxProcessingStatus.DISMISSED);
+
+    const dismissed = await firstValueFrom(
+      smsService.observeInbox(workplaceId, 25, { status: 'dismissed' }),
+    );
+
+    expect(dismissed.map(row => row?.deviceSourceId)).toEqual(['dismissed-1']);
   });
 });

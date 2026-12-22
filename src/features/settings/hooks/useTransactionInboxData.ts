@@ -20,6 +20,7 @@ const VALID_FILTERS: readonly SmsInboxFilterStatus[] = [
   'auto_posted',
   'duplicates',
   'failed',
+  'dismissed',
 ];
 
 function parseInboxFilter(value?: string): SmsInboxFilterStatus | undefined {
@@ -213,6 +214,7 @@ export function useTransactionInboxData() {
       { key: 'auto_posted' as SmsInboxFilterStatus, label: 'Auto-Posted' },
       { key: 'duplicates' as SmsInboxFilterStatus, label: 'Duplicates' },
       { key: 'failed' as SmsInboxFilterStatus, label: 'Failed' },
+      { key: 'dismissed' as SmsInboxFilterStatus, label: 'Dismissed' },
     ],
     [],
   );
