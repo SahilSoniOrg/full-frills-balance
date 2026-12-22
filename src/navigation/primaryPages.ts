@@ -72,6 +72,10 @@ export function primaryPageFromRouteName(routeName?: string): PrimaryPage | unde
   return PRIMARY_PAGES.find(page => page.routeName === routeName);
 }
 
+export function primaryPagesInGroup(group: PrimaryPageGroup): readonly PrimaryPage[] {
+  return PRIMARY_PAGES.filter(page => page.group === group);
+}
+
 export function primaryPageIndex(routeName?: string): number {
   return PRIMARY_PAGES.findIndex(page => page.routeName === routeName);
 }

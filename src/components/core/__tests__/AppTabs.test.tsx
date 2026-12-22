@@ -3,7 +3,8 @@ import { Spacing } from '@/src/constants';
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion';
 import { triggerPressHaptic } from '@/src/design-system/haptics';
 import { fireEvent, render, screen } from '@/src/testing/render';
-import { ScrollView } from 'react-native';
+import { ScrollView, StyleSheet } from 'react-native';
+import { useSharedValue } from 'react-native-reanimated';
 import { getLayoutPath } from '@/src/testing/layoutAssertions';
 
 jest.mock('@/src/design-system/haptics', () => ({
@@ -104,5 +105,43 @@ describe('AppTabs', () => {
     expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ animated: false }));
 
     scrollToSpy.mockRestore();
+  });
+
+  it('interpolates the pageProgress indicator piecewise across three tabs', () => {
+    const threeOptions = [
+      { id: 'accounts', label: 'Accounts', pageIndex: 1 },
+      { id: 'categories', label: 'Categories', pageIndex: 2 },
+      { id: 'people', label: 'People', pageIndex: 3 },
+    ] as const;
+
+    function ThreeTabHarness({ progress }: { progress: number }) {
+      const pageProgress = useSharedValue(progress);
+      return (
+        <AppTabs
+          options={threeOptions}
+          value="categories"
+          onChange={jest.fn()}
+          pageProgress={pageProgress}
+          testID="accounts-group"
+        />
+      );
+    }
+
+    render(<ThreeTabHarness progress={2} />);
+    fireEvent(screen.getByTestId('accounts-group-item-accounts'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 80, height: 40 } },
+    });
+    fireEvent(screen.getByTestId('accounts-group-item-categories'), 'layout', {
+      nativeEvent: { layout: { x: 88, y: 0, width: 120, height: 40 } },
+    });
+    fireEvent(screen.getByTestId('accounts-group-item-people'), 'layout', {
+      nativeEvent: { layout: { x: 216, y: 0, width: 70, height: 40 } },
+    });
+
+    const indicatorStyle = StyleSheet.flatten(
+      screen.getByTestId('accounts-group-indicator').props.style,
+    );
+    expect(indicatorStyle?.width).toBe(120);
+    expect(indicatorStyle?.transform).toEqual([{ translateX: 88 }]);
   });
 });

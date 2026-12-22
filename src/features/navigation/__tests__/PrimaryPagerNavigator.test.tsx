@@ -1,15 +1,18 @@
 import { ScreenWithChrome } from '@/src/components/layout/ScreenWithChrome';
 import { SelectionActionBar } from '@/src/components/shared/SelectionActionBar';
 import { SelectionSummary } from '@/src/components/shared/SelectionSummary';
+import { PrivacyToggleButton } from '@/src/components/shared/PrivacyToggleButton';
+import { useEffectivePrivacyMode } from '@/src/contexts/PrivacyScope';
 import { SafeAreaFrame } from '@/src/design-system/SafeArea';
 import { createPrimaryPagerContent } from '@/src/features/navigation/PrimaryPagerNavigator.shared';
 import type { PrimaryPagerViewportProps } from '@/src/features/navigation/PrimaryPagerViewport.types';
 import { PrimaryTabBar } from '@/src/features/navigation/PrimaryTabBar';
 import { HomeV2Header } from '@/src/features/navigation/HomeV2Header';
 import { getSelectionState } from '@/src/hooks/selectionState';
-import { PRIMARY_PAGES } from '@/src/navigation/primaryPages';
+import { PRIMARY_PAGES, primaryPageIndex } from '@/src/navigation/primaryPages';
+import { preferences } from '@/src/services/preferences';
 import { Icon } from '@/src/types/domainIcons';
-import { render, screen } from '@/src/testing/render';
+import { act, fireEvent, render, screen } from '@/src/testing/render';
 import { BackHandler, StyleSheet, Text, View } from 'react-native';
 
 const mockReportSelectionMode = jest.fn();
@@ -214,5 +217,94 @@ describe('PrimaryPagerNavigator selection layout slots', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+function PrivacyProbe({ routeName }: { routeName: string }) {
+  const isPrivacyMode = useEffectivePrivacyMode();
+  return <Text testID={`privacy-state-${routeName}`}>{isPrivacyMode ? 'hidden' : 'visible'}</Text>;
+}
+
+function renderPrivacyPager(routeName: string) {
+  const routes = PRIMARY_PAGES.map(page => ({ key: page.routeName, name: page.routeName }));
+  const descriptors = Object.fromEntries(
+    routes.map(route => [
+      route.key,
+      {
+        render: () => (
+          <ScreenWithChrome
+            chrome={{
+              kind: 'tab',
+              screenTitle: route.name,
+              headerActions: <PrivacyToggleButton testID={`privacy-eye-${route.name}`} />,
+            }}
+          >
+            <PrivacyProbe routeName={route.name} />
+          </ScreenWithChrome>
+        ),
+      },
+    ]),
+  );
+
+  return (
+    <PagerContent
+      state={{ index: primaryPageIndex(routeName), routes } as never}
+      descriptors={descriptors as never}
+      actions={{ navigate: jest.fn() } as never}
+      emitter={{ emit: jest.fn(() => ({ defaultPrevented: false })) } as never}
+      onAddAction={jest.fn()}
+      preloadPage={jest.fn()}
+    />
+  );
+}
+
+describe('PrimaryPagerNavigator per-page privacy scopes', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    preferences.privacy.setIsPrivacyMode(true);
+  });
+
+  afterEach(() => {
+    act(() => {
+      preferences.privacy.setIsPrivacyMode(false);
+    });
+  });
+
+  it('keeps Plans privacy overrides isolated between Budgets and Planned Payments', () => {
+    const { rerender } = render(renderPrivacyPager('commitments'));
+
+    expect(screen.getByTestId('privacy-state-commitments').props.children).toBe('hidden');
+    fireEvent.press(screen.getByTestId('privacy-eye-commitments'));
+    expect(screen.getByTestId('privacy-state-commitments').props.children).toBe('visible');
+
+    rerender(renderPrivacyPager('planned-payments'));
+    expect(screen.getByTestId('privacy-state-planned-payments').props.children).toBe('hidden');
+
+    act(() => {
+      preferences.privacy.setIsPrivacyMode(false);
+    });
+    expect(screen.getByTestId('privacy-state-planned-payments').props.children).toBe('visible');
+
+    act(() => {
+      preferences.privacy.setIsPrivacyMode(true);
+    });
+    expect(screen.getByTestId('privacy-state-planned-payments').props.children).toBe('hidden');
+
+    rerender(renderPrivacyPager('commitments'));
+    // Existing charting-lock behavior keeps the overridden page until toggled again.
+    expect(screen.getByTestId('privacy-state-commitments').props.children).toBe('visible');
+  });
+
+  it('keeps Accounts privacy overrides isolated across Accounts, Categories, and People', () => {
+    const { rerender } = render(renderPrivacyPager('accounts'));
+
+    fireEvent.press(screen.getByTestId('privacy-eye-accounts'));
+    expect(screen.getByTestId('privacy-state-accounts').props.children).toBe('visible');
+
+    rerender(renderPrivacyPager('categories'));
+    expect(screen.getByTestId('privacy-state-categories').props.children).toBe('hidden');
+
+    rerender(renderPrivacyPager('people'));
+    expect(screen.getByTestId('privacy-state-people').props.children).toBe('hidden');
   });
 });

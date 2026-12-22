@@ -1,22 +1,26 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { View, StyleSheet, useWindowDimensions } from 'react-native';
-import { AppIcon, AppText, Icon } from '@/src/components/core';
+import { AppIcon, AppTabs, AppText, Icon, type TabOption } from '@/src/components/core';
 import { coveredInteractionProps } from '@/src/components/shared/coveredInteractionProps';
 import { usePersistentTabChrome } from '@/src/components/layout/PersistentTabChrome';
 import { PrivacyScopeProvider } from '@/src/contexts/PrivacyScope';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
-import { BorderWidth, Shape, Size, Spacing } from '@/src/constants';
+import { Size, Spacing } from '@/src/constants';
 import { useTheme } from '@/src/hooks/use-theme';
 import { PrimaryNavigationHeader } from '@/src/navigation/PrimaryNavigationHeader';
 import {
   PRIMARY_NAVIGATION_TRIGGER_SIZE,
   useHasMultipleWorkplaces,
 } from '@/src/navigation/primaryNavigation';
-import { PRIMARY_PAGES } from '@/src/navigation/primaryPages';
+import {
+  PRIMARY_PAGES,
+  primaryPageFromRouteName,
+  primaryPagesInGroup,
+} from '@/src/navigation/primaryPages';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { HomeV2PagePicker } from './HomeV2PagePicker';
 
-/** One fixed row: identity, current leaf title, and screen-owned actions. */
+/** Identity and screen actions above the active group’s page tabs. */
 export function HomeV2Header({
   activeRouteName,
   pageProgress,
@@ -45,6 +49,21 @@ export function HomeV2Header({
     );
   }, []);
   const searching = !!chrome?.isSearchActive;
+  const activePage = primaryPageFromRouteName(activeRouteName);
+  const siblingPages = useMemo(
+    () => (activePage ? primaryPagesInGroup(activePage.group) : []),
+    [activePage],
+  );
+  const siblingOptions = useMemo<readonly TabOption<string>[]>(
+    () =>
+      siblingPages.map(sibling => ({
+        id: sibling.routeName,
+        label: sibling.title,
+        pageIndex: sibling.order,
+      })),
+    [siblingPages],
+  );
+  const showSiblingTabs = !searching && siblingOptions.length > 1;
   const widths = PRIMARY_PAGES.map(page =>
     Math.max(Size.touchTarget, actionWidths[page.routeName] ?? 0),
   );
@@ -60,54 +79,69 @@ export function HomeV2Header({
     <View
       testID="home-v2-header"
       {...coveredInteractionProps(covered)}
-      style={[
-        styles.toolbar,
-        covered && styles.coveredToolbar,
-        {
-          backgroundColor: theme.background,
-          minHeight: Math.ceil((Size.buttonLg + Spacing.xs) * Math.max(1, fontScale)),
-        },
-      ]}
+      style={[covered && styles.coveredToolbar, { backgroundColor: theme.background }]}
     >
-      <PrimaryNavigationHeader />
-      {!searching ? (
-        <HomeV2PagePicker
-          activeRouteName={activeRouteName}
-          disabled={isTransitioning || covered}
-          onNavigate={onNavigate}
-        >
-          <View style={{ height: Math.ceil(Size.lg * Math.max(1, fontScale)) }}>
-            {PRIMARY_PAGES.map((page, index) => (
-              <HeaderTitle key={page.id} index={index} pageProgress={pageProgress} />
-            ))}
-          </View>
-          {hasMultipleWorkplaces ? (
-            <AppText
-              variant="caption"
-              color="secondary"
-              numberOfLines={1}
-              ellipsizeMode="tail"
-              testID="primary-navigation-workplace-name"
-            >
-              {activeWorkplace.name}
-            </AppText>
-          ) : null}
-        </HomeV2PagePicker>
-      ) : null}
-      <Animated.View style={[styles.actions, actionLayout]} pointerEvents="none" />
-      <View style={styles.actionOverlay} pointerEvents="box-none">
-        {PRIMARY_PAGES.map((page, index) => (
-          <HeaderActions
-            key={page.id}
-            routeName={page.routeName}
-            index={index}
-            pageProgress={pageProgress}
-            reportWidth={reportWidth}
-            expanded={searching}
-            interactive={!covered && !isTransitioning && activeRouteName === page.routeName}
-          />
-        ))}
+      <View
+        style={[
+          styles.toolbar,
+          {
+            minHeight: Math.ceil((Size.buttonLg + Spacing.xs) * Math.max(1, fontScale)),
+          },
+        ]}
+      >
+        <PrimaryNavigationHeader />
+        {!searching ? (
+          <HomeV2PagePicker
+            activeRouteName={activeRouteName}
+            disabled={isTransitioning || covered}
+            onNavigate={onNavigate}
+          >
+            <View style={{ height: Math.ceil(Size.lg * Math.max(1, fontScale)) }}>
+              {PRIMARY_PAGES.map((page, index) => (
+                <HeaderTitle key={page.id} index={index} pageProgress={pageProgress} />
+              ))}
+            </View>
+            {hasMultipleWorkplaces ? (
+              <AppText
+                variant="caption"
+                color="secondary"
+                numberOfLines={1}
+                ellipsizeMode="tail"
+                testID="primary-navigation-workplace-name"
+              >
+                {activeWorkplace.name}
+              </AppText>
+            ) : null}
+          </HomeV2PagePicker>
+        ) : null}
+        <Animated.View style={[styles.actions, actionLayout]} pointerEvents="none" />
+        <View style={styles.actionOverlay} pointerEvents="box-none">
+          {PRIMARY_PAGES.map((page, index) => (
+            <HeaderActions
+              key={page.id}
+              routeName={page.routeName}
+              index={index}
+              pageProgress={pageProgress}
+              reportWidth={reportWidth}
+              expanded={searching}
+              interactive={!covered && !isTransitioning && activeRouteName === page.routeName}
+            />
+          ))}
+        </View>
       </View>
+      {showSiblingTabs && activePage ? (
+        <AppTabs
+          key={activePage.group}
+          options={siblingOptions}
+          value={activeRouteName}
+          pageProgress={pageProgress}
+          onChange={routeName => {
+            if (covered || isTransitioning || routeName === activeRouteName) return;
+            onNavigate(routeName);
+          }}
+          testID="home-v2-sibling-tabs"
+        />
+      ) : null}
     </View>
   );
 }
@@ -121,7 +155,7 @@ function HeaderTitle({
 }) {
   const { theme } = useTheme();
   const page = PRIMARY_PAGES[index];
-  const paired = page.group === 'accounts' || page.group === 'commitments';
+  const paired = primaryPagesInGroup(page.group).length > 1;
   const animation = useAnimatedStyle(() => ({
     opacity: Math.max(0, 1 - Math.abs(pageProgress.value - index)),
   }));
@@ -132,7 +166,7 @@ function HeaderTitle({
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      <View style={[styles.titleLine, paired && styles.pairedTitle]}>
+      <View style={styles.titleLine}>
         <AppText variant="heading" fontRole="display" numberOfLines={1} style={styles.title}>
           {page.title}
         </AppText>
@@ -140,32 +174,7 @@ function HeaderTitle({
           <AppIcon name={Icon.ChevronDown} size={Size.iconXs} color={theme.textSecondary} />
         ) : null}
       </View>
-      {paired ? (
-        <View style={styles.pagePositions}>
-          {PRIMARY_PAGES.map((sibling, siblingIndex) =>
-            sibling.group === page.group ? (
-              <SiblingPosition key={sibling.id} index={siblingIndex} pageProgress={pageProgress} />
-            ) : null,
-          )}
-        </View>
-      ) : null}
     </Animated.View>
-  );
-}
-
-function SiblingPosition({
-  index,
-  pageProgress,
-}: {
-  index: number;
-  pageProgress: SharedValue<number>;
-}) {
-  const { theme } = useTheme();
-  const animation = useAnimatedStyle(() => ({
-    opacity: 0.35 + 0.65 * Math.max(0, 1 - Math.abs(pageProgress.value - index)),
-  }));
-  return (
-    <Animated.View style={[styles.pagePosition, { backgroundColor: theme.primary }, animation]} />
   );
 }
 
@@ -194,7 +203,7 @@ function HeaderActions({
       style={[styles.actionLayer, expanded && styles.expandedLayer, animation]}
       {...coveredInteractionProps(!interactive)}
     >
-      <PrivacyScopeProvider scopeKey={page.group}>
+      <PrivacyScopeProvider scopeKey={page.id}>
         <View
           onLayout={event => {
             if (!expanded) reportWidth(routeName, event.nativeEvent.layout.width);
@@ -226,15 +235,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.xs,
   },
-  pairedTitle: { paddingBottom: Spacing.xs },
-  pagePositions: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    flexDirection: 'row',
-    gap: Spacing.xs,
-  },
-  pagePosition: { width: Spacing.md, height: BorderWidth.focus, borderRadius: Shape.radius.full },
   title: { flexShrink: 1, minWidth: 0 },
   actions: { alignSelf: 'stretch', minHeight: Size.touchTarget, flexShrink: 0 },
   // Measure controls against the toolbar, not their animated spacer. Otherwise

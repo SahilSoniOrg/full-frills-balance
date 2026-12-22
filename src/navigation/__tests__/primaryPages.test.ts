@@ -4,6 +4,7 @@ import {
   PRIMARY_PAGES,
   primaryPageFromRouteName,
   primaryPageIndex,
+  primaryPagesInGroup,
 } from '@/src/navigation/primaryPages';
 
 describe('primaryPages', () => {
@@ -52,5 +53,19 @@ describe('primaryPages', () => {
       commitments: 'commitments',
       activity: 'activity',
     });
+  });
+
+  it('lists sibling pages in canonical order for each group', () => {
+    expect(primaryPagesInGroup('accounts').map(page => page.routeName)).toEqual([
+      'accounts',
+      'categories',
+      'people',
+    ]);
+    expect(primaryPagesInGroup('commitments').map(page => page.routeName)).toEqual([
+      'commitments',
+      'planned-payments',
+    ]);
+    expect(primaryPagesInGroup('dashboard').map(page => page.routeName)).toEqual(['index']);
+    expect(primaryPagesInGroup('activity').map(page => page.routeName)).toEqual(['activity']);
   });
 });

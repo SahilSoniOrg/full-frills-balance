@@ -5,7 +5,7 @@ import { Box } from '@/src/design-system';
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion';
 import { useTheme } from '@/src/hooks/use-theme';
 import { triggerPressHaptic } from '@/src/design-system/haptics';
-import React, { memo, useEffect, useRef, useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, LayoutChangeEvent, ScrollView, StyleSheet, View } from 'react-native';
 import Reanimated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
@@ -27,45 +27,45 @@ interface AppTabsProps<T extends string | number> {
 
 type TabLayout = { x: number; width: number };
 
-type PageIndicatorEndpoints = {
-  firstIndex: number;
-  secondIndex: number;
-  firstX: number;
-  firstWidth: number;
-  secondX: number;
-  secondWidth: number;
+type PageIndicatorStop = {
+  index: number;
+  x: number;
+  width: number;
 };
 
 /** Underline driven by pager SharedValue — only shareable numbers enter the worklet. */
 function PageProgressIndicator({
   pageProgress,
-  endpoints,
+  stops,
   color,
   testID,
 }: {
   pageProgress: SharedValue<number>;
-  endpoints: PageIndicatorEndpoints | null;
+  stops: readonly PageIndicatorStop[] | null;
   color: string;
   testID?: string;
 }) {
-  const firstIndex = endpoints?.firstIndex ?? 0;
-  const secondIndex = endpoints?.secondIndex ?? 0;
-  const firstX = endpoints?.firstX ?? 0;
-  const firstWidth = endpoints?.firstWidth ?? 0;
-  const secondX = endpoints?.secondX ?? 0;
-  const secondWidth = endpoints?.secondWidth ?? 0;
-  const ready = endpoints !== null;
-
   const pageIndicatorStyle = useAnimatedStyle(() => {
-    if (!ready) return { width: 0 };
-    const progress = Math.max(firstIndex, Math.min(pageProgress.value, secondIndex));
-    const fraction =
-      secondIndex === firstIndex ? 0 : (progress - firstIndex) / (secondIndex - firstIndex);
+    if (!stops || stops.length < 2) return { width: 0 };
+    const first = stops[0];
+    const last = stops[stops.length - 1];
+    const progress = Math.max(first.index, Math.min(pageProgress.value, last.index));
+    let from = first;
+    let to = last;
+    for (let i = 0; i < stops.length - 1; i += 1) {
+      if (progress <= stops[i + 1].index) {
+        from = stops[i];
+        to = stops[i + 1];
+        break;
+      }
+    }
+    const span = to.index - from.index;
+    const fraction = span === 0 ? 0 : (progress - from.index) / span;
     return {
-      width: firstWidth + (secondWidth - firstWidth) * fraction,
-      transform: [{ translateX: firstX + (secondX - firstX) * fraction }],
+      width: from.width + (to.width - from.width) * fraction,
+      transform: [{ translateX: from.x + (to.x - from.x) * fraction }],
     };
-  }, [ready, firstIndex, secondIndex, firstX, firstWidth, secondX, secondWidth, pageProgress]);
+  }, [stops, pageProgress]);
 
   return (
     <Reanimated.View
@@ -76,28 +76,22 @@ function PageProgressIndicator({
   );
 }
 
-function pageIndicatorEndpoints(
+function pageIndicatorStops(
   options: readonly TabOption<string | number>[],
   layouts: Partial<Record<string, TabLayout>>,
-): PageIndicatorEndpoints | null {
+): PageIndicatorStop[] | null {
   const pages = options
     .filter(option => option.pageIndex !== undefined)
     .slice()
     .sort((a, b) => (a.pageIndex ?? 0) - (b.pageIndex ?? 0));
   if (pages.length < 2) return null;
-  const first = pages[0];
-  const second = pages[pages.length - 1];
-  const firstLayout = layouts[String(first.id)];
-  const secondLayout = layouts[String(second.id)];
-  if (!firstLayout || !secondLayout) return null;
-  return {
-    firstIndex: first.pageIndex ?? 0,
-    secondIndex: second.pageIndex ?? first.pageIndex ?? 0,
-    firstX: firstLayout.x,
-    firstWidth: firstLayout.width,
-    secondX: secondLayout.x,
-    secondWidth: secondLayout.width,
-  };
+  const stops: PageIndicatorStop[] = [];
+  for (const page of pages) {
+    const layout = layouts[String(page.id)];
+    if (!layout) return null;
+    stops.push({ index: page.pageIndex ?? 0, x: layout.x, width: layout.width });
+  }
+  return stops;
 }
 
 /**
@@ -124,7 +118,10 @@ function AppTabsComponent<T extends string | number>({
 
   const selectedKey = String(value);
   const selectedLayout = layouts[selectedKey];
-  const progressEndpoints = pageProgress ? pageIndicatorEndpoints(options, layouts) : null;
+  const progressStops = useMemo(
+    () => (pageProgress ? pageIndicatorStops(options, layouts) : null),
+    [pageProgress, options, layouts],
+  );
   useEffect(() => {
     if (!selectedLayout || selectedLayout.width <= 0) return;
 
@@ -240,7 +237,7 @@ function AppTabsComponent<T extends string | number>({
           {pageProgress ? (
             <PageProgressIndicator
               pageProgress={pageProgress}
-              endpoints={progressEndpoints}
+              stops={progressStops}
               color={theme.primary}
               testID={testID ? `${testID}-indicator` : 'tab-indicator'}
             />

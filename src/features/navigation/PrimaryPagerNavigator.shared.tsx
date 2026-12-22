@@ -15,6 +15,7 @@ import {
   PRIMARY_PAGES,
   primaryPageIndex,
   primaryPageFromRouteName,
+  primaryPagesInGroup,
 } from '@/src/navigation/primaryPages';
 import { PrimaryPageNavigationProvider } from '@/src/navigation/primaryPageNavigation';
 import { RemountOnWorkplace } from '@/src/navigation/RemountOnWorkplace';
@@ -76,7 +77,7 @@ function renderLeafPage(
     : descriptors[routeName];
   return (
     <PersistentTabLeaf routeName={routeName}>
-      <PrivacyScopeProvider scopeKey={page.group}>{descriptor?.render()}</PrivacyScopeProvider>
+      <PrivacyScopeProvider scopeKey={page.id}>{descriptor?.render()}</PrivacyScopeProvider>
     </PersistentTabLeaf>
   );
 }
@@ -137,8 +138,8 @@ export function createPrimaryPagerContent(
       // People has its own read. Start it when the Accounts group settles so a
       // quick swipe through Categories doesn't have to wait for that mount.
       if (PRIMARY_PAGES[center]?.group === 'accounts') {
-        for (const page of PRIMARY_PAGES) {
-          if (page.group === 'accounts') routes.add(page.routeName);
+        for (const page of primaryPagesInGroup('accounts')) {
+          routes.add(page.routeName);
         }
       }
       return routes;
@@ -338,7 +339,7 @@ function PrimaryPagerFrame({
     <View style={styles.container}>
       <SafeAreaFrame edges={['top', 'left', 'right']} style={styles.container}>
         <SafeAreaScope consumedEdges={['bottom']}>
-          <PrivacyScopeProvider key={`header-${activeRouteName}`} scopeKey={page?.group}>
+          <PrivacyScopeProvider key={`header-${activeRouteName}`} scopeKey={page?.id}>
             <SelectionHeaderHost selection={selection} backgroundColor={theme.background}>
               <HomeV2Header
                 activeRouteName={activeRouteName}
@@ -354,7 +355,7 @@ function PrimaryPagerFrame({
       </SafeAreaFrame>
       <PrivacyScopeProvider
         key={primaryNavigationPresentation.footerKey(activeRouteName)}
-        scopeKey={page?.group}
+        scopeKey={page?.id}
       >
         <PrimaryPagerFooter>
           <SelectionFooterHost

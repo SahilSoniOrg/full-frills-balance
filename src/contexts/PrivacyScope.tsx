@@ -21,7 +21,7 @@ type PrivacyOverrideStore = {
 };
 const PrivacyOverrideStoreContext = createContext<PrivacyOverrideStore | null>(null);
 
-/** Session-local overrides shared by primary pages in the same group. */
+/** Session-local overrides keyed by scopeKey (per primary page). */
 export function PrimaryPrivacyScopeStoreProvider({ children }: { children: React.ReactNode }) {
   const [overrides, setOverrides] = useState<Record<string, boolean | null>>({});
   const setOverride = useCallback((key: string, value: boolean | null) => {
@@ -36,11 +36,13 @@ export function PrimaryPrivacyScopeStoreProvider({ children }: { children: React
 }
 
 /**
- * Screen-local or group-shared privacy scope.
+ * Screen-local or keyed session privacy scope.
  *
  * Composes global privacy prefs with an override. With `scopeKey` under
- * `PrimaryPrivacyScopeStoreProvider`, pages in the same group share the
- * override. Otherwise the override is local to this provider instance.
+ * `PrimaryPrivacyScopeStoreProvider`, providers sharing the same `scopeKey`
+ * (e.g. a primary page and its header/footer chrome) share that override while
+ * sibling pages stay independent. Otherwise the override is local to this
+ * provider instance.
  * Once toggled, the override sticks until the user toggles again
  * ("charting lock") — global pref changes do not clear it.
  */

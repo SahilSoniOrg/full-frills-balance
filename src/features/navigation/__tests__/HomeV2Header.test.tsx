@@ -6,7 +6,7 @@ import {
 import type { TabScreenChrome } from '@/src/components/layout/screenChrome';
 import { HomeV2Header } from '@/src/features/navigation/HomeV2Header';
 import { getSelectionState } from '@/src/hooks/selectionState';
-import { render, screen } from '@/src/testing/render';
+import { fireEvent, render, screen } from '@/src/testing/render';
 import { View } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
 
@@ -55,11 +55,24 @@ function Publisher({ chrome }: { chrome: TabScreenChrome }) {
   return null;
 }
 
-function Harness({ selectionActive }: { selectionActive: boolean }) {
+function Harness({
+  selectionActive,
+  activeRouteName = 'index',
+  onNavigate = jest.fn(),
+  isTransitioning = false,
+  isSearchActive = false,
+}: {
+  selectionActive: boolean;
+  activeRouteName?: string;
+  onNavigate?: jest.Mock;
+  isTransitioning?: boolean;
+  isSearchActive?: boolean;
+}) {
   const pageProgress = useSharedValue(0);
   const chrome: TabScreenChrome = {
     kind: 'tab',
     screenTitle: 'Dashboard',
+    isSearchActive,
     headerActions: <View testID="active-header-action" />,
     selection: selectionActive
       ? {
@@ -73,14 +86,14 @@ function Harness({ selectionActive }: { selectionActive: boolean }) {
   };
   return (
     <PersistentTabChromeProvider>
-      <PersistentTabLeaf routeName="index">
+      <PersistentTabLeaf routeName={activeRouteName}>
         <Publisher chrome={chrome} />
       </PersistentTabLeaf>
       <HomeV2Header
-        activeRouteName="index"
+        activeRouteName={activeRouteName}
         pageProgress={pageProgress}
-        onNavigate={jest.fn()}
-        isTransitioning={false}
+        onNavigate={onNavigate}
+        isTransitioning={isTransitioning}
         covered={selectionActive}
       />
     </PersistentTabChromeProvider>
@@ -118,5 +131,73 @@ describe('HomeV2Header selection coverage', () => {
       screen.getByTestId('home-v2-page-picker', { includeHiddenElements: true }).props
         .accessibilityState.disabled,
     ).toBe(true);
+  });
+});
+
+describe('HomeV2Header sibling page choices', () => {
+  it('shows Accounts, Categories, and People as labeled tabs and navigates on press', () => {
+    const onNavigate = jest.fn();
+    render(<Harness selectionActive={false} activeRouteName="accounts" onNavigate={onNavigate} />);
+
+    expect(screen.getByTestId('home-v2-sibling-tabs')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Accounts' }).props.accessibilityState.selected).toBe(
+      true,
+    );
+    expect(screen.getByRole('tab', { name: 'Categories' }).props.accessibilityState.selected).toBe(
+      false,
+    );
+    expect(screen.getByRole('tab', { name: 'People' }).props.accessibilityState.selected).toBe(
+      false,
+    );
+
+    fireEvent.press(screen.getByRole('tab', { name: 'People' }));
+    expect(onNavigate).toHaveBeenCalledWith('people');
+  });
+
+  it('shows Budgets and Planned Payments as labeled tabs for Plans', () => {
+    const onNavigate = jest.fn();
+    render(
+      <Harness selectionActive={false} activeRouteName="commitments" onNavigate={onNavigate} />,
+    );
+
+    expect(screen.getByRole('tab', { name: 'Budgets' }).props.accessibilityState.selected).toBe(
+      true,
+    );
+    expect(
+      screen.getByRole('tab', { name: 'Planned Payments' }).props.accessibilityState.selected,
+    ).toBe(false);
+
+    fireEvent.press(screen.getByRole('tab', { name: 'Planned Payments' }));
+    expect(onNavigate).toHaveBeenCalledWith('planned-payments');
+  });
+
+  it.each(['index', 'activity'])('omits sibling tabs on single-page group %s', routeName => {
+    render(<Harness selectionActive={false} activeRouteName={routeName} />);
+    expect(screen.queryByTestId('home-v2-sibling-tabs')).toBeNull();
+  });
+
+  it('hides sibling tabs while header search is active', () => {
+    render(<Harness selectionActive={false} activeRouteName="accounts" isSearchActive />);
+    expect(screen.queryByTestId('home-v2-sibling-tabs')).toBeNull();
+  });
+
+  it('ignores sibling tab presses while transitioning or covered', () => {
+    const onNavigate = jest.fn();
+    const { rerender } = render(
+      <Harness
+        selectionActive={false}
+        activeRouteName="accounts"
+        onNavigate={onNavigate}
+        isTransitioning
+      />,
+    );
+    fireEvent.press(screen.getByRole('tab', { name: 'People' }));
+    expect(onNavigate).not.toHaveBeenCalled();
+
+    rerender(<Harness selectionActive activeRouteName="accounts" onNavigate={onNavigate} />);
+    expect(screen.queryByTestId('home-v2-sibling-tabs')).toBeNull();
+    expect(
+      screen.getByTestId('home-v2-sibling-tabs', { includeHiddenElements: true }),
+    ).toBeTruthy();
   });
 });

@@ -8,7 +8,7 @@ import { ModalHost } from '@/src/components/overlays/ModalHost';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion';
 import { useTheme } from '@/src/hooks/use-theme';
-import { PRIMARY_PAGES, primaryPageFromRouteName } from '@/src/navigation/primaryPages';
+import { primaryPageFromRouteName, primaryPagesInGroup } from '@/src/navigation/primaryPages';
 import { usePrimaryPageSwipeReservation } from '@/src/navigation/primaryPageNavigation';
 import { useHasMultipleWorkplaces } from '@/src/navigation/primaryNavigation';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -24,7 +24,7 @@ const pageDetails: Partial<Record<string, { icon: IconName; description: string 
 
 type Anchor = { x: number; bottom: number; routeName: string; workplaceId: string };
 
-/** An anchored two-page menu keeps sibling destinations explicit without a second header row. */
+/** The title menu offers descriptions and an alternate path to sibling pages. */
 export function HomeV2PagePicker({
   activeRouteName,
   disabled,
@@ -50,7 +50,7 @@ export function HomeV2PagePicker({
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const { reserve, release } = usePrimaryPageSwipeReservation();
   const page = primaryPageFromRouteName(activeRouteName);
-  const siblings = PRIMARY_PAGES.filter(item => item.group === page?.group);
+  const siblings = page ? primaryPagesInGroup(page.group) : [];
   const paired = siblings.length > 1;
   const unavailable = disabled || workplace.isSwitchingWorkplace || !focused;
   const scope = [activeRouteName, workplace.workplaceId, unavailable, width, height].join('|');
@@ -88,7 +88,7 @@ export function HomeV2PagePicker({
   // Navigation may commit while the old modal is fading. Retain its page group
   // and selection as well as its anchor until the next opening replaces them.
   const menuPage = primaryPageFromRouteName(anchor?.routeName ?? activeRouteName);
-  const menuSiblings = PRIMARY_PAGES.filter(item => item.group === menuPage?.group);
+  const menuSiblings = menuPage ? primaryPagesInGroup(menuPage.group) : [];
   const menuWidth = Math.min(320, width - insets.left - insets.right - Spacing.lg * 2);
   const maxMenuHeight = Math.max(
     Size.touchTarget,

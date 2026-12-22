@@ -201,7 +201,7 @@ describe('primary navigation', () => {
 
   it.each([
     ['dashboard', 'Dashboard: your balance overview and recent activity.'],
-    ['accounts', 'Accounts: manage your accounts and categories.'],
+    ['accounts', 'Accounts: manage your accounts, categories, and people.'],
     ['commitments', 'Plans: manage budgets and scheduled payments.'],
     ['activity', 'Transactions: browse and search your transactions.'],
   ])('explains %s on long press without navigating', (tab, description) => {
