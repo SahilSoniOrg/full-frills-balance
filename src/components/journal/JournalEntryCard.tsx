@@ -24,6 +24,7 @@ const JournalEntryCardComponent = ({
   title,
   amount,
   currencyCode,
+  secondaryAmounts,
   transactionDate,
   dateDisplay = 'full',
   presentation,
@@ -69,10 +70,16 @@ const JournalEntryCardComponent = ({
     [accountFlow],
   );
   const accountLabels = accountLegs.map(describeLeg);
+  const caption = (secondaryAmounts ?? [])
+    .map(item =>
+      formatMoney(item.amount, item.currencyCode, { prefix: item.approximate ? '≈ ' : '' }),
+    )
+    .join(' · ');
   const accessibilityLabel = [
     title,
     presentation.label,
     formatMoney(amount, currencyCode, { prefix: presentation.amountPrefix }),
+    caption,
     ...accountLabels,
     formattedDate,
     notes,
@@ -127,9 +134,9 @@ const JournalEntryCardComponent = ({
         amountPrefix={presentation.amountPrefix}
         amountColor={amountColor}
         amountCaption={
-          accountFlow.showCurrencyCodes ? (
-            <AppText variant="caption" color="secondary">
-              {currencyCode}
+          caption ? (
+            <AppText variant="caption" color="secondary" align="right">
+              {caption}
             </AppText>
           ) : undefined
         }

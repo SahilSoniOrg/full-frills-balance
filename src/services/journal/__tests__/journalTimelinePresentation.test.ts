@@ -13,6 +13,64 @@ import {
 } from '@/src/services/journal/__tests__/journalTimelinePresentation.test.helpers';
 
 describe('journalTimelinePresentation', () => {
+  it('shows a foreign split once and retains the saved workplace total', () => {
+    const journal = timelineJournal([
+      timelineAccount('wallet', 'SOURCE', 800, 'EUR', 1.25),
+      timelineAccount('food', 'DESTINATION', 500, 'EUR', 1.25),
+      timelineAccount('tax', 'DESTINATION', 300, 'EUR', 1.25),
+    ]);
+    expect(mapJournalToEntryCardProps(journal)).toMatchObject({
+      amount: 800,
+      currencyCode: 'EUR',
+      secondaryAmounts: [{ amount: 1000, currencyCode: 'USD', approximate: true }],
+    });
+    expect(mapJournalToEntryCardProps(journal, { accountId: asAccountId('tax') })).toMatchObject({
+      amount: 300,
+      currencyCode: 'EUR',
+      secondaryAmounts: [{ amount: 375, currencyCode: 'USD', approximate: true }],
+    });
+  });
+
+  it('ranks currency totals by saved value and favors the source on a tie', () => {
+    const journal = timelineJournal([
+      timelineAccount('bank', 'DESTINATION', 100000, 'JPY', 0.01),
+      timelineAccount('wallet', 'SOURCE', 800, 'EUR', 1.25),
+    ]);
+    expect(mapJournalToEntryCardProps(journal)).toMatchObject({
+      amount: 800,
+      currencyCode: 'EUR',
+      secondaryAmounts: [
+        { amount: 100000, currencyCode: 'JPY' },
+        { amount: 1000, currencyCode: 'USD', approximate: true },
+      ],
+    });
+    journal.accounts.splice(
+      1,
+      1,
+      timelineAccount('wallet', 'SOURCE', 400, 'EUR', 1.25),
+      timelineAccount('cash', 'SOURCE', 250, 'GBP', 2),
+    );
+    expect(mapJournalToEntryCardProps(journal)).toMatchObject({
+      amount: 100000,
+      currencyCode: 'JPY',
+      secondaryAmounts: [
+        { amount: 400, currencyCode: 'EUR' },
+        { amount: 250, currencyCode: 'GBP' },
+        { amount: 1000, currencyCode: 'USD', approximate: true },
+      ],
+    });
+  });
+
+  it('uses the workplace rate for a journal recorded in a different base', () => {
+    const journal = timelineJournal([timelineAccount('bank', 'SOURCE', 1000)]);
+    expect(
+      mapJournalToEntryCardProps(journal, undefined, {
+        baseCurrency: 'GBP',
+        exchangeRateMap: { USD: 1.25 },
+      }).secondaryAmounts,
+    ).toEqual([{ amount: 800, currencyCode: 'GBP', approximate: true }]);
+  });
+
   it('flowChrome maps the cash-flow sign to arrows and prefixes', () => {
     expect(flowChrome(1, JournalDisplayType.EXPENSE)).toEqual({
       typeIcon: 'arrowUp',
@@ -98,7 +156,7 @@ describe('journalTimelinePresentation', () => {
     expect(item.amount).not.toBe(100);
   });
 
-  it('labels a scoped line in its saved currency and the whole journal in journal currency', () => {
+  it('retains the journal total and native amounts when a mixed journal lacks FX', () => {
     const journal = {
       id: 'j1' as JournalId,
       journalDate: Date.now(),
@@ -127,6 +185,9 @@ describe('journalTimelinePresentation', () => {
       ],
     };
 
+    expect(mapJournalToEntryCardProps(journal).secondaryAmounts).toEqual([
+      { amount: 10, currencyCode: 'USD' },
+    ]);
     expect(mapJournalToEntryCardProps(journal).amount).toBe(800);
     expect(mapJournalToEntryCardProps(journal).currencyCode).toBe('INR');
     const scoped = mapJournalToEntryCardProps(journal, { accountId: 'usd' as AccountId });

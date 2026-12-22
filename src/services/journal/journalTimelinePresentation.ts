@@ -1,3 +1,5 @@
+import { safeAdd } from '@/src/domain/money/money';
+import { amountInBaseCurrency } from '@/src/services/ledger/buildDayNetStats';
 import { AppConfig } from '@/src/constants';
 import { getCurrencyPrecision } from '@/src/domain/money/currencyPrecision';
 import { journalPresenter } from '@/src/services/accounting/journalPresenter';
@@ -231,9 +233,89 @@ function buildAccountFlow(
   };
 }
 
+type CardAmount = { amount: number; currencyCode: string };
+type CurrencySide = CardAmount & { source: boolean; value?: number };
+type Workplace = { baseCurrency: string; exchangeRateMap: Record<string, number> };
+
+function cardAmounts(
+  journal: EnrichedJournal,
+  viewer: EnrichedJournal['accounts'][number] | undefined,
+  workplace?: Workplace,
+): Pick<JournalEntryCardProps, 'amount' | 'currencyCode' | 'secondaryAmounts'> {
+  const currencyCode = journal.currencyCode.trim().toUpperCase();
+  const total = { amount: journal.totalAmount, currencyCode };
+  const base = workplace?.baseCurrency ?? currencyCode;
+  let primary = total;
+  let equivalent: number | undefined = journal.totalAmount;
+  const secondaryAmounts: (CardAmount & { approximate?: boolean })[] = [];
+
+  if (viewer) {
+    if (viewer.amount == null) return total;
+    primary = { amount: viewer.amount, currencyCode: viewer.currencyCode || currencyCode };
+    equivalent = legJournalAmount(journal, viewer);
+  } else if (journal.accounts.some(a => a.currencyCode && a.currencyCode !== currencyCode)) {
+    // Sum splits on each side separately. Counting both sides would double a transfer.
+    const sides = new Map<string, CurrencySide>();
+    const precision = getCurrencyPrecision(currencyCode);
+    for (const account of journal.accounts) {
+      const code = account.currencyCode?.trim().toUpperCase();
+      const amount = account.amount;
+      if (!code || amount == null || !Number.isFinite(amount) || amount < 0) return total;
+      const key = account.role + code;
+      const side = sides.get(key) ?? {
+        currencyCode: code,
+        source: account.role === 'SOURCE',
+        amount: 0,
+        value: 0,
+      };
+      const value = legJournalAmount(journal, account);
+      side.amount = safeAdd(side.amount, amount, getCurrencyPrecision(code));
+      side.value =
+        side.value == null || value == null ? undefined : safeAdd(side.value, value, precision);
+      sides.set(key, side);
+    }
+
+    const ranked = [...sides.values()];
+    const comparable = ranked.every(side => side.value != null);
+    ranked.sort(
+      (a, b) =>
+        (comparable ? b.value! - a.value! : 0) ||
+        Number(b.source) - Number(a.source) ||
+        a.currencyCode.localeCompare(b.currencyCode),
+    );
+    const seen = new Set<string>();
+    const amounts: CardAmount[] = [];
+    for (const { amount, currencyCode } of ranked) {
+      if (seen.has(currencyCode)) continue;
+      seen.add(currencyCode);
+      amounts.push({ amount, currencyCode });
+    }
+    if (comparable || amounts.length === 1) primary = amounts.shift()!;
+    secondaryAmounts.push(...amounts.filter(a => a.currencyCode !== primary.currencyCode));
+  }
+
+  if (
+    equivalent != null &&
+    primary.currencyCode !== base &&
+    !secondaryAmounts.some(a => a.currencyCode === base)
+  ) {
+    const amount = amountInBaseCurrency(
+      equivalent,
+      currencyCode,
+      base,
+      workplace?.exchangeRateMap ?? {},
+    );
+    if (amount > 0 || equivalent === 0) {
+      secondaryAmounts.push({ amount, currencyCode: base, approximate: true });
+    }
+  }
+  return secondaryAmounts.length ? { ...primary, secondaryAmounts } : primary;
+}
+
 export function mapJournalToEntryCardProps(
   journal: EnrichedJournal,
   viewer?: JournalTimelineViewer,
+  workplace?: Workplace,
 ): Omit<JournalEntryCardProps, 'onPress'> {
   const displayType = journal.displayType as JournalDisplayType;
   const defaultTitle =
@@ -250,8 +332,7 @@ export function mapJournalToEntryCardProps(
 
   return {
     title: journal.description || defaultTitle,
-    amount: viewerAccount?.amount ?? journal.totalAmount,
-    currencyCode: viewerAccount?.currencyCode || journal.currencyCode,
+    ...cardAmounts(journal, viewerAccount, workplace),
     transactionDate: journal.journalDate,
     presentation: toCardPresentation(
       displayType,

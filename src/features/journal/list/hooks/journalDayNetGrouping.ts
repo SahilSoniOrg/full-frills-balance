@@ -79,7 +79,10 @@ export function buildTimelineGroupingOptions(
           : getJournalSignedBaseAmount(row.journal, baseCurrency, exchangeRateMap),
       ),
     renderItem: row => {
-      const cardProps = mapJournalToEntryCardProps(row.journal, row.viewer);
+      const cardProps = mapJournalToEntryCardProps(row.journal, row.viewer, {
+        baseCurrency,
+        exchangeRateMap,
+      });
       return {
         id: row.listId,
         selectionId: row.selectionId,

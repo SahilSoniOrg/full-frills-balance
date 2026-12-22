@@ -29,6 +29,7 @@ export interface JournalEntryCardProps {
   title: string;
   amount: number;
   currencyCode: string;
+  secondaryAmounts?: readonly { amount: number; currencyCode: string; approximate?: boolean }[];
   transactionDate: number | Date;
   /** Grouped timelines already show the date in their day header. */
   dateDisplay?: 'full' | 'time';

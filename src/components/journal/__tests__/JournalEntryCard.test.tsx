@@ -50,6 +50,28 @@ describe('JournalEntryCard', () => {
   beforeEach(() => act(() => preferences.privacy.setIsPrivacyMode(false)));
   afterEach(() => act(() => preferences.privacy.setIsPrivacyMode(false)));
 
+  it.each([false, true])(
+    'respects privacy in currency captions and screen reader labels (%s)',
+    masked => {
+      preferences.privacy.setIsPrivacyMode(masked);
+      const { getAllByText, getByRole } = render(
+        <JournalEntryCard
+          {...entry}
+          secondaryAmounts={[{ amount: 27.25, currencyCode: 'CAD', approximate: true }]}
+        />,
+      );
+      const caption = getAllByText(masked ? '••••' : /≈ .*27.25/).at(-1)!;
+      const label = getByRole('button').props.accessibilityLabel;
+      if (masked) {
+        expect(caption.props.children).not.toContain('27.25');
+        expect(label).not.toContain('27.25');
+      } else {
+        expect(caption.props.children).toMatch(/≈ .*27.25/);
+        expect(label).toContain('27.25');
+      }
+    },
+  );
+
   it('shows time in grouped feeds while retaining the full date and context for accessibility', () => {
     const { getByText, getByRole, queryByText } = render(
       <JournalEntryCard {...entry} dateDisplay="time" />,

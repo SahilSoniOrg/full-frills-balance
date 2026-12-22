@@ -560,8 +560,8 @@ describe('JournalAccountFlow via JournalEntryCard', () => {
     expect(label).not.toContain('From Clearing');
   });
 
-  it('disambiguates the main currency without restoring leg amounts or codes', () => {
-    const { getByText } = render(
+  it('does not add a currency code when no secondary amounts are present', () => {
+    const { queryByText } = render(
       <JournalEntryCard
         {...splitEntry}
         currencyCode="USD"
@@ -572,7 +572,7 @@ describe('JournalAccountFlow via JournalEntryCard', () => {
         }}
       />,
     );
-    expect(getByText('USD')).toBeTruthy();
+    expect(queryByText('USD')).toBeNull();
   });
 
   it('announces selection on the card and preserves gestures', () => {
