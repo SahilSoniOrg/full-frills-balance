@@ -6,7 +6,7 @@
 - **App behavior** — [User, Device, Workplace, and Setup](specs/user-device-workplace/spec.md), [gestures and navigation](architecture/GESTURE_INTERACTIONS.md), [typography](design/typography.md), and [system hour cycle](adr/0001-system-hour-cycle-is-os-clock.md).
 - **Cloud sync** — [Phase 1 Workplace sync](specs/workplace-sync/spec.md), [setup](specs/workplace-sync/setup.md), and [test plan](specs/workplace-sync/test-plan.md).
 - **Transaction capture** — [capture and review](specs/automatic-transaction-capture/spec.md), [Account matcher discovery](specs/account-matcher-discovery/spec.md), and [Planned Payment settlement](specs/evidence-driven-planned-payment-settlement/spec.md).
-- **Shipping** — [mobile release](operations/mobile-release.md), [web deployment](operations/vercel-web-deployment.md), [mobile E2E](architecture/MOBILE_E2E.md), and the [App Store listing](release/app-store-listing.md) (live: [apps.apple.com](https://apps.apple.com/us/app/full-frills-balance/id6833898432)).
+- **Shipping** — [mobile release](operations/mobile-release.md), [web deployment](operations/vercel-web-deployment.md), [mobile E2E](architecture/MOBILE_E2E.md), [Linux ARM64 local Android builds](release/android-arm64-local-builds.md), and the [App Store listing](release/app-store-listing.md) (live: [apps.apple.com](https://apps.apple.com/us/app/full-frills-balance/id6833898432)).
 - **Terms** — [domain glossary](../CONTEXT.md).
 
 ## Feature ideas
