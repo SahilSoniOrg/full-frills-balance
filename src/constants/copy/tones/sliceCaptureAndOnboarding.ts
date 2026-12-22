@@ -333,7 +333,7 @@ export const MINIMAL_CAPTURE_ONBOARDING = {
   },
   transactionCapture: {
     ...FRIENDLY_CAPTURE_ONBOARDING.transactionCapture,
-    title: 'Capture & review',
+    title: 'Automatic capture',
     emptyReview: 'No categories to review.',
     inboxActionOpenJournal: 'Open transaction',
   },

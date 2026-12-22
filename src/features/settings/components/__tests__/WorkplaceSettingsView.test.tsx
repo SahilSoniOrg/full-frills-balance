@@ -135,11 +135,7 @@ describe('WorkplaceSettingsView', () => {
     const view = render(<WorkplaceSettingsView vm={mockVm} />);
 
     expect(view.getByText('Space settings')).toBeTruthy();
-    expect(
-      view.getByText(
-        'Switch or create spaces from the sidebar. These settings apply to the current space.',
-      ),
-    ).toBeTruthy();
+    expect(view.getByText('These settings apply to Personal.')).toBeTruthy();
     expect(view.getByText('Current space')).toBeTruthy();
     expect(view.getByText('Rename this space or change its icon')).toBeTruthy();
     expect(view.getByText('Delete space')).toBeTruthy();

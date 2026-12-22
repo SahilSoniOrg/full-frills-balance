@@ -1,3 +1,4 @@
+import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { fireEvent } from '@testing-library/react-native';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { CloudAccountView } from '../CloudAccountView';
@@ -397,4 +398,22 @@ test('keeps email confirmation visible and explains the name disclosure', () => 
   );
   expect(screen.getByText(CLOUD_ACCOUNT_STRINGS.confirmationRequired)).toBeTruthy();
   expect(screen.getByTestId('cloud-profile-signup-name')).toBeTruthy();
+});
+
+it('offers both creation and file restore from the workplace manager', () => {
+  const create = jest.spyOn(AppNavigation, 'toAddWorkplace').mockImplementation(() => {});
+  const restore = jest.spyOn(AppNavigation, 'toBackupRestore').mockImplementation(() => {});
+  try {
+    const view = renderSpaces(makeVm());
+    fireEvent.press(view.getByTestId('manage-spaces-create'));
+    expect(create).toHaveBeenCalledWith({
+      context: 'existing_workplace_entry',
+      origin: '/manage-spaces',
+    });
+    fireEvent.press(view.getByTestId('manage-spaces-restore'));
+    expect(restore).toHaveBeenCalledTimes(1);
+  } finally {
+    create.mockRestore();
+    restore.mockRestore();
+  }
 });

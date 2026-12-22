@@ -1,5 +1,6 @@
 import { PrivacyToggleButton } from '@/src/components/shared/PrivacyToggleButton';
 import { AppButton, IconButton } from '@/src/components/core';
+import { transactionCaptureStrings } from '@/src/constants/copy/domains/transactionCaptureStrings';
 import { Size, Spacing } from '@/src/constants';
 import { Icon } from '@/src/types/domainIcons';
 import { Platform, StyleSheet, View } from 'react-native';
@@ -20,7 +21,7 @@ export function TransactionInboxHeaderActions({
   return (
     <View style={styles.headerActions}>
       <AppButton variant="ghost" size="sm" onPress={onOpenCaptureWorkspace}>
-        Capture & review
+        {transactionCaptureStrings.title}
       </AppButton>
       {isMobile ? (
         <IconButton

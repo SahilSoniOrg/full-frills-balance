@@ -193,7 +193,7 @@ export function applySetupOutcome(
 ): void {
   if (outcome.kind === 'restore_accepted') {
     if (outcome.next === 'picker') returnToWorkplacePicker();
-    else if (outcome.next === 'stay') AppNavigation.returnToSettings();
+    else if (outcome.next === 'stay') AppNavigation.returnFromBackupRestore();
     else AppNavigation.toDashboard();
     return;
   }
@@ -207,8 +207,8 @@ export function applySetupOutcome(
       origin: '/onboarding?journey=empty_device_restore',
       navigation: 'replace',
     });
-  } else if (recipe.discardTo === 'settings') AppNavigation.returnToSettings();
-  else AppNavigation.returnToSettings();
+  } else if (recipe.discardTo === 'settings') AppNavigation.returnFromBackupRestore();
+  else AppNavigation.returnFromBackupRestore();
 }
 
 export function restoreLeaveNeedsConfirm(draft: RestoreSetupDraft): boolean {

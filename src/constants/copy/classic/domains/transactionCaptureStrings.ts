@@ -1,5 +1,5 @@
 export const transactionCaptureStrings = {
-  title: 'Capture & review',
+  title: 'Automatic capture',
   description:
     'Set up automatic capture, review incoming messages and transactions that need a category, and choose defaults for future matches.',
   captureHeader: 'Automatic capture',

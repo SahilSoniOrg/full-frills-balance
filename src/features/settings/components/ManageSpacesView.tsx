@@ -9,6 +9,7 @@ import {
   parseIconName,
 } from '@/src/components/core';
 import { CLOUD_ACCOUNT_STRINGS as strings } from '@/src/constants/copy/domains/cloudAccountStrings';
+import { AppConfig } from '@/src/constants';
 import { Stack } from '@/src/design-system';
 import { useOptionalWorkplace } from '@/src/contexts/WorkplaceContext';
 import { useCopyTone } from '@/src/hooks/useCopyTone';
@@ -23,7 +24,7 @@ import { workplaceService } from '@/src/services/WorkplaceService';
 import { toast } from '@/src/services/feedback/alerts';
 import { useLocalSearchParams } from 'expo-router';
 import { useCloudAccountViewModel } from '../hooks/useCloudAccountViewModel';
-import { accountSpacesCopy } from './accountSpacesCopy';
+import { accountSpacesCopy } from '@/src/constants/copy/domains/accountSpacesCopy';
 import { useWorkplaceAccessMap, type WorkplaceAccess } from '@/src/contexts/WorkplaceAccessContext';
 import { ownerAccessCopy } from '@/src/constants/copy/domains/ownerAccessCopy';
 import type { WorkplaceId } from '@/src/types/ids';
@@ -36,6 +37,7 @@ export default function ManageSpacesView() {
   const workplace = useOptionalWorkplace();
   const { copyTone } = useCopyTone();
   const copy = accountSpacesCopy(copyTone);
+  const picker = AppConfig.strings.settings.workplacePicker;
   const sync = useGlobalSyncStatus();
   const accessById = useWorkplaceAccessMap();
   const accessCopy = ownerAccessCopy();
@@ -68,6 +70,29 @@ export default function ManageSpacesView() {
           <AppText variant="bodySmall" color="secondary">
             {strings.spacesStayLocal}
           </AppText>
+          <ListGroup variant="plain">
+            <ListRow
+              icon={Icon.Plus}
+              title={picker.create}
+              subtitle={picker.createSubtitle}
+              disabled={workplace?.isSwitchingWorkplace}
+              onPress={() =>
+                AppNavigation.toAddWorkplace({
+                  context: 'existing_workplace_entry',
+                  origin: '/manage-spaces',
+                })
+              }
+              testID="manage-spaces-create"
+            />
+            <ListRow
+              icon={Icon.Save}
+              title={picker.import}
+              subtitle={picker.importSubtitle}
+              disabled={workplace?.isSwitchingWorkplace}
+              onPress={AppNavigation.toBackupRestore}
+              testID="manage-spaces-restore"
+            />
+          </ListGroup>
           {sync.observation === 'loading' && <LoadingView loading variant="inline" />}
           {sync.observation === 'error' && (
             <ErrorStateView

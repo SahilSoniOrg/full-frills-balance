@@ -33,7 +33,7 @@ function DataManagementSettingsView() {
       )}
       <DataExportSection
         signOutBackup={intent === 'sign-out-backup'}
-        onImport={() => AppNavigation.toSetupJourney('settings_restore')}
+        onImport={AppNavigation.toBackupRestore}
       />
 
       <Stack gap="xxl">

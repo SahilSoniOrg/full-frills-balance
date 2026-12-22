@@ -142,6 +142,7 @@ exports[`settings screens keep their e2e testIDs and search focus targets profil
   "focusIds": [
     "devices",
     "privacy-notice",
+    "profile",
     "profile-name",
   ],
   "testIDs": [

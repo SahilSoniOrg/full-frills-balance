@@ -50,18 +50,18 @@ const closedGates: SettingsSearchCapabilities = {
 };
 
 const IOS_FOCUS_TARGET_IDS = [
+  'profile',
   'profile-name',
   'devices',
   'manage-spaces',
   'active-workplace',
+  'auto-settle-people',
   'currency',
   'safe-to-spend-forecast',
-  'delete-workplace',
   'capture-review',
   'notifications',
   'transaction-capture-enabled',
   'transaction-capture-review-queue',
-  'transaction-capture-inbox',
   'transaction-capture-suggestions',
   'sms-settings',
   'transaction-capture-gmail',
@@ -105,6 +105,28 @@ const IOS_FOCUS_TARGET_IDS = [
 const ANDROID_FOCUS_TARGET_IDS = [...IOS_FOCUS_TARGET_IDS, 'sms-automation-import'];
 
 describe('settings search catalog', () => {
+  it('finds one direct inbox, the People switch, and account settings by their common names', () => {
+    const catalog = createSettingsSearchCatalog(actions, openGates);
+    const ids = (query: string) => filterSettingsSearchItems(catalog, query).map(item => item.id);
+    expect(ids('transaction inbox')).toEqual(['sms-inbox']);
+    expect(ids('auto-settle')).toContain('auto-settle-people');
+    expect(ids('profile')).toContain('profile');
+    expect(ids('create space')).toContain('manage-spaces');
+    expect(ids('sms import')).not.toContain('devices');
+  });
+
+  it('routes deletion search to controls valid for the sync state', () => {
+    for (const [state, expected] of [
+      ['local', ['delete-workplace']],
+      ['synced', ['remove-workplace-from-device', 'delete-workplace-cloud']],
+      ['unknown', ['active-workplace']],
+    ] as const) {
+      const items = createSettingsSearchCatalog(actions, { ...openGates, workplaceSync: state });
+      const deletion = filterSettingsSearchItems(items, 'delete workplace');
+      expect(deletion.map(item => item.focusId)).toEqual(expected);
+    }
+  });
+
   it('enumerates every search focus id with a rendered settings target', () => {
     const originalPlatformOS = Platform.OS;
 
@@ -118,7 +140,7 @@ describe('settings search catalog', () => {
         shortcutSmsControl: platform === 'ios',
       }).map(item => item.focusId);
 
-      expect(new Set(catalogFocusIds).size).toBe(expectedFocusIds.length);
+      expect(catalogFocusIds).toHaveLength(expectedFocusIds.length);
       expect(new Set(catalogFocusIds)).toEqual(new Set(expectedFocusIds));
     }
 

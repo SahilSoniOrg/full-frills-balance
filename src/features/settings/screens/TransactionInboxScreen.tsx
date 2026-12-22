@@ -14,7 +14,7 @@ function TransactionInboxScreen() {
         <TransactionInboxHeaderActions
           isRefreshing={vm.isRefreshing}
           onRefresh={vm.handleRefresh}
-          onOpenCaptureWorkspace={AppNavigation.toCaptureWorkspace}
+          onOpenCaptureWorkspace={() => AppNavigation.toCaptureWorkspace()}
         />
       }
     />

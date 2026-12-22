@@ -592,9 +592,21 @@ describe('workplace switch history', () => {
     );
   });
 
-  it('dismisses a restore journey when returning to Settings', () => {
-    AppNavigation.returnToSettings();
-    expect(router.dismissTo).toHaveBeenCalledWith('/settings');
+  it('keeps the caller under file restore and returns there when cancelled', () => {
+    AppNavigation.toBackupRestore();
+    expect(router.push).toHaveBeenCalledWith({
+      pathname: '/onboarding',
+      params: { journey: 'settings_restore' },
+    });
+    router.canGoBack.mockReturnValueOnce(true);
+    AppNavigation.returnFromBackupRestore();
+    expect(router.back).toHaveBeenCalled();
+  });
+
+  it('returns to Settings for a restore without navigation history', () => {
+    router.canGoBack.mockReturnValueOnce(false);
+    AppNavigation.returnFromBackupRestore();
+    expect(router.replace).toHaveBeenCalledWith('/settings');
   });
 
   it('routes to Transaction Inbox with or without focus params and ignores press events', () => {

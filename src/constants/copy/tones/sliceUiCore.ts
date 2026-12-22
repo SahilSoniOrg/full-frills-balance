@@ -308,7 +308,7 @@ export const FRIENDLY_UI_CORE = {
       expectedInflow: (date: string) => `Expected money in · first on ${date}`,
     },
     hub: {
-      title: 'Review',
+      title: 'Needs attention',
       activeTab: 'Active',
       dismissedTab: 'Dismissed',
       unreadSmsTitle: (count: number) =>
@@ -551,7 +551,7 @@ export const FRIENDLY_UI_CORE = {
     tabAccessibilityLabel: (tabLabel: string) => `Open ${tabLabel}`,
     tabDescriptions: {
       dashboard: 'Dashboard: your balance overview and recent activity.',
-      accounts: 'Accounts: manage your accounts and categories.',
+      accounts: 'Accounts: manage your accounts, categories, and people.',
       commitments: 'Plans: manage budgets and scheduled payments.',
       activity: 'Transactions: browse and search your transactions.',
     },

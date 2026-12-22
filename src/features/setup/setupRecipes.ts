@@ -19,8 +19,7 @@ export type SetupRecipeEntry =
     };
 
 export type SetupAtStart = 'stay' | 'back' | 'dashboard' | 'first_run' | 'add_workplace';
-export type SetupDiscardTo =
-  'first_run' | 'picker' | 'add_workplace' | 'settings' | 'back';
+export type SetupDiscardTo = 'first_run' | 'picker' | 'add_workplace' | 'settings' | 'back';
 
 export interface RestoreSummaryActions {
   readonly primary: { readonly intent: 'continue' | 'open'; readonly label: string };
@@ -97,7 +96,7 @@ const settingsRestore: SetupRecipe = {
   workplaceIdentity: 'editable',
   entryPolicy: 'optional',
   atStart: 'back',
-  // Dismiss the restore stack back to Settings (do not leave restore under it).
+  // Return to the screen that launched file restore.
   discardTo: 'settings',
   restoreSummary: {
     primary: { intent: 'open', label: 'Open workplace' },

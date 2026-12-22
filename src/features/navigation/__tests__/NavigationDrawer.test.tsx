@@ -13,7 +13,6 @@ type DrawerProps = ComponentProps<typeof Drawer>;
 
 let mockDrawerProps: DrawerProps | undefined;
 const mockSetWorkplaceId = jest.fn().mockResolvedValue(undefined);
-const mockPush = jest.fn();
 let mockSwitchError: string | null = null;
 let mockIsSwitching = false;
 let mockCloudConfigured = false;
@@ -84,7 +83,6 @@ jest.mock('@/src/hooks/use-theme', () => ({
 
 jest.mock('@/src/hooks/use-reduced-motion', () => ({ useReducedMotion: () => true }));
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: mockPush }),
   usePathname: () => '/',
   useGlobalSearchParams: () => ({}),
 }));
@@ -113,7 +111,7 @@ jest.mock('@/src/navigation/AppNavigation', () => ({
     toPersonalizationSettings: jest.fn(),
     toCloudAccount: jest.fn(),
     toManageSpaces: jest.fn(),
-    toAppearanceSettings: jest.fn(),
+    toBackupRestore: jest.fn(),
     toCaptureWorkspace: jest.fn(),
     toSpendingReminderSettings: jest.fn(),
     toTransactionInbox: jest.fn(),
@@ -180,14 +178,34 @@ describe('NavigationDrawer shell', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('opens spending reminders separately from Review', () => {
+  it('keeps preferences in Settings and opens the review queue directly', () => {
     const { onClose } = renderDrawer();
-    fireEvent.press(screen.getByText('Spending reminders'));
-    expect(AppNavigation.toSpendingReminderSettings).toHaveBeenCalledTimes(1);
-    expect(AppNavigation.toCaptureWorkspace).not.toHaveBeenCalled();
-    expect(AppNavigation.toHub).not.toHaveBeenCalled();
+    expect(screen.queryByText('Spending reminders')).toBeNull();
+    expect(screen.queryByText('Appearance')).toBeNull();
+    expect(screen.queryByText('Automatic capture')).toBeNull();
+    fireEvent.press(screen.getByText('Needs attention'));
+    expect(AppNavigation.toHub).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('Review')).toBeTruthy();
+  });
+
+  it('opens the inbox directly', () => {
+    renderDrawer();
+    fireEvent.press(screen.getByText('Transaction inbox'));
+    expect(AppNavigation.toTransactionInbox).toHaveBeenCalledTimes(1);
+  });
+
+  it('labels the workplace list separately from current workplace settings', () => {
+    renderDrawer();
+    fireEvent.press(screen.getByText('Manage spaces'));
+    expect(AppNavigation.toManageSpaces).toHaveBeenCalledWith();
+    expect(AppNavigation.toWorkplaceManagement).not.toHaveBeenCalled();
+  });
+
+  it('starts file restore from the switcher', () => {
+    renderDrawer();
+    fireEvent.press(screen.getByTestId('navigation-drawer-workplace-trigger'));
+    fireEvent.press(screen.getByText('Restore from backup'));
+    expect(AppNavigation.toBackupRestore).toHaveBeenCalledTimes(1);
   });
 
   it('opens Money overview from Explore as the primary Reports entry', () => {

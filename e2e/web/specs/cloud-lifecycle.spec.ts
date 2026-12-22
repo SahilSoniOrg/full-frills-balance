@@ -164,7 +164,7 @@ function space(page: Page, name: string) {
 
 async function openManageSpaces(page: Page) {
   await page.getByRole('button', { name: /Open navigation drawer/ }).click();
-  await page.getByRole('button', { name: 'Space settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Manage spaces', exact: true }).click();
 }
 
 async function openActiveSpaceSettings(page: Page, name = E2E_DEFAULT_WORKPLACE_LABEL) {

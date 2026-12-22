@@ -1,4 +1,4 @@
-import { EmptyStateView, ErrorStateView, Icon, LoadingView } from '@/src/components/core';
+import { EmptyStateView, ErrorStateView, Icon, ListRow, LoadingView } from '@/src/components/core';
 import {
   MetricListBody,
   metricListEmptyContentStyle,
@@ -6,6 +6,7 @@ import {
 } from '@/src/components/shared/MetricListBody';
 import { ListSectionHeader } from '@/src/components/shared/ListSectionHeader';
 import { getCopyCatalog } from '@/src/constants';
+import { useOptionalWorkplace } from '@/src/contexts/WorkplaceContext';
 import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { useCallback, useMemo } from 'react';
@@ -54,6 +55,7 @@ export function PeopleListView({
   onPersonPress,
 }: PeopleListViewProps) {
   const { copyTone } = useCopyTone();
+  const workplace = useOptionalWorkplace();
   const hasFilters = Boolean(query.trim()) || includeArchived;
   const archivedOnlyHidden = !hasFilters && people.length === 0 && hasArchivedPeople;
   const showHero = !isSearching && !query.trim();
@@ -92,15 +94,26 @@ export function PeopleListView({
   );
 
   const listHeader = showHero ? (
-    <PeopleBalanceOverview
-      currencyCode={balanceOverview.currencyCode}
-      owedToYou={balanceOverview.owedToYou}
-      youOwe={balanceOverview.youOwe}
-    >
-      {balanceOverview.secondaryCurrencyLines.length > 0 ? (
-        <PeopleBalanceOverviewSecondary entries={balanceOverview.secondaryCurrencyLines} />
-      ) : null}
-    </PeopleBalanceOverview>
+    <>
+      <PeopleBalanceOverview
+        currencyCode={balanceOverview.currencyCode}
+        owedToYou={balanceOverview.owedToYou}
+        youOwe={balanceOverview.youOwe}
+      >
+        {balanceOverview.secondaryCurrencyLines.length > 0 ? (
+          <PeopleBalanceOverviewSecondary entries={balanceOverview.secondaryCurrencyLines} />
+        ) : null}
+      </PeopleBalanceOverview>
+      {workplace && (
+        <ListRow
+          icon={Icon.Handshake}
+          title="Auto-settle People balances"
+          subtitle={workplace.activeWorkplace.name}
+          onPress={() => AppNavigation.toWorkplaceManagement('auto-settle-people')}
+          testID="people-auto-settle-settings"
+        />
+      )}
+    </>
   ) : null;
 
   const listEmpty = isLoading ? (

@@ -29,7 +29,7 @@ import {
   type ActiveCloudWorkplace,
 } from '@/src/services/sync';
 import type { Session } from '@supabase/supabase-js';
-import { transactionCaptureStrings } from '@/src/constants/copy/domains/transactionCaptureStrings';
+import { accountSpacesCopy } from '@/src/constants/copy/domains/accountSpacesCopy';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { useCopyTone } from '@/src/hooks/useCopyTone';
 import { useObservable } from '@/src/hooks/useObservable';
@@ -51,7 +51,7 @@ import { parseIconName, type IconName } from '@/src/types/domainIcons';
 import type { WorkplaceId } from '@/src/types/ids';
 import { getReadableColor } from '@/src/design-system/colorMath';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
-import { useGlobalSearchParams, usePathname, useRouter } from 'expo-router';
+import { useGlobalSearchParams, usePathname } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -120,34 +120,6 @@ function getNavSections(): NavSection[] {
       label: navCopy.transactionsSection,
       items: [
         {
-          id: 'capture-review',
-          label: transactionCaptureStrings.title,
-          icon: Icon.Zap,
-          onPress: AppNavigation.toCaptureWorkspace,
-        },
-      ],
-    },
-    {
-      label: navCopy.personalSection,
-      items: [
-        {
-          id: 'appearance',
-          label: settingsCopy.sections.appearance,
-          icon: Icon.Palette,
-          onPress: AppNavigation.toAppearanceSettings,
-        },
-        {
-          id: 'spending-reminders',
-          label: settingsCopy.notifications.title,
-          icon: Icon.Notifications,
-          onPress: AppNavigation.toSpendingReminderSettings,
-        },
-      ],
-    },
-    {
-      label: navCopy.deviceSection,
-      items: [
-        {
           id: 'inbox',
           label: settingsCopy.personalization.transactionInboxTitle,
           icon: Icon.Inbox,
@@ -160,7 +132,8 @@ function getNavSections(): NavSection[] {
 }
 
 export function NavigationDrawer({ children }: NavigationDrawerProps) {
-  useCopyTone();
+  const { copyTone } = useCopyTone();
+  const accountCopy = accountSpacesCopy(copyTone);
   const copy = AppConfig.strings.navigation;
   const settingsCopy = AppConfig.strings.settings;
   const workplace = useWorkplace();
@@ -191,7 +164,6 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
     !primaryNav.selectionModeActive &&
     primaryNav.drawerSwipePermission === true;
   const error = workplace.workplaceSwitchError;
-  const router = useRouter();
   const pathname = usePathname();
   const globalParams = useGlobalSearchParams();
   const origin = currentRouteHref(pathname, globalParams);
@@ -386,7 +358,7 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
           style={styles.profileHeader}
           testID="navigation-drawer-profile-trigger"
           accessibilityRole="button"
-          accessibilityLabel={`Profile: ${userName}`}
+          accessibilityLabel={`${accountCopy.account}: ${userName}`}
           onPress={() => runNavigationAction(AppNavigation.toPersonalizationSettings)}
         >
           <PersonAvatar name={userName} />
@@ -531,7 +503,7 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
               <ListGroup variant="plain" dividerInset="none">
                 <ListRow
                   icon={Icon.Settings}
-                  title={settingsCopy.sections.workplace}
+                  title={accountCopy.manageSpaces}
                   tone="utility"
                   level={1}
                   chevron={false}
@@ -748,14 +720,7 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
                 subtitle={settingsCopy.workplacePicker.importSubtitle}
                 chevron={false}
                 disabled={isSwitching}
-                onPress={() =>
-                  runNavigationAction(() => {
-                    router.push({
-                      pathname: '/onboarding',
-                      params: { journey: 'settings_restore' },
-                    });
-                  })
-                }
+                onPress={() => runNavigationAction(AppNavigation.toBackupRestore)}
               />
             </ListGroup>
           </View>

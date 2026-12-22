@@ -1,7 +1,7 @@
 import { getCopyCatalog, type CopyToneId } from '@/src/constants';
 import { Icon, type IconName } from '@/src/components/core';
 import { Platform } from 'react-native';
-import { accountSpacesCopy } from './accountSpacesCopy';
+import { accountSpacesCopy } from '@/src/constants/copy/domains/accountSpacesCopy';
 
 /** Every navigation target the settings hub and search can open. */
 export type SettingsActions = {
@@ -41,7 +41,7 @@ type SettingsEntry = {
   /** Limit to one OS, or every native mobile OS (excludes web). */
   platform?: 'android' | 'native';
   /** Runtime gate; omitted entries are always eligible once the platform matches. */
-  gate?: keyof SettingsSearchCapabilities;
+  gate?: Exclude<keyof SettingsSearchCapabilities, 'workplaceSync'>;
   /** Hub-only rows are not indexed by search. */
   searchable?: false;
   /** Row on the main settings screen; icon/title/description default to the search copy. */
@@ -60,6 +60,7 @@ export type SettingsSearchCapabilities = {
   gmailCaptureAccountHelp: boolean;
   /** Cloud account search rows when this build has Supabase configured. */
   cloudSync: boolean;
+  workplaceSync?: 'local' | 'synced' | 'unknown';
 };
 
 const DEFAULT_SETTINGS_SEARCH_CAPABILITIES: SettingsSearchCapabilities = {
@@ -100,7 +101,10 @@ const screen = (
 const ANDROID = { platform: 'android' } as const;
 const NATIVE = { platform: 'native' } as const;
 
-function getSettingsEntries(copyTone?: CopyToneId): SettingsEntry[] {
+function getSettingsEntries(
+  copyTone?: CopyToneId,
+  sync: SettingsSearchCapabilities['workplaceSync'] = 'unknown',
+): SettingsEntry[] {
   const catalog = getCopyCatalog(copyTone);
   const s = catalog.ui.settings;
   const captureCopy = catalog.transactionCapture;
@@ -123,34 +127,41 @@ function getSettingsEntries(copyTone?: CopyToneId): SettingsEntry[] {
   // prettier-ignore
   return [
     ...screen(hubSections.yourAccount, 'onProfile', [
-      row('profile', Icon.User, spacesCopy.account, hub.profileDescription, [], { searchable: false, hub: { testID: 'settings-profile' } }),
+      row('profile', Icon.User, spacesCopy.account, hub.profileDescription, ['profile', 'account', 'sign in', 'sign-in'], { hub: { testID: 'settings-profile' } }),
       row('profile-name', Icon.User, me.yourName, me.yourNameDesc, ['account', 'name', 'profile', 'user']),
-      row('devices', Icon.Settings, sec.devicesAndSessions, hub.devicesDescription, ['device', 'session', 'sms import', 'android'], { action: 'onDeviceSettings', hub: { testID: 'settings-devices' } }),
+      row('devices', Icon.Settings, sec.devicesAndSessions, hub.devicesDescription, ['device', 'registered', 'android'], { action: 'onDeviceSettings', hub: { testID: 'settings-devices' } }),
       row('cloud-account', Icon.Refresh, cloudCopy.title, cloudCopy.searchDescription, ['cloud', 'account', 'sync', 'sign in', 'publish', 'download'], {
         action: 'onCloudAccount',
         gate: 'cloudSync',
       }),
     ]),
     ...screen(hubSections.workplaces, 'onManageSpaces', [
-      row('manage-spaces', Icon.Briefcase, spacesCopy.manageSpaces, spacesCopy.spacesDescription, ['spaces', 'workplaces', 'cloud', 'restore'], { hub: { testID: 'settings-manage-spaces' } }),
+      row('manage-spaces', Icon.Briefcase, spacesCopy.manageSpaces, spacesCopy.spacesDescription, ['spaces', 'workplaces', 'cloud', 'restore', 'create', 'switch', 'add'], { hub: { testID: 'settings-manage-spaces' } }),
     ]),
     ...screen(hubSections.workplaces, 'onCurrentWorkplace', [
-      row('workplace', Icon.Briefcase, hubSections.currentWorkplaceTitle, hubSections.currentWorkplaceDesc, ['workplace', 'space', 'books', 'records', 'rename', 'icon'], {
+      row('workplace', Icon.Briefcase, hubSections.currentWorkplaceTitle, hubSections.currentWorkplaceDesc, ['workplace', 'space', 'books', 'records', 'rename', 'icon', ...(sync === 'unknown' ? ['delete', 'remove', 'danger'] : [])], {
         focusId: 'active-workplace',
         hub: { testID: 'settings-current-workplace', title: sec.workplace, description: hub.currentWorkplaceDescription },
       }),
+      row('auto-settle-people', Icon.Handshake, 'Auto-settle People balances', 'Automatically record non-cash transactions to offset amounts owed for a person in the same currency', ['people', 'auto-settle', 'settle', 'balances']),
       row('currency', Icon.Bank, s.currency.title, s.currency.description, ['workplace', 'space', 'money', 'currency code', 'default currency']),
       row('safe-to-spend-forecast', Icon.Safe, me.forecastTitle, me.forecastDesc, ['workplace', 'space', 'money', 'safe to spend', 'forecast', 'horizon', '30 days', '60 days', '90 days']),
-      row('delete-workplace', Icon.Delete, hubSections.deleteWorkplaceTitle, hubSections.deleteWorkplaceDesc, ['workplace', 'space', 'delete', 'remove', 'danger']),
+      ...(sync === 'local' ? [
+        row('delete-workplace', Icon.Delete, hubSections.deleteWorkplaceTitle, hubSections.deleteWorkplaceDesc, ['workplace', 'space', 'delete', 'remove', 'danger']),
+      ] : []),
+      ...(sync === 'synced' ? [
+        row('remove-workplace-from-device', Icon.Delete, cloudCopy.removeFromDeviceTitle, cloudCopy.removeFromDeviceDesc, ['workplace', 'space', 'delete', 'remove', 'device']),
+        row('delete-workplace-cloud', Icon.Delete, cloudCopy.deleteFromCloudAndDeviceTitle, cloudCopy.deleteFromCloudAndDeviceDesc, ['workplace', 'space', 'delete', 'cloud', 'device']),
+      ] : []),
       row('sync-conflicts', Icon.Alert, conflictCopy.reviewRowTitle, conflictCopy.reviewRowSubtitleEmpty, ['sync', 'conflict', 'conflicts', 'cloud', 'review'], { action: 'onSyncConflicts', gate: 'cloudSync' }),
     ]),
-    ...screen(hubSections.transactions, 'onCaptureWorkspace', [
+    ...screen(hubSections.workplaces, 'onCaptureWorkspace', [
       row('capture-review', Icon.Zap, captureCopy.title, captureCopy.description, ['capture', 'review', 'transactions', 'automatic', 'matching'], {
         focusId: 'capture-review',
         hub: { testID: 'settings-capture-review', title: captureCopy.title, description: captureCopy.description },
       }),
     ]),
-    ...screen(hubSections.notifications, 'onSpendingReminders', [
+    ...screen(hubSections.preferences, 'onSpendingReminders', [
       row('spending-reminders', Icon.Notifications, s.notifications.title, s.notifications.description, ['notification', 'reminder', 'schedule', 'daily', 'weekly', 'spending', 'safe to spend', 'log transactions'], {
         focusId: 'notifications',
         hub: { testID: 'settings-spending-reminders' },
@@ -159,7 +170,6 @@ function getSettingsEntries(copyTone?: CopyToneId): SettingsEntry[] {
     ...screen(CAPTURE, 'onCaptureWorkspace', [
       row('transaction-capture-enabled', Icon.Zap, captureCopy.captureTitle, captureCopy.captureDescription, ['capture', 'categorization', 'automatic', 'transactions', 'automation']),
       row('transaction-capture-review-queue', Icon.Tag, captureCopy.reviewOpenTitle, captureCopy.reviewHint, ['capture', 'review', 'categorize', 'uncategorized', 'transactions', 'category']),
-      row('transaction-capture-inbox', Icon.MessageSquare, captureCopy.inboxTitle, captureCopy.inboxDescription, ['capture', 'review', 'inbox', 'transactions', 'import', 'messages']),
       row('transaction-capture-suggestions', Icon.Zap, captureCopy.suggestionsTitle, captureCopy.suggestionsOverviewDescription, ['capture', 'matching', 'suggestions', 'defaults', 'merchant', 'category', 'rules']),
     ]),
     ...screen(CAPTURE, 'onCaptureWorkspace', [
@@ -169,7 +179,7 @@ function getSettingsEntries(copyTone?: CopyToneId): SettingsEntry[] {
         Icon.Mail,
         gmailCopy.title,
         gmailCopy.disconnected,
-        ['gmail', 'email', 'google', 'mail', 'capture', 'inbox', 'connect'],
+        ['gmail', 'email', 'google', 'mail', 'capture', 'connect'],
         { ...NATIVE, gate: 'gmailCapture' },
       ),
       row(
@@ -240,7 +250,7 @@ function getSettingsEntries(copyTone?: CopyToneId): SettingsEntry[] {
       row('cleanup', Icon.Delete, s.danger.cleanupBtn, s.danger.cleanupDesc, ['maintenance', 'cleanup', 'purge', 'erase', 'deleted']),
       row('reset', Icon.Refresh, s.danger.resetBtn, s.danger.resetDesc, ['maintenance', 'reset', 'delete', 'start over']),
     ]),
-    ...screen(hubSections.support, 'onAbout', [
+    ...screen(hubSections.data, 'onAbout', [
       row('about-support', Icon.Info, sec.aboutAndSupport, hub.aboutSupportDescription, ['about', 'support', 'help', 'community', 'github', 'version', 'bug'], { hub: { testID: 'settings-about-support' } }),
       row('telegram', Icon.MessageCircle, s.community.telegramTitle, s.community.telegramDesc, ['about', 'support', 'telegram', 'community', 'chat']),
       row('release-notes', Icon.Document, s.community.releaseNotesTitle, s.community.releaseNotesDesc, ['release', 'changelog', 'updates', 'what changed', 'telegram']),
@@ -261,7 +271,7 @@ function getSettingsEntries(copyTone?: CopyToneId): SettingsEntry[] {
     ),
     ...screen(hubSections.automation, 'onSmsInbox', [
       row('sms-inbox', Icon.MessageSquare, me.transactionInboxTitle, me.transactionInboxDesc, ['sms', 'inbox', 'messages', 'transactions']),
-    ], NATIVE),
+    ]),
   ];
 }
 
@@ -306,7 +316,7 @@ export function createSettingsSearchCatalog(
   capabilities: SettingsSearchCapabilities = DEFAULT_SETTINGS_SEARCH_CAPABILITIES,
   copyTone?: CopyToneId,
 ): SettingsSearchItem[] {
-  return getSettingsEntries(copyTone)
+  return getSettingsEntries(copyTone, capabilities.workplaceSync)
     .filter(
       entry => entry.searchable !== false && isOnPlatform(entry) && isGateOpen(entry, capabilities),
     )

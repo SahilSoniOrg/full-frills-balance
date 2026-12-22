@@ -25,7 +25,7 @@ import {
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { CloudAuthCard } from '@/src/components/settings/CloudAuthCard';
 import { CloudAccountSections, CloudAccountSheets } from './CloudAccountSections';
-import { accountSpacesCopy } from './accountSpacesCopy';
+import { accountSpacesCopy } from '@/src/constants/copy/domains/accountSpacesCopy';
 import { SettingsLayout } from './SettingsLayout';
 
 interface PersonalizationSettingsViewProps {
@@ -63,7 +63,7 @@ export function PersonalizationSettingsView({ vm, cloudVm }: PersonalizationSett
         }
       >
         <Stack gap="md">
-          <ListGroup variant="plain" header={copy.account}>
+          <ListGroup variant="plain" header={copy.account} focusId="profile">
             <ListRow
               focusId="profile-name"
               icon={Icon.User}

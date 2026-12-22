@@ -26,7 +26,11 @@ import { isSupabaseConfigured } from '@/src/services/sync';
 import { useAccountDevices } from '../hooks/useAccountDevices';
 import { CLOUD_ACCOUNT_STRINGS as cloudStrings } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { useProfilePrefs } from '@/src/hooks/useProfilePrefs';
-import { retrySyncStatusObservation, useGlobalSyncStatus } from '@/src/hooks/useSyncStatus';
+import {
+  retrySyncStatusObservation,
+  useGlobalSyncStatus,
+  useWorkplaceSyncStatus,
+} from '@/src/hooks/useSyncStatus';
 import { globalSyncLabel } from '@/src/hooks/syncStatusPresentation';
 import { syncProjectionCopy } from '@/src/constants/copy/domains/syncProjection';
 import { useMemo, useRef, useState } from 'react';
@@ -42,7 +46,9 @@ export function SettingsView({ actions }: { actions: SettingsActions }) {
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef<TextInput>(null);
   // Re-render when this screen is focused again (e.g. after connecting Gmail).
-  const workplaceId = useOptionalWorkplace()?.workplaceId;
+  const workplace = useOptionalWorkplace();
+  const workplaceId = workplace?.workplaceId;
+  const workplaceSync = useWorkplaceSyncStatus(workplaceId);
   const gmailFeatureEnabled = usePostHogFeatureFlag(POSTHOG_FEATURE_FLAGS.gmailCaptureSettings);
   const gmailConnected = !!workplaceId && !!gmailBinding(workplaceId);
 
@@ -60,8 +66,10 @@ export function SettingsView({ actions }: { actions: SettingsActions }) {
         gmailConnected,
       ),
       cloudSync: isSupabaseConfigured(),
+      workplaceSync:
+        workplaceSync === null ? 'unknown' : workplaceSync.isSynced ? 'synced' : 'local',
     }),
-    [gmailConnected, gmailFeatureEnabled],
+    [gmailConnected, gmailFeatureEnabled, workplaceSync],
   );
   const searchItems = useMemo(
     () => createSettingsSearchCatalog(actions, searchCapabilities, copyTone),
@@ -103,7 +111,10 @@ export function SettingsView({ actions }: { actions: SettingsActions }) {
                   id,
                   focusId: id,
                   icon,
-                  title,
+                  title:
+                    id === 'workplace' && workplace?.activeWorkplace.name
+                      ? `Settings for ${workplace.activeWorkplace.name}`
+                      : title,
                   subtitle:
                     id === 'profile' && isSupabaseConfigured()
                       ? devices.status === 'ready'

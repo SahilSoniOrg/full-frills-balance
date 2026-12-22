@@ -73,9 +73,7 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
     <>
       <SettingsLayout title={strings.settings.sections.workplace}>
         <AppText variant="caption" color="secondary">
-          Switch or create {strings.settings.hubSections.workplaces.toLowerCase()} from the sidebar.
-          These settings apply to the{' '}
-          {strings.settings.hubSections.currentWorkplaceTitle.toLowerCase()}.
+          These settings apply to {activeWorkplace.name}.
         </AppText>
         <ListGroup variant="plain" header={strings.settings.hubSections.currentWorkplaceTitle}>
           <ListRow

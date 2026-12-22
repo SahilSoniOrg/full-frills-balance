@@ -18,7 +18,7 @@ jest.mock('@/src/navigation/AppNavigation', () => ({
   AppNavigation: {
     toDashboard: jest.fn(),
     toSettings: jest.fn(),
-    returnToSettings: jest.fn(),
+    returnFromBackupRestore: jest.fn(),
     toFirstRun: jest.fn(),
     back: jest.fn(),
     toAddWorkplace: jest.fn(),
@@ -91,7 +91,7 @@ describe('abandon restore', () => {
   beforeEach(() => {
     discard.mockReset().mockResolvedValue(undefined);
     clear.mockReset();
-    jest.mocked(AppNavigation.returnToSettings).mockClear();
+    jest.mocked(AppNavigation.returnFromBackupRestore).mockClear();
     (AppNavigation.toDashboard as jest.Mock).mockReset();
     (AppNavigation.toFirstRun as jest.Mock).mockReset();
     (AppNavigation.toAddWorkplace as jest.Mock).mockReset();
@@ -118,22 +118,22 @@ describe('abandon restore', () => {
     expect(AppNavigation.toDashboard).toHaveBeenCalledTimes(1);
   });
 
-  it('dismisses Settings/drawer restore back to Settings after abandon', async () => {
+  it('returns to the restore entry point after abandon', async () => {
     await abandonRestoreJourney(
       restoreDraft(false, 'settings_restore'),
       getSetupRecipe('settings_restore'),
     );
-    expect(AppNavigation.returnToSettings).toHaveBeenCalledTimes(1);
+    expect(AppNavigation.returnFromBackupRestore).toHaveBeenCalledTimes(1);
     expect(AppNavigation.back).not.toHaveBeenCalled();
     expect(AppNavigation.toSettings).not.toHaveBeenCalled();
   });
 
-  it('stays on Settings after accepting restore without opening books', () => {
+  it('returns to the entry point after accepting restore without opening books', () => {
     applySetupOutcome(
       { kind: 'restore_accepted', workplaceId: operationId, next: 'stay' },
       getSetupRecipe('settings_restore'),
     );
-    expect(AppNavigation.returnToSettings).toHaveBeenCalledTimes(1);
+    expect(AppNavigation.returnFromBackupRestore).toHaveBeenCalledTimes(1);
     expect(AppNavigation.toSettings).not.toHaveBeenCalled();
   });
 

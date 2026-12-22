@@ -102,7 +102,7 @@ export const FRIENDLY_FLOWS_SETTINGS = {
       openThis: 'Open this space',
       create: 'Create space',
       createSubtitle: 'Set up new records',
-      import: 'Import space',
+      import: 'Restore from backup',
       importSubtitle: 'Restore records from a backup',
       opening: 'Opening space…',
       switching: 'Switching space…',

@@ -187,6 +187,10 @@ export const AppNavigation = {
     );
   },
 
+  toBackupRestore: () => {
+    router.push({ pathname: '/onboarding', params: { journey: 'settings_restore' } });
+  },
+
   toSetupJourney: (journey: SetupJourneyId) => {
     router.replace({ pathname: '/onboarding', params: { journey } });
   },
@@ -310,9 +314,10 @@ export const AppNavigation = {
     router.push('/settings');
   },
 
-  /** Leave a restore flow without keeping it underneath Settings. */
-  returnToSettings: () => {
-    router.dismissTo('/settings');
+  /** Return to the launch screen, falling back to Settings for standalone restores. */
+  returnFromBackupRestore: () => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/settings');
   },
 
   /**

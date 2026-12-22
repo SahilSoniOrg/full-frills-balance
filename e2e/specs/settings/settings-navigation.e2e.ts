@@ -1,17 +1,17 @@
 import { device, element, by, expect } from 'detox';
 import { assertTextVisible, assertVisibleById } from '../../actions/assertions';
 import { launchOnboardedApp } from '../../actions/launch';
-import { tapById, tapByText } from '../../actions/mobile/elementActions';
+import { tapById } from '../../actions/mobile/elementActions';
 import { openSettingsFromDrawer } from '../../actions/mobile/flows';
 import { E2E_DEFAULT_WORKPLACE_LABEL } from '@/src/testing/e2eConstants';
 
 jest.setTimeout(180000);
 
 const settingsDestinations = [
-  ['settings-profile', 'Profile'],
+  ['settings-profile', 'Account'],
   ['settings-current-workplace', 'Space settings'],
   ['settings-appearance', 'Appearance'],
-  ['settings-capture-review', 'Capture & review'],
+  ['settings-capture-review', 'Automatic capture'],
   ['settings-privacy-security', 'Privacy & Security'],
   ['settings-data-management', 'Data & Backup'],
   ['settings-maintenance', 'Maintenance'],
@@ -59,13 +59,13 @@ describe('Settings navigation', () => {
     await assertVisibleById('nav-back-button', 30000);
   });
 
-  it('opens Devices & Sessions from Profile', async () => {
+  it('opens registered devices from Account', async () => {
     await launchOnboardedApp({ seedProfile: 'onboarded' });
     await openSettingsFromDrawer();
     await tapById('settings-profile');
     await tapById('profile-devices-sessions');
-    await assertTextVisible('Local device', 30000);
-    await assertTextVisible('Devices & Sessions', 30000);
+    await assertTextVisible('THIS DEVICE', 30000);
+    await assertTextVisible('Registered devices', 30000);
   });
 
   it('hides Android-only SMS settings on iOS', async () => {
@@ -93,7 +93,7 @@ describe('Settings navigation', () => {
   it('keeps Current Workplace settings focused on the active workplace', async () => {
     await launchOnboardedApp({ seedProfile: 'onboarded' });
     await openSettingsFromDrawer();
-    await tapByText('Space settings');
+    await tapById('settings-current-workplace');
     await assertTextVisible(E2E_DEFAULT_WORKPLACE_LABEL, 30000);
     await assertTextVisible('Delete space', 30000);
   });
