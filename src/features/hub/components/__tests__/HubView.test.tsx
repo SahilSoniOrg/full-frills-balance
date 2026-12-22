@@ -85,4 +85,26 @@ describe('HubView', () => {
     fireEvent.press(screen.getByText('Try again'));
     expect(retryInsights).toHaveBeenCalledTimes(1);
   });
+
+  it('renders a single Insights heading when active insights are present', () => {
+    render(
+      <HubView
+        {...baseProps({
+          activeInsights: [
+            {
+              id: 'no_emergency_fund',
+              type: 'unbalanced-journals',
+              message: 'No Rainy-Day Cushion Set Up',
+              description: 'Set up an emergency fund account.',
+              suggestion: 'Create an Emergency Fund account.',
+              journalIds: [],
+              severity: 'medium',
+            },
+          ],
+        })}
+      />,
+    );
+
+    expect(screen.getAllByText('Insights')).toHaveLength(1);
+  });
 });

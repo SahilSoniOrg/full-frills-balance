@@ -16,7 +16,7 @@ describe('DashboardHeaderActions', () => {
     expect(
       screen.getByRole('button', { name: 'View transaction inbox, 2 items need review' }),
     ).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Open Review, 3 tasks' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Needs attention, 3 tasks' })).toBeTruthy();
   });
 
   it('keeps concise labels when there are no unread items', () => {
@@ -33,7 +33,7 @@ describe('DashboardHeaderActions', () => {
 
     const inbox = screen.getByRole('button', { name: 'View transaction inbox' });
     expect(inbox).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Open Review' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Needs attention' })).toBeTruthy();
     fireEvent.press(inbox);
     expect(onSmsPress).toHaveBeenCalledTimes(1);
   });

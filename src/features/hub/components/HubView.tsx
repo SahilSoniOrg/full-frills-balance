@@ -227,25 +227,9 @@ export function HubView({
                 </ListGroup>
               </Box>
             ) : null}
-            {activeInsights.length > 0 ? (
-              <SectionLabel label={reviewCopy.insights} marginTop="none" />
-            ) : null}
           </>
         ) : null}
 
-        {activeTab === 'active' ? (
-          <Box marginBottom="md">
-            <SectionLabel label={reviewCopy.optional} marginTop="none" />
-            <ListGroup>
-              <ListRow
-                title={reviewCopy.matching}
-                icon={Icon.Zap}
-                onPress={AppNavigation.toCaptureSuggestions}
-              />
-            </ListGroup>
-          </Box>
-        ) : null}
-        {activeTab === 'active' ? <DeferredSetupSuggestions /> : null}
         {activeTab === 'active' ? (
           <HubActiveContent
             activeInsights={activeInsights}
@@ -276,6 +260,19 @@ export function HubView({
             restoreInsight={restoreInsight}
           />
         )}
+        {activeTab === 'active' ? (
+          <Box marginTop="md" marginBottom="md">
+            <SectionLabel label={reviewCopy.optional} marginTop="none" />
+            <ListGroup>
+              <ListRow
+                title={reviewCopy.matching}
+                icon={Icon.Zap}
+                onPress={AppNavigation.toCaptureSuggestions}
+              />
+            </ListGroup>
+          </Box>
+        ) : null}
+        {activeTab === 'active' ? <DeferredSetupSuggestions /> : null}
       </Box>
     </ScreenWithChrome>
   );

@@ -361,7 +361,7 @@ export const CLASSIC_UI_STRINGS = {
       basedOnLastDays: (days: number) => `Based on the last ${days} days`,
       triggersCount: (count: number) => (count === 1 ? '1 trigger' : `${count} triggers`),
       nextStep: 'Next: ',
-      planEmergencyFund: 'Emergency Fund account not found',
+      planEmergencyFund: 'Set up Emergency Fund',
     },
   },
   journal: {

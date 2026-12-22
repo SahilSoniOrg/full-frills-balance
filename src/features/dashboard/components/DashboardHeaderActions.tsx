@@ -56,8 +56,8 @@ export function DashboardHeaderActions({
           accessibilityRole="button"
           accessibilityLabel={
             insightCount > 0
-              ? `Open Review, ${insightCount} task${insightCount === 1 ? '' : 's'}`
-              : 'Open Review'
+              ? `Needs attention, ${insightCount} task${insightCount === 1 ? '' : 's'}`
+              : 'Needs attention'
           }
         />
         {insightCount > 0 ? (

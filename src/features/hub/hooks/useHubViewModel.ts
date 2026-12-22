@@ -173,24 +173,33 @@ export function useHubViewModel(): HubViewModel {
     AppNavigation.toAccountCreation('ASSET');
   }, []);
 
+  const combinedActiveInsights = useMemo(
+    () => [...(activeInsights ?? []), ...supplementalInsights],
+    [activeInsights, supplementalInsights],
+  );
+  const combinedDismissedInsights = useMemo(
+    () => [...(dismissedInsights ?? []), ...dismissedSupplementalInsights],
+    [dismissedInsights, dismissedSupplementalInsights],
+  );
+
   const tabOptions = useMemo(
     () => [
       {
         id: 'active' as const,
         label: hubStrings.activeTab,
-        badge: requiredWork.taskCount,
+        badge: requiredWork.taskCount + combinedActiveInsights.length,
       },
       {
         id: 'dismissed' as const,
         label: hubStrings.dismissedTab,
-        badge: (dismissedInsights?.length ?? 0) + dismissedSupplementalInsights.length,
+        badge: combinedDismissedInsights.length,
       },
     ],
     [
       hubStrings,
       requiredWork.taskCount,
-      dismissedInsights?.length,
-      dismissedSupplementalInsights.length,
+      combinedActiveInsights.length,
+      combinedDismissedInsights.length,
     ],
   );
 
@@ -198,8 +207,8 @@ export function useHubViewModel(): HubViewModel {
     activeTab,
     setActiveTab,
     tabOptions,
-    activeInsights: [...(activeInsights ?? []), ...supplementalInsights],
-    dismissedInsights: [...(dismissedInsights ?? []), ...dismissedSupplementalInsights],
+    activeInsights: combinedActiveInsights,
+    dismissedInsights: combinedDismissedInsights,
     isInsightsLoading:
       activeTab === 'active' ? isActiveInsightsLoading : isDismissedInsightsLoading,
     insightsError: activeTab === 'active' ? activeInsightsError : dismissedInsightsError,
