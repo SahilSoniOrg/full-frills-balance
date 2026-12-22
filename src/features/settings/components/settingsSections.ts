@@ -259,7 +259,7 @@ function getSettingsEntries(
       row('report-bug', Icon.Bug, hubSections.reportBugTitle, hubSections.reportBugDesc, ['about', 'support', 'bug', 'report', 'logs', 'crash']),
     ]),
     ...screen(
-      hubSections.automation,
+      CAPTURE,
       'onSmsSettings',
       [
         row('sms-automation-import', Icon.Zap, me.smsImportTitle, hub.smsAutoImportSearchDescription, ['sms', 'import', 'automatic', 'messages'], ANDROID),
@@ -269,8 +269,8 @@ function getSettingsEntries(
       ],
       NATIVE,
     ),
-    ...screen(hubSections.automation, 'onSmsInbox', [
-      row('sms-inbox', Icon.MessageSquare, me.transactionInboxTitle, me.transactionInboxDesc, ['sms', 'inbox', 'messages', 'transactions']),
+    ...screen(CAPTURE, 'onSmsInbox', [
+      row('sms-inbox', Icon.Inbox, me.transactionInboxTitle, me.transactionInboxDesc, ['sms', 'inbox', 'messages', 'transactions']),
     ]),
   ];
 }
@@ -337,5 +337,13 @@ export function filterSettingsSearchItems(
   const queryTerms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   if (queryTerms.length === 0) return [];
 
-  return items.filter(item => queryTerms.every(term => item.searchableText.includes(term)));
+  return items
+    .filter(item => queryTerms.every(term => item.searchableText.includes(term)))
+    .map((item, index) => {
+      const title = item.title.toLocaleLowerCase();
+      const titleRank = queryTerms.every(term => title.includes(term)) ? 0 : 1;
+      return { item, index, titleRank };
+    })
+    .sort((a, b) => a.titleRank - b.titleRank || a.index - b.index)
+    .map(entry => entry.item);
 }

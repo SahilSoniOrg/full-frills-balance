@@ -109,6 +109,10 @@ describe('settings search catalog', () => {
     const catalog = createSettingsSearchCatalog(actions, openGates);
     const ids = (query: string) => filterSettingsSearchItems(catalog, query).map(item => item.id);
     expect(ids('transaction inbox')).toEqual(['sms-inbox']);
+    expect(filterSettingsSearchItems(catalog, 'transaction inbox')[0]?.section).toBe(
+      'Automatic capture',
+    );
+    expect(ids('restore')[0]).toBe('data-import');
     expect(ids('auto-settle')).toContain('auto-settle-people');
     expect(ids('profile')).toContain('profile');
     expect(ids('create space')).toContain('manage-spaces');
