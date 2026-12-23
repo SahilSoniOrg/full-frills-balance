@@ -16,7 +16,6 @@ import { map, startWith, switchMap } from 'rxjs/operators';
 
 export interface RequiredWork {
   syncIssues: number;
-  failedImports: boolean;
   pendingImports: number;
   categorization: number;
   overdueAccounts: number;
@@ -39,14 +38,13 @@ function observeCaptureCount(workplaceId: WorkplaceId) {
 
 export function countRequiredTasks(input: {
   syncIssues: number;
-  failedImports: boolean;
   pendingImports: number;
   categorization: number;
   overdueAccounts: number;
 }): number {
   return (
     Number(input.syncIssues > 0) +
-    Number(input.failedImports || input.pendingImports > 0 || input.categorization > 0) +
+    Number(input.pendingImports > 0 || input.categorization > 0) +
     Number(input.overdueAccounts > 0)
   );
 }
@@ -58,19 +56,17 @@ export function useRequiredWork(workplaceId: WorkplaceId, enabled = true): Requi
         ? combineLatest([
             workplaceConflictResolutionService.observeOpenConflictCount(workplaceId),
             workplaceConflictResolutionService.observeFailedValidationActions(workplaceId),
-            smsService.observeInbox(workplaceId, 1, { status: 'failed' }),
             smsService.observeUnprocessedCount(workplaceId),
             observeCaptureCount(workplaceId),
             safeToSpendReadModel.forWorkplace(workplaceId).watch(),
           ]).pipe(
-            map(([conflicts, rejected, failed, pendingImports, categorization, forecast]) => {
+            map(([conflicts, rejected, pendingImports, categorization, forecast]) => {
               const overdueAccounts = (forecast.accountFreshness ?? []).filter(account => {
                 const age = booksGapDays(account.latestEvidenceAt, forecast.asOf);
                 return age !== null && age >= 7;
               }).length;
               return {
                 syncIssues: conflicts + rejected.length,
-                failedImports: failed.length > 0,
                 pendingImports,
                 categorization,
                 overdueAccounts,
@@ -94,7 +90,6 @@ export function useRequiredWork(workplaceId: WorkplaceId, enabled = true): Requi
     state.error ?? (value?.forecastError ? new Error('Could not refresh account balances.') : null);
   return {
     syncIssues: value?.syncIssues ?? 0,
-    failedImports: value?.failedImports ?? false,
     pendingImports: value?.pendingImports ?? 0,
     categorization: value?.categorization ?? 0,
     overdueAccounts: value?.overdueAccounts ?? 0,

@@ -176,9 +176,7 @@ export function HubView({
             ) : requiredWork.loading ? (
               <LoadingView loading variant="inline" text={AppConfig.strings.common.loading} />
             ) : null}
-            {requiredWork.syncIssues > 0 ||
-            requiredWork.failedImports ||
-            requiredWork.overdueAccounts > 0 ? (
+            {requiredWork.syncIssues > 0 || requiredWork.overdueAccounts > 0 ? (
               <Box marginBottom="md">
                 <SectionLabel label={reviewCopy.needsAttention} marginTop="none" />
                 <ListGroup>
@@ -187,13 +185,6 @@ export function HubView({
                       title={reviewCopy.syncIssues}
                       icon={Icon.Alert}
                       onPress={AppNavigation.toSyncConflicts}
-                    />
-                  ) : null}
-                  {requiredWork.failedImports ? (
-                    <ListRow
-                      title={reviewCopy.failedImports}
-                      icon={Icon.Alert}
-                      onPress={onOpenInbox}
                     />
                   ) : null}
                   {requiredWork.overdueAccounts > 0 ? (
