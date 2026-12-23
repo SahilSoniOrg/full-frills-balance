@@ -1,3 +1,5 @@
+import { isSupabaseConfigured } from '@/src/services/sync';
+import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { confirm, toast } from '@/src/services/feedback/alerts';
 import { AppButton, AppText, LoadingView } from '@/src/components/core';
@@ -346,6 +348,11 @@ function SetupJourneyScreen({
             isCompleting={submittingSlice === 'restore_source'}
             showCloudRestore={journeyId !== 'settings_restore'}
             candidateName={draft.restore.deviceCandidate?.value}
+            onCreateWorkplace={
+              journeyId === 'first_run_restore' || journeyId === 'empty_device_restore'
+                ? goBack
+                : undefined
+            }
             onBusyChange={setCloudRestoreBusy}
             onContinue={output => void advance('restore_source', output)}
           />
@@ -392,7 +399,9 @@ function SetupJourneyScreen({
             ? copy.progressCurrency
             : copy.progressIdentity
           : slice === 'restore_source'
-            ? copy.progressRestoreSource
+            ? journeyId !== 'settings_restore' && isSupabaseConfigured()
+              ? CLOUD_ACCOUNT_STRINGS.setupAccountOrBackupTitle
+              : copy.progressRestoreSource
             : slice === 'restore_summary'
               ? copy.progressReview
               : slice === 'device'

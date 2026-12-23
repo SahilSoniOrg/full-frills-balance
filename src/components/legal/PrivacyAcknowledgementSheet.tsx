@@ -25,6 +25,7 @@ export function PrivacyAcknowledgementSheet({
   return (
     <InfoSheet
       visible={visible}
+      useNativeModal
       title={copy.acknowledgementPromptTitle}
       onClose={onClose}
       onDismiss={onDismiss}

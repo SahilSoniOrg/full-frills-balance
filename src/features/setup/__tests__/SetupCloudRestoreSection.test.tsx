@@ -64,10 +64,12 @@ jest.mock('@/src/design-system', () => ({
 }));
 jest.mock('@/src/components/settings/CloudAuthCard', () => ({
   CloudAuthCard: ({
+    title,
     email,
     setEmail,
     requestPasswordReset,
   }: {
+    title: string;
     email: string;
     setEmail: (value: string) => void;
     requestPasswordReset: () => void;
@@ -76,7 +78,7 @@ jest.mock('@/src/components/settings/CloudAuthCard', () => ({
       jest.requireActual<typeof import('react-native')>('react-native');
     return (
       <View>
-        <Text>Cloud sign in</Text>
+        <Text>{title}</Text>
         <TextInput testID="setup-auth-email" value={email} onChangeText={setEmail} />
         <TouchableOpacity testID="setup-reset" onPress={requestPasswordReset}>
           <Text>Reset</Text>
@@ -137,7 +139,7 @@ beforeEach(() => {
 it('shows cloud authentication when signed out', async () => {
   mockSession.mockResolvedValueOnce(null);
   render(<SetupCloudRestoreSection />);
-  expect(await screen.findByText('Cloud sign in')).toBeTruthy();
+  expect(await screen.findByText(CLOUD_ACCOUNT_STRINGS.setupCloudRestoreTitle)).toBeTruthy();
 });
 it('requires selection of the only cloud space before completing setup', async () => {
   mockCloud.mockResolvedValue({ workplaces: [space('one')] } as never);
@@ -218,7 +220,7 @@ it('signs out locally to switch accounts when no synced Space exists', async () 
   render(<SetupCloudRestoreSection />);
   fireEvent.press(await screen.findByTestId('setup-cloud-switch-account'));
   await waitFor(() => expect(cloudAuthService.signOutLocal).toHaveBeenCalled());
-  expect(await screen.findByText('Cloud sign in')).toBeTruthy();
+  expect(await screen.findByText(CLOUD_ACCOUNT_STRINGS.setupCloudRestoreTitle)).toBeTruthy();
 });
 
 test('reset request explains where to open the newest link', async () => {
@@ -281,4 +283,15 @@ it('does not offer retry when restoring a pending Space is revoked', async () =>
   fireEvent.press(await screen.findByTestId('setup-cloud-restore-recover'));
   expect(await screen.findByText(CLOUD_ACCOUNT_STRINGS.installationRevokedError)).toBeTruthy();
   expect(screen.queryByText('Try again')).toBeNull();
+});
+
+it('offers creation without completing device setup when the account has no workplaces', async () => {
+  mockCloud.mockResolvedValue({ workplaces: [] } as never);
+  const create = jest.fn();
+  render(<SetupCloudRestoreSection onCreateWorkplace={create} />);
+  fireEvent.press(await screen.findByText(CLOUD_ACCOUNT_STRINGS.postSignInCreateFreshSpace));
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(finishDeviceSetup).not.toHaveBeenCalled();
+  expect(AppNavigation.toCloudAccount).not.toHaveBeenCalled();
+  expect(cloudAuthService.signOutLocal).not.toHaveBeenCalled();
 });

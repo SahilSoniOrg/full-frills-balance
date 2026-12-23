@@ -1,25 +1,25 @@
-import { render, screen } from '@/src/testing/render';
+import { Modal, Platform } from 'react-native';
+import { render } from '@/src/testing/render';
 import { PrivacyAcknowledgementSheet } from '../PrivacyAcknowledgementSheet';
 
-jest.mock('@/src/components/overlays/InfoSheet', () => {
-  const { View } = jest.requireActual('react-native') as typeof import('react-native');
-  return {
-    InfoSheet: ({ visible }: { visible: boolean }) =>
-      visible ? <View testID="privacy-modal" /> : null,
-  };
-});
-
-describe('PrivacyAcknowledgementSheet presentation', () => {
-  it('uses the default modal host', () => {
-    render(
+it('covers the Android window including both system bars', () => {
+  const platform = jest.replaceProperty(Platform, 'OS', 'android');
+  try {
+    const sheet = render(
       <PrivacyAcknowledgementSheet
         visible
-        onClose={() => {}}
-        onOpenFullPolicy={() => {}}
-        onAcknowledge={() => {}}
+        onClose={jest.fn()}
+        onAcknowledge={jest.fn()}
+        onOpenFullPolicy={jest.fn()}
       />,
     );
-
-    expect(screen.getByTestId('privacy-modal')).toBeOnTheScreen();
-  });
+    expect(sheet.getByTestId('privacy-acknowledgement-scroll')).toBeOnTheScreen();
+    expect(sheet.UNSAFE_getByType(Modal).props).toMatchObject({
+      transparent: true,
+      statusBarTranslucent: true,
+      navigationBarTranslucent: true,
+    });
+  } finally {
+    platform.restore();
+  }
 });

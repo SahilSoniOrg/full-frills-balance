@@ -43,6 +43,8 @@ export interface CloudAuthCardProps {
   submitOAuth: (provider: 'apple' | 'google') => Promise<void>;
   requestPasswordReset: () => Promise<void>;
   compact?: boolean;
+  title?: string;
+  subtitle?: string;
   initialEmailExpanded?: boolean;
   showSignUpName?: boolean;
   allowSignUp?: boolean;
@@ -88,9 +90,9 @@ export function CloudAuthCard(props: CloudAuthCardProps) {
   return (
     <AppCard elevation="none" radius="lg" borderColor="borderSubtle">
       <Stack gap="md">
-        <AppText variant="subheading">{strings.authHeroTitle}</AppText>
+        <AppText variant="subheading">{props.title ?? strings.authHeroTitle}</AppText>
         <AppText variant="bodySmall" color="secondary">
-          {copy.accountOptional}
+          {props.subtitle ?? copy.accountOptional}
         </AppText>
         {props.confirmationPending && props.confirmationEmail ? (
           <Stack gap="md">

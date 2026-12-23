@@ -91,8 +91,9 @@ export function ModalSurface({
   keyboardAvoiding = false,
 }: ModalSurfaceProps) {
   const { theme } = useTheme();
-  const { bottomSpacing } = useWindowSafeAreaLayout();
+  const { bottomSpacing, insets } = useWindowSafeAreaLayout();
   const isBottomSheet = position === 'bottomSheet';
+  const edgeToEdge = useNativeModal && Platform.OS === 'android' && !isBottomSheet;
   const reduceMotion = useReducedMotion();
   const dragY = useSharedValue(0);
 
@@ -267,6 +268,12 @@ export function ModalSurface({
           styles.overlay,
           isBottomSheet ? styles.overlayBottomSheet : styles.overlayCenter,
           { backgroundColor: theme.overlay },
+          edgeToEdge && {
+            paddingTop: insets.top + Spacing.lg,
+            paddingBottom: insets.bottom + Spacing.lg,
+            paddingLeft: insets.left + Spacing.lg,
+            paddingRight: insets.right + Spacing.lg,
+          },
         ]}
       >
         <ModalBackdrop
@@ -288,6 +295,8 @@ export function ModalSurface({
       visible={visible}
       useNativeModal={useNativeModal}
       transparent
+      statusBarTranslucent={edgeToEdge}
+      navigationBarTranslucent={edgeToEdge}
       dialogTitle={title}
       animationType={reduceMotion ? 'none' : animationType}
       onRequestClose={onRequestClose ?? onClose}

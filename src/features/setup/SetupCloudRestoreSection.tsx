@@ -63,10 +63,12 @@ function restoreErrorPhase(
 
 export function SetupCloudRestoreSection({
   candidateName,
+  onCreateWorkplace,
   onBusyChange,
   disabled = false,
 }: {
   candidateName?: string;
+  readonly onCreateWorkplace?: () => void;
   onBusyChange?: (busy: boolean) => void;
   disabled?: boolean;
 }) {
@@ -75,6 +77,7 @@ export function SetupCloudRestoreSection({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [resettingPassword, setResettingPassword] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [resetNotice, setResetNotice] = useState<string | null>(null);
   const [confirmationPending, setConfirmationPending] = useState(false);
@@ -312,13 +315,12 @@ export function SetupCloudRestoreSection({
     phase.kind === 'no_spaces' || phase.kind === 'selecting_space' ? phase.pending : [];
   return (
     <Stack gap="md">
-      <AppText variant="subheading" accessibilityRole="header">
-        {strings.workplaces}
-      </AppText>
       {phase.kind === 'signed_out' && (
         <>
           <CloudAuthCard
             compact
+            title={strings.setupCloudRestoreTitle}
+            subtitle={strings.setupCloudRestoreSubtitle}
             allowSignUp={false}
             showSignUpName={false}
             authMode="signIn"
@@ -335,13 +337,14 @@ export function SetupCloudRestoreSection({
             setProfileName={() => {}}
             profileError={null}
             confirmationPending={confirmationPending}
-            isAuthSubmitting={busy}
-            isResettingPassword={busy}
+            isAuthSubmitting={busy && !resettingPassword}
+            isResettingPassword={resettingPassword}
             submitAuth={submitAuth}
             submitOAuth={submitOAuth}
             requestPasswordReset={async () => {
               if (busyCount.current > 0) return;
               beginBusy();
+              setResettingPassword(true);
               try {
                 setAuthError(null);
                 setResetNotice(null);
@@ -354,6 +357,7 @@ export function SetupCloudRestoreSection({
               } catch {
                 setAuthError(strings.error);
               } finally {
+                setResettingPassword(false);
                 endBusy();
               }
             }}
@@ -384,6 +388,16 @@ export function SetupCloudRestoreSection({
             ? strings.postSignInAllSpacesLocal
             : strings.postSignInNoSpacesTitle}
         </AppText>
+      )}
+      {phase.kind === 'no_spaces' && phase.alreadyOnDeviceCount === 0 && onCreateWorkplace && (
+        <AppButton
+          variant="primary"
+          disabled={busy || disabled}
+          onPress={onCreateWorkplace}
+          testID="setup-cloud-create-workplace"
+        >
+          {strings.postSignInCreateFreshSpace}
+        </AppButton>
       )}
       {phase.kind === 'selecting_space' && (
         <>

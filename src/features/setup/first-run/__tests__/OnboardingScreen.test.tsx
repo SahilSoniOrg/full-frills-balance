@@ -235,6 +235,22 @@ describe('OnboardingScreen durable parent session', () => {
     expect(saved.draft.accounts).toHaveLength(1);
   });
 
+  it('opens an untouched welcome draft directly after leaving cloud restore', () => {
+    mockSetupStore.value = createCreationSession({
+      intent: 'first_run',
+      context: 'unregistered_device',
+      entryPolicy: 'blocking',
+      currency: 'USD',
+      workplaceName: 'Personal',
+      displayName: '',
+      operationId: asWorkplaceId('fresh-restore-return'),
+    });
+
+    render(<OnboardingScreen />);
+    expect(screen.getByTestId('name')).toBeTruthy();
+    expect(screen.queryByTestId('onboarding-continue-button')).toBeNull();
+  });
+
   it('resumes the same operation, step, and raw input after remount', () => {
     const initial = createCreationSession({
       intent: 'first_run',

@@ -253,7 +253,12 @@ export function OnboardingScreen() {
   const sessionRef = useRef(session);
   const [resumed, setResumed] = useState(bootstrap.kind === 'session' && bootstrap.resumed);
   const [resumePrompt, setResumePrompt] = useState(
-    bootstrap.kind === 'session' && bootstrap.resumed && !bootstrap.session.publication,
+    bootstrap.kind === 'session' &&
+      bootstrap.resumed &&
+      !bootstrap.session.publication &&
+      (bootstrap.session.step !== 'welcome' ||
+        bootstrap.session.history.length > 0 ||
+        bootstrap.session.draft.accounts.length > 0),
   );
   const [conflict, setConflict] = useState<SetupDraft | null>(
     bootstrap.kind === 'conflict' ? bootstrap.existing : null,

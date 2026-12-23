@@ -59,12 +59,14 @@ export function RestoreSourceSlice({
   onContinue,
   showCloudRestore = true,
   candidateName,
+  onCreateWorkplace,
   onBusyChange,
 }: {
   readonly isCompleting: boolean;
   readonly onContinue: (sources: readonly RestoreSourceOutput[]) => void;
   readonly showCloudRestore?: boolean;
   readonly candidateName?: string;
+  readonly onCreateWorkplace?: () => void;
   readonly onBusyChange?: (busy: boolean) => void;
 }) {
   const otherFormats = useMemo(
@@ -154,11 +156,23 @@ export function RestoreSourceSlice({
 
   return (
     <Box flex={1} testID="restore-source-slice">
-      <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        style={styles.scrollView}
+        contentContainerStyle={styles.scrollContent}
+      >
         <Stack gap="xl" paddingTop="xl">
+          {cloudRestoreAvailable && (
+            <SetupCloudRestoreSection
+              candidateName={candidateName}
+              onCreateWorkplace={onCreateWorkplace}
+              onBusyChange={handleCloudBusyChange}
+              disabled={fileBusy}
+            />
+          )}
           <Stack gap="md">
             <CenteredHeading
-              variant="xl"
+              variant={cloudRestoreAvailable ? 'standard' : 'xl'}
               title={
                 cloudRestoreAvailable
                   ? CLOUD_ACCOUNT_STRINGS.setupLocalBackupHeading
@@ -167,7 +181,7 @@ export function RestoreSourceSlice({
               subtitle={AppConfig.strings.settings.importIntro}
             />
             <AppButton
-              variant="primary"
+              variant={cloudRestoreAvailable ? 'secondary' : 'primary'}
               size="lg"
               testID="restore-plugin-native"
               disabled={preparing}
@@ -184,13 +198,6 @@ export function RestoreSourceSlice({
               {progressMessage ?? AppConfig.strings.settings.importNote}
             </AppText>
           </Stack>
-          {cloudRestoreAvailable && (
-            <SetupCloudRestoreSection
-              candidateName={candidateName}
-              onBusyChange={handleCloudBusyChange}
-              disabled={fileBusy}
-            />
-          )}
           {otherFormats.length > 0 && (
             <Stack gap="sm">
               <AppText variant="subheading" accessibilityRole="header">
