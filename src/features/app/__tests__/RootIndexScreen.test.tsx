@@ -1,4 +1,5 @@
-import { act, render, waitFor } from '@testing-library/react-native';
+import { renderWithEvidence as render } from '@/src/testing/behavior/renderWithEvidence';
+import { act, waitFor } from '@testing-library/react-native';
 import * as Linking from 'expo-linking';
 import { RootIndexScreen } from '../RootIndexScreen';
 import { isRootIndexPending } from '../splashHandoff';

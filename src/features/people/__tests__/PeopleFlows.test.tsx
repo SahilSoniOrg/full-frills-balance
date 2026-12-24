@@ -103,8 +103,15 @@ jest.mock('@/src/hooks/use-currencies', () => ({
   }),
 }));
 
+const mockWorkplaceValue = {
+  workplaceId: mockWorkplaceId,
+  defaultCurrencyCode: 'INR',
+  activeWorkplace: { id: mockWorkplaceId, name: 'Personal', defaultCurrencyCode: 'INR' },
+};
+
 jest.mock('@/src/contexts/WorkplaceContext', () => ({
-  useWorkplace: () => ({ workplaceId: mockWorkplaceId, defaultCurrencyCode: 'INR' }),
+  useWorkplace: () => mockWorkplaceValue,
+  useOptionalWorkplace: () => mockWorkplaceValue,
 }));
 
 jest.mock('@/src/navigation/AppNavigation', () => ({

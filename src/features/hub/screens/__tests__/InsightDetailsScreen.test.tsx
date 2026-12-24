@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react-native';
+import { renderWithEvidence as render } from '@/src/testing/behavior/renderWithEvidence';
 import InsightDetailsScreen from '../InsightDetailsScreen';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import {

@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react-native';
+import { renderWithEvidence as render } from '@/src/testing/behavior/renderWithEvidence';
+import { screen } from '@testing-library/react-native';
 import { AppConfig } from '@/src/constants/app-config';
 import AccountMatcherManagementScreen from '../AccountMatcherManagementScreen';
 

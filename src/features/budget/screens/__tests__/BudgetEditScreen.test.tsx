@@ -1,5 +1,6 @@
+import { renderWithEvidence as render } from '@/src/testing/behavior/renderWithEvidence';
 import React from 'react';
-import { fireEvent, render } from '@testing-library/react-native';
+import { fireEvent } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppShellTestProvider, type AppShellValue } from '@/src/contexts/UIContext';
 import { budgetFormStrings as copy } from '@/src/constants/copy/domains/budgetFormStrings';

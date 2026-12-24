@@ -1,3 +1,4 @@
+import { explore } from '@/src/testing/behavior/explore';
 import { AccountSubtype, AccountType } from '@/src/types/enums';
 import { accountWrite, enqueueSyncWrite, workplaceWrite } from '@/src/testing/syncFixtures';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -391,6 +392,47 @@ describe('WorkplaceSyncWorker', () => {
     stop();
     await worker.stop();
   });
+
+  it('suspends scheduled retries across repeated background and resume cycles', async () => {
+    let appStateHandler: ((state: AppStateStatus) => void) | undefined;
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, handler) => {
+      appStateHandler = handler as (state: AppStateStatus) => void;
+      return { remove: jest.fn() };
+    });
+    const syncWorkplace = jest.fn(async () => {
+      return { ...makeRunResult(), retryRequested: true };
+    });
+    const worker = new WorkplaceSyncWorker(mockWorkerClient(), {
+      syncWorkplace,
+      checkOwner: jest.fn().mockResolvedValue(null),
+      waitForIdle: async () => undefined,
+    } as unknown as WorkplaceIncrementalSyncService);
+    worker.start();
+    await flushWorker();
+    await flushWorker();
+    expect(syncWorkplace).toHaveBeenCalledTimes(1);
+
+    try {
+      await explore(
+        pick => ({ kind: 'suspend', delay: pick([1, 1999, 2000, 60000]) }),
+        async ({ delay }) => {
+          appStateHandler?.('background');
+          const paused = syncWorkplace.mock.calls.length;
+          await jest.advanceTimersByTimeAsync(delay);
+          expect(syncWorkplace).toHaveBeenCalledTimes(paused);
+          appStateHandler?.('active');
+          await flushWorker();
+          await flushWorker();
+          expect(syncWorkplace.mock.calls.length).toBeGreaterThan(paused);
+        },
+      );
+    } finally {
+      await worker.stop();
+    }
+    const stopped = syncWorkplace.mock.calls.length;
+    await jest.advanceTimersByTimeAsync(60000);
+    expect(syncWorkplace).toHaveBeenCalledTimes(stopped);
+  }, 60000);
 
   it('does not fire scheduled retries after pause, background, or stop', async () => {
     let appStateHandler: ((state: AppStateStatus) => void) | undefined;

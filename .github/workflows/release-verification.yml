@@ -1,0 +1,46 @@
+name: Release verification
+on:
+  workflow_dispatch:
+  pull_request:
+  schedule:
+    - cron: '17 3 * * *'
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-verification-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/ci.yml
+  ios:
+    uses: ./.github/workflows/detox.yml
+  android:
+    uses: ./.github/workflows/detox-android.yml
+  web:
+    uses: ./.github/workflows/e2e-web.yml
+  exploration:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun run typecheck:e2e
+      - run: bun run test:behavior:deep
+        env:
+          FUZZ_SEED: ${{ github.run_number }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: behavior-history-${{ github.run_id }}
+          path: coverage/behavior-history/
+          retention-days: 60

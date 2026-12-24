@@ -1,9 +1,11 @@
 name: Detox (iOS)
 
-# Manual only — full iOS Detox regularly burns 60–120m on macos runners.
-# Run from Actions → Detox (iOS) → Run workflow when needed.
 on:
+  workflow_call:
   workflow_dispatch:
+
+env:
+  FUZZ_SEED: ${{ github.run_number }}
 
 concurrency:
   group: detox-${{ github.ref }}
@@ -64,7 +66,12 @@ jobs:
         run: bun run e2e:build:ios
 
       - name: Run Detox critical specs
-        run: bun run e2e:ci
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            bunx detox test --configuration ios.sim.release e2e/specs/smoke/appLaunch.e2e.ts e2e/specs/smoke/lifecycle.e2e.ts --runInBand
+          else
+            bun run e2e:ci
+          fi
 
       - name: Upload Detox artifacts
         if: ${{ failure() }}

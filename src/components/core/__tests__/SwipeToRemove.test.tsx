@@ -1,4 +1,5 @@
-import { act, render } from '@testing-library/react-native';
+import { renderWithEvidence as render } from '@/src/testing/behavior/renderWithEvidence';
+import { act } from '@testing-library/react-native';
 import { Text } from 'react-native';
 import { withTiming } from 'react-native-reanimated';
 import { panGestures } from '@/src/testing/gestureMock';

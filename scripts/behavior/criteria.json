@@ -1,0 +1,728 @@
+[
+  {
+    "area": "Shared controls — pressables",
+    "routes": [],
+    "controls": ["AppButton", "IconButton"],
+    "suite": "src/testing/behavior/buttons.fuzz.test.tsx",
+    "tests": ["dispatches each enabled press once and blocks disabled or loading controls"],
+    "evidence": "component"
+  },
+  {
+    "area": "Shared controls — pressables",
+    "routes": [],
+    "controls": ["PressScaleTouchable"],
+    "suite": "src/testing/behavior/buttons.fuzz.test.tsx",
+    "tests": [
+      "fuzzes PressScaleTouchable across disabled, pressScale, and async-unmount transitions"
+    ],
+    "evidence": "component"
+  },
+  {
+    "area": "Shared controls — pressables",
+    "routes": [],
+    "controls": ["FloatingActionButton", "FilterChipButton", "DisclosureToggle"],
+    "suite": "src/testing/behavior/buttons.fuzz.test.tsx",
+    "tests": ["fuzzes FloatingActionButton, FilterChipButton, and DisclosureToggle without leaks"],
+    "evidence": "component"
+  },
+  {
+    "area": "Shared controls — pressables",
+    "routes": [],
+    "controls": ["ListRow"],
+    "suite": "src/testing/behavior/buttons.fuzz.test.tsx",
+    "tests": ["fuzzes ListRow pressable, ActionButtonPair, and PrivacyToggleButton guards"],
+    "evidence": "component"
+  },
+  {
+    "area": "Shared controls — toggles, tabs, inputs & boundaries",
+    "routes": [],
+    "controls": ["AppToggle", "ListRow"],
+    "suite": "src/testing/behavior/controls.fuzz.test.tsx",
+    "tests": ["fuzzes AppToggle and ListRow.Toggle across enabled/disabled states without leaks"],
+    "evidence": "component"
+  },
+  {
+    "area": "Shared controls — toggles, tabs, inputs & boundaries",
+    "routes": [],
+    "controls": ["AppSegmentedControl", "AppTabs"],
+    "suite": "src/testing/behavior/controls.fuzz.test.tsx",
+    "tests": [
+      "fuzzes AppSegmentedControl and AppTabs across rapid option switches and disabled options"
+    ],
+    "evidence": "component"
+  },
+  {
+    "area": "Shared controls — toggles, tabs, inputs & boundaries",
+    "routes": [],
+    "controls": ["AppInput", "AppInputField", "SearchField", "InlineSearchField"],
+    "suite": "src/testing/behavior/controls.fuzz.test.tsx",
+    "tests": [
+      "fuzzes SearchField, InlineSearchField, AppInput, and AppInputField across edge strings without leaks"
+    ],
+    "evidence": "component"
+  },
+  {
+    "area": "Shared controls — toggles, tabs, inputs & boundaries",
+    "routes": [],
+    "controls": [],
+    "suite": "src/testing/behavior/controls.fuzz.test.tsx",
+    "tests": [
+      "fuzzes ConfirmDialog confirmation phrase gate and visibility transitions without leaks"
+    ],
+    "evidence": "component"
+  },
+  {
+    "area": "Shared controls — toggles, tabs, inputs & boundaries",
+    "routes": [],
+    "controls": ["ErrorBoundary", "SwipeToRemove"],
+    "suite": "src/testing/behavior/controls.fuzz.test.tsx",
+    "tests": [
+      "fuzzes ErrorBoundary recovery and SwipeToRemove container interactions without leaks"
+    ],
+    "evidence": "component"
+  },
+  {
+    "area": "Ledger fuzzing & invariants",
+    "routes": ["journal-entry", "journal-details"],
+    "controls": [],
+    "suite": "src/testing/behavior/ledger.fuzz.test.ts",
+    "tests": [
+      "keeps cash and expense balances consistent across posts, rejections and deletions",
+      "maintains double-entry consistency across updates, recoveries, and account delete protections"
+    ],
+    "evidence": "integration"
+  },
+  {
+    "area": "Workplace isolation",
+    "routes": ["manage-spaces", "workplace-management"],
+    "controls": [],
+    "suite": "src/testing/behavior/workplace.fuzz.test.ts",
+    "tests": ["keeps each workplace ledger isolated across posts, rejections and deletions"],
+    "evidence": "integration"
+  },
+  {
+    "area": "Workplace isolation & storage/DB leak fuzzing",
+    "routes": ["manage-spaces", "workplace-management"],
+    "controls": [],
+    "suite": "src/testing/behavior/workplaceIsolation.fuzz.test.ts",
+    "tests": [
+      "prevents data, balance, search, and MMKV snapshot leaks across workplace switches and deletions"
+    ],
+    "evidence": "integration"
+  },
+  {
+    "area": "Commitments fuzzing & rollback",
+    "routes": ["planned-payment-form", "budget-edit"],
+    "controls": [],
+    "suite": "src/testing/behavior/commitments.fuzz.test.ts",
+    "tests": [
+      "never leaks planned payments into posted ledger balances and rolls back invalid mutations atomically"
+    ],
+    "evidence": "integration"
+  },
+  {
+    "area": "Privacy masking & scope isolation fuzzing",
+    "routes": ["privacy-security-settings"],
+    "controls": [],
+    "suite": "src/testing/behavior/privacy.fuzz.test.tsx",
+    "tests": [
+      "never leaks numeric amounts when privacy mode is active and isolates sibling tab scopes"
+    ],
+    "evidence": "component"
+  },
+  {
+    "area": "Workplace rebuild isolation",
+    "routes": [],
+    "controls": [],
+    "suite": "src/services/__tests__/AccountingRebuildService.workplaceIsolation.test.ts",
+    "tests": [
+      "does not update foreign transactions or delete foreign snapshots from scoped repair data"
+    ],
+    "evidence": "integration"
+  },
+  {
+    "area": "Screen exploration",
+    "routes": ["+not-found"],
+    "controls": [],
+    "suite": "src/testing/behavior/screens.fuzz.test.tsx",
+    "tests": ["returns from the not-found screen once per enabled recovery press"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Screen exploration",
+    "routes": ["_design-preview"],
+    "controls": [],
+    "suite": "src/testing/behavior/screens.fuzz.test.tsx",
+    "tests": ["keeps the design preview usable while randomly pressing enabled controls"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Screen exploration",
+    "routes": ["journal-entry"],
+    "controls": [],
+    "suite": "src/testing/behavior/screens.fuzz.test.tsx",
+    "tests": ["saves from the journal submit bar only while enabled and idle"],
+    "evidence": "component"
+  },
+  {
+    "area": "Balance rebuild",
+    "routes": [],
+    "controls": [],
+    "suite": "src/services/__tests__/RebuildQueueService.test.ts",
+    "tests": ["retains a newer revision when a stale claim finishes"],
+    "evidence": "logic"
+  },
+  {
+    "area": "Accounts list",
+    "routes": ["(tabs)/accounts"],
+    "controls": [],
+    "suite": "src/features/accounts/components/__tests__/AccountsListView.test.tsx",
+    "tests": [
+      "renders section selection checkbox in selection mode and triggers onToggleSectionSelect on press"
+    ],
+    "evidence": "component"
+  },
+  {
+    "area": "Account details",
+    "routes": ["account-details"],
+    "controls": [],
+    "suite": "src/features/accounts/hooks/details/__tests__/useAccountDetailsData.test.ts",
+    "tests": ["updates isArchived when the account is archived and unarchived"],
+    "evidence": "logic"
+  },
+  {
+    "area": "Account archive",
+    "routes": ["account-management"],
+    "controls": [],
+    "suite": "src/services/accounts/__tests__/accountArchiveCommands.integration.test.ts",
+    "tests": [
+      "archives an account, writes audit log, and preserves balance",
+      "unarchives a previously archived account"
+    ],
+    "evidence": "integration"
+  },
+  {
+    "area": "Account creation",
+    "routes": ["account-creation"],
+    "controls": [],
+    "suite": "src/features/accounts/screens/__tests__/AccountCreationScreen.test.tsx",
+    "tests": [
+      "does not create a second account while successful navigation is pending",
+      "keeps failed saves dirty and retryable"
+    ],
+    "evidence": "logic"
+  },
+  {
+    "area": "Categories",
+    "routes": ["(tabs)/categories", "category-creation"],
+    "controls": [],
+    "suite": "src/features/accounts/helpers/__tests__/accountKinds.test.ts",
+    "tests": ["keeps the category carousel separate from financial accounts and equity"],
+    "evidence": "logic"
+  },
+  {
+    "area": "Account matchers",
+    "routes": ["account-matchers"],
+    "controls": [],
+    "suite": "src/features/accounts/screens/__tests__/AccountMatcherManagementScreen.test.tsx",
+    "tests": ["masks matched SMS amounts when global privacy is enabled"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Account matcher editor",
+    "routes": ["account-matcher-editor"],
+    "controls": [],
+    "suite": "src/features/accounts/components/__tests__/AccountMatcherEditorView.test.tsx",
+    "tests": ["disables the forget action while saving or loading"],
+    "evidence": "component"
+  },
+  {
+    "area": "Dashboard",
+    "routes": ["(tabs)/index"],
+    "controls": [],
+    "suite": "src/features/dashboard/hooks/__tests__/useDashboardViewModel.provenance.test.tsx",
+    "tests": [
+      "marks old-currency data stale and hides another workplace immediately",
+      "restores a cached paint as stale, keeps its age, and renders the saved-age label"
+    ],
+    "evidence": "logic"
+  },
+  {
+    "area": "Activity timeline",
+    "routes": ["(tabs)/activity"],
+    "controls": [],
+    "suite": "src/features/journal/list/hooks/__tests__/useJournalEntryList.test.ts",
+    "tests": [
+      "should group journals by date and inject separators",
+      "keeps collapsed days out of the selectable count and Select All"
+    ],
+    "evidence": "logic"
+  },
+  {
+    "area": "Journal search",
+    "routes": ["journal-search"],
+    "controls": [],
+    "suite": "src/features/journal/list/components/__tests__/JournalSearchView.reportScope.test.tsx",
+    "tests": ["shows a clear action for the active report scope"],
+    "evidence": "component"
+  },
+  {
+    "area": "Journal details",
+    "routes": ["journal-details"],
+    "controls": [],
+    "suite": "src/features/journal/components/details/__tests__/JournalDetailsRedesign.test.tsx",
+    "tests": [
+      "offers one revert, confirms first, and invokes only the selected event",
+      "keeps Edit visible and Duplicate/Delete inside the shared overflow"
+    ],
+    "evidence": "component"
+  },
+  {
+    "area": "Journal balance review",
+    "routes": ["journal-balance-review"],
+    "controls": [],
+    "suite": "src/services/integrity/__tests__/journalBalanceReview.test.ts",
+    "tests": [
+      "loads each unbalanced journal with its lines and any implied FX rate",
+      "saves edits that balance the journal and rejects edits that do not"
+    ],
+    "evidence": "logic"
+  },
+  {
+    "area": "Audit log",
+    "routes": ["audit-log"],
+    "controls": [],
+    "suite": "src/features/audit/__tests__/AuditLogChangesView.test.tsx",
+    "tests": ["a foreign-currency amount edit uses the entity currency"],
+    "evidence": "component"
+  },
+  {
+    "area": "People & directory",
+    "routes": ["(tabs)/people"],
+    "controls": [],
+    "suite": "src/features/people/__tests__/PeopleFlows.test.tsx",
+    "tests": ["renders PeopleListScreen and navigates to PersonDetailsScreen on press"],
+    "evidence": "screen"
+  },
+  {
+    "area": "People & directory",
+    "routes": ["person-creation"],
+    "controls": [],
+    "suite": "src/features/people/__tests__/PeopleFlows.test.tsx",
+    "tests": [
+      "validates duplicate person names and creates enriched profiles in PersonCreationScreen"
+    ],
+    "evidence": "screen"
+  },
+  {
+    "area": "People & directory",
+    "routes": ["person-details"],
+    "controls": [],
+    "suite": "src/features/people/__tests__/PeopleFlows.test.tsx",
+    "tests": ["explains a settled balance without offering payment actions"],
+    "evidence": "screen"
+  },
+  {
+    "area": "People settlements",
+    "routes": ["settle-up"],
+    "controls": [],
+    "suite": "src/services/people/__tests__/PeopleService.test.ts",
+    "tests": [
+      "matches an existing captured journal on repayment without double-counting bank cash"
+    ],
+    "evidence": "logic"
+  },
+  {
+    "area": "Budget history",
+    "routes": ["budget-details"],
+    "controls": [],
+    "suite": "src/services/budget/__tests__/budgetIntervals.integration.test.ts",
+    "tests": ["preserves historical report allocations for existing one-month budgets"],
+    "evidence": "integration"
+  },
+  {
+    "area": "Budget edit",
+    "routes": ["budget-edit"],
+    "controls": [],
+    "suite": "src/features/budget/screens/__tests__/BudgetEditScreen.test.tsx",
+    "tests": ["renders the new-budget route with the real privacy-aware money hook"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Planned payments commands",
+    "routes": ["planned-payment-form", "planned-payment-details"],
+    "controls": [],
+    "suite": "src/services/planned-payment/__tests__/plannedPaymentCommands.integration.test.ts",
+    "tests": [
+      "leaves no payment, audit, journals, or analytics on publication failure",
+      "delete preserves POSTED historical journals associated with the planned payment",
+      "rejects invalid fixed FX before publishing payment or audit"
+    ],
+    "evidence": "integration"
+  },
+  {
+    "area": "Planned payments list",
+    "routes": ["(tabs)/planned-payments"],
+    "controls": [],
+    "suite": "src/features/planned-payments/components/__tests__/PlannedPaymentListView.test.tsx",
+    "tests": [
+      "keeps paused and ended schedules behind the collapsed disclosure",
+      "masks row money in visible and accessible list output"
+    ],
+    "evidence": "component"
+  },
+  {
+    "area": "Commitments",
+    "routes": ["(tabs)/commitments"],
+    "controls": [],
+    "suite": "src/features/commitments/screens/__tests__/CommitmentsScreen.test.tsx",
+    "tests": ["renders and subscribes to the budgets leaf without mounting planned payments"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Hub & insights",
+    "routes": ["hub"],
+    "controls": [],
+    "suite": "src/features/hub/components/__tests__/HubView.test.tsx",
+    "tests": [
+      "shows loading instead of empty while active insights have not emitted",
+      "shows ErrorStateView when insights loading errors with no cached items"
+    ],
+    "evidence": "component"
+  },
+  {
+    "area": "Insight details",
+    "routes": ["insight-details"],
+    "controls": [],
+    "suite": "src/features/hub/screens/__tests__/InsightDetailsScreen.test.tsx",
+    "tests": ["publishes selection chrome only while selection is active"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Reports",
+    "routes": ["reports"],
+    "controls": [],
+    "suite": "src/features/reports/hooks/__tests__/useReportsViewModel.test.ts",
+    "tests": ["should expose the answer-first summary and scoped transaction actions"],
+    "evidence": "logic"
+  },
+  {
+    "area": "Reports V2",
+    "routes": ["reports-v2"],
+    "controls": [],
+    "suite": "src/features/reports-v2/screen/__tests__/ReportsV2View.test.tsx",
+    "tests": [
+      "only offers rate fetching on the health tab when quotes are missing",
+      "shows ErrorStateView with retry when the first report load fails"
+    ],
+    "evidence": "component"
+  },
+  {
+    "area": "Boot & onboarding",
+    "routes": ["index"],
+    "controls": [],
+    "suite": "src/features/app/__tests__/RootIndexScreen.test.tsx",
+    "tests": [
+      "does not hold the native splash screen during fresh-install setup or picker gates",
+      "holds splash while an open launch resolves and releases immediately on blur even if still mounted"
+    ],
+    "evidence": "screen"
+  },
+  {
+    "area": "Onboarding",
+    "routes": ["onboarding"],
+    "controls": [],
+    "suite": "src/features/setup/first-run/__tests__/OnboardingScreen.test.tsx",
+    "tests": ["resumes the same operation, step, and raw input after remount"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Restore",
+    "routes": ["import-selection"],
+    "controls": [],
+    "suite": "src/services/import/__tests__/restoreBoundary.test.ts",
+    "tests": [
+      "publishes atomically under the operation ID without activating or restoring User preferences",
+      "does not publish twice when the operation ID already owns a Workplace",
+      "rejects an operation ID when the prepared source fingerprint changed"
+    ],
+    "evidence": "logic"
+  },
+  {
+    "area": "Settings navigation",
+    "routes": ["settings"],
+    "controls": [],
+    "suite": "src/features/settings/components/__tests__/settingsSections.test.ts",
+    "tests": [
+      "routes SMS preference search results into SMS settings and keeps the inbox shortcut direct"
+    ],
+    "evidence": "logic"
+  },
+  {
+    "area": "Cloud account & recovery",
+    "routes": ["cloud-account"],
+    "controls": [],
+    "suite": "src/features/settings/components/__tests__/CloudAccountView.test.tsx",
+    "tests": [
+      "offers email authentication without exposing workplace actions",
+      "disables the publish button while a cloud publish request is in flight"
+    ],
+    "evidence": "component"
+  },
+  {
+    "area": "Password recovery",
+    "routes": ["reset-password"],
+    "controls": [],
+    "suite": "src/services/sync/__tests__/recoveryAuth.test.ts",
+    "tests": [
+      "requires the recovery event from a successful PKCE exchange and verifies the identity",
+      "rejects ordinary sign-in and forged implicit recovery fragments"
+    ],
+    "evidence": "logic"
+  },
+  {
+    "area": "Sync conflicts",
+    "routes": ["sync-conflicts"],
+    "controls": [],
+    "suite": "src/features/settings/components/__tests__/SyncConflictsView.test.tsx",
+    "tests": [
+      "renders summary cards, triggers Keep cloud/Keep mine, and never dumps raw JSON",
+      "disables Keep mine for diverged planned occurrences"
+    ],
+    "evidence": "component"
+  },
+  {
+    "area": "Appearance & personalization",
+    "routes": ["appearance-settings"],
+    "controls": [],
+    "suite": "src/features/settings/components/__tests__/ThemeSelectorView.test.tsx",
+    "tests": ["paints the selected tile with the active mode primary tint, not the light one"],
+    "evidence": "component"
+  },
+  {
+    "area": "Personalization wording",
+    "routes": ["personalization-settings"],
+    "controls": [],
+    "suite": "src/features/settings/components/__tests__/WordingSelectorView.test.tsx",
+    "tests": ["renders all 4 wording options and updates sibling UI live without restart"],
+    "evidence": "component"
+  },
+  {
+    "area": "Notifications",
+    "routes": ["notification-settings"],
+    "controls": [],
+    "suite": "src/features/settings/components/__tests__/NotificationPreferenceView.test.tsx",
+    "tests": ["disables the time row and hides the test action when reminders are off"],
+    "evidence": "component"
+  },
+  {
+    "area": "Data management & export",
+    "routes": ["data-management-settings"],
+    "controls": [],
+    "suite": "src/features/settings/hooks/__tests__/useDataExportViewModel.test.tsx",
+    "tests": [
+      "disables confirmation when selected scope has no workplaces",
+      "selects synced Spaces for sign-out backups and fails closed when none match"
+    ],
+    "evidence": "logic"
+  },
+  {
+    "area": "Maintenance & integrity repair",
+    "routes": ["maintenance-settings"],
+    "controls": [],
+    "suite": "src/services/integrity/__tests__/IntegrityService.test.ts",
+    "tests": [
+      "should detect when cached running balance is corrupted",
+      "should fix running balance discrepancies"
+    ],
+    "evidence": "logic"
+  },
+  {
+    "area": "Account devices",
+    "routes": ["device-settings"],
+    "controls": [],
+    "suite": "src/features/settings/hooks/__tests__/useAccountDevices.test.ts",
+    "tests": ["discards an old account response after an auth change"],
+    "evidence": "logic"
+  },
+  {
+    "area": "About & support",
+    "routes": ["about-support-settings"],
+    "controls": [],
+    "suite": "src/features/settings/hooks/__tests__/useAboutSupportViewModel.test.ts",
+    "tests": ["tracks release notes separately from the Telegram group"],
+    "evidence": "logic"
+  },
+  {
+    "area": "Privacy notice",
+    "routes": ["privacy-notice"],
+    "controls": [],
+    "suite": "src/components/legal/__tests__/PrivacyAcknowledgementSheet.test.tsx",
+    "tests": ["covers the Android window including both system bars"],
+    "evidence": "component"
+  },
+  {
+    "area": "SMS inbox",
+    "routes": ["sms-inbox"],
+    "controls": [],
+    "suite": "src/features/settings/components/__tests__/TransactionInboxView.test.tsx",
+    "tests": ["renders the Dismissed filter chip and dismissed empty state"],
+    "evidence": "component"
+  },
+  {
+    "area": "SMS capture & pipeline",
+    "routes": ["sms-settings"],
+    "controls": [],
+    "suite": "src/services/sms/__tests__/SmsSyncPipeline.integration.test.ts",
+    "tests": ["flags duplicate when reference matches a linked inbox journal"],
+    "evidence": "integration"
+  },
+  {
+    "area": "Transaction capture setup",
+    "routes": ["transaction-capture"],
+    "controls": [],
+    "suite": "src/services/transaction-intelligence/__tests__/transactionCaptureService.integration.test.ts",
+    "tests": ["does not enable capture when role creation fails"],
+    "evidence": "integration"
+  },
+  {
+    "area": "Capture suggestions",
+    "routes": ["capture-suggestions", "capture-history-suggestions", "capture-mixed-suggestions"],
+    "controls": [],
+    "suite": "src/features/settings/components/__tests__/CaptureSuggestionDetails.test.tsx",
+    "tests": [
+      "ignores a page that finishes after the evidence refreshes",
+      "directs conflicted saved categories to resolution"
+    ],
+    "evidence": "component"
+  },
+  {
+    "area": "Widget projections",
+    "routes": ["widget"],
+    "controls": [],
+    "suite": "src/services/widgets/__tests__/WidgetProjectionService.test.ts",
+    "tests": [
+      "restores the active workplace after a deferred deleted-workplace write completes",
+      "invalidates an earlier lease when a newer workplace publication begins"
+    ],
+    "evidence": "logic"
+  },
+  {
+    "area": "Categorization review",
+    "suite": "src/testing/behavior/categorization.test.tsx",
+    "routes": ["categorization-review"],
+    "controls": [],
+    "tests": ["paginates review items and opens the selected journal in its own workplace"],
+    "evidence": "screen"
+  },
+  {
+    "area": "FX transfers",
+    "suite": "src/testing/behavior/financial.fuzz.test.ts",
+    "routes": ["journal-entry"],
+    "controls": [],
+    "tests": [
+      "balances split transfers across changing FX rates and rejects one minor unit of drift"
+    ],
+    "evidence": "logic"
+  },
+  {
+    "area": "Privacy lifecycle",
+    "suite": "src/testing/behavior/lifecycle.fuzz.test.tsx",
+    "routes": ["privacy-security-settings"],
+    "controls": [],
+    "tests": [
+      "releases privacy subscriptions across remounts without stale updates or render loops"
+    ],
+    "evidence": "component"
+  },
+  {
+    "area": "Gesture completion",
+    "suite": "src/components/core/__tests__/SwipeToRemove.test.tsx",
+    "routes": [],
+    "controls": ["SwipeToRemove"],
+    "tests": [
+      "keeps the row when an active swipe is cancelled beyond the deletion threshold",
+      "removes exactly once for a completed swipe even if completion is delivered twice"
+    ],
+    "evidence": "component"
+  },
+  {
+    "area": "FX backup",
+    "suite": "src/services/import/__tests__/plannedPaymentFxBackup.integration.test.ts",
+    "routes": ["import-selection"],
+    "controls": [],
+    "tests": [
+      "round-trips planned payment undefined through schema export, native parsing, and import persistence",
+      "round-trips planned payment automatic through schema export, native parsing, and import persistence",
+      "round-trips planned payment fixed through schema export, native parsing, and import persistence",
+      "round-trips planned payment manual through schema export, native parsing, and import persistence"
+    ],
+    "evidence": "integration"
+  },
+  {
+    "area": "Conflict resolution",
+    "suite": "src/services/sync/__tests__/WorkplaceConflictResolutionService.test.ts",
+    "routes": ["sync-conflicts"],
+    "controls": [],
+    "tests": [
+      "refuses a decision when the reviewed action scope has changed",
+      "keeps the accepted cloud workplace when a compound local action conflicts"
+    ],
+    "evidence": "logic"
+  },
+  {
+    "area": "Sync recovery",
+    "suite": "src/services/sync/__tests__/WorkplaceSnapshotSyncService.test.ts",
+    "routes": ["cloud-account"],
+    "controls": [],
+    "tests": [
+      "refreshes an interrupted staging snapshot but freezes it before final publication",
+      "reuses the pending cloud ID on lost-response retry after offline edits"
+    ],
+    "evidence": "logic"
+  },
+  {
+    "area": "Concurrent saves",
+    "suite": "src/services/accounts/__tests__/accountCommands.integration.test.ts",
+    "routes": ["account-management"],
+    "controls": [],
+    "tests": ["serializes concurrent adjustments so only the remaining difference is posted"],
+    "evidence": "integration"
+  },
+  {
+    "area": "Duplicate prevention",
+    "suite": "src/services/planned-payment/__tests__/plannedPaymentOrchestration.integration.test.ts",
+    "routes": ["planned-payment-details"],
+    "controls": [],
+    "tests": ["prevents concurrent writers from creating the same occurrence twice"],
+    "evidence": "integration"
+  },
+  {
+    "area": "Sync lifecycle",
+    "suite": "src/services/sync/__tests__/WorkplaceSyncWorker.test.ts",
+    "routes": ["cloud-account"],
+    "controls": [],
+    "tests": ["suspends scheduled retries across repeated background and resume cycles"],
+    "evidence": "integration",
+    "fuzz": true
+  },
+  {
+    "area": "Generated FX restore",
+    "suite": "src/services/import/__tests__/plannedPaymentFxBackup.integration.test.ts",
+    "routes": ["import-selection"],
+    "controls": [],
+    "tests": ["preserves generated FX amounts and account links through backup and restore"],
+    "evidence": "integration",
+    "fuzz": true
+  },
+  {
+    "area": "Local and sync write recovery",
+    "suite": "src/data/repositories/__tests__/SyncProducerOutbox.test.ts",
+    "routes": ["account-creation"],
+    "controls": [],
+    "tests": [
+      "leaves neither local rows nor outbox actions when a database batch fails, and allows later valid edits (DATA-09)"
+    ],
+    "evidence": "integration"
+  }
+]

@@ -1,7 +1,11 @@
 name: E2E (Web)
 
 on:
+  workflow_call:
   workflow_dispatch:
+
+env:
+  FUZZ_SEED: ${{ github.run_number }}
 
 permissions:
   contents: read

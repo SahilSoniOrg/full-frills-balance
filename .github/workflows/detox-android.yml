@@ -1,8 +1,11 @@
 name: Detox (Android)
 
-# Manual only so the Android emulator runs when requested.
 on:
+  workflow_call:
   workflow_dispatch:
+
+env:
+  FUZZ_SEED: ${{ github.run_number }}
 
 concurrency:
   group: detox-android-${{ github.ref }}
@@ -59,7 +62,7 @@ jobs:
           avd-name: Pixel_2_API_36_Fast
           emulator-options: -no-window -no-audio -no-boot-anim -camera-back none -gpu swiftshader_indirect
           disable-animations: true
-          script: bun run e2e:test:android
+          script: bun run e2e:test:android ${{ github.event_name == 'pull_request' && 'e2e/specs/smoke/appLaunch.e2e.ts e2e/specs/smoke/lifecycle.e2e.ts' || '' }}
 
       - name: Upload Detox artifacts
         if: ${{ failure() }}

@@ -1,0 +1,1672 @@
+{
+  "src/components/account-selection/AccountPickerList.tsx": [
+    "AccountListRow:onPress",
+    "AccountPickerPill:onPress",
+    "AppButton#account-picker-apply-selection:onPress",
+    "AppButton:onPress",
+    "IconButton:onPress",
+    "ListSectionHeader:onToggle",
+    "NewPersonActionPill:onPress=onCreatePersonRequest",
+    "PersonAccountChooserModal:onSelect=personSelect.confirmChooserAccount",
+    "PressScaleTouchable:onPress=handlePress",
+    "SearchField#account-picker-search-input:onChangeText=setSearchQuery"
+  ],
+  "src/components/account-selection/AccountPickerModal.tsx": [
+    "AccountPickerList:onSelect=onSelect",
+    "AccountPickerList:onToggle=handleToggle",
+    "BaseAccountPickerModal:onDismiss=onDismiss",
+    "BaseAccountPickerModal:onDismiss=onDismiss",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/components/account-selection/AccountPickerPanel.parts.tsx": [
+    "AccountPickerPillGrid:onSelect=handleAccountPress,onSelectPerson=onSelectPerson",
+    "AccountPickerRecycledList:onSelect=handleAccountPress,onSelectPerson=onSelectPerson",
+    "PressScaleTouchable#clear-selected-account-button:onPress=onClear",
+    "PressScaleTouchable#header-create-account-button:onPress",
+    "PressScaleTouchable#show-archived-button:onPress",
+    "PressScaleTouchable:onPress=onPress"
+  ],
+  "src/components/account-selection/AccountPickerPanel.tsx": [
+    "AccountPickerDropdown:onSelect=personSelect.selectAccount,onSelectPerson=selectPersonWithoutAccount",
+    "PersonAccountChooserModal:onSelect=personSelect.confirmChooserAccount"
+  ],
+  "src/components/account-selection/AccountPickerRecycledList.tsx": [
+    "AccountPickerPill:onSelectId=onSelect",
+    "AccountPickerPillGrid:onSelect=onSelect,onSelectPerson=onSelectPerson",
+    "ListSectionHeader:onToggle",
+    "NewPersonActionPill:onPress=onCreatePersonRequest",
+    "PersonPickerPills:onSelectPerson=onSelectPerson",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/components/account-selection/BaseAccountPickerModal.tsx": [
+    "ModalSurface:onDismiss=onDismiss"
+  ],
+  "src/components/account-selection/NewPersonActionPill.tsx": [
+    "PressScaleTouchable#account-picker-new-person-button:onPress=onPress"
+  ],
+  "src/components/account-selection/PersonAccountChooserModal.tsx": [
+    "AccountListRow:onPress=onSelect"
+  ],
+  "src/components/account-selection/SimpleFormAccountSections.tsx": [
+    "AccountPickerNode:onPress",
+    "AccountPickerNode:onPress",
+    "PressScaleTouchable#route-flow-arrow:onPress=onSwapAccounts"
+  ],
+  "src/components/accounts/AccountListRow.tsx": [
+    "ListRow:onPress"
+  ],
+  "src/components/accounts/ShowArchivedButton.tsx": [
+    "IconButton#show-archived-button:onPress"
+  ],
+  "src/components/charts/AreaChart.tsx": [
+    "GestureDetector:"
+  ],
+  "src/components/charts/BarChart.tsx": [
+    "GestureDetector:"
+  ],
+  "src/components/charts/CalendarHeatmap.tsx": [
+    "GestureDetector:",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/components/charts/HeatmapChart.tsx": [
+    "GestureDetector:",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/components/charts/LineChart.tsx": [
+    "GestureDetector:"
+  ],
+  "src/components/core/AppButton.tsx": [
+    "PressScaleTouchable:onPress=onPress"
+  ],
+  "src/components/core/AppInput.tsx": [
+    "AppInputField:"
+  ],
+  "src/components/core/AppInputField.tsx": [
+    "TextInput:"
+  ],
+  "src/components/core/AppSegmentedControl.tsx": [
+    "MemoizedSegmentedItem:onPress=handlePress",
+    "Pressable:onPress"
+  ],
+  "src/components/core/AppTabs.tsx": [
+    "PressScaleTouchable:onPress"
+  ],
+  "src/components/core/AppToggle.tsx": [
+    "Pressable:onPress"
+  ],
+  "src/components/core/DisclosureToggle.tsx": [
+    "PressScaleTouchable:onLongPress=onLongPress,onPress=onToggle"
+  ],
+  "src/components/core/ErrorBoundary.tsx": [
+    "Pressable:onPress",
+    "Pressable:onPress",
+    "Pressable:onPress=this.handleReset"
+  ],
+  "src/components/core/FilterChipButton.tsx": [
+    "PressScaleTouchable:onLongPress,onPress"
+  ],
+  "src/components/core/FloatingActionButton.tsx": [
+    "PressScaleTouchable:onPress=handlePress"
+  ],
+  "src/components/core/IconButton.tsx": [
+    "PressScaleTouchable:onPress"
+  ],
+  "src/components/core/InlineSearchField.tsx": [
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress=handleExpand",
+    "TextInput:onChangeText=onChangeText"
+  ],
+  "src/components/core/ListRow.tsx": [
+    "AppToggle:onValueChange",
+    "PressScaleTouchable:onLongPress=onLongPress,onPress"
+  ],
+  "src/components/core/PressScaleTouchable.tsx": [
+    "Pressable:"
+  ],
+  "src/components/core/SearchField.tsx": [
+    "AppInput:onChangeText=onChangeText",
+    "AppInput:onChangeText=onChangeText",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/components/core/SwipeToRemove.tsx": [
+    "GestureDetector:"
+  ],
+  "src/components/filters/CustomDateTimePicker/ClockWheel.tsx": [
+    "Pressable:onPress"
+  ],
+  "src/components/filters/CustomDateTimePicker/DateView.tsx": [
+    "IconButton:onPress=handleNextMonth",
+    "IconButton:onPress=handlePrevMonth",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/components/filters/CustomDateTimePicker/TimeView.tsx": [
+    "ClockWheel:onChange",
+    "ClockWheel:onChange=handleMeridiemSelect",
+    "ClockWheel:onChange=handleMinuteSelect"
+  ],
+  "src/components/filters/CustomDateTimePicker/index.tsx": [
+    "DateView:onChange=onChange",
+    "TimeView:onChange=onChange"
+  ],
+  "src/components/filters/DateRangeCalendarStep.tsx": [
+    "CustomDateTimePicker:onChange=onSelect",
+    "IconButton:onPress=onBack"
+  ],
+  "src/components/filters/DateRangeMenuContent.tsx": [
+    "AppButton:onPress=onSelectAllTime",
+    "AppSegmentedControl:onChange",
+    "AppSegmentedControl:onChange",
+    "DatePanelHeader:onPress",
+    "DatePanelHeader:onPress=onSelectCustom",
+    "PressScaleTouchable:onPress=onPress",
+    "PressScaleTouchable:onPress=onShowEndDate",
+    "PressScaleTouchable:onPress=onShowStartDate",
+    "TextInput:onChangeText"
+  ],
+  "src/components/filters/DateRangePickerView.tsx": [
+    "DateRangeCalendarStep:onSelect=handleDateSelect",
+    "DateRangeMenuContent:onSelectAllTime=handleSelectAllTime,onSelectCustom=handleSelectCustom,onSelectMonth=handleSelectMonth"
+  ],
+  "src/components/filters/DateRangeTrigger.tsx": [
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/components/filters/DateTimePickerModal.tsx": [
+    "AppSegmentedControl:onChange",
+    "DateView:onChange=setSelectedValue",
+    "TimeView:onChange=setSelectedValue"
+  ],
+  "src/components/filters/FilterDisclosure.tsx": [
+    "FilterChipButton:onPress",
+    "PressScaleTouchable:onPress=handleToggle"
+  ],
+  "src/components/filters/SelectionPickerSheet.tsx": [
+    "ListRow:onPress",
+    "PressScaleTouchable:onPress",
+    "SearchField:onChangeText=setSearchQuery"
+  ],
+  "src/components/forms/CalculatorAmountInput.tsx": [
+    "AmountCalculatorSheet:onDismiss=finishCalculatorHandoff",
+    "AmountField:onChangeText=onChangeText",
+    "AmountField:onChangeText=onChangeText",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress=onCurrencyPress",
+    "PressScaleTouchable:onPress=openCalculator",
+    "TextInput:onChangeText=handleAmountChange,onSubmitEditing"
+  ],
+  "src/components/forms/EntityFormScreen.tsx": [
+    "SubmitFooter:onPress=submitAction.onPress"
+  ],
+  "src/components/forms/ExchangeRateCard.tsx": [
+    "ManualBaseRateField:onChangeText",
+    "ManualBaseRateField:onChangeText",
+    "PressScaleTouchable:onPress=handleResetToApiRate",
+    "TextInput:onChangeText=handleConvertedChange,onSubmitEditing=handleConvertedBlur"
+  ],
+  "src/components/forms/FormRow.tsx": [
+    "ListRow:onPress=onPress",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/components/forms/ManualBaseRateField.tsx": [
+    "AppInput:onChangeText=onChangeText"
+  ],
+  "src/components/forms/SubmitFooter.tsx": [
+    "AppButton:onPress",
+    "Pressable:onPress"
+  ],
+  "src/components/forms/SuggestionHint.tsx": [
+    "PressScaleTouchable:onPress=onAccept",
+    "PressScaleTouchable:onPress=onDismiss"
+  ],
+  "src/components/forms/UnderlineNameField.tsx": [
+    "AppInput:onChangeText=onChangeText"
+  ],
+  "src/components/forms/schedule/DayOfMonthSheet.tsx": [
+    "PressScaleTouchable:onPress"
+  ],
+  "src/components/forms/schedule/ScheduleField.tsx": [
+    "PressScaleTouchable:onPress"
+  ],
+  "src/components/forms/schedule/ScheduleSheet.tsx": [
+    "AppInputField#schedule-repeat-count:onChangeText",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress=onPress"
+  ],
+  "src/components/journal/JournalAccountFlow.tsx": [
+    "PressScaleTouchable#transaction-account-leg:onPress=action.onPress"
+  ],
+  "src/components/journal/JournalCsvExportButton.tsx": [
+    "AppButton:onPress",
+    "IconButton:onPress"
+  ],
+  "src/components/journal/JournalDayHeader.tsx": [
+    "ListSectionHeader:onToggle"
+  ],
+  "src/components/journal/JournalEntryCard.tsx": [
+    "PressScaleTouchable:onLongPress,onPress"
+  ],
+  "src/components/journal/JournalEntryListView.tsx": [
+    "ErrorStateView:onRetry=retry",
+    "JournalDayHeader:onToggle=item.onToggle",
+    "JournalEntryCard:onLongPress,onPress=onPress",
+    "SelectableJournalCard:onLongPressItem=onLongPressItem,onPress"
+  ],
+  "src/components/layout/NavigationBar.tsx": [
+    "IconButton#nav-back-button:onPress=left.onPress"
+  ],
+  "src/components/legal/PrivacyAcknowledgementSheet.tsx": [
+    "AppButton#privacy-acknowledgement-full-policy-button:onPress=onOpenFullPolicy",
+    "InfoSheet:onDismiss=onDismiss"
+  ],
+  "src/components/overlays/AmountCalculatorSheet.tsx": [
+    "ModalSurface:onDismiss=handleDismiss",
+    "PressScaleTouchable#amount-calculator-details-toggle:onPress",
+    "PressScaleTouchable:onPress",
+    "TextInput#amount-calculator-expression:onChangeText=setExpressionFromInput"
+  ],
+  "src/components/overlays/AppearancePickerHost.tsx": [
+    "AppearancePickerView:onSave"
+  ],
+  "src/components/overlays/AppearancePickerView.tsx": [
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/components/overlays/BackupScopeSheet.tsx": [
+    "ModalSurface:onDismiss=onDismiss",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/components/overlays/BulkActionModalSurface.tsx": [
+    "ModalSurface:onDismiss=onDismiss"
+  ],
+  "src/components/overlays/ConfirmDialog.tsx": [
+    "AppInput#confirmation-value-input:onChangeText,onSubmitEditing"
+  ],
+  "src/components/overlays/IncompleteFxDetailsContainer.tsx": [
+    "AppInput:onChangeText"
+  ],
+  "src/components/overlays/InfoSheet.tsx": [
+    "ModalSurface:onDismiss=onDismiss"
+  ],
+  "src/components/overlays/ModalActions.tsx": [
+    "AppButton:onPress=action.onPress"
+  ],
+  "src/components/overlays/ModalBackdrop.tsx": [
+    "Pressable:onPress=onPress"
+  ],
+  "src/components/overlays/ModalHost.tsx": [
+    "Modal:onDismiss"
+  ],
+  "src/components/overlays/ModalSurface.tsx": [
+    "GestureDetector:",
+    "IconButton:onPress=onClose",
+    "ModalBackdrop:onPress=onClose",
+    "ModalHost:onDismiss=onDismiss"
+  ],
+  "src/components/overlays/PlannedPaymentFxReviewContainer.tsx": [
+    "CalculatorAmountInput#planned-payment-review-source-amount:onChangeText=setAmount"
+  ],
+  "src/components/overlays/Toast.tsx": [
+    "PressScaleTouchable:onPress"
+  ],
+  "src/components/settings/CloudAuthCard.tsx": [
+    "AppButton#cloud-auth-change-email:onPress=props.changeConfirmationEmail",
+    "AppButton#cloud-auth-confirmed:onPress=props.confirmedSignIn",
+    "AppButton#cloud-auth-email-toggle:onPress",
+    "AppButton#cloud-auth-forgot-password:onPress",
+    "AppButton#cloud-auth-resend:onPress",
+    "AppButton#cloud-auth-submit:onPress",
+    "AppInput#cloud-auth-email-input:onChangeText=props.setEmail,onSubmitEditing",
+    "AppInput#cloud-auth-password-input:onChangeText=props.setPassword,onSubmitEditing",
+    "AppInput#cloud-profile-signup-name:onChangeText=props.setProfileName",
+    "AppSegmentedControl#cloud-auth-mode-toggle:onChange",
+    "IconButton#cloud-auth-toggle-password:onPress=props.toggleShowPassword",
+    "Pressable#cloud-auth-apple:onPress",
+    "Pressable#cloud-auth-google:onPress"
+  ],
+  "src/components/shared/ActionButtonPair.tsx": [
+    "AppButton:onPress=action.onPress"
+  ],
+  "src/components/shared/CashFlowCard.tsx": [
+    "AppSegmentedControl#cash-flow-period:onChange=onChangePeriod",
+    "IncompleteFxWarning:onPress=onWarningPress"
+  ],
+  "src/components/shared/ContextualExplanation.tsx": [
+    "IconButton:onPress"
+  ],
+  "src/components/shared/CurrencyPickerSheet.tsx": [
+    "SelectionPickerSheet:onSelect=onSelect"
+  ],
+  "src/components/shared/DetailCaptionLink.tsx": [
+    "AppButton:onPress=onPress"
+  ],
+  "src/components/shared/DetailDisclosure.tsx": [
+    "AppButton:onPress"
+  ],
+  "src/components/shared/DetailHeaderMenuActions.tsx": [
+    "ListRow:onPress",
+    "ModalSurface:onDismiss=afterDismiss.onDismiss"
+  ],
+  "src/components/shared/DetailRow.tsx": [
+    "ListRow:onLongPress=onLongPress"
+  ],
+  "src/components/shared/EmptyStateView.tsx": [
+    "AppButton:onPress=onPrimaryAction"
+  ],
+  "src/components/shared/ErrorStateView.tsx": [
+    "AppButton:onPress=onRetry"
+  ],
+  "src/components/shared/IncompleteFxWarning.tsx": [
+    "PressScaleTouchable:onPress=onPress"
+  ],
+  "src/components/shared/ListSectionHeader.tsx": [
+    "PressScaleTouchable:onLongPress=onLongPress,onPress=onToggle"
+  ],
+  "src/components/shared/MetricBreakdownRow.tsx": [
+    "MetricPressable:onPress=onPress",
+    "MetricPressable:onPress=onPress",
+    "MetricPressable:onPress=onPress",
+    "PressScaleTouchable:onPress=onPress"
+  ],
+  "src/components/shared/PeriodStepper.tsx": [
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress=onBackToToday"
+  ],
+  "src/components/shared/PrivacyToggleButton.tsx": [
+    "IconButton:onLongPress,onPress=togglePrivacyMode"
+  ],
+  "src/components/shared/ScreenHeaderActions.tsx": [
+    "IconButton:onPress=action.onPress"
+  ],
+  "src/components/shared/SearchableTabHeaderActions.tsx": [
+    "InlineSearchField:onChangeText=onSearchChange"
+  ],
+  "src/components/shared/SelectableGrid.tsx": [
+    "AppButton#selectable-grid-back-button:onPress=onBack",
+    "AppButton#selectable-grid-continue-button:onPress=onContinue",
+    "PressScaleTouchable:onPress",
+    "SelectableGridItem:onToggle=handleToggle"
+  ],
+  "src/components/shared/SelectionActionBar.tsx": [
+    "ModalSurface:onDismiss=afterDismiss.onDismiss",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress=action.onPress"
+  ],
+  "src/components/shared/SelectionOverlay.tsx": [
+    "SelectionSummary:onSelectAll=selectAll"
+  ],
+  "src/components/shared/SelectionSummary.tsx": [
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress=onClear"
+  ],
+  "src/components/workplace/WorkplaceEditorModal.tsx": [
+    "AppInput#workplace-editor-name-input:onChangeText=setPendingName",
+    "PressScaleTouchable#workplace-editor-icon-button:onPress"
+  ],
+  "src/features/accounts/components/AccountActivitySection.tsx": [
+    "DisclosureToggle#account-trend-toggle:onToggle",
+    "PeriodStepper#account-period-stepper:onPressLabel=onShowDatePicker"
+  ],
+  "src/features/accounts/components/AccountArchiveCascadeModal.tsx": [
+    "CascadeSelectionEditor:onConfirm=onConfirm",
+    "ListRow:onPress"
+  ],
+  "src/features/accounts/components/AccountCard.tsx": [
+    "IconButton:onPress",
+    "IconButton:onPress",
+    "PressScaleTouchable#account-card-open:",
+    "PressScaleTouchable:",
+    "PressScaleTouchable:"
+  ],
+  "src/features/accounts/components/AccountDetailsView.tsx": [
+    "AccountReconcileDialog:onConfirm=vm.onConfirmReconcile",
+    "DateRangePicker:onSelect=onDateSelect",
+    "JournalEntryListView:onLongPressItem=onLongPressItem"
+  ],
+  "src/features/accounts/components/AccountFormOverlays.tsx": [
+    "AccountPickerModal:onSelect",
+    "AccountPickerModal:onSelect",
+    "AccountSubtypeSheet:onSelect",
+    "AccountTypeSheet:onSelect",
+    "AppInput#account-note-input:onChangeText=vm.metadata.setNotes",
+    "CurrencyPickerSheet:onSelect=vm.setSelectedCurrency"
+  ],
+  "src/features/accounts/components/AccountFormView.tsx": [
+    "CalculatorAmountInput#hero-amount-input:onChangeText=vm.onInitialBalanceChange",
+    "CurrencySideControl:onPress",
+    "FormRow#account-sms-recognition:onPress",
+    "FormRow:onPress",
+    "FormRow:onPress",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress=vm.openAppearancePicker",
+    "SuggestionHint#account-kind-suggestion:onDismiss=vm.dismissKindSuggestion",
+    "UnderlineNameField#hero-name-input:onChangeText=vm.setAccountName"
+  ],
+  "src/features/accounts/components/AccountManagementView.tsx": [
+    "AccountManagementTreeList:onSaveDraft=vm.onSaveDraft,onSelectAccount=vm.onSelectAccount,onToggleExpand=vm.onToggleExpand,onToggleOrganize=vm.onToggleOrganize,onToggleTypeSection=vm.onToggleTypeSection",
+    "HierarchyMoveModal:onDismiss=vm.onMoveModalDismiss,onSelectAccount=vm.onSelectAccount"
+  ],
+  "src/features/accounts/components/AccountMatcherConditions.tsx": [
+    "DisclosureToggle:onToggle"
+  ],
+  "src/features/accounts/components/AccountMatcherEditorView.tsx": [
+    "AppButton#choose-older-account-matcher-sms:onPress=vm.loadOlderMessages",
+    "AppButton#forget-account-matcher:onPress",
+    "AppInput#account-matcher-fragments:onChangeText=vm.setFragmentsText",
+    "AppInput#account-matcher-regex:onChangeText=vm.changeRegexPattern",
+    "AppInput#account-matcher-sender:onChangeText=vm.setSender",
+    "AppSegmentedControl#account-matcher-flow:onChange=vm.setFlow",
+    "DisclosureToggle#account-matcher-advanced-toggle:onToggle",
+    "DisclosureToggle#choose-account-matcher-sms:onToggle=togglePicker",
+    "PressScaleTouchable#account-matcher-regex-toggle:onPress",
+    "SelectableSmsText:onChange=vm.changeSelectedSpans",
+    "ShowMoreButton#load-more-account-matcher-sms:onPress=messagePager.showMore"
+  ],
+  "src/features/accounts/components/AccountMatcherEvidencePreview.tsx": [
+    "PressScaleTouchable:onPress"
+  ],
+  "src/features/accounts/components/AccountMatcherMatchedSmsRow.tsx": [
+    "ListRow:onPress",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/features/accounts/components/AccountMatcherMessageViews.tsx": [
+    "DisclosureToggle:onToggle",
+    "ListRow:onPress=onPress",
+    "MatcherMessageChoice:onPress"
+  ],
+  "src/features/accounts/components/AccountMatcherProposalRow.tsx": [
+    "ListRow:onPress=onOpen",
+    "ListRow:onPress=onRestore",
+    "PressScaleTouchable:onPress=onActions"
+  ],
+  "src/features/accounts/components/AccountMatcherSavedRow.tsx": [
+    "AppToggle:onValueChange",
+    "DisclosureToggle:onToggle",
+    "PressScaleTouchable:onPress=onEdit"
+  ],
+  "src/features/accounts/components/AccountMatchersSection.tsx": [
+    "AccountMatcherProposalActions:onDismiss",
+    "AccountMatcherSavedRow:onToggle",
+    "DisclosureToggle#account-matcher-suppressed-title:onToggle",
+    "PressScaleTouchable#account-matcher-more-suggestions:onPress",
+    "PressScaleTouchable#account-matcher-proposals-error:onPress=discovery.refresh",
+    "PressScaleTouchable#add-account-matcher:onPress",
+    "PressScaleTouchable:onPress=matchedMessages.refresh"
+  ],
+  "src/features/accounts/components/AccountParentPath.tsx": [
+    "PressScaleTouchable:onPress"
+  ],
+  "src/features/accounts/components/AccountSubtypeSheet.tsx": [
+    "SelectionPickerSheet:onSelect=onSelect"
+  ],
+  "src/features/accounts/components/AccountSummaryCard.tsx": [
+    "AppButton#reconcile-button:onPress=onReconcile",
+    "IconButton#audit-button:onPress=onAuditPress",
+    "ListRow:onPress=onPress",
+    "SummaryAction#sub-accounts-button:onPress=onShowSubAccounts"
+  ],
+  "src/features/accounts/components/AccountTypeSheet.tsx": [
+    "SelectionPickerSheet:onSelect=onSelect"
+  ],
+  "src/features/accounts/components/AccountsListHeaderActions.tsx": [
+    "IconButton:onPress=onManageHierarchy"
+  ],
+  "src/features/accounts/components/AccountsListModals.tsx": [
+    "AccountActionSheet:onDelete=onDeleteAccount,onToggleArchive=onToggleArchiveAccount",
+    "BulkRenameAccountsModal:onSave=onBulkRenameSave"
+  ],
+  "src/features/accounts/components/AccountsListView.tsx": [
+    "AccountCard:onLongPress=onAccountLongPress,onPress=onAccountPress",
+    "CashFlowCard:onChangePeriod=setInflowPeriod",
+    "ErrorStateView:onRetry=retry",
+    "ListSectionHeader:onLongPress,onToggle",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/features/accounts/components/BalanceChangeClassifySheet.tsx": [
+    "AccountPickerList:onSelect=handleAccountSelect",
+    "AppSegmentedControl#balance-classify-mode:onChange=setMode",
+    "PressScaleTouchable#balance-classify-adjustment:onPress=handleAdjustment"
+  ],
+  "src/features/accounts/components/BulkRenameAccountsModal.tsx": [
+    "AppInput:onChangeText",
+    "BulkActionModalSurface#bulk-rename-accounts-modal:onConfirm=handleSave",
+    "BulkRenameAccountsModalContent:onSave=onSave"
+  ],
+  "src/features/accounts/components/CurrencySelector.tsx": [
+    "CurrencyPickerSheet:onSelect=onSelect",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/features/accounts/components/CurrencySideControl.tsx": [
+    "PressScaleTouchable:onPress=onPress"
+  ],
+  "src/features/accounts/components/SelectableSmsText.tsx": [
+    "AppText:onPress",
+    "AppText:onPress",
+    "PressScaleTouchable#clear-sms-word-selection:onPress",
+    "PressScaleTouchable#toggle-sms-pattern:onPress"
+  ],
+  "src/features/accounts/components/ShowMorePager.tsx": [
+    "AppButton:onPress=onPress",
+    "ShowMoreButton:onPress=showMore"
+  ],
+  "src/features/accounts/components/SubAccountListModal.tsx": [
+    "IconButton:onPress",
+    "PressScaleTouchable:onPress",
+    "SubAccountTreeRow:onToggle=onToggle"
+  ],
+  "src/features/accounts/components/hierarchy/AccountManagementTreeList.tsx": [
+    "AccountManagementTreeRow:onCancel=cancelDrag,onPress,onToggleTypeSection=onToggleTypeSection",
+    "AppButton:onPress=onCreateParent",
+    "AppButton:onPress=onDiscardDraft",
+    "AppButton:onPress=onSaveDraft",
+    "AppButton:onPress=onToggleOrganize"
+  ],
+  "src/features/accounts/components/hierarchy/AccountManagementTreeRow.tsx": [
+    "GestureDetector:",
+    "ListSectionHeader:onToggle",
+    "Pressable:onPress",
+    "Pressable:onPress=onMoveDown",
+    "Pressable:onPress=onMoveUp",
+    "Pressable:onPress=onPress"
+  ],
+  "src/features/accounts/components/hierarchy/BulkHierarchyMoveModal.tsx": [
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/features/accounts/components/hierarchy/HierarchyMoveModal.tsx": [
+    "ListRow:onPress",
+    "ListRow:onPress",
+    "ModalSurface:onDismiss=onDismiss"
+  ],
+  "src/features/accounts/components/metadata/AccountMetadataSection.tsx": [
+    "DayOfMonthSheet#account-due-day-grid:onSelect",
+    "DayOfMonthSheet#account-emi-day-grid:onSelect",
+    "DayOfMonthSheet#account-statement-day-grid:onSelect",
+    "FormRow#account-due-day:onPress",
+    "FormRow#account-emi-day:onPress",
+    "FormRow#account-pay-from:onPress",
+    "FormRow#account-statement-day:onPress",
+    "FormRow:onPress"
+  ],
+  "src/features/accounts/components/metadata/CreditCardMetadataFields.tsx": [
+    "AppInput#account-apr-input:onChangeText=metadata.setApr",
+    "AppInput#account-minimum-percent-input:onChangeText=metadata.setMinimumPaymentPercent",
+    "AppTabs#account-repayment-tabs:onChange",
+    "CalculatorAmountInput#account-credit-limit-input:onChangeText=metadata.setCreditLimitAmount",
+    "CalculatorAmountInput#account-minimum-amount-input:onChangeText=metadata.setMinimumPaymentAmount"
+  ],
+  "src/features/accounts/components/metadata/LoanMetadataFields.tsx": [
+    "AppInput#account-apr-input:onChangeText=metadata.setApr",
+    "AppInput#account-tenure-input:onChangeText=metadata.setLoanTenureMonths",
+    "CalculatorAmountInput#account-emi-amount-input:onChangeText=metadata.setMinimumPaymentAmount"
+  ],
+  "src/features/accounts/screens/AccountMatcherEditorScreen.tsx": [
+    "AccountMatcherEditorView:onSave=handleSave"
+  ],
+  "src/features/app/LaunchCoordinator.tsx": [
+    "WorkplacePicker:onRetry=state.retryOwnership,onSelect",
+    "WorkplaceProvider:onDeleteWorkplace=deleteWorkplace"
+  ],
+  "src/features/app/UpdateGate.tsx": [
+    "AppButton#update-export-backup:onPress=openBackupScope",
+    "AppButton#update-later:onPress",
+    "AppButton#update-now:onPress=update",
+    "AppButton#update-restart:onPress=update",
+    "AppButton:onPress",
+    "BackupScopeSheet:onConfirm,onSelectedWorkplaceIdsChange=setSelectedWorkplaceIds",
+    "PressScaleTouchable#update-view-changelog:onPress"
+  ],
+  "src/features/app/WorkplacePicker.tsx": [
+    "ListRow#workplace-picker-create:onPress=onCreate",
+    "ListRow#workplace-picker-export-locked:onPress",
+    "ListRow#workplace-picker-import:onPress=onImport",
+    "ListRow#workplace-picker-reconcile-owners:onPress",
+    "ListRow:onPress=onRetry"
+  ],
+  "src/features/app/components/AppLockInterceptor.tsx": [
+    "AppButton:onPress=authenticate"
+  ],
+  "src/features/audit/components/AuditLogItem.tsx": [
+    "DisclosureToggle:onToggle=onToggle",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/features/audit/components/AuditLogView.tsx": [
+    "AppButton:onPress=onExportHistory",
+    "AuditLogItem:onToggle",
+    "ErrorStateView:onRetry=retry",
+    "FilterChipButton:onPress",
+    "FilterChipButton:onPress",
+    "FilterChipButton:onPress",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress=loadMore",
+    "SelectionPickerSheet:onSelect=onEventFilterChange"
+  ],
+  "src/features/budget/components/BudgetCard.tsx": [
+    "AppButton:onPress",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/features/budget/components/BudgetDetailHeader.tsx": [
+    "IncompleteFxWarning:onPress"
+  ],
+  "src/features/budget/components/BudgetDetailView.tsx": [
+    "BudgetSpendingChart:onRetry=vm.onRetryInsights",
+    "BudgetSpendingInsights:onRetry=vm.onRetryInsights",
+    "JournalEntryListView:onLongPressItem=vm.onLongPressItem",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/features/budget/components/BudgetEditView.tsx": [
+    "CalculatorAmountInput#hero-amount-input:onChangeText=setAmount",
+    "CurrencyPickerSheet:onSelect=setCurrencyCode",
+    "CurrencySideControl#budget-currency:onPress",
+    "FilterChipButton#budget-category-add:onPress",
+    "FilterChipButton:onPress",
+    "FormRow#budget-set-aside-from:onPress",
+    "MultiAccountPickerModal:onSelect",
+    "MultiAccountPickerModal:onSelect",
+    "PressScaleTouchable:onPress",
+    "ScheduleField#budget-schedule-field:onChange=setSchedule",
+    "UnderlineNameField:onChangeText=setName"
+  ],
+  "src/features/budget/components/BudgetListView.tsx": [
+    "BudgetCard:onPress=onItemPress",
+    "ErrorStateView:onRetry=onRetry",
+    "IncompleteFxWarning#budgets-missing-rates:onPress"
+  ],
+  "src/features/budget/components/BudgetSetupDisclosure.tsx": [
+    "ListRow:onPress=onEdit"
+  ],
+  "src/features/budget/components/BudgetSpendingChart.tsx": [
+    "ErrorStateView:onRetry=onRetry",
+    "GestureDetector:"
+  ],
+  "src/features/budget/components/BudgetSpendingInsights.tsx": [
+    "AppButton:onPress",
+    "ErrorStateView:onRetry=onRetry"
+  ],
+  "src/features/budget/screens/BudgetEditScreen.tsx": [
+    "BudgetEditView:onCancel=guard.onBack"
+  ],
+  "src/features/commitments/screens/CommitmentsScreen.tsx": [
+    "BudgetListView:onRetry=vm.retry",
+    "PlannedPaymentListView:onRetry=vm.retry"
+  ],
+  "src/features/dashboard/components/DashboardHeaderActions.tsx": [
+    "IconButton:onPress=onReviewPress",
+    "IconButton:onPress=onSearchPress",
+    "IconButton:onPress=onSmsPress"
+  ],
+  "src/features/dashboard/components/DashboardScreenView.tsx": [
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress=retrySyncStatusObservation",
+    "JournalEntryListView:onLongPressItem=onLongPressItem"
+  ],
+  "src/features/dashboard/components/PlannedPaymentsSection.tsx": [
+    "ListSectionHeader:onToggle=handleToggle",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/features/dashboard/components/SafeToSpendBreakdownMetrics.tsx": [
+    "PressScaleTouchable:onPress"
+  ],
+  "src/features/dashboard/components/SafeToSpendCard.tsx": [
+    "SafeToSpendBreakdownMetrics:onPress=onLegendPress"
+  ],
+  "src/features/dashboard/components/SafeToSpendChart.tsx": [
+    "LineChart:onPress"
+  ],
+  "src/features/dashboard/components/SafeToSpendExplanationModal.tsx": [
+    "AppButton:onPress",
+    "FormulaStepRow:onToggle",
+    "FormulaStepRow:onToggle",
+    "FormulaStepRow:onToggle",
+    "FormulaStepRow:onToggle",
+    "IncompleteFxWarning#safe-to-spend-incomplete-warning:onPress"
+  ],
+  "src/features/dashboard/components/SafeToSpendHeader.tsx": [
+    "IconButton:onPress=onInfoPress"
+  ],
+  "src/features/dashboard/components/SafeToSpendLedger.tsx": [
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/features/dashboard/components/SafeToSpendLegendModal.tsx": [
+    "AppButton:onPress"
+  ],
+  "src/features/dashboard/components/explanation/BreakdownDetailRow.tsx": [
+    "PressScaleTouchable:onPress=onPress"
+  ],
+  "src/features/dashboard/components/explanation/CommittedStepBreakdown.tsx": [
+    "BreakdownDetailRow:onPress"
+  ],
+  "src/features/dashboard/components/explanation/FormulaStepRow.tsx": [
+    "DisclosureToggle:onToggle=onToggle"
+  ],
+  "src/features/dashboard/components/explanation/IncomeStepBreakdown.tsx": [
+    "BreakdownDetailRow:onPress"
+  ],
+  "src/features/dev/components/PopupActionsPreview.tsx": [
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppInput:onChangeText=setNote"
+  ],
+  "src/features/dev/screens/DesignPreviewScreen.tsx": [
+    "AppButton:",
+    "AppButton:",
+    "AppButton:",
+    "AppButton:",
+    "AppButton:",
+    "AppButton:",
+    "AppButton:",
+    "AppButton:",
+    "AppButton:",
+    "AppButton:",
+    "AppButton:",
+    "AppInput:",
+    "AppInputField:",
+    "AppInputField:",
+    "AppInputField:",
+    "AppSegmentedControl#design-preview-segment:onChange=setActiveSegment",
+    "AppSegmentedControl#design-preview-theme:onChange=handleThemeChange",
+    "AppSegmentedControl:onChange=setFontId",
+    "AppTabs#design-preview-tabs:onChange=setActiveTab",
+    "AppToggle:onValueChange",
+    "AppToggle:onValueChange=setToggleOn",
+    "DateRangePicker:onSelect",
+    "DateRangeTrigger:onPress",
+    "FilterChipButton:onPress",
+    "FilterChipButton:onPress",
+    "FloatingActionButton:onPress",
+    "FloatingActionButton:onPress",
+    "IconButton:",
+    "IconButton:",
+    "IconButton:",
+    "IconButton:",
+    "IconButton:",
+    "IconButton:",
+    "InlineSearchField:onChangeText=setSearchQuery",
+    "ListRow:onPress",
+    "Switch:onValueChange=setIsDarkMode"
+  ],
+  "src/features/dev/screens/RestartRequiredScreen.tsx": [
+    "AppButton#restart-app-button:onPress=handleRestart"
+  ],
+  "src/features/hub/components/CatchUp.tsx": [
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress=AppNavigation.toDashboard",
+    "AppButton:onPress=AppNavigation.toTransactionInbox"
+  ],
+  "src/features/hub/components/DeferredSetupSuggestions.tsx": [
+    "AppButton:onPress",
+    "ListRow:onPress"
+  ],
+  "src/features/hub/components/HubView.tsx": [
+    "AppButton:onPress",
+    "AppTabs:onChange=setActiveTab",
+    "ErrorStateView:onRetry=requiredWork.retry",
+    "ErrorStateView:onRetry=retryInsights",
+    "ErrorStateView:onRetry=retryInsights",
+    "HubWidget:onDismiss=dismissInsight",
+    "ListRow:onPress=AppNavigation.toAccounts",
+    "ListRow:onPress=AppNavigation.toCaptureSuggestions",
+    "ListRow:onPress=AppNavigation.toCategorizationReview",
+    "ListRow:onPress=AppNavigation.toSyncConflicts",
+    "ListRow:onPress=onOpenInbox"
+  ],
+  "src/features/hub/components/HubWidget.tsx": [
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress=handleManageDismissed"
+  ],
+  "src/features/hub/components/InsightDetailsView.tsx": [
+    "JournalEntryListView:onLongPressItem=onLongPressItem"
+  ],
+  "src/features/journal/balance-review/JournalBalanceReviewFlow.tsx": [
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "JournalBalanceLineEditor:onCancel,onSave"
+  ],
+  "src/features/journal/balance-review/JournalBalanceReviewParts.tsx": [
+    "AppButton:onPress=onCancel",
+    "AppButton:onPress=saveEdits",
+    "AppInput:onChangeText"
+  ],
+  "src/features/journal/balance-review/JournalBalanceReviewScreen.tsx": [
+    "JournalBalanceReviewFlow:onSaveEdits=vm.onSaveEdits"
+  ],
+  "src/features/journal/components/JournalDetailsView.tsx": [
+    "ListRow#journal-settle-person-button:onPress=details.peopleActions!.onSettleWithPerson",
+    "ListRow#journal-split-people-button:onPress=details.peopleActions!.onSplitWithPeople"
+  ],
+  "src/features/journal/components/JournalListModals.tsx": [
+    "BulkChangeJournalAccountModal:onSelectAccount=onBulkChangeAccountSelect",
+    "BulkRenameJournalsModal:onSave=onBulkRenameSave",
+    "MergeJournalsModal:onConfirmMerge=onMergeConfirm"
+  ],
+  "src/features/journal/components/JournalListView.tsx": [
+    "DateRangePicker:onSelect=datePicker.onSelect",
+    "DateRangeTrigger:onPress=periodBar.onPress",
+    "JournalEntryListView:onLongPressItem=selection?.onLongPressItem"
+  ],
+  "src/features/journal/components/details/JournalBudgetImpact.tsx": [
+    "AppButton:onPress",
+    "ErrorStateView:onRetry=onRetry",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/features/journal/components/details/JournalEntries.tsx": [
+    "ListRow:onPress=item.onPress"
+  ],
+  "src/features/journal/components/details/JournalHistory.tsx": [
+    "DetailCaptionLink#journal-revert-change:onPress",
+    "DetailCaptionLink:onPress=history.onOpenFullLog",
+    "ErrorStateView:onRetry=history.onRetry"
+  ],
+  "src/features/journal/components/details/JournalRecord.tsx": [
+    "PressScaleTouchable#journal-record-copy:onLongPress=copyId,onPress=copyId"
+  ],
+  "src/features/journal/components/details/JournalSchedule.tsx": [
+    "DetailCaptionLink:onPress=schedule.onRevert",
+    "ListRow:onPress=schedule.onPress"
+  ],
+  "src/features/journal/components/details/JournalSmsSheet.tsx": [
+    "AppButton:onPress=onDetach",
+    "InfoSheet:onDismiss=afterDismiss.onDismiss"
+  ],
+  "src/features/journal/components/details/JournalSource.tsx": [
+    "ErrorStateView:onRetry=source.onRetry",
+    "ListRow#journal-source-row:onPress"
+  ],
+  "src/features/journal/components/modals/BulkChangeJournalAccountModal.tsx": [
+    "AccountPickerModal:onSelect=handleAccountChosen",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/features/journal/components/modals/BulkRenameJournalsModal.tsx": [
+    "AppInput:onChangeText",
+    "BulkActionModalSurface#bulk-rename-journals-modal:onConfirm=handleSave"
+  ],
+  "src/features/journal/components/modals/MergeJournalsModal.tsx": [
+    "AppInput:onChangeText=setDescription",
+    "BulkActionModalSurface#merge-journals-modal:onConfirm=handleConfirm"
+  ],
+  "src/features/journal/entry/components/AccountPickerField.tsx": [
+    "AccountPickerNode:onPress"
+  ],
+  "src/features/journal/entry/components/AdvancedForm.tsx": [
+    "AllocationRows:onChangeAmount=updateAmount,onChangeNotes,onRemove=removeLine,onSelectAccount=selectAccount,onToggle=toggle"
+  ],
+  "src/features/journal/entry/components/AllocationSection.tsx": [
+    "PressScaleTouchable:onPress=onAdd",
+    "PressScaleTouchable:onPress=onDistribute",
+    "PressScaleTouchable:onPress=onEqualize",
+    "SplitAllocationRow:onChangeAmount,onChangeNotes,onRemove,onSelectAccount,onToggle"
+  ],
+  "src/features/journal/entry/components/BulkEntryGrid.tsx": [
+    "AppButton:onPress=handleAddRow",
+    "BulkEntryRow:onRemove=handleRemoveRow,onToggleAccountExpansion=handleToggleAccountExpansion",
+    "DateTimePickerModal:onSelect",
+    "PressScaleTouchable:onPress=handleClearRows"
+  ],
+  "src/features/journal/entry/components/BulkEntryRow.tsx": [
+    "AppSegmentedControl:onChange",
+    "EntryTransactionCard:onChangeAmount,onChangeType,onSelectDestination,onSelectSource,onToggleExpansion",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/features/journal/entry/components/EntryTransactionCard.tsx": [
+    "CalculatorAmountInput#hero-amount-input:onChangeText=onChangeAmount",
+    "CalculatorAmountInput:onChangeText=onChangeAmount",
+    "SimpleFormAccountSections:onSelectDestination=onSelectDestination,onSelectSource=onSelectSource,onToggleExpansion=onToggleExpansion",
+    "TransactionTypeSegmentedControl:onChange=onChangeType",
+    "TransactionTypeSegmentedControl:onChange=onChangeType"
+  ],
+  "src/features/journal/entry/components/JournalEntryInboxSource.tsx": [
+    "DisclosureToggle#journal-entry-inbox-source-toggle:onToggle"
+  ],
+  "src/features/journal/entry/components/JournalEntryModePickerModal.tsx": [
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/features/journal/entry/components/JournalEntrySubmitBar.tsx": [
+    "AppSegmentedControl#journal-planned-mode:onChange=onPlannedModeChange",
+    "PressScaleTouchable#submit-bar-keyboard-done:onPress",
+    "SubmitFooter:onPress=onPress"
+  ],
+  "src/features/journal/entry/components/JournalEntryView.tsx": [
+    "AccountPickerModal:onDismiss=onAccountPickerDismiss,onSelect=onAccountSelected",
+    "JournalEntryModePickerModal:onSelectMode=onToggleMode",
+    "JournalEntrySubmitBar:onPress=props.onSubmit",
+    "PressScaleTouchable#journal-entry-mode-selector-trigger:onPress",
+    "PressScaleTouchable:onPress=onClose",
+    "SimpleModePanel:onSelectAccountRequest=onSelectAccountRequest"
+  ],
+  "src/features/journal/entry/components/JournalMetaCard.tsx": [
+    "AppInput#journal-notes-input:onChangeText=setNotes",
+    "AppInput:onChangeText=setDescription,onSubmitEditing",
+    "DateTimePickerModal:onSelect",
+    "IconButton:onPress=onVoiceInputPress",
+    "JournalSuggestionsDropdown:onSelectSuggestion=handleSelectSuggestion",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/features/journal/entry/components/JournalSuggestionsDropdown.tsx": [
+    "Pressable:onPress"
+  ],
+  "src/features/journal/entry/components/PersonRepayableChoice.tsx": [
+    "AppSegmentedControl:onChange"
+  ],
+  "src/features/journal/entry/components/SimpleForm.tsx": [
+    "EntryTransactionCard:onChangeAmount=editor.setAmount,onChangeType=editor.setType,onSelectDestination=handleSelectDestination,onSelectSource=handleSelectSource,onToggleExpansion=handleToggleExpansion",
+    "PersonRepayableChoice:onChange=destRepayable.onChange",
+    "PersonRepayableChoice:onChange=sourceRepayable.onChange",
+    "TransferOpenItemsCard:onSelectOnlyItem=transferOpenItems.selectOnlyItem,onToggleItem=transferOpenItems.toggleItem"
+  ],
+  "src/features/journal/entry/components/SplitAllocationRow.tsx": [
+    "AccountPickerField:onSelect=onSelectAccount,onToggle=onToggle",
+    "AppInput:onChangeText=onChangeNotes",
+    "CalculatorAmountInput:onChangeText=onChangeAmount",
+    "PressScaleTouchable:onPress=onMove",
+    "PressScaleTouchable:onPress=onRemove",
+    "SwipeToRemove:onRemove=onRemove"
+  ],
+  "src/features/journal/entry/components/SplitForm.tsx": [
+    "AccountPickerField:onSelect=handleSourceAccountSelect,onToggle",
+    "AllocationRows:onChangeAmount=handleAmountChange,onRemove=handleRemoveSplitRow,onSelectAccount,onToggle=toggle",
+    "CalculatorAmountInput#split-total-amount-input:onChangeText=setTotalAmount",
+    "PersonRepayableChoice:onChange=sourceRepayable.onChange",
+    "SplitPeopleParticipantsBar:onChangeSplitMode=changeSplitMode,onTogglePerson=onTogglePerson",
+    "TransactionTypeSegmentedControl:onChange=setTransactionType"
+  ],
+  "src/features/journal/entry/components/SplitPeopleParticipantsBar.tsx": [
+    "AppButton:onPress=submit",
+    "AppInputField:onChangeText=setName",
+    "PressScaleTouchable#split-add-remaining:onPress=props.onAddRemainingToYours",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/features/journal/entry/components/TransactionTypeSegmentedControl.tsx": [
+    "AppSegmentedControl:onChange=onChange"
+  ],
+  "src/features/journal/entry/components/TransferOpenItemsCard.tsx": [
+    "AppSegmentedControl#transfer-allocation-mode:onChange=p.onAllocationModeChange",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress=handleChipPress"
+  ],
+  "src/features/journal/entry/components/VoiceInputModal.tsx": [
+    "AppInput:onChangeText=setTranscription",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress=startRecording",
+    "PressScaleTouchable:onPress=stopRecording"
+  ],
+  "src/features/journal/list/components/JournalSearchView.tsx": [
+    "AppSegmentedControl:onChange",
+    "CalculatorAmountInput#journal-search-max-amount:onChangeText=setMaxAmount",
+    "CalculatorAmountInput#journal-search-min-amount:onChangeText=setMinAmount",
+    "DateRangePicker:onSelect=vm.setDateRange",
+    "DateRangeTrigger:onPress",
+    "FilterChipButton:onPress",
+    "IconButton:onPress=clearFilters",
+    "MultiAccountPickerModal:onSelect=vm.setAccountIds",
+    "PressScaleTouchable#journal-search-clear-report-scope:onPress=clearReportScope",
+    "SearchField#journal-search-input:onChangeText=setSearchQuery"
+  ],
+  "src/features/legal/screens/PrivacyNoticeScreen.tsx": [
+    "AppButton#privacy-notice-acknowledge-button:onPress=acknowledgePrivacyPolicy",
+    "AppButton#privacy-notice-contact-button:onPress=contactPrivacySupport",
+    "AppButton#privacy-notice-full-policy-button:onPress=openFullPrivacyPolicy"
+  ],
+  "src/features/navigation/ContextualAddMenu.tsx": [
+    "ModalBackdrop:onPress=dismiss",
+    "ModalHost:onDismiss=afterDismiss.onDismiss",
+    "PressScaleTouchable#contextual-add-trigger:onPress",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/features/navigation/HomeV2Header.tsx": [
+    "AppTabs#home-v2-sibling-tabs:onChange"
+  ],
+  "src/features/navigation/HomeV2PagePicker.tsx": [
+    "ModalBackdrop#home-v2-page-menu-backdrop:onPress=close",
+    "Pressable#home-v2-page-title:onPress",
+    "PrimaryDestination:onPress"
+  ],
+  "src/features/navigation/NavigationDrawer.tsx": [
+    "ListRow#navigation-drawer-all-settings:onPress",
+    "ListRow#navigation-drawer-create-workplace:onPress",
+    "ListRow:onPress",
+    "ListRow:onPress",
+    "ListRow:onPress",
+    "ListRow:onPress",
+    "ListRow:onPress",
+    "ListRow:onPress=retrySyncStatusObservation",
+    "ModalBackdrop:onPress",
+    "PressScaleTouchable#navigation-drawer-close:onPress=closeDrawer",
+    "PressScaleTouchable#navigation-drawer-profile-trigger:onPress",
+    "PressScaleTouchable#navigation-drawer-workplace-trigger:onPress=toggleSelector"
+  ],
+  "src/features/navigation/PrimaryTabBar.tsx": [
+    "PrimaryDestination:onLongPress,onPress=onPress"
+  ],
+  "src/features/navigation/primaryNavigationPresentation.tsx": [
+    "PressScaleTouchable:onLongPress=props.onLongPress",
+    "Pressable:"
+  ],
+  "src/features/navigation/primaryNavigationPresentation.web.tsx": [
+    "ModalBackdrop:onPress=onRequestClose",
+    "PlatformPressable:onPress=onPress"
+  ],
+  "src/features/people/components/PeopleListView.tsx": [
+    "ErrorStateView:onRetry=onRetry",
+    "ListRow#people-auto-settle-settings:onPress",
+    "PersonCard:onPress"
+  ],
+  "src/features/people/components/PersonCard.tsx": [
+    "ListRow:onPress=onPress"
+  ],
+  "src/features/people/components/PersonLinkedAccountsSection.tsx": [
+    "AppButton:onPress",
+    "IconButton:onPress=unlink",
+    "ListRow:onLongPress=unlink,onPress",
+    "ModalSurface:onDismiss",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/features/people/components/PersonOpenItemRow.tsx": [
+    "ListRow:onPress=onPress"
+  ],
+  "src/features/people/components/PersonSettleSheet.tsx": [
+    "ListRow#person-settle-clear-balances:onPress",
+    "ListRow#person-settle-forgive-back:onPress",
+    "ListRow#person-settle-forgive:onPress",
+    "ListRow#person-settle-money-received:onPress",
+    "ListRow#person-settle-partial-forgive:onPress",
+    "ModalSurface:onDismiss"
+  ],
+  "src/features/people/components/PersonSummaryHeader.tsx": [
+    "AppButton#person-settle-up-button:onPress=onSettle",
+    "IconButton#person-settled-status-button:onPress=onSettle"
+  ],
+  "src/features/people/components/WeAreSettledPreviewModal.tsx": [
+    "AppButton:onPress=onCancel",
+    "AppButton:onPress=onConfirm"
+  ],
+  "src/features/people/screens/PeopleListScreen.tsx": [
+    "IconButton#people-show-archived-button:onPress",
+    "PeopleListView:onRetry=vm.reload"
+  ],
+  "src/features/people/screens/PersonCreationScreen.tsx": [
+    "AccountPickerModal:onSelect=vm.onAccountPickerSelect",
+    "AppInput:onChangeText=activeField.onChangeText,onSubmitEditing",
+    "CurrencyPickerSheet:onSelect",
+    "FormRow#person-currency-row:onPress",
+    "FormRow#person-email-row:onPress",
+    "FormRow#person-notes-row:onPress",
+    "FormRow#person-payment-handle-row:onPress",
+    "FormRow#person-phone-row:onPress",
+    "ListRow.Toggle:onValueChange=vm.setIsPinned",
+    "PressScaleTouchable#person-appearance-button:onPress=vm.openAppearancePicker",
+    "UnderlineNameField#person-name-input:onChangeText=vm.setName"
+  ],
+  "src/features/people/screens/PersonDetailsScreen.tsx": [
+    "AccountPickerModal:onSelect",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppInputField:onChangeText",
+    "AppToggle:onValueChange",
+    "ListRow#person-copy-payment-handle-button:onPress",
+    "PersonOpenItemRow:onPress",
+    "WeAreSettledPreviewModal:onCancel,onConfirm"
+  ],
+  "src/features/people/screens/SettleUpScreen.tsx": [
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppInputField:onChangeText",
+    "AppInputField:onChangeText=vm.setExchangeRate",
+    "ListRow:onPress",
+    "ListRow:onPress",
+    "PersonOpenItemRow:onPress",
+    "SearchField:onChangeText=vm.setQuery"
+  ],
+  "src/features/planned-payments/components/PlannedPaymentActivityOverview.tsx": [
+    "AppButton:onPress",
+    "AppButton:onPress=onLoadMore",
+    "AppButton:onPress=onRetry",
+    "PlannedPaymentHistoryCard:onLongPress,onPress",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/features/planned-payments/components/PlannedPaymentCard.tsx": [
+    "PressScaleTouchable:onPress=onPress",
+    "PressScaleTouchable:onPress=onRecord"
+  ],
+  "src/features/planned-payments/components/PlannedPaymentDetailsView.tsx": [
+    "AppButton:onPress=vm.headerActions.onEdit",
+    "AppButton:onPress=vm.onToggleStatus",
+    "AppButton:onPress=vm.onToggleStatus",
+    "PlannedPaymentActivityOverview:onLongPressItem=vm.onLongPressItem,onRetry=vm.onRetryActivity,onToggleSelection=vm.toggleSelection"
+  ],
+  "src/features/planned-payments/components/PlannedPaymentFormView.tsx": [
+    "AppInput#planned-payment-note-input:onChangeText",
+    "AppToggle:onValueChange",
+    "CalculatorAmountInput:onChangeText",
+    "DateTimePickerModal:onSelect",
+    "FormRow#planned-payment-end-date:onPress",
+    "FormRow#planned-payment-note:onPress",
+    "FormRow#planned-payment-start-date:onPress",
+    "ScheduleField#planned-payment-repeat-count:onChange=setSchedule",
+    "SimpleFormAccountSections:onSelectDestination=selectDestination,onSelectSource=selectSource,onToggleExpansion=toggleAccountExpansion",
+    "UnderlineNameField:onChangeText"
+  ],
+  "src/features/planned-payments/components/PlannedPaymentFxCard.tsx": [
+    "AppSegmentedControl#planned-payment-fx-mode:onChange"
+  ],
+  "src/features/planned-payments/components/PlannedPaymentHistoryCard.tsx": [
+    "PressScaleTouchable:onLongPress=onLongPress,onPress=onPress"
+  ],
+  "src/features/planned-payments/components/PlannedPaymentListView.tsx": [
+    "ErrorStateView:onRetry=onRetry",
+    "ListSectionHeader:onToggle",
+    "PlannedPaymentCard:onPress",
+    "PressScaleTouchable:onPress"
+  ],
+  "src/features/reports-v2/screen/ReportsV2View.tsx": [
+    "AppButton:onPress=vm.onFetchMissingRates",
+    "AppTabs#reports-v2-section-tabs:onChange=vm.setActiveSection",
+    "DateRangePicker:onSelect=handleDateSelect",
+    "ErrorStateView:onRetry=vm.onRetry",
+    "IncompleteFxWarning#reports-v2-incomplete-fx-warning:onPress",
+    "MultiAccountPickerModal:onSelect=vm.filters.onAccountIdsChange",
+    "ReportsV2Filters:onToggle=toggleFilters",
+    "ReportsV2QualityBanner:onPress",
+    "ReportsV2StatusNotice:onRetry=vm.onRetry",
+    "ReportsV2StatusNotice:onRetry=vm.onRetry"
+  ],
+  "src/features/reports-v2/screen/components/ReportsV2Breakdown.tsx": [
+    "AppButton:onPress",
+    "ListRow:onPress"
+  ],
+  "src/features/reports-v2/screen/components/ReportsV2Filters.tsx": [
+    "FilterDisclosure#reports-v2-filters-toggle:onToggle=onToggle"
+  ],
+  "src/features/reports-v2/screen/components/ReportsV2QualityBanner.tsx": [
+    "PressScaleTouchable:onPress=onPress"
+  ],
+  "src/features/reports-v2/screen/components/ReportsV2StatusNotice.tsx": [
+    "AppButton:onPress=onRetry"
+  ],
+  "src/features/reports-v2/screen/components/ReportsV2TrendCard.tsx": [
+    "BarChart:onPress",
+    "BarChart:onPress",
+    "LineChart:onPress"
+  ],
+  "src/features/reports/components/BreakdownDonutCard.tsx": [
+    "MetricBreakdownRow:onPress",
+    "PressScaleTouchable:onPress=onToggleExpansion"
+  ],
+  "src/features/reports/components/ReportSummaryCard.tsx": [
+    "HighlightRow#report-summary-highest-day:onPress",
+    "HighlightRow#report-summary-largest-category:onPress",
+    "ListRow:onPress=onPress",
+    "ListRow:onPress=onPress",
+    "SummaryMetric#report-summary-expense:onPress",
+    "SummaryMetric#report-summary-income:onPress",
+    "SummaryMetric#report-summary-net-flow:onPress"
+  ],
+  "src/features/reports/components/ReportTooltip.tsx": [
+    "PressScaleTouchable:onPress=onViewTransactions",
+    "PressScaleTouchable:onPress=onViewTransactions"
+  ],
+  "src/features/reports/components/ReportsView.tsx": [
+    "AppTabs#report-tabs:onChange=setActiveTab",
+    "DateRangePicker:onSelect=filters.onDateSelect",
+    "ErrorStateView:onRetry=filters.onRefresh",
+    "FilterDisclosure#reports-filters-toggle:onToggle=toggleFilters",
+    "IncompleteFxWarning#reports-incomplete-fx-warning:onPress",
+    "MultiAccountPickerModal:onSelect=filters.onAccountSelect"
+  ],
+  "src/features/reports/components/sections/ReportSpendingSection.tsx": [
+    "BreakdownDonutCard:onToggleExpansion=toggleExpenseCategoryExpansion",
+    "BreakdownDonutCard:onToggleExpansion=toggleExpenseExpansion",
+    "BreakdownDonutCard:onToggleExpansion=toggleIncomeCategoryExpansion"
+  ],
+  "src/features/reports/components/sections/ReportWealthSection.tsx": [
+    "AreaChart:onPress=setSelectedAreaIndex",
+    "BarChart:onPress=setSelectedBarIndex"
+  ],
+  "src/features/reports/components/widgets/NetWorthTrendWidget.tsx": [
+    "LineChart:onPress=onPointSelect"
+  ],
+  "src/features/settings/components/AboutSupportSettingsView.tsx": [
+    "IconButton:onPress=vm.onSaveBugReport",
+    "IconButton:onPress=vm.onShareBugReport",
+    "ListRow#settings-release-notes:onPress=vm.onOpenReleaseNotes",
+    "ListRow:onPress=vm.onOpenGithub",
+    "ListRow:onPress=vm.onOpenPlayStore",
+    "ListRow:onPress=vm.onOpenTelegram",
+    "ListRow:onPress=vm.onShareBugReport"
+  ],
+  "src/features/settings/components/AppearanceOptionRow.tsx": [
+    "ListRow:onPress"
+  ],
+  "src/features/settings/components/AppearanceSettingsView.tsx": [
+    "AppSegmentedControl:onChange=vm.setThemePreference",
+    "ListRow.Toggle:onValueChange=vm.onToggleAccountMonthlyStats",
+    "ListRow.Toggle:onValueChange=vm.onToggleCompactAccountPicker",
+    "ListRow.Toggle:onValueChange=vm.onToggleReduceMotion",
+    "ListRow.Toggle:onValueChange=vm.onToggleSafeToSpendChart"
+  ],
+  "src/features/settings/components/CaptureSuggestionDetails.tsx": [
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress"
+  ],
+  "src/features/settings/components/CaptureSuggestionHistoricalPattern.tsx": [
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "CategoryLegend:onSelect=handleSelectCategory",
+    "DisclosureToggle:onToggle",
+    "HistoricalEvidenceChart:onSelectDay",
+    "HistoricalEvidenceList:onRetryRequest",
+    "ListRow:onPress",
+    "ListRow:onPress=onToggle",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress",
+    "Pressable:onPress",
+    "Pressable:onPress",
+    "Pressable:onPress=onRetryRequest"
+  ],
+  "src/features/settings/components/CaptureSuggestionsView.tsx": [
+    "AppButton:onPress=onPress",
+    "AppSegmentedControl#capture-suggestions-sort:onChange",
+    "AppSegmentedControl#capture-suggestions-tabs:onChange=setTab",
+    "DisclosureToggle:onToggle=onToggle",
+    "ErrorStateView:onRetry",
+    "ExpandableReviewRow:onToggle",
+    "ExpandableReviewRow:onToggle",
+    "ExpandableReviewRow:onToggle",
+    "HistoricalPatternRow:onToggle",
+    "HistoricalPatternRow:onToggle",
+    "ListRow:onPress=onToggle",
+    "SearchField#capture-suggestions-search:onChangeText",
+    "ShowMore:onPress",
+    "ShowMore:onPress",
+    "ShowMore:onPress",
+    "ShowMore:onPress",
+    "ShowMore:onPress",
+    "SuggestionGroup:onToggle",
+    "SuggestionGroup:onToggle",
+    "SuggestionGroup:onToggle",
+    "SuggestionGroup:onToggle",
+    "SuggestionGroup:onToggle"
+  ],
+  "src/features/settings/components/CaptureWorkspaceView.tsx": [
+    "AppButton:onPress",
+    "ErrorStateView:onRetry",
+    "ListRow#settings-sms-settings:onPress=onOpenSmsSettings",
+    "ListRow#transaction-capture-review-queue:onPress=AppNavigation.toCategorizationReview",
+    "ListRow#transaction-capture-suggestions:onPress=AppNavigation.toCaptureSuggestions",
+    "ListRow.Toggle:onValueChange=capture.onToggleEnabled",
+    "ListRow:onPress=AppNavigation.toTransactionInbox"
+  ],
+  "src/features/settings/components/CategorizationReviewView.tsx": [
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "ErrorStateView:onRetry",
+    "ListRow:onPress"
+  ],
+  "src/features/settings/components/CloudAccountSections.tsx": [
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppInput#cloud-profile-name:onChangeText=vm.setProfileName",
+    "ErrorStateView:onRetry=vm.retry",
+    "PublishDisclosureSheet:onConfirm",
+    "SignOutReviewSheet:onConfirm"
+  ],
+  "src/features/settings/components/DataExportSection.tsx": [
+    "AppInput:onChangeText=vm.setExportFilename",
+    "BackupScopeSheet:onConfirm,onDismiss=afterScopeDismiss.onDismiss,onSelectedWorkplaceIdsChange=vm.setSelectedWorkplaceIds",
+    "ListRow#data-export-scope:onPress",
+    "ListRow#data-export:onPress=vm.onExport",
+    "ListRow#data-import:onPress=onImport",
+    "ModalSurface:onDismiss=afterNamingDismiss.onDismiss"
+  ],
+  "src/features/settings/components/DataManagementSettingsView.tsx": [
+    "AppSegmentedControl#share-format-control:onChange=setDefaultShareFormat",
+    "ListRow:onPress",
+    "ListRow:onPress=AppNavigation.toAuditLog"
+  ],
+  "src/features/settings/components/DeviceSettingsView.tsx": [
+    "AppButton:onPress"
+  ],
+  "src/features/settings/components/DuplicateConflictResolutionModal.tsx": [
+    "ModalSurface:onDismiss"
+  ],
+  "src/features/settings/components/EditReparseSmsModal.tsx": [
+    "AppButton#edit-reparse-trigger-btn:onPress=handleReparse",
+    "AppInput#edit-reparse-body-input:onChangeText=setRawText",
+    "AppInput#edit-reparse-sender-input:onChangeText=setSenderAddress",
+    "BulkActionModalSurface#edit-reparse:onConfirm=handleApplyAndImport,onDismiss",
+    "EditReparseModalContent:onDismiss=onDismiss"
+  ],
+  "src/features/settings/components/FontSelectorView.tsx": [
+    "AppearanceOptionRow:onSelect"
+  ],
+  "src/features/settings/components/GmailCaptureSettingsSection.tsx": [
+    "AppButton:onPress=gmail.onReconnectGmail",
+    "ListRow#transaction-capture-gmail:onPress=gmail.onToggleGmail",
+    "ListRow.Toggle:onValueChange=gmail.onToggleGmailAutomaticCapture",
+    "ListRow.Toggle:onValueChange=gmail.onToggleGmailBackground",
+    "ListRow:onPress=AppNavigation.toAccounts"
+  ],
+  "src/features/settings/components/HistoricalCaptureSuggestionsView.tsx": [
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppSegmentedControl:onChange",
+    "ErrorStateView:onRetry",
+    "ListRow:onPress",
+    "SearchField:onChangeText"
+  ],
+  "src/features/settings/components/HistoricalEvidenceChart.tsx": [
+    "AppButton:onPress",
+    "ChartPage:onSelectDay=onSelectDay",
+    "Pressable:onPress",
+    "Pressable:onPress"
+  ],
+  "src/features/settings/components/HourCycleSelectorView.tsx": [
+    "AppSegmentedControl:onChange=setHourCyclePreference"
+  ],
+  "src/features/settings/components/MaintenanceSettingsView.tsx": [
+    "ListRow#factory-reset-button:onPress=vm.onFactoryReset",
+    "ListRow:onPress=vm.onAuditJournalBalances",
+    "ListRow:onPress=vm.onCleanup",
+    "ListRow:onPress=vm.onFixIntegrity",
+    "ListRow:onPress=vm.onSeedMockData",
+    "SettingsMaintenanceOverlay:onDismiss=vm.onIntegrityOverlayDismiss"
+  ],
+  "src/features/settings/components/ManageSpacesView.tsx": [
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress=AppNavigation.toSyncConflicts",
+    "ErrorStateView:onRetry=local.retry",
+    "ErrorStateView:onRetry=retrySyncStatusObservation",
+    "ErrorStateView:onRetry=vm.retry",
+    "ErrorStateView:onRetry=vm.retry",
+    "ListRow#manage-spaces-create:onPress",
+    "ListRow#manage-spaces-restore:onPress=AppNavigation.toBackupRestore",
+    "ListRow:onPress"
+  ],
+  "src/features/settings/components/NotificationPreferenceView.tsx": [
+    "AppButton:onPress=onSendTest",
+    "AppSegmentedControl:onChange=onUpdateCadence",
+    "DateTimePickerModal:onSelect=handleSelectTime",
+    "ListRow:onPress"
+  ],
+  "src/features/settings/components/PersonalizationSettingsView.tsx": [
+    "AppButton#profile-name-save-device:onPress",
+    "AppButton#profile-name-save:onPress",
+    "AppInput:onChangeText=vm.setDraftName,onSubmitEditing",
+    "ErrorStateView:onRetry=cloudVm.retry",
+    "IconButton#cloud-account-sign-out:onPress",
+    "ListRow#account-manage-spaces:onPress",
+    "ListRow#profile-devices-sessions:onPress=AppNavigation.toDeviceSettings",
+    "ListRow#settings-privacy-notice:onPress=vm.onOpenPrivacyNotice"
+  ],
+  "src/features/settings/components/PrivacySecuritySettingsView.tsx": [
+    "ListRow.Toggle:onValueChange=vm.onToggleAppLock",
+    "ListRow.Toggle:onValueChange=vm.onTogglePrivacy",
+    "ListRow.Toggle:onValueChange=vm.onToggleWidgetPrivacy"
+  ],
+  "src/features/settings/components/ResetPasswordScreen.tsx": [
+    "AppButton#reset-password-continue:onPress=exit",
+    "AppButton#reset-password-error-continue:onPress=exit",
+    "AppButton#reset-password-save:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress=exit",
+    "AppButton:onPress=exit",
+    "AppInput#reset-password-input:onChangeText=setPassword",
+    "AppInput:onChangeText=setEmail"
+  ],
+  "src/features/settings/components/SavedCaptureDefaults.tsx": [
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress=onPress",
+    "SearchField#capture-saved-defaults-search:onChangeText",
+    "ShowMore:onPress",
+    "ShowMore:onPress",
+    "ShowMore:onPress"
+  ],
+  "src/features/settings/components/SettingsMaintenanceOverlay.tsx": [
+    "ModalHost:onDismiss=onDismiss"
+  ],
+  "src/features/settings/components/SettingsSearchResults.tsx": [
+    "SearchField#settings-search-input:onChangeText=onQueryChange"
+  ],
+  "src/features/settings/components/SettingsView.tsx": [
+    "ErrorStateView:onRetry=retrySyncStatusObservation"
+  ],
+  "src/features/settings/components/SmsSettingsView.tsx": [
+    "ListRow#settings-sms-inbox:onPress=onOpenInbox",
+    "ListRow.Toggle:onValueChange=onToggleSmsImport",
+    "ListRow.Toggle:onValueChange=onToggleSmsNotificationDetails",
+    "ListRow.Toggle:onValueChange=onToggleSmsReviewNotifications",
+    "ListRow.Toggle:onValueChange=setCaptureEnabled",
+    "ListRow:onPress",
+    "ListRow:onPress=openSetupVideo"
+  ],
+  "src/features/settings/components/SyncConflictsView.tsx": [
+    "AppButton#sync-conflicts-discard-all:onPress=vm.onDiscardMyConflicts",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "ErrorStateView:onRetry=vm.retry"
+  ],
+  "src/features/settings/components/SyncSafetySheets.tsx": [
+    "AppButton#sign-out-export-backup:onPress",
+    "AppButton#sign-out-sync-before:onPress=onSyncBefore",
+    "AppButton:onPress=onOpenPrivacyPolicy",
+    "AppInput#cloud-delete-type-confirm-input:onChangeText=setConfirmText",
+    "AppInput#sign-out-type-confirm-input:onChangeText=setConfirmText"
+  ],
+  "src/features/settings/components/ThemeSelectorView.tsx": [
+    "AppearanceOptionRow:onSelect"
+  ],
+  "src/features/settings/components/TransactionInboxHeaderActions.tsx": [
+    "IconButton#inbox-open-capture-workspace:onPress=onOpenCaptureWorkspace",
+    "IconButton#inbox-refresh-sms:onPress=onRefresh"
+  ],
+  "src/features/settings/components/TransactionInboxItemCardView.tsx": [
+    "AppButton#inbox-open-gmail:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress=primary.onPress",
+    "AppButton:onPress=split.onPress",
+    "ModalSurface:onDismiss=afterDismiss.onDismiss"
+  ],
+  "src/features/settings/components/TransactionInboxView.tsx": [
+    "AppButton:onPress=handleLoadMore",
+    "AppButton:onPress=handleLoadOlder",
+    "AppButton:onPress=handleRepairOldUpiMerchants",
+    "DuplicateConflictResolutionModal:onDismiss=handleDismissDuplicateModal",
+    "EditReparseSmsModal:onDismiss=handleDismissEditReparseModal",
+    "ErrorStateView:onRetry=retry",
+    "FilterChipButton:onPress"
+  ],
+  "src/features/settings/components/WordingSelectorView.tsx": [
+    "AppearanceOptionRow:onSelect"
+  ],
+  "src/features/settings/components/WorkplaceSettingsView.tsx": [
+    "AppButton#workplace-enable-cloud-sync-button:onPress=vm.onRequestEnableCloudSync",
+    "AppButton#workplace-restore-cloud-button:onPress",
+    "AppButton#workplace-sync-retry-button:onPress",
+    "AppSegmentedControl#safe-to-spend-horizon:onChange=vm.setSafeToSpendDays",
+    "AppSegmentedControl#workplace-sync-mode-control:onChange",
+    "CloudDeletionSheet:onConfirm",
+    "CurrencySelector:onSelect=vm.onUpdateCurrency",
+    "ListRow#workplace-review-sync-conflicts:onPress=vm.onReviewSyncConflicts",
+    "ListRow.Toggle:onValueChange=vm.setAutoSettlePeopleBalances",
+    "ListRow:onPress",
+    "ListRow:onPress",
+    "ListRow:onPress=vm.deleteWorkplace",
+    "ListRow:onPress=vm.removeFromThisDevice",
+    "PublishDisclosureSheet:onConfirm",
+    "WorkplaceEditorModal:onSave"
+  ],
+  "src/features/settings/screens/SmsSettingsScreen.tsx": [
+    "SmsSettingsView:onToggleSmsImport=setAutomaticSmsImportEnabled,onToggleSmsNotificationDetails=setShowSmsNotificationDetails,onToggleSmsReviewNotifications=setSmsReviewNotificationsEnabledHandler"
+  ],
+  "src/features/setup/DeviceNameStep.tsx": [
+    "AppButton#onboarding-continue-button:onPress",
+    "AppButton#onboarding-privacy-notice-button:onPress=onPrivacyNotice",
+    "AppButton#onboarding-restore-button:onPress",
+    "AppInput#onboarding-name-input:onChangeText=setName,onSubmitEditing",
+    "PrivacyAcknowledgementSheet:onDismiss=afterPrivacyDismiss.onDismiss"
+  ],
+  "src/features/setup/RestoreJournalRecovery.tsx": [
+    "AppButton#restore-journal-retry:onPress=onRetry",
+    "AppButton#restore-journal-retry:onPress=onRetry",
+    "AppButton:onPress=onRetry",
+    "JournalBalanceReviewFlow:onSaveEdits=onSaveEdits"
+  ],
+  "src/features/setup/RestoreSourceSlice.tsx": [
+    "AppButton#restore-plugin-native:onPress",
+    "ListRow:onPress",
+    "RestoreWorkplaceSelectionSheet:onChange,onConfirm,onDismiss"
+  ],
+  "src/features/setup/RestoreSummarySlice.tsx": [
+    "AppButton#restore-summary-secondary:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress"
+  ],
+  "src/features/setup/RestoreWorkplaceSelectionSheet.tsx": [
+    "ListRow:onPress",
+    "ListRow:onPress",
+    "ModalSurface:onDismiss=onDismiss"
+  ],
+  "src/features/setup/SetupCloudRestoreSection.tsx": [
+    "AppButton#setup-cloud-create-workplace:onPress=onCreateWorkplace",
+    "AppButton#setup-cloud-switch-account:onPress",
+    "AppButton:onPress",
+    "ErrorStateView:onRetry",
+    "ListRow:onPress"
+  ],
+  "src/features/setup/SetupScreen.tsx": [
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "RestoreJournalRecovery:onRetry,onSaveEdits"
+  ],
+  "src/features/setup/WorkplaceIdentityStep.tsx": [
+    "WorkplaceBasicInfoStep:onCancel=onBack"
+  ],
+  "src/features/setup/WorkplaceSetupSlice.tsx": [
+    "AppButton:onPress=onRestore",
+    "WorkplaceCurrencyStep:onSelectCurrency=setCurrency"
+  ],
+  "src/features/setup/components/workplace-setup/WorkplaceBasicInfoStep.tsx": [
+    "AppButton#workplace-basic-info-continue-button:onPress",
+    "AppButton:onPress=onCancel",
+    "AppInput#workplace-name-input:onChangeText=onNameChange,onSubmitEditing",
+    "IconButton#workplace-name-refresh:onPress=onGenerateName",
+    "PressScaleTouchable:onPress=onIconPress"
+  ],
+  "src/features/setup/components/workplace-setup/WorkplaceCurrencyStep.tsx": [
+    "SearchField:onChangeText=setSearchQuery",
+    "SelectableGrid:onToggle=onSelectCurrency"
+  ],
+  "src/features/setup/components/workplace-setup/WorkplaceSetupLayout.tsx": [
+    "AppButton:onPress=backAction"
+  ],
+  "src/features/setup/first-run/CollectedRow.tsx": [
+    "CollectedDateField:onChange=detail.onDateChange",
+    "CollectedDateField:onChange=item.onDateChange",
+    "CollectedDateField:onChange=item.onDateChange",
+    "DateTimePickerModal:onSelect",
+    "FilterChipButton:onPress",
+    "PressScaleTouchable:onPress",
+    "PressScaleTouchable:onPress",
+    "SavingsAvailabilityControl:onSelect=detail.onSelect",
+    "SelectionPickerSheet:onSelect=item.onIntervalChange",
+    "SwipeToRemove:onRemove=item.onRemove",
+    "TextInput:onChangeText",
+    "TextInput:onChangeText",
+    "TextInput:onChangeText=setName,onSubmitEditing"
+  ],
+  "src/features/setup/first-run/OnboardingScreen.tsx": [
+    "AppButton:onPress=deferAffectedGroups",
+    "AppButton:onPress=openSpendableAccountStep",
+    "AppButton:onPress=startRestore",
+    "CurrencyScene:onSelectCurrency"
+  ],
+  "src/features/setup/first-run/conversationUi.tsx": [
+    "AppButton:onPress",
+    "AppButton:onPress",
+    "AppButton:onPress=onBack",
+    "ChoiceChips:onSelect=onAddChip",
+    "FilterChipButton:onPress"
+  ],
+  "src/features/setup/first-run/housekeeping.tsx": [
+    "WorkplaceCurrencyStep:onSelectCurrency=onSelectCurrency"
+  ],
+  "src/features/setup/first-run/welcome.tsx": [
+    "AppButton#onboarding-privacy-notice-button:onPress=onPrivacyNotice",
+    "AppButton#onboarding-restore-button:onPress",
+    "AppButton#onboarding-start:onPress",
+    "AppInput#onboarding-name-input:onChangeText=onNameChange,onSubmitEditing"
+  ],
+  "src/features/setup/first-run/wrap.tsx": [
+    "AppButton:onPress=action.onPress",
+    "IconButton#onboarding-clarity-info-button:onPress"
+  ],
+  "src/navigation/PrimaryNavigationHeader.tsx": [
+    "PressScaleTouchable#primary-navigation-header-trigger:onPress"
+  ]
+}

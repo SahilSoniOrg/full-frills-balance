@@ -1,5 +1,6 @@
+import { renderWithEvidence } from './behavior/renderWithEvidence';
 import { AppSafeAreaProvider } from '@/src/design-system/SafeArea';
-import { render, RenderOptions } from '@testing-library/react-native';
+import { RenderOptions } from '@testing-library/react-native';
 import React, { ReactElement } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -51,8 +52,9 @@ export const AllTheProviders = ({ children }: { children: React.ReactNode }) => 
   );
 };
 
-const customRender = (ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) =>
-  render(ui, { wrapper: AllTheProviders, ...options });
+const customRender = (ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) => {
+  return renderWithEvidence(ui, { wrapper: AllTheProviders, ...options });
+};
 
 export * from '@testing-library/react-native';
 export { customRender as render };
