@@ -37,9 +37,17 @@ interface ErrorBoundaryState {
   error: Error | null;
 }
 
+function getSafeDeviceMode(): 'light' | 'dark' {
+  try {
+    return Appearance.getColorScheme() === 'light' ? 'light' : 'dark';
+  } catch {
+    return 'dark';
+  }
+}
+
 /** Persisted theme + mode at render time; falls back to device scheme and Deep Space. */
 export function getFallbackTheme(): Theme {
-  const deviceMode = Appearance.getColorScheme() === 'light' ? 'light' : 'dark';
+  const deviceMode = getSafeDeviceMode();
   try {
     const snapshot = preferences.getSnapshot();
     const themeId = isThemeId(snapshot?.themeId) ? snapshot.themeId : ThemeIds.DEEP_SPACE;

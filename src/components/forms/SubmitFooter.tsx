@@ -62,7 +62,7 @@ export const SubmitFooter = ({
   const button = (
     <AppButton
       variant="primary"
-      onPress={onPress}
+      onPress={loading ? undefined : onPress}
       disabled={disabled}
       loading={loading}
       style={buttonSize}

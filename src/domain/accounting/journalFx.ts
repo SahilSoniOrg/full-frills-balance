@@ -59,15 +59,21 @@ export function convertJournalCurrencyAmount(input: {
   journalAmountMinorUnits: number;
 } {
   const native = normalizeCurrencyAmount(input.nativeAmount, input.nativePrecision);
-  const journal = normalizeCurrencyAmount(
-    native.amount * input.exchangeRate,
-    input.journalPrecision,
-  );
+  // Convert whole native units directly. Multiplying major units first can turn
+  // 58.78 × 1.25 into 73.474999… and incorrectly reject a balanced journal.
+  const [mantissa, exponent = '0'] = String(input.exchangeRate).split('e');
+  const decimals = mantissa.split('.')[1]?.length ?? 0;
+  const power = input.journalPrecision - input.nativePrecision + Number(exponent) - decimals;
+  const product = native.minorUnits * Number(mantissa.replace('.', ''));
+  const minorUnits =
+    Number.isSafeInteger(product) && Math.abs(power) <= 15
+      ? Math.round(power < 0 ? product / 10 ** -power : product * 10 ** power)
+      : toMinorUnits(native.amount * input.exchangeRate, input.journalPrecision);
   return {
     nativeAmount: native.amount,
     nativeAmountMinorUnits: native.minorUnits,
-    journalAmount: journal.amount,
-    journalAmountMinorUnits: journal.minorUnits,
+    journalAmount: fromMinorUnits(minorUnits, input.journalPrecision),
+    journalAmountMinorUnits: minorUnits,
   };
 }
 

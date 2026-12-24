@@ -67,6 +67,7 @@ export const AppToggle = ({
       accessibilityRole="switch"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ checked: value, disabled }}
+      aria-checked={value}
     >
       <Animated.View
         style={[

@@ -65,7 +65,12 @@ function RowToggle({
 }) {
   const row = useContext(RowStateContext);
   return (
-    <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants">
+    <View
+      pointerEvents="none"
+      accessible={false}
+      aria-hidden
+      importantForAccessibility="no-hide-descendants"
+    >
       <AppToggle value={value} onValueChange={() => {}} disabled={disabled ?? row.disabled} />
     </View>
   );
@@ -294,6 +299,7 @@ function ListRowBase(initialProps: ListRowProps) {
       accessibilityLabel={label}
       accessibilityHint={hint}
       accessibilityState={a11yState}
+      aria-checked={a11yState?.checked}
       {...hostProps}
     >
       {rowBody}

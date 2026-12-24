@@ -24,19 +24,37 @@ interface UseExpandableSearchProps {
 function useExpandableSearch({ value, onChangeText, onExpandChange }: UseExpandableSearchProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const inputRef = useRef<TextInput>(null);
+  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prepareLayoutAnimation = useEaseInLayoutAnimation();
 
   const shouldStayExpanded = value.length > 0;
+
+  useEffect(() => {
+    return () => {
+      if (focusTimerRef.current !== null) {
+        clearTimeout(focusTimerRef.current);
+        focusTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const handleExpand = useCallback(() => {
     prepareLayoutAnimation();
     setIsExpanded(true);
     onExpandChange?.(true);
-    setTimeout(() => inputRef.current?.focus(), AppConfig.timing.focusDelayMs);
+    if (focusTimerRef.current !== null) clearTimeout(focusTimerRef.current);
+    focusTimerRef.current = setTimeout(() => {
+      focusTimerRef.current = null;
+      inputRef.current?.focus();
+    }, AppConfig.timing.focusDelayMs);
   }, [onExpandChange, prepareLayoutAnimation]);
 
   const handleCollapse = useCallback(() => {
     if (shouldStayExpanded) return;
+    if (focusTimerRef.current !== null) {
+      clearTimeout(focusTimerRef.current);
+      focusTimerRef.current = null;
+    }
     prepareLayoutAnimation();
     setIsExpanded(false);
     onExpandChange?.(false);

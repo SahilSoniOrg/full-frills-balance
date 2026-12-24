@@ -22,6 +22,7 @@ function collectRouteFiles(appDirectory) {
         .replace(/\.(?:tsx?|jsx?)$/, '')
         .split(path.sep)
         .join('/');
+      if (routePath === '+native-intent') return; // Expo URL rewrite hook, not a screen.
       if (routePath === '_layout' || routePath.endsWith('/_layout')) return;
       routes.push(routePath);
     },

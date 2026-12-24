@@ -44,4 +44,17 @@ describe('SubmitFooter', () => {
     expect(onPress).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('Choose a category')).toBeNull();
   });
+
+  it('marks the save button busy and disabled while loading', () => {
+    const screen = render(
+      <ThemeOverride mode="light" themeId={ThemeIds.DEEP_SPACE}>
+        <SubmitFooter onPress={() => {}} label="Save budget" disabled={false} loading />
+      </ThemeOverride>,
+    );
+
+    expect(screen.getByTestId('submit-footer-button').props.accessibilityState).toMatchObject({
+      busy: true,
+      disabled: true,
+    });
+  });
 });

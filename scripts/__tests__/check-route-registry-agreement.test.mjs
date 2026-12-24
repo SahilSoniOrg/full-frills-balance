@@ -9,10 +9,11 @@ import {
   getManifestRouteNames,
 } from '../check-route-registry-agreement.mjs';
 
-test('maps route files and manifest entries without layouts', () => {
+test('maps route files and manifest entries without layouts or the native intent handler', () => {
   const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'route-registry-'));
   fs.mkdirSync(path.join(temporaryDirectory, '(tabs)'), { recursive: true });
   fs.writeFileSync(path.join(temporaryDirectory, 'index.tsx'), '');
+  fs.writeFileSync(path.join(temporaryDirectory, '+native-intent.tsx'), '');
   fs.writeFileSync(path.join(temporaryDirectory, '(tabs)', '_layout.tsx'), '');
   fs.writeFileSync(path.join(temporaryDirectory, '(tabs)', 'accounts.tsx'), '');
 
