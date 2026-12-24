@@ -167,30 +167,40 @@ async function processDuePlannedPaymentsNow(
         if (isCancelled()) break;
         const occurrenceDate = normalizeToStartOfDay(journal.journalDate);
         if (occurrenceDate > asOf) continue;
-        const action = { kind: 'autoPostDue' as const, asOf, journalId: journal.id };
-        const quote = await preparePlannedPaymentFxQuote(
-          workplaceId,
-          payment.id,
-          occurrenceDate,
-          action,
-        );
-        await runAccountingWriteSession(async session => {
-          if (isCancelled()) return;
-          await settlePlannedOccurrence(
-            session,
+        try {
+          const action = { kind: 'autoPostDue' as const, asOf, journalId: journal.id };
+          const quote = await preparePlannedPaymentFxQuote(
             workplaceId,
             payment.id,
             occurrenceDate,
             action,
-            quote,
           );
-          if (isCancelled())
-            throw new Error('Planned occurrence settlement cancelled before commit.');
-        });
+          await runAccountingWriteSession(async session => {
+            if (isCancelled()) return;
+            await settlePlannedOccurrence(
+              session,
+              workplaceId,
+              payment.id,
+              occurrenceDate,
+              action,
+              quote,
+            );
+            if (isCancelled())
+              throw new Error('Planned occurrence settlement cancelled before commit.');
+          });
+        } catch (error) {
+          if (isCancelled()) break;
+          logger.error(
+            `Failed to auto-post occurrence ${journal.id} for payment ${payment.id}`,
+            error,
+          );
+          // Only previously generated dates are independent of the schedule cursor.
+          if (occurrenceDate >= normalizeToStartOfDay(payment.nextOccurrence)) break;
+        }
       }
     } catch (error) {
       if (isCancelled()) break;
-      logger.error(`Failed to settle due planned occurrence for payment ${payment.id}`, error);
+      logger.error(`Failed to load due planned occurrences for payment ${payment.id}`, error);
     }
   }
   for (const journal of await journalPlannedQueries.findDueAutoPostJournals(

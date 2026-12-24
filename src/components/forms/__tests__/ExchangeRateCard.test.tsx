@@ -137,6 +137,28 @@ describe('ExchangeRateCard', () => {
     expect(screen.getByText(/Rate unavailable\./)).toBeTruthy();
   });
 
+  it('offers one base rate field when both accounts use IDR and the INR quote is missing', () => {
+    const onManualBaseRateChange = jest.fn();
+    renderCard(
+      { onManualBaseRateChange },
+      {
+        sourceCurrency: 'IDR',
+        destCurrency: 'IDR',
+        baseCurrency: 'INR',
+        fetched: {
+          sourceBaseRate: null,
+          destBaseRate: null,
+          isLoading: false,
+          error: RATE_UNAVAILABLE,
+        },
+      },
+    );
+    expect(screen.getByText(RATE_UNAVAILABLE)).toBeTruthy();
+    expect(screen.queryByTestId('exchange-rate-converted-amount-input')).toBeNull();
+    fireEvent.changeText(screen.getByPlaceholderText('Rate'), '0.0051');
+    expect(onManualBaseRateChange).toHaveBeenCalledWith('source', '0.0051');
+  });
+
   it('renders nothing for a same-currency pair without manual input', () => {
     renderCard({}, { destCurrency: 'USD' });
 

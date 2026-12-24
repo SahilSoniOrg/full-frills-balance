@@ -53,6 +53,12 @@ export function formatManualBaseRate(rate: number): string {
   return rate.toFixed(6);
 }
 
+// Six decimals can shift the journal total when multiplied by a large native amount.
+export function formatJournalLineRate(rate: number): string {
+  const formatted = formatManualBaseRate(rate);
+  return Number(formatted) === rate ? formatted : String(rate);
+}
+
 export function resolveWorkplaceRatesFromConvertedAmount(input: {
   sourceAmount: number;
   convertedAmount: number;

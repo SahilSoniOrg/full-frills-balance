@@ -13,7 +13,7 @@ import type { AccountFields } from '@/src/types/plainDtos';
 import type { AccountRole } from '@/src/types/domainJournal';
 import type { CreateAccountIntent } from '@/src/components/account-selection';
 import { DateTimePickerModal } from '@/src/components/filters/DateTimePickerModal';
-import { getBulkJournalRowError } from '../hooks/bulkJournalHelpers';
+import { validateBulkJournalRow } from '../hooks/bulkJournalHelpers';
 import dayjs from 'dayjs';
 import type { WorkplaceId } from '@/src/types/ids';
 import type { PersonPickerGroup } from '@/src/components/account-selection/personAccountGrouping';
@@ -136,7 +136,7 @@ export const BulkEntryGrid = React.memo(
     // renderer when order changes without making keystrokes remount rows.
     const rowOrderKey = useMemo(() => rows.map(row => row.id).join('|'), [rows]);
     const errorCount = useMemo(
-      () => rows.filter(row => getBulkJournalRowError(row)).length,
+      () => rows.filter(row => validateBulkJournalRow(row)).length,
       [rows],
     );
     const allEmpty = useMemo(

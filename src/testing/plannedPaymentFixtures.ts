@@ -136,6 +136,7 @@ export async function createPlannedFxPayment(
     amount?: number;
     destinationAmount?: number;
     date?: number;
+    endDate?: number;
   } = {},
 ): Promise<PlannedPayment> {
   const date = options.date ?? normalizeToStartOfDay(Date.now());
@@ -150,7 +151,7 @@ export async function createPlannedFxPayment(
     intervalN: 1,
     intervalType: PlannedPaymentInterval.DAILY,
     startDate: date,
-    endDate: date,
+    endDate: options.endDate ?? date,
     nextOccurrence: date,
     status: PlannedPaymentStatus.ACTIVE,
     isAutoPost: options.auto ?? false,

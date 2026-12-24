@@ -7,7 +7,7 @@ import { WorkplaceId, EMPTY_ACCOUNT_ID, TransactionId } from '@/src/types/ids';
 import { generator as generateId } from '@/src/utils/idGenerator';
 import { parsePositiveRate } from '@/src/domain/accounting/parsePositiveRate';
 import { sanitizeAmount } from '@/src/domain/money/amountInput';
-import { formatManualBaseRate } from '@/src/domain/accounting/manualBaseRate';
+import { formatJournalLineRate } from '@/src/domain/accounting/manualBaseRate';
 
 import { formatRoundedAmount } from '@/src/domain/money/money';
 import type { BulkJournalRow } from '../types/bulkJournal';
@@ -32,6 +32,12 @@ export function validateBulkJournalRow(row: BulkJournalRow): string | undefined 
   if (row.isLoadingRate) return 'Exchange rate is loading...';
   if (row.isCrossCurrency && parsePositiveRate(row.exchangeRate) === null) {
     return 'Exchange rate is required for cross-currency';
+  }
+  if (
+    row.pair.needsBaseRate &&
+    (parsePositiveRate(row.sourceBaseRate) === null || parsePositiveRate(row.destBaseRate) === null)
+  ) {
+    return `Exchange rate to ${row.pair.baseCurrency} is required`;
   }
   return undefined;
 }
@@ -73,7 +79,10 @@ export function buildBulkJournalEntries(
           : row.amount,
         transactionType: TransactionType.DEBIT,
         notes: '',
-        exchangeRate: isCross && row.destBaseRate ? formatManualBaseRate(row.destBaseRate) : '',
+        exchangeRate:
+          destCurrency !== workplaceCurrency && row.destBaseRate
+            ? formatJournalLineRate(row.destBaseRate)
+            : '',
         accountCurrency: destCurrency,
       },
       {
@@ -84,7 +93,10 @@ export function buildBulkJournalEntries(
         amount: row.amount,
         transactionType: TransactionType.CREDIT,
         notes: '',
-        exchangeRate: isCross && row.sourceBaseRate ? formatManualBaseRate(row.sourceBaseRate) : '',
+        exchangeRate:
+          sourceCurrency !== workplaceCurrency && row.sourceBaseRate
+            ? formatJournalLineRate(row.sourceBaseRate)
+            : '',
         accountCurrency: sourceCurrency,
       },
     ];

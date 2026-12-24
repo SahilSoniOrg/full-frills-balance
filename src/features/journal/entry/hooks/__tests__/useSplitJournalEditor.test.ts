@@ -708,7 +708,7 @@ describe('useSplitJournalEditor FX rows', () => {
 
     act(() => result.current.split.updateConvertedAmount('food', '50'));
 
-    expect(line('food')).toMatchObject({ amount: '4150.00', exchangeRate: '0.012048' });
+    expect(line('food')).toMatchObject({ amount: '4150.00', exchangeRate: String(50 / 4150) });
     expect(line('source').exchangeRate).toBe('');
   });
 

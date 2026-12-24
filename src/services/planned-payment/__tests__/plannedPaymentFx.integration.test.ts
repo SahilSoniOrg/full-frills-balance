@@ -34,6 +34,7 @@ import {
 import type { AccountId, WorkplaceId } from '@/src/types/ids';
 import type { PlannedPaymentFxMode } from '@/src/types/plainDtos';
 import type PlannedPayment from '@/src/data/models/PlannedPayment';
+import { MetadataKeys } from '@/src/constants/ledger-constants';
 import { AppConfig } from '@/src/constants';
 
 const WORKPLACE = 'planned-fx-integration' as WorkplaceId;
@@ -230,6 +231,68 @@ describe('planned FX posting and review integration', () => {
       notes: 'destination edit',
     });
     expect(plan.amount).toBe(100);
+  });
+
+  it('auto-posts an IDR expense using both saved INR rates without a market refresh', async () => {
+    const createAccount = (name: string, accountType: AccountType) =>
+      accountWriteRepository.create({
+        name,
+        accountType,
+        currencyCode: 'IDR',
+        workplaceId: WORKPLACE,
+      });
+    const cash = await createAccount('IDR cash', AccountType.ASSET);
+    const trip = await createAccount('Trip', AccountType.EXPENSE);
+    const leg = { amount: 75000, currencyCode: 'IDR', exchangeRate: 384.26 / 75000 };
+    const scheduled = await journalPersistenceService.put(
+      {
+        journalDate: today,
+        description: 'Monkey forest ticket',
+        currencyCode: 'INR',
+        status: JournalStatus.PLANNED,
+        metadata: {
+          importSource: 'manual',
+          metadataJson: JSON.stringify({ [MetadataKeys.AUTO_POST]: true }),
+        },
+        transactions: [
+          { ...leg, accountId: cash.id, transactionType: TransactionType.CREDIT },
+          { ...leg, accountId: trip.id, transactionType: TransactionType.DEBIT },
+        ],
+      },
+      WORKPLACE,
+    );
+    await processDuePlannedPayments(WORKPLACE);
+    expect(scheduled.status).toBe(JournalStatus.POSTED);
+    expect(scheduled.totalAmount).toBeCloseTo(384.26);
+    expect(await transactionQueryRepository.findByJournal(WORKPLACE, scheduled.id)).toMatchObject([
+      leg,
+      leg,
+    ]);
+    expect(exchangeRateService.getRequiredRate).not.toHaveBeenCalled();
+    expect(exchangeRateService.getHistoricalRate).not.toHaveBeenCalled();
+  });
+
+  it('keeps an unavailable occurrence pending without blocking other generated dates', async () => {
+    const plan = await createPlannedFxPayment(WORKPLACE, fromAccountId, toAccountId, 'automatic', {
+      auto: true,
+      date: today - DAY,
+      endDate: today,
+    });
+    for (const day of [today - DAY, today]) {
+      await generatePlannedOccurrence(WORKPLACE, plan.id, day, undefined, today - 2 * DAY);
+    }
+    expect(await journals(plan, JournalStatus.PLANNED)).toHaveLength(2);
+    jest
+      .mocked(exchangeRateService.getRequiredRate)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(0.7);
+    await processDuePlannedPayments(WORKPLACE);
+    const pending = await journals(plan, JournalStatus.PLANNED);
+    expect(pending).toHaveLength(1);
+    expect((await postedLines(plan)).destination.amount).toBe(70);
+    await processDuePlannedPayments(WORKPLACE);
+    expect(await journals(plan, JournalStatus.PLANNED)).toHaveLength(0);
+    expect(await journals(plan, JournalStatus.POSTED)).toHaveLength(2);
   });
 
   it('leaves an already-generated auto journal and cursor unchanged on rate failure', async () => {

@@ -54,6 +54,59 @@ describe('useBulkJournalEditor', () => {
     mockFetchHistoricalRate = undefined;
   });
 
+  it.each([true, false])(
+    'values both IDR legs in INR with an available quote of %s',
+    async available => {
+      const rate = 0.005123456;
+      mockFetchHistoricalRate = jest.fn().mockResolvedValue({ rate: available ? rate : null });
+      const idrAccounts = accounts.map((account: AccountFields) => ({
+        ...account,
+        currencyCode: 'IDR',
+      }));
+      const { result } = renderHook(() =>
+        useBulkJournalEditor({
+          workplaceId: 'wp1' as WorkplaceId,
+          workplaceCurrency: 'INR',
+          accounts: idrAccounts,
+          onSaveSuccess: onSaveSuccessMock,
+        }),
+      );
+      const {
+        rows: [row],
+        rowActions,
+      } = result.current;
+      act(() => {
+        rowActions.setDescription(row.id, 'Monkey forest ticket');
+        rowActions.setAmount(row.id, '75000');
+        rowActions.setSourceAccount(row.id, 'acc1' as AccountId);
+        rowActions.setDestinationAccount(row.id, 'acc2' as AccountId);
+      });
+      expect(result.current.isValid).toBe(false);
+      expect(result.current.rows[0].isLoadingRate).toBe(true);
+      await act(async () => {});
+      expect(mockFetchHistoricalRate).toHaveBeenCalledTimes(1);
+      expect(mockFetchHistoricalRate).toHaveBeenCalledWith('IDR', 'INR', expect.any(Number));
+      if (!available) {
+        expect(result.current.rows[0].pair.needsManualRates).toBe(true);
+        await act(async () => {
+          await result.current.saveAll();
+        });
+        expect(journalService.saveBulkJournalEntries).not.toHaveBeenCalled();
+        act(() => rowActions.setManualBaseRate(row.id, 'source', String(rate)));
+      }
+      expect(result.current.isValid).toBe(true);
+      jest
+        .mocked(journalService.saveBulkJournalEntries)
+        .mockResolvedValueOnce({ success: true, summaries: [] });
+      await act(async () => {
+        await result.current.saveAll();
+      });
+      const [entry] = jest.mocked(journalService.saveBulkJournalEntries).mock.calls[0][0];
+      const leg = { accountCurrency: 'IDR', amount: '75000', exchangeRate: String(rate) };
+      expect(entry.lines).toMatchObject([leg, leg]);
+    },
+  );
+
   it('ties a rounded destination amount back to the source amount', () => {
     const pair = buildFxPairDraft({
       sourceCurrency: 'INR',

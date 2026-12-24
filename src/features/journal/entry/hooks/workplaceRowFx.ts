@@ -4,7 +4,7 @@ import {
   resolveFxPair,
   type FxPair,
 } from '@/src/domain/accounting/fxPair';
-import { formatManualBaseRate } from '@/src/domain/accounting/manualBaseRate';
+import { formatJournalLineRate } from '@/src/domain/accounting/manualBaseRate';
 import { parsePositiveRate } from '@/src/domain/accounting/parsePositiveRate';
 import { getSplitCurrencyPrecision } from '@/src/services/journal/splitJournalHelpers';
 import type { JournalEntryLine } from '@/src/types/domainJournal';
@@ -100,7 +100,7 @@ export function buildWorkplaceRowFx(
 export function convertedLineRate(fx: RowFx, amount: string): string | null {
   const override = withConvertedAmount(fx.pair, Number.parseFloat(amount));
   if (override?.kind !== 'converted') return null;
-  return formatManualBaseRate(override.rates.sourceBaseRate);
+  return formatJournalLineRate(override.rates.sourceBaseRate);
 }
 
 export function useWorkplaceLineEdits(

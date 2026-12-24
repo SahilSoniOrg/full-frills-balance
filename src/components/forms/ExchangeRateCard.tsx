@@ -116,7 +116,8 @@ export function ExchangeRateCard({
     </PressScaleTouchable>
   );
 
-  if (!isCrossCurrency && !pair.needsManualRates) return null;
+  if (!isCrossCurrency && !pair.needsManualRates && !(pair.needsBaseRate && pair.isLoading))
+    return null;
 
   const rateSummary =
     pair.isLoading && !displayedRate ? (
@@ -141,13 +142,15 @@ export function ExchangeRateCard({
             color={pair.rateError ? 'error' : 'secondary'}
             numberOfLines={isAttached ? 2 : undefined}
           >
-            {pair.rateError
-              ? isAttached
-                ? pair.rateError
-                : `${pair.rateError}. ${AppConfig.strings.transactionFlow.enterConvertedOrWorkplaceRate(baseCurrency)}`
-              : AppConfig.strings.transactionFlow.enterConvertedOrWorkplaceRate(
-                  isAttached ? (destCurrency ?? '') : baseCurrency,
-                )}
+            {!isCrossCurrency
+              ? pair.rateError
+              : pair.rateError
+                ? isAttached
+                  ? pair.rateError
+                  : `${pair.rateError}. ${AppConfig.strings.transactionFlow.enterConvertedOrWorkplaceRate(baseCurrency)}`
+                : AppConfig.strings.transactionFlow.enterConvertedOrWorkplaceRate(
+                    isAttached ? (destCurrency ?? '') : baseCurrency,
+                  )}
           </AppText>
         </View>
         {pair.needsBaseRate ? resetRateButton : null}

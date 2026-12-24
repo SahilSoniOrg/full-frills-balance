@@ -5,7 +5,7 @@ import { AccountId, EMPTY_ACCOUNT_ID } from '@/src/types/ids';
 import type { AccountFields } from '@/src/types/plainDtos';
 
 import { filterGuidedLegAccountsWithPeople } from '@/src/services/journal/guidedJournalAccountEligibility';
-import { formatManualBaseRate } from '@/src/domain/accounting/manualBaseRate';
+import { formatJournalLineRate } from '@/src/domain/accounting/manualBaseRate';
 import { parsePositiveRate } from '@/src/domain/accounting/parsePositiveRate';
 import { hasNegativeAmountSign } from '@/src/domain/money/amountInput';
 import { formatRoundedAmount } from '@/src/domain/money/money';
@@ -36,12 +36,6 @@ export interface SimpleCrossCurrencySyncInput {
   convertedAmount: number;
   sourceLine: Pick<JournalEntryLine, 'id' | 'exchangeRate' | 'amount'>;
   destinationLine: Pick<JournalEntryLine, 'id' | 'exchangeRate' | 'amount'>;
-}
-
-// Six decimals can shift the journal total when multiplied by a large native amount.
-function formatSimpleLineRate(rate: number): string {
-  const formatted = formatManualBaseRate(rate);
-  return Number(formatted) === rate ? formatted : String(rate);
 }
 
 /** Builds line patch map for simple-mode cross-currency amount/rate sync. */
@@ -76,7 +70,7 @@ export function buildSimpleCrossCurrencyLineUpdates(
     const formattedConverted = formatRoundedAmount(convertedAmount, destPrecision);
 
     if (sourceCurrency !== baseCurrency && sourceBaseRate) {
-      const srcRateStr = formatSimpleLineRate(sourceBaseRate);
+      const srcRateStr = formatJournalLineRate(sourceBaseRate);
       if (sourceLine.exchangeRate !== srcRateStr) {
         updates[sourceLine.id] = { exchangeRate: srcRateStr };
       }
@@ -85,7 +79,7 @@ export function buildSimpleCrossCurrencyLineUpdates(
     }
 
     if (destCurrency !== baseCurrency && destBaseRate) {
-      const dstRateStr = formatSimpleLineRate(destBaseRate);
+      const dstRateStr = formatJournalLineRate(destBaseRate);
       if (destinationLine.exchangeRate !== dstRateStr) {
         updates[destinationLine.id] = { exchangeRate: dstRateStr };
       }

@@ -180,7 +180,6 @@ describe('BulkEntryGrid validation summary', () => {
     renderGrid([
       makeRow({
         destinationId: asAccountId(''),
-        validationError: 'Destination account is required',
       }),
     ]);
 

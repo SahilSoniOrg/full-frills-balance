@@ -6,7 +6,7 @@ import { useExchangeRate } from '@/src/hooks/useExchangeRate';
 import { AccountId, EMPTY_ACCOUNT_ID } from '@/src/types/ids';
 import { TransactionType } from '@/src/types/enums';
 import { MAX_BULK_JOURNAL_ROWS } from '@/src/constants/ledger-constants';
-import { formatManualBaseRate } from '@/src/domain/accounting/manualBaseRate';
+import { formatJournalLineRate } from '@/src/domain/accounting/manualBaseRate';
 import {
   NO_FX_OVERRIDE,
   withConvertedAmount,
@@ -105,7 +105,7 @@ function resolveBulkRowFxPair(
 }
 
 function projectRowFx(row: BulkJournalDraft, pair: FxPair): BulkJournalRow {
-  if (!pair.isCrossCurrency) {
+  if (!pair.needsBaseRate) {
     return {
       ...row,
       exchangeRate: '',
@@ -120,11 +120,11 @@ function projectRowFx(row: BulkJournalDraft, pair: FxPair): BulkJournalRow {
   }
   return {
     ...row,
-    exchangeRate: pair.pairRate ? formatManualBaseRate(pair.pairRate) : '',
+    exchangeRate: pair.isCrossCurrency && pair.pairRate ? formatJournalLineRate(pair.pairRate) : '',
     pair,
     sourceBaseRate: pair.sourceBaseRate ?? undefined,
     destBaseRate: pair.destBaseRate ?? undefined,
-    isCrossCurrency: true,
+    isCrossCurrency: pair.isCrossCurrency,
     convertedAmount: pair.convertedAmount === null ? 0 : sanitizeAmount(pair.convertedAmount) || 0,
     isLoadingRate: pair.isLoading,
     rateError: pair.rateError ?? undefined,
@@ -245,7 +245,7 @@ export function useBulkJournalEditor({
       const requestSeq = (rateRequestSeqRef.current.get(rowId) ?? 0) + 1;
       rateRequestSeqRef.current.set(rowId, requestSeq);
 
-      const { sourceCurrency, destCurrency, isCrossCurrency } = resolveBulkRowFxPair(
+      const { sourceCurrency, destCurrency, needsBaseRate } = resolveBulkRowFxPair(
         row,
         accounts,
         workplaceCurrency,
@@ -253,10 +253,10 @@ export function useBulkJournalEditor({
       updateRow(rowId, current =>
         reconcileVisibleValidation(current, {
           ...current,
-          fxRates: isCrossCurrency ? LOADING_RATES : null,
+          fxRates: needsBaseRate ? LOADING_RATES : null,
         }),
       );
-      if (!isCrossCurrency) return;
+      if (!needsBaseRate) return;
 
       void fetchPairRates(
         {
@@ -485,7 +485,7 @@ export function useBulkJournalEditor({
     (rowId: string, role: 'source' | 'destination', value: string) => {
       updateRow(rowId, row => {
         const pair = resolveBulkRowFxPair(row, accounts, workplaceCurrency);
-        if (!pair.isCrossCurrency) return row;
+        if (!pair.needsBaseRate) return row;
         return reconcileVisibleValidation(row, {
           ...row,
           fxOverride: withManualBaseRate(pair, role, value),

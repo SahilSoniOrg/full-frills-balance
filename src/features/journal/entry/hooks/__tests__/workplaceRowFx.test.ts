@@ -1,6 +1,6 @@
 import { AccountType, TransactionType } from '@/src/types/enums';
 import { EMPTY_ACCOUNT_ID, asTransactionId } from '@/src/types/ids';
-import { buildWorkplaceRowFx } from '../workplaceRowFx';
+import { buildWorkplaceRowFx, convertedLineRate } from '../workplaceRowFx';
 
 function line(
   overrides: { amount?: string; accountCurrency?: string; exchangeRate?: string } = {},
@@ -19,6 +19,12 @@ function line(
 }
 
 describe('buildWorkplaceRowFx', () => {
+  it('preserves the exact INR amount entered for a large IDR line', () => {
+    const fx = buildWorkplaceRowFx(line({ amount: '75000', accountCurrency: 'IDR' }), 'INR');
+    const rate = convertedLineRate(fx, '384.26');
+    expect(Number(rate) * 75000).toBeCloseTo(384.26, 8);
+  });
+
   it('hides a rate card when the row currency is the workplace currency', () => {
     const fx = buildWorkplaceRowFx(line({ accountCurrency: 'USD' }), 'USD');
     expect(fx.pair.isCrossCurrency).toBe(false);
