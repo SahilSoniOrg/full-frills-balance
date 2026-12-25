@@ -343,6 +343,8 @@ async function saveOffline(page: Page, description: string) {
     page.getByText(description, { exact: true }).filter({ visible: true }).first(),
   ).toBeVisible();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
+  // Finish returning to the list on both clients before reconnecting either one.
+  await expect(page.getByRole('button', { name: /Open navigation drawer/ })).toBeVisible();
 }
 
 async function checkBooks(page: Page, description: string) {
