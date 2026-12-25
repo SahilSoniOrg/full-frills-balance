@@ -1,3 +1,4 @@
+import { isReadyWorkplace } from '@/src/services/launch/isReadyWorkplace';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { filter, firstValueFrom, timeout, TimeoutError } from 'rxjs';
 import { useNavigationContainerRef, useRouter } from 'expo-router';
@@ -128,7 +129,7 @@ async function awaitWorkplaceScope(
   try {
     return await firstValueFrom(
       workplaceService.observeWorkplace(workplaceId).pipe(
-        filter(workplace => !!workplace.defaultCurrencyCode),
+        filter(workplace => isReadyWorkplace(workplace, workplaceId)),
         timeout(timeoutMs),
       ),
     );

@@ -1,3 +1,4 @@
+import { isReadyWorkplace } from '@/src/services/launch/isReadyWorkplace';
 import { AppText, EmptyStateView, LoadingView } from '@/src/components/core';
 import { Spacing } from '@/src/constants';
 import { AppConfig } from '@/src/constants/app-config';
@@ -348,32 +349,26 @@ export function LaunchCoordinatorProvider({
       activeWorkplaceId,
       workplaceIds: discovery.workplaces.map(workplace => workplace.id),
     });
-    if (next.kind === 'picker') {
-      return {
-        ...next,
-        workplaces: discovery.workplaces,
-        access,
-        retryOwnership: retry,
-        reconcileOwners,
-      };
-    }
+    const picker = (workplaces = discovery.workplaces) => ({
+      kind: 'picker' as const,
+      workplaces,
+      access,
+      retryOwnership: retry,
+      reconcileOwners,
+    });
+    if (next.kind === 'picker') return picker();
     if (next.kind !== 'open') return next;
     const workplace = discovery.workplaces.find(item => item.id === next.workplaceId);
-    if (workplace) return { ...next, workplace };
+    if (workplace) {
+      return isReadyWorkplace(workplace, next.workplaceId) ? { ...next, workplace } : picker();
+    }
     const probe = probedWorkplace?.id === next.workplaceId ? probedWorkplace : undefined;
     if (probe?.error) return { kind: 'error' as const, error: probe.error, retry };
-    if (probe?.workplace) return { ...next, workplace: probe.workplace };
-    if (probe && !probe.workplace) {
-      if (discovery.workplaces.length === 0) {
-        return { kind: 'setup' as const, journeyId: 'add_workplace' as const };
+    if (probe) {
+      if (probe.workplace && isReadyWorkplace(probe.workplace, next.workplaceId)) {
+        return { ...next, workplace: probe.workplace };
       }
-      return {
-        kind: 'picker' as const,
-        workplaces: discovery.workplaces,
-        access,
-        retryOwnership: retry,
-        reconcileOwners,
-      };
+      return picker(probe.workplace ? [probe.workplace] : discovery.workplaces);
     }
     return { kind: 'loading' as const, retry };
   }, [

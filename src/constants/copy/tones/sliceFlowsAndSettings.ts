@@ -99,6 +99,10 @@ export const FRIENDLY_FLOWS_SETTINGS = {
       title: 'Choose a space',
       subtitle: 'Choose which records to open.',
       available: 'Available spaces',
+      recoveryTitle: 'No spaces available',
+      recoverySubtitle:
+        'Create a space or restore a backup. Your existing records will stay on this device.',
+      missingId: 'Missing space ID',
       openThis: 'Open this space',
       create: 'Create space',
       createSubtitle: 'Set up new records',

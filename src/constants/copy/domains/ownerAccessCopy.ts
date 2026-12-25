@@ -10,7 +10,7 @@ const classic = {
   cannotOpen:
     'This Space cannot be opened with the current cloud account. Open the Space picker for recovery options.',
   keepData: 'Keep your local data',
-  exportTitle: 'Export locked Spaces',
+  exportTitle: 'Back up local records',
   exportSubtitle: 'Save a backup before signing in or restoring from the cloud.',
   exportError: 'Could not export backup.',
   exportRetry: 'Backup could not be saved. Try again.',
@@ -19,10 +19,9 @@ const classic = {
   reconcileSubtitle: 'A match lets the app safely identify the owner of a legacy Space.',
   reconcileDone: (count: number) =>
     count === 1
-      ? 'Verified 1 Space. It is ready to open.'
-      : `Verified ${count} Spaces. They are ready to open.`,
-  reconcileNoMatch:
-    'No unlocked match found. Unmatched Spaces remain locked and can still be exported.',
+      ? 'Verified the cloud owner for 1 Space.'
+      : `Verified cloud ownership for ${count} Spaces.`,
+  reconcileNoMatch: 'No cloud owner matched. You can still export a local backup.',
   reconcileError: 'Could not verify ownership. Sign in to the owning account and try again.',
 };
 const friendly: typeof classic = {

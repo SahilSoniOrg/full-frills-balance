@@ -39,14 +39,18 @@ Launch runs above books providers.
 if Device is not registered
   → blocking conversational first-run creation or first-run restore
 else if no Workplaces exist
-  → blocking conversational Workplace creation or empty-device restore
+  → recovery picker with Create and Restore actions
+else if Active workplace exists in the discovered set but cannot open
+  → Workplace picker
 else if Active workplace exists in the discovered set
   → open(Active workplace)
-else if exactly one Workplace exists
+else if exactly one Workplace exists and can open
   → open(that Workplace) and repair Active workplace
 else
   → Workplace picker
 ```
+
+A local Workplace needs a nonblank ID and default currency to open. The picker shows incomplete rows as unavailable and puts Create and Restore first when no rows can open. Cloud sign-in and sync status do not prevent opening local records.
 
 An optional Setup draft never blocks ordinary launch. It is offered only when the User returns to the corresponding action.
 
@@ -130,7 +134,7 @@ The four restore journeys are `first_run_restore`, `empty_device_restore`,
 | -------------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | First run                              | Blocking                | Welcome → Currency → Accounts → Income → Payments → Monthly limits → Result                                                 |
 | First-run restore                      | Blocking                | Restore source → missing publication facts → Restore summary → publication → Device setup when missing → open |
-| Registered Device with zero Workplaces | Blocking                | Currency → Accounts → Income → Payments → Monthly limits → Result, or empty-device restore                                    |
+| Registered Device with zero Workplaces | Optional from picker    | Currency → Accounts → Income → Payments → Monthly limits → Result, or picker restore                                    |
 | Restore from picker                    | Blocking while selected | Restore source → missing publication facts → Restore summary → Open or return to picker                                     |
 | Restore from Settings                  | Optional                | Restore source → missing publication facts → Restore summary → Open or stay                                                 |
 | Later Workplace creation               | Optional                | Currency → Accounts → Income → Payments → Monthly limits → Result                                                            |
@@ -194,7 +198,7 @@ During first-run restore, precedence is:
 
 No first-run path synthesizes `User`.
 
-Restore remains available from Welcome and the registered-empty-device creation entry. Selecting it starts a Restore setup journey. A non-empty typed name is carried forward as a User-entered candidate; a blank value remains missing.
+Restore remains available from Welcome, the picker, and resumed registered-empty-device creation. Selecting it starts a Restore setup journey. A non-empty typed name is carried forward as a User-entered candidate; a blank value remains missing.
 
 ### 5.2 Workplace configuration
 

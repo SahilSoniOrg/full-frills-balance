@@ -7,7 +7,7 @@ const wp2 = asWorkplaceId('wp-2');
 describe('resolveLaunch', () => {
   it.each([
     [false, [], undefined, { kind: 'setup', journeyId: 'first_run' }],
-    [true, [], undefined, { kind: 'setup', journeyId: 'add_workplace' }],
+    [true, [], undefined, { kind: 'picker' }],
     [true, [], wp1, { kind: 'open', workplaceId: wp1, persistAsActive: false }],
     [true, [wp1], undefined, { kind: 'open', workplaceId: wp1, persistAsActive: true }],
     [true, [wp1, wp2], undefined, { kind: 'picker' }],

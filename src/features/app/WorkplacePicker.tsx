@@ -1,3 +1,4 @@
+import { isReadyWorkplace } from '@/src/services/launch/isReadyWorkplace';
 import {
   Icon,
   AppIcon,
@@ -53,21 +54,15 @@ export function WorkplacePicker({
     const value = access?.get(workplace.id) ?? 'allowed';
     return value !== 'allowed' && value !== 'checking';
   });
+  const available = workplaces.filter(workplace => isReadyWorkplace(workplace, workplace.id));
+  const unavailable = workplaces.filter(workplace => !isReadyWorkplace(workplace, workplace.id));
+  const recovering = available.length === 0;
   const reason = (value: WorkplaceAccess | undefined) => {
-    switch (value) {
-      case 'checking':
-        return ownerCopy.checking;
-      case 'owner_unknown':
-        return ownerCopy.ownerUnknown;
-      case 'signed_out':
-        return ownerCopy.signedOut;
-      case 'account_mismatch':
-        return ownerCopy.accountMismatch;
-      case 'account_error':
-        return ownerCopy.accountError;
-      default:
-        return copy.openThis;
-    }
+    if (value === 'checking') return copy.localChecking;
+    if (value === 'signed_out') return copy.localSignedOut;
+    if (value === 'account_mismatch') return copy.localMismatch;
+    if (value === 'owner_unknown') return copy.localUnknown;
+    return value && value !== 'allowed' ? copy.localOnly : copy.openThis;
   };
   const exportBlocked = async () => {
     setExporting(true);
@@ -106,6 +101,31 @@ export function WorkplacePicker({
     <IconTile icon={icon} tint={isTransitioning ? 'textSecondary' : 'primary'} />
   );
 
+  const actions = (
+    <View style={styles.startAnother}>
+      <ListGroup variant="plain" header={recovering ? undefined : copy.startAnother}>
+        <ListRow
+          leading={tile(Icon.Plus)}
+          title={copy.create}
+          subtitle={copy.createSubtitle}
+          onPress={onCreate}
+          disabled={isTransitioning}
+          testID="workplace-picker-create"
+        />
+        <ListRow
+          leading={tile(Icon.FolderOpen)}
+          title={
+            isSupabaseConfigured() ? CLOUD_ACCOUNT_STRINGS.setupAccountOrBackupTitle : copy.import
+          }
+          subtitle={copy.importSubtitle}
+          onPress={onImport}
+          disabled={isTransitioning}
+          testID="workplace-picker-import"
+        />
+      </ListGroup>
+    </View>
+  );
+
   return (
     <Page
       background="background"
@@ -121,9 +141,9 @@ export function WorkplacePicker({
           <AppIcon name={Icon.Briefcase} size={28} color={theme.primary} />
         </View>
         <View style={styles.introCopy}>
-          <AppText variant="heading">{copy.title}</AppText>
+          <AppText variant="heading">{recovering ? copy.recoveryTitle : copy.title}</AppText>
           <AppText variant="body" color="secondary">
-            {copy.subtitle}
+            {recovering ? copy.recoverySubtitle : copy.subtitle}
           </AppText>
         </View>
       </View>
@@ -136,11 +156,12 @@ export function WorkplacePicker({
         </View>
       )}
       {isTransitioning && <LoadingView loading text={copy.opening} size="small" />}
-      {workplaces.length > 0 && (
+      {recovering && actions}
+      {available.length > 0 && (
         <ListGroup
           variant="plain"
           header={copy.available}
-          items={workplaces}
+          items={available}
           rowProps={{ subtitle: copy.openThis, disabled: isTransitioning }}
           toRow={workplace => ({
             id: workplace.id,
@@ -149,6 +170,22 @@ export function WorkplacePicker({
             subtitle: reason(access?.get(workplace.id)),
             disabled: isTransitioning,
             onPress: () => onSelect(workplace.id),
+            testID: `workplace-picker-option-${workplace.id}`,
+          })}
+        />
+      )}
+      {unavailable.length > 0 && (
+        <ListGroup
+          variant="plain"
+          header={copy.unavailable}
+          items={unavailable}
+          toRow={(workplace, index) => ({
+            id: workplace.id?.trim() || `missing-id-${index}`,
+            leading: tile(Icon.Alert),
+            title: workplace.name,
+            subtitle: workplace.id?.trim() ? copy.missingCurrency : copy.missingId,
+            disabled: true,
+            accessibilityState: { disabled: true },
             testID: `workplace-picker-option-${workplace.id}`,
           })}
         />
@@ -186,28 +223,7 @@ export function WorkplacePicker({
           {backupMessage}
         </AppText>
       )}
-      <View style={styles.startAnother}>
-        <ListGroup variant="plain" header={copy.startAnother}>
-          <ListRow
-            leading={tile(Icon.Plus)}
-            title={copy.create}
-            subtitle={copy.createSubtitle}
-            onPress={onCreate}
-            disabled={isTransitioning}
-            testID="workplace-picker-create"
-          />
-          <ListRow
-            leading={tile(Icon.FolderOpen)}
-            title={
-              isSupabaseConfigured() ? CLOUD_ACCOUNT_STRINGS.setupAccountOrBackupTitle : copy.import
-            }
-            subtitle={copy.importSubtitle}
-            onPress={onImport}
-            disabled={isTransitioning}
-            testID="workplace-picker-import"
-          />
-        </ListGroup>
-      </View>
+      {!recovering && actions}
     </Page>
   );
 }

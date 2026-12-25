@@ -69,7 +69,7 @@ export function resolveLaunchGate(input: LaunchResolverInput): LaunchResolution 
     if (activeWorkplaceId) {
       return { kind: 'open', workplaceId: activeWorkplaceId, persistAsActive: false };
     }
-    return { kind: 'setup', journeyId: 'add_workplace' };
+    return { kind: 'picker' };
   }
 
   if (activeWorkplaceId && workplaceIds.includes(activeWorkplaceId)) {

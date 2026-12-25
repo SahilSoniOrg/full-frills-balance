@@ -1,3 +1,4 @@
+import { isReadyWorkplace } from '@/src/services/launch/isReadyWorkplace';
 import { useWorkplaceSnapshot } from '@/src/hooks/useWorkplaceSnapshot';
 import { WorkplaceId } from '@/src/types/ids';
 import { snapshotService } from '@/src/data/cache/SnapshotService';
@@ -26,13 +27,6 @@ export const WorkplaceContext = createContext<WorkplaceContextType | undefined>(
 
 function isWorkplaceNotFoundError(error: Error | null): boolean {
   return !!error && error.message.includes('Workplace not found');
-}
-
-function isReadyWorkplace(
-  workplace: PlainWorkplace | null | undefined,
-  workplaceId: WorkplaceId,
-): workplace is PlainWorkplace {
-  return !!workplace && workplace.id === workplaceId && !!workplace.defaultCurrencyCode;
 }
 
 export function WorkplaceProvider({
@@ -68,7 +62,8 @@ export function WorkplaceProvider({
   const { data: workplace, error, isLoading } = useWorkplaceSnapshot(targetWorkplaceId);
   const [lastCommitted, setLastCommitted] = useState<PlainWorkplace | null>(null);
 
-  const matched = !error && isReadyWorkplace(workplace, targetWorkplaceId) ? workplace : null;
+  const matched =
+    !error && workplace && isReadyWorkplace(workplace, targetWorkplaceId) ? workplace : null;
   if (matched && matched !== lastCommitted) {
     setLastCommitted(matched);
   }
@@ -77,7 +72,8 @@ export function WorkplaceProvider({
   // mismatch as "unload" unmounts the nav tree and remounts on the dashboard.
   // Hold the last committed books across the gap (coordinator overlay covers it).
   const inSwitchGap = !!lastCommitted && lastCommitted.id !== targetWorkplaceId;
-  const canUseLaunchSeed = isLoading && isReadyWorkplace(initialWorkplace, targetWorkplaceId);
+  const canUseLaunchSeed =
+    isLoading && initialWorkplace && isReadyWorkplace(initialWorkplace, targetWorkplaceId);
   const activeWorkplace =
     matched ?? (inSwitchGap ? lastCommitted : canUseLaunchSeed ? initialWorkplace : null);
 
