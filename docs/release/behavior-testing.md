@@ -31,6 +31,8 @@ Read `coverage/behavior.md` for the summary and `coverage/behavior.json` for the
 | End-to-end | Playwright or Detox assertions on the running app. Inspect the specific journey and platform |
 | Adversarial and recovery | An additional dimension spanning the layers. Inspect completed traces, rejections, transitions and recovery outcomes |
 
+The route entry suite in `src/testing/behavior/routes.test.tsx` imports the Expo route modules directly. It checks the first rendered frame or redirect with a test workplace, mocked navigation and native services, and missing IDs for detail screens. These checks catch wiring failures and unexpected initial states. Use separate interaction tests for data loading, edits and persistence. The evaluator requires the expected component to appear in the same passing test for each registered screen.
+
 Every registered Jest title must occur once in its suite and pass. The reporter rejects duplicate registrations, missing required mounts, missing traces and runs below the release minimum of 32 steps. A test can prove a narrow outcome on a mounted screen while leaving others untested. Adding a route to a backlog acknowledges the gap. Backlog entries appear in the report and do not block the run.
 
 The source inventory scans JSX in production TSX files under `app` and `src`. It records common interaction props, control tags, literal test IDs and direct handler references, including repeated sites. The generated `coverage/interactions.json` adds line numbers. Dynamic spreads, callback internals, runtime lists and gesture worklets need other checks. For intentional changes, inspect the source and relevant assertions, run `bun run behavior:interactions --update` and review the diff in `scripts/behavior/interactions.json`.

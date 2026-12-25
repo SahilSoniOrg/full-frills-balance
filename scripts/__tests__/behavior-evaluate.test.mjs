@@ -66,7 +66,7 @@ test('requires every registered criterion to pass exactly once', () => {
     criteria: [
       {
         area: 'Ledger',
-        routes: ['journal-entry'],
+        routes: ['fixture-route'],
         controls: [],
         evidence: 'logic',
         suite: 'src/ledger.test.ts',
@@ -75,7 +75,7 @@ test('requires every registered criterion to pass exactly once', () => {
     ],
     routeBacklog: [],
     controlBacklog: [],
-    routes: ['journal-entry'],
+    routes: ['fixture-route'],
     controls: [],
     steps: 32,
   };

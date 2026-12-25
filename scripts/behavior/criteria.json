@@ -724,5 +724,365 @@
       "leaves neither local rows nor outbox actions when a database batch fails, and allows later valid edits (DATA-09)"
     ],
     "evidence": "integration"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["(tabs)/accounts"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens (tabs)/accounts"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["(tabs)/activity"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens (tabs)/activity"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["(tabs)/categories"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens (tabs)/categories"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["(tabs)/index"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens (tabs)/index"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["(tabs)/planned-payments"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens (tabs)/planned-payments"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["about-support-settings"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens about-support-settings"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["account-creation"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens account-creation"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["account-details"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens account-details"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["account-management"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens account-management"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["account-matcher-editor"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens account-matcher-editor"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["appearance-settings"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens appearance-settings"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["audit-log"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens audit-log"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["budget-details"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens budget-details"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["capture-history-suggestions"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens capture-history-suggestions"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["capture-mixed-suggestions"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens capture-mixed-suggestions"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["capture-suggestions"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens capture-suggestions"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["category-creation"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens category-creation"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["cloud-account"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens cloud-account"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["data-management-settings"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens data-management-settings"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["device-settings"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens device-settings"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["hub"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens hub"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["import-selection"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens import-selection"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["journal-balance-review"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens journal-balance-review"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["journal-details"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens journal-details"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["journal-entry"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens journal-entry"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["journal-search"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens journal-search"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["maintenance-settings"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens maintenance-settings"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["manage-spaces"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens manage-spaces"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["notification-settings"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens notification-settings"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["personalization-settings"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens personalization-settings"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["planned-payment-details"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens planned-payment-details"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["planned-payment-form"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens planned-payment-form"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["privacy-notice"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens privacy-notice"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["privacy-security-settings"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens privacy-security-settings"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["reports"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens reports"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["reports-v2"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens reports-v2"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["reset-password"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens reset-password"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["settings"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens settings"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["settle-up"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens settle-up"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["sms-inbox"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens sms-inbox"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["sms-settings"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens sms-settings"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["sync-conflicts"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens sync-conflicts"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["transaction-capture"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens transaction-capture"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["widget"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens widget"],
+    "evidence": "screen"
+  },
+  {
+    "area": "Route entry",
+    "routes": ["workplace-management"],
+    "controls": [],
+    "suite": "src/testing/behavior/routes.test.tsx",
+    "tests": ["opens workplace-management"],
+    "evidence": "screen"
   }
 ]

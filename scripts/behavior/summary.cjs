@@ -43,7 +43,9 @@ function summary(report) {
     '',
     '## Routes without direct screen evidence',
     '',
-    ...report.withoutMount.map(route => '- `' + route + '`'),
+    ...(report.withoutMount.length
+      ? report.withoutMount.map(route => '- `' + route + '`')
+      : ['None']),
     '',
     '## Enforcement errors',
     '',
