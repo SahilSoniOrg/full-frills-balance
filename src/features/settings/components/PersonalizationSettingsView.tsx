@@ -1,6 +1,7 @@
 import {
   AppButton,
   AppInput,
+  AppText,
   ErrorStateView,
   Icon,
   IconButton,
@@ -37,6 +38,14 @@ export function PersonalizationSettingsView({ vm, cloudVm }: PersonalizationSett
   const { copyTone } = useCopyTone();
   const copy = accountSpacesCopy(copyTone);
   const devices = useAccountDevices();
+  const showGuidance =
+    cloudVm?.session &&
+    cloudVm.postAuthGuidance &&
+    !cloudVm.isLoading &&
+    !cloudVm.cloudError &&
+    !cloudVm.error &&
+    !cloudVm.publishTarget &&
+    !cloudVm.signOutSheetOpen;
   const profileSubtitle = vm.profileError
     ? vm.profileError
     : cloudVm?.session
@@ -122,17 +131,53 @@ export function PersonalizationSettingsView({ vm, cloudVm }: PersonalizationSett
                   )}
                 </>
               )}
+              {cloudVm.session && cloudVm.cloudError && !cloudVm.isLoading && (
+                <ErrorStateView
+                  variant="inline"
+                  message={
+                    cloudVm.cloudErrorRevoked
+                      ? strings.installationRevokedError
+                      : cloudVm.enrollment
+                        ? strings.cloudLoadFailed
+                        : copy.enrollmentFailed
+                  }
+                  onRetry={cloudVm.cloudErrorRevoked ? undefined : cloudVm.retry}
+                />
+              )}
               {cloudVm.session && <CloudAccountSections vm={cloudVm} />}
             </Stack>
           )}
+          {showGuidance && cloudVm && (
+            <Stack gap="sm">
+              <AppText>{copy.signedInSpaces}</AppText>
+              <AppButton
+                testID="account-manage-spaces"
+                onPress={() => {
+                  cloudVm.dismissPostAuthGuidance();
+                  AppNavigation.toManageSpaces();
+                }}
+              >
+                {copy.manageSpaces}
+              </AppButton>
+              <AppButton variant="ghost" onPress={cloudVm.dismissPostAuthGuidance}>
+                {strings.postAuthNotNow}
+              </AppButton>
+            </Stack>
+          )}
           <ListGroup variant="plain">
-            <ListRow
-              icon={Icon.Briefcase}
-              title={copy.manageSpaces}
-              subtitle={copy.spacesDescription}
-              onPress={() => AppNavigation.toManageSpaces()}
-              testID="account-manage-spaces"
-            />
+            {!showGuidance && (
+              <ListRow
+                icon={Icon.Briefcase}
+                title={copy.manageSpaces}
+                subtitle={
+                  cloudVm?.session && !cloudVm.cloudError
+                    ? copy.signedInSpaces
+                    : copy.spacesDescription
+                }
+                onPress={() => AppNavigation.toManageSpaces()}
+                testID="account-manage-spaces"
+              />
+            )}
             <ListRow
               focusId="devices"
               icon={Icon.Settings}

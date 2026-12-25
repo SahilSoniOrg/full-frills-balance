@@ -136,7 +136,8 @@ async function loadCloudSnapshot(configured: boolean): Promise<{
 
 export function useCloudAccountViewModel() {
   const configured = isSupabaseConfigured();
-  const { restore, publishWorkplaceId, signOutReview } = useLocalSearchParams<{
+  const { restore, publishWorkplaceId, signOutReview, code } = useLocalSearchParams<{
+    code?: string;
     restore?: string;
     publishWorkplaceId?: string;
     signOutReview?: string;
@@ -147,6 +148,8 @@ export function useCloudAccountViewModel() {
     const name = userName.trim();
     return name === 'User' ? '' : name;
   });
+  // The browser redirect remounts this screen before the OAuth exchange finishes.
+  const returningFromOAuth = useRef(Boolean(code));
   const [postAuthGuidance, setPostAuthGuidance] = useState(false);
   const dismissPostAuthGuidance = useCallback(() => setPostAuthGuidance(false), []);
   const previousProfileName = useRef(userName.trim());
@@ -198,18 +201,28 @@ export function useCloudAccountViewModel() {
     (snapshot: Awaited<ReturnType<typeof loadCloudSnapshot>> & { profileUnavailable: boolean }) => {
       setProfileUnavailable(snapshot.profileUnavailable);
       setSession(snapshot.session);
+      if (snapshot.session && returningFromOAuth.current) {
+        returningFromOAuth.current = false;
+        setPostAuthGuidance(true);
+      }
       setEnrollment(snapshot.enrollment);
       setWorkplaces(snapshot.workplaces);
       setPendingDeletionWorkplaces(snapshot.pendingDeletionWorkplaces);
       setLocalWorkplaces(snapshot.localWorkplaces);
       setCloudError(snapshot.cloudError);
       setCloudErrorRevoked(snapshot.cloudErrorRevoked);
-      if (snapshot.session && publishWorkplaceId && !handledPublishIntent.current) {
+      if (
+        snapshot.session &&
+        !snapshot.cloudError &&
+        publishWorkplaceId &&
+        !handledPublishIntent.current
+      ) {
         const target = snapshot.localWorkplaces.find(
           item => item.workplaceId === publishWorkplaceId,
         );
         if (target && !target.cloudWorkplaceId) {
           handledPublishIntent.current = true;
+          setPostAuthGuidance(false);
           setPublishTarget({
             workplaceId: target.workplaceId,
             name: target.name,
@@ -325,7 +338,7 @@ export function useCloudAccountViewModel() {
     onAuthenticated: async next => {
       setSession(next);
       setPostAuthGuidance(true);
-      await refreshSnapshot();
+      await refreshSnapshot().catch(cause => setError(formatCloudAccountError(cause)));
     },
   });
 

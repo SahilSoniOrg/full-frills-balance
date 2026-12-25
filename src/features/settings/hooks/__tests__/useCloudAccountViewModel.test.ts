@@ -39,7 +39,7 @@ jest.mock('@/src/navigation/AppNavigation', () => ({
   },
 }));
 
-const mockSetupParams: { restore?: string } = {};
+const mockSetupParams: { restore?: string; code?: string } = {};
 const mockSetUserName = jest.fn();
 jest.mock('@/src/hooks/useProfilePrefs', () => ({
   useProfilePrefs: () => ({ userName: 'Alex', setUserName: mockSetUserName }),
@@ -468,4 +468,24 @@ test('shows the sign-out sync failure details in the review warning', async () =
     await result.current.syncBeforeSignOut();
   });
   expect(result.current.signOutWarning).toContain(CLOUD_ACCOUNT_STRINGS.installationRevokedError);
+});
+
+test('offers guidance once after a browser callback restores a session', async () => {
+  mockSetupParams.code = 'callback';
+  try {
+    jest
+      .mocked(cloudAuthService.getSession)
+      .mockResolvedValue({ user: { id: 'account', user_metadata: {} } } as never);
+    jest.mocked(cloudAuthService.resolveEnrollment).mockResolvedValue({} as never);
+    const { result } = renderHook(() => useCloudAccountViewModel());
+    await waitFor(() => expect(result.current.postAuthGuidance).toBe(true));
+    act(() => {
+      result.current.dismissPostAuthGuidance();
+      result.current.retry();
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.postAuthGuidance).toBe(false);
+  } finally {
+    delete mockSetupParams.code;
+  }
 });

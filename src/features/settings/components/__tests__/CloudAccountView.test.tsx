@@ -418,3 +418,45 @@ it('offers both creation and file restore from the workplace manager', () => {
     restore.mockRestore();
   }
 });
+
+test('offers one path to manage spaces after login and lets users defer it', () => {
+  const vm = makeVm({
+    session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
+    postAuthGuidance: true,
+  });
+  const navigate = jest.spyOn(AppNavigation, 'toManageSpaces').mockImplementation(() => {});
+  try {
+    const screen = render(<CloudAccountView vm={vm} />);
+    fireEvent.press(screen.getByText(CLOUD_ACCOUNT_STRINGS.postAuthNotNow));
+    expect(vm.dismissPostAuthGuidance).toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByTestId('account-manage-spaces'));
+    expect(navigate).toHaveBeenCalledTimes(1);
+  } finally {
+    navigate.mockRestore();
+  }
+});
+
+test('keeps the signed-in identity visible and offers retry only for recoverable cloud failures', () => {
+  const vm = makeVm({
+    session: { user: { email: 'owner@example.test' } } as CloudAccountViewModel['session'],
+    postAuthGuidance: true,
+    cloudError: 'internal detail',
+  });
+  const screen = render(<CloudAccountView vm={vm} />);
+  expect(screen.getByText('owner@example.test')).toBeTruthy();
+  expect(screen.queryByText('internal detail')).toBeNull();
+  expect(screen.queryByText(CLOUD_ACCOUNT_STRINGS.postAuthNotNow)).toBeNull();
+  fireEvent.press(screen.getByText('Try again'));
+  expect(vm.retry).toHaveBeenCalled();
+  screen.rerender(<CloudAccountView vm={{ ...vm, cloudErrorRevoked: true }} />);
+  expect(screen.getByText(CLOUD_ACCOUNT_STRINGS.installationRevokedError)).toBeTruthy();
+  expect(screen.queryByText('Try again')).toBeNull();
+});
+
+test('signup presents only the account display name editor', () => {
+  const screen = render(<CloudAccountView vm={makeVm({ authMode: 'signUp' })} />);
+  fireEvent.press(screen.getByTestId('cloud-auth-email-toggle'));
+  expect(screen.getByTestId('cloud-profile-signup-name')).toBeTruthy();
+  expect(screen.queryByPlaceholderText('Your Name')).toBeNull();
+});
