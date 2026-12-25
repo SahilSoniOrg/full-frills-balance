@@ -461,10 +461,24 @@ test('switching identities removes downloaded books, preserves local-only books 
   const first = await lab.register(page, 'Second E2E User');
   const firstSpaceId = await publish(page);
   await page.goto('/cloud-account');
-  await page.getByTestId('cloud-account-sign-out').click();
-  await expect(page.getByTestId('sign-out-local-preserved-notice')).toBeVisible();
-  await page.getByTestId('sign-out-confirm-button').click();
-  await expect(page.getByTestId('dashboard-screen')).toBeVisible();
+  const dashboard = page.getByTestId('dashboard-screen');
+  const reviewChanged = page.getByText(/Close and review sign-out again/);
+  async function reviewAndConfirm() {
+    await page.getByTestId('cloud-account-sign-out').click();
+    const review = page.getByTestId('cloud-sign-out-review');
+    await expect(review.getByTestId('sign-out-local-preserved-notice')).toBeVisible();
+    await expect(review).toContainText(secondSpace);
+    await expect(review).toContainText(E2E_DEFAULT_WORKPLACE_LABEL);
+    await page.getByTestId('sign-out-confirm-button').click();
+  }
+  await reviewAndConfirm();
+  // A final sync after publication can invalidate the original removal review.
+  await expect(dashboard.or(reviewChanged)).toBeVisible();
+  if (await reviewChanged.isVisible()) {
+    await page.getByTestId('sign-out-cancel-button').click();
+    await reviewAndConfirm();
+  }
+  await expect(dashboard).toBeVisible();
   await waitForStoredWorkplace(page, firstSpaceId, 'removed');
   const second = await lab.register(page, 'Second E2E User');
   await page.goto('/manage-spaces');
