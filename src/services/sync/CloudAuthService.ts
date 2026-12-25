@@ -210,7 +210,10 @@ export class CloudAuthService {
       const { data: current, error: currentError } = await this.client.auth.getSession();
       if (currentError) throwSyncRpcError(currentError);
       if (current.session) return current.session;
-      if (!isOAuthFlowPending() || currentAccountTransition() !== oauthGeneration) return null;
+      // On web Supabase removes the callback code during exchange. The generation
+      // still invalidates callbacks superseded by sign-out or another sign-in.
+      if (currentAccountTransition() !== oauthGeneration) return null;
+      if (Platform.OS !== 'web' && !isOAuthFlowPending()) return null;
       return this.adoptOAuthSession(oauthData.session!);
     });
   }

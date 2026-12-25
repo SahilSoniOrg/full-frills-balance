@@ -1,7 +1,12 @@
-import { withAccountTransitionLock } from '../accountTransitionLock';
+import {
+  withAccountTransitionLock,
+  beginAccountTransition,
+  completeAccountTransition,
+} from '../accountTransitionLock';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { asWorkplaceId } from '@/src/types/ids';
-import { saveProfileName } from '../supabaseClient';
+import { Platform } from 'react-native';
+import { getOAuthSupabaseClient, isOAuthFlowPending, saveProfileName } from '../supabaseClient';
 import { CloudAuthService } from '../CloudAuthService';
 import {
   clearCloudSyncIdentity,
@@ -9,6 +14,7 @@ import {
   getInstallationKey,
 } from '../deviceEnrollmentStore';
 jest.mock('../supabaseClient', () => ({
+  clearOAuthSessionLocally: jest.fn().mockResolvedValue(undefined),
   saveProfileName: jest.fn(),
   isOAuthFlowPending: jest.fn(() => false),
   setOAuthFlowPending: jest.fn(),
@@ -333,3 +339,34 @@ test('cloud list checks revocation when its cached enrollment has been removed',
   });
   expect(getCachedDeviceEnrollment()).toBeNull();
 });
+
+test.each([false, true])(
+  'web callback survives URL cleanup unless superseded (%s)',
+  async superseded => {
+    const original = Platform.OS;
+    const session = { access_token: 'access', refresh_token: 'refresh', user: { id: userId } };
+    const setSession = jest.fn().mockResolvedValue({ data: { session } });
+    const client = new CloudAuthService({
+      auth: {
+        getSession: async () => ({ data: { session: null } }),
+        setSession,
+      },
+    } as unknown as SupabaseClient);
+    try {
+      Platform.OS = 'web';
+      jest.mocked(isOAuthFlowPending).mockReturnValueOnce(true);
+      jest.mocked(getOAuthSupabaseClient).mockReturnValueOnce({
+        auth: {
+          getSession: async () => {
+            if (superseded) completeAccountTransition(beginAccountTransition());
+            return { data: { session } };
+          },
+        },
+      } as unknown as SupabaseClient);
+      expect(await client.getSession()).toEqual(superseded ? null : session);
+      expect(setSession).toHaveBeenCalledTimes(superseded ? 0 : 1);
+    } finally {
+      Platform.OS = original;
+    }
+  },
+);
