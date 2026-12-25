@@ -63,49 +63,51 @@ export function PersonalizationSettingsView({ vm, cloudVm }: PersonalizationSett
         }
       >
         <Stack gap="md">
-          <ListGroup variant="plain" header={copy.account} focusId="profile">
-            <ListRow
-              focusId="profile-name"
-              icon={Icon.User}
-              title={cloudVm?.session ? copy.nameShared : copy.nameLocal}
-              subtitle={profileSubtitle}
-            >
-              <Stack gap="sm">
-                <AppInput
-                  value={vm.draftName}
-                  onChangeText={vm.setDraftName}
-                  onBlur={cloudVm?.session ? undefined : () => vm.commitName('device')}
-                  onSubmitEditing={() => vm.commitName(cloudVm?.session ? 'account' : 'device')}
-                  placeholder={AppConfig.strings.settings.personalization.yourName}
-                />
-                {cloudVm?.session && vm.isDirty && (
-                  <>
-                    <AppButton
-                      size="sm"
-                      variant="primary"
-                      disabled={vm.isSaving}
-                      loading={vm.isSaving}
-                      onPress={() => vm.commitName('account')}
-                      testID="profile-name-save"
-                    >
-                      {copy.save}
-                    </AppButton>
-                    {vm.canSaveLocalFallback && (
+          {(cloudVm?.session || cloudVm?.authMode !== 'signUp' || cloudVm.confirmationPending) && (
+            <ListGroup variant="plain" header={copy.account} focusId="profile">
+              <ListRow
+                focusId="profile-name"
+                icon={Icon.User}
+                title={cloudVm?.session ? copy.nameShared : copy.nameLocal}
+                subtitle={profileSubtitle}
+              >
+                <Stack gap="sm">
+                  <AppInput
+                    value={vm.draftName}
+                    onChangeText={vm.setDraftName}
+                    onBlur={cloudVm?.session ? undefined : () => vm.commitName('device')}
+                    onSubmitEditing={() => vm.commitName(cloudVm?.session ? 'account' : 'device')}
+                    placeholder={AppConfig.strings.settings.personalization.yourName}
+                  />
+                  {cloudVm?.session && vm.isDirty && (
+                    <>
                       <AppButton
                         size="sm"
-                        variant="secondary"
+                        variant="primary"
                         disabled={vm.isSaving}
-                        onPress={() => vm.commitName('device')}
-                        testID="profile-name-save-device"
+                        loading={vm.isSaving}
+                        onPress={() => vm.commitName('account')}
+                        testID="profile-name-save"
                       >
-                        {copy.saveDeviceOnly}
+                        {copy.save}
                       </AppButton>
-                    )}
-                  </>
-                )}
-              </Stack>
-            </ListRow>
-          </ListGroup>
+                      {vm.canSaveLocalFallback && (
+                        <AppButton
+                          size="sm"
+                          variant="secondary"
+                          disabled={vm.isSaving}
+                          onPress={() => vm.commitName('device')}
+                          testID="profile-name-save-device"
+                        >
+                          {copy.saveDeviceOnly}
+                        </AppButton>
+                      )}
+                    </>
+                  )}
+                </Stack>
+              </ListRow>
+            </ListGroup>
+          )}
           {cloudVm && (
             <Stack gap="md">
               <LoadingView loading={cloudVm.isLoading} variant="inline" />
@@ -113,7 +115,12 @@ export function PersonalizationSettingsView({ vm, cloudVm }: PersonalizationSett
                 <ErrorStateView variant="inline" message={cloudVm.error} onRetry={cloudVm.retry} />
               )}
               {cloudVm.configured && !cloudVm.isLoading && !cloudVm.session && (
-                <CloudAuthCard {...cloudVm} compact showSignUpName={false} />
+                <>
+                  <CloudAuthCard {...cloudVm} compact />
+                  {cloudVm.authError && (
+                    <ErrorStateView variant="inline" message={cloudVm.authError} />
+                  )}
+                </>
               )}
               {cloudVm.session && <CloudAccountSections vm={cloudVm} />}
             </Stack>

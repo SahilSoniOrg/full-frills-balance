@@ -1,3 +1,4 @@
+import { validEmail, authMessage } from '@/src/services/sync/cloudAuthFeedback';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import type { CloudAuthMode } from '@/src/components/settings/CloudAuthCard';
@@ -9,30 +10,27 @@ import { cloudAuthService } from '@/src/services/sync';
 import type { CloudOAuthProvider } from '@/src/services/sync/CloudAuthService';
 
 const pendingKey = 'cloud_confirmation_email';
-const validEmail = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
-
 export function useCloudAuthentication({
   session,
-  profileName,
+  profileName = '',
   setProfileError,
-  setError,
-  setSession,
-  setPostAuthGuidance,
-  refreshSnapshot,
+  onAuthenticated,
+  onResetSent,
+  allowSignUp = true,
 }: {
-  session: Session | null;
-  profileName: string;
-  setProfileError: (value: string | null) => void;
-  setError: (value: string | null) => void;
-  setSession: (value: Session) => void;
-  setPostAuthGuidance: (value: boolean) => void;
-  refreshSnapshot: () => Promise<void>;
+  session?: Session | null;
+  profileName?: string;
+  setProfileError?: (value: string | null) => void;
+  onAuthenticated: (session: Session) => Promise<void>;
+  onResetSent?: (message: string | null) => void;
+  allowSignUp?: boolean;
 }) {
+  const [authError, setError] = useState<string | null>(null);
   const [confirmationEmail, setConfirmationEmail] = useState(
-    () => storage.getString(pendingKey) || '',
+    () => (allowSignUp && storage.getString(pendingKey)) || '',
   );
   const [authMode, setAuthMode] = useState<CloudAuthMode>('signIn');
-  const [email, setEmail] = useState(() => storage.getString(pendingKey) || '');
+  const [email, setEmail] = useState(() => (allowSignUp && storage.getString(pendingKey)) || '');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [emailError, setEmailError] = useState<string | null>(null);
@@ -61,13 +59,19 @@ export function useCloudAuthentication({
     setAuthMode('signIn');
     setError(null);
   }, [clearConfirmation, setError]);
-  const updateEmail = useCallback((value: string) => {
-    setEmail(value);
-    setEmailError(null);
-  }, []);
+  const updateEmail = useCallback(
+    (value: string) => {
+      setEmail(value);
+      setEmailError(null);
+      setError(null);
+      onResetSent?.(null);
+    },
+    [onResetSent],
+  );
   const updatePassword = useCallback((value: string) => {
     setPassword(value);
     setPasswordError(null);
+    setError(null);
   }, []);
   const toggleShowPassword = useCallback(() => setShowPassword(value => !value), []);
   const submitAuth = useCallback(async () => {
@@ -82,18 +86,19 @@ export function useCloudAuthentication({
       valid = false;
     }
     const name = profileName.trim();
-    if (authMode === 'signUp' && !name) {
-      setProfileError(strings.profileNameRequired);
+    if (allowSignUp && authMode === 'signUp' && !name) {
+      setProfileError?.(strings.profileNameRequired);
       valid = false;
     }
     if (!valid) return;
     lock.current = true;
     setIsAuthSubmitting(true);
     setError(null);
-    setProfileError(null);
+    onResetSent?.(null);
+    setProfileError?.(null);
     try {
       const result =
-        authMode === 'signIn'
+        !allowSignUp || authMode === 'signIn'
           ? await cloudAuthService.signInWithEmail({ email: email.trim(), password })
           : await cloudAuthService.signUpWithEmail({
               email: email.trim(),
@@ -103,19 +108,18 @@ export function useCloudAuthentication({
       setPassword('');
       const current = await cloudAuthService.getSession();
       if (current?.user.id !== result.session?.user.id) throw new Error();
-      if (authMode === 'signUp' && !result.session) {
+      if (!result.session) {
+        if (!allowSignUp || authMode !== 'signUp') throw new Error();
         storage.set(pendingKey, email.trim());
         storage.remove('cloud_confirmation_pending');
         setConfirmationEmail(email.trim());
       }
       if (result.session) {
         clearConfirmation();
-        setSession(result.session);
-        setPostAuthGuidance(true);
-        await refreshSnapshot();
+        await onAuthenticated(result.session);
       }
-    } catch {
-      setError(strings.error);
+    } catch (error) {
+      setError(authMessage(error));
     } finally {
       lock.current = false;
       setIsAuthSubmitting(false);
@@ -126,10 +130,9 @@ export function useCloudAuthentication({
     password,
     profileName,
     setProfileError,
-    setError,
-    setSession,
-    setPostAuthGuidance,
-    refreshSnapshot,
+    allowSignUp,
+    onResetSent,
+    onAuthenticated,
     clearConfirmation,
   ]);
   const submitOAuth = useCallback(
@@ -138,30 +141,23 @@ export function useCloudAuthentication({
       lock.current = true;
       setIsAuthSubmitting(true);
       setError(null);
-      setProfileError(null);
+      onResetSent?.(null);
+      setProfileError?.(null);
       try {
         const result = await cloudAuthService.signInWithOAuth(provider);
         if (!result) return;
         if ((await cloudAuthService.getSession())?.user.id !== result.user.id) throw new Error();
         clearConfirmation();
-        setSession(result);
-        setPostAuthGuidance(true);
-        await refreshSnapshot();
-      } catch {
-        setError(strings.error);
+        setPassword('');
+        await onAuthenticated(result);
+      } catch (error) {
+        setError(authMessage(error));
       } finally {
         lock.current = false;
         setIsAuthSubmitting(false);
       }
     },
-    [
-      clearConfirmation,
-      refreshSnapshot,
-      setError,
-      setProfileError,
-      setSession,
-      setPostAuthGuidance,
-    ],
+    [clearConfirmation, onAuthenticated, onResetSent, setProfileError],
   );
   const resendConfirmation = useCallback(async () => {
     if (lock.current || !confirmationEmail) return;
@@ -171,8 +167,8 @@ export function useCloudAuthentication({
     try {
       await cloudAuthService.resendConfirmation(confirmationEmail);
       toast.info(recoverySetupCopy().confirmationResent(confirmationEmail));
-    } catch {
-      setError(strings.error);
+    } catch (error) {
+      setError(authMessage(error));
     } finally {
       lock.current = false;
       setIsAuthSubmitting(false);
@@ -187,17 +183,21 @@ export function useCloudAuthentication({
     lock.current = true;
     setIsResettingPassword(true);
     setError(null);
+    onResetSent?.(null);
     try {
       await cloudAuthService.requestPasswordReset(email.trim());
-      toast.info(recoverySetupCopy().resetSent(email.trim()));
-    } catch {
-      setError(strings.error);
+      const notice = recoverySetupCopy().resetSent(email.trim());
+      if (onResetSent) onResetSent(notice);
+      else toast.info(notice);
+    } catch (error) {
+      setError(authMessage(error));
     } finally {
       lock.current = false;
       setIsResettingPassword(false);
     }
-  }, [email, setError]);
+  }, [email, onResetSent]);
   return {
+    authError,
     authMode,
     setAuthMode,
     email,

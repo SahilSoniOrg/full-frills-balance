@@ -78,9 +78,7 @@ test('confirmation actions use the submitted email and allow changing it', () =>
 
 test('signup always shows the required display name, including in profile', () => {
   const screen = render(
-    <CloudAuthCard
-      {...props({ authMode: 'signUp', showSignUpName: false, initialEmailExpanded: true })}
-    />,
+    <CloudAuthCard {...props({ authMode: 'signUp', initialEmailExpanded: true })} />,
   );
   expect(screen.getByTestId('cloud-profile-signup-name')).toBeTruthy();
 });

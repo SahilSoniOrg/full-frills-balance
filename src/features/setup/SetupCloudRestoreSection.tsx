@@ -1,3 +1,4 @@
+import { useCloudAuthentication } from '@/src/hooks/useCloudAuthentication';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import {
@@ -74,13 +75,7 @@ export function SetupCloudRestoreSection({
 }) {
   const recoveryCopy = recoverySetupCopy();
   const [phase, setPhase] = useState<SetupCloudRestorePhase>({ kind: 'loading_spaces' });
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [resettingPassword, setResettingPassword] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
   const [resetNotice, setResetNotice] = useState<string | null>(null);
-  const [confirmationPending, setConfirmationPending] = useState(false);
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
   const generation = useRef(0);
@@ -212,49 +207,13 @@ export function SetupCloudRestoreSection({
       if (mounted.current) void load();
     });
   }, [load]);
-  const submitAuth = async () => {
-    if (busyCount.current > 0) return;
-    beginBusy();
-    setAuthError(null);
-    try {
-      const result = await cloudAuthService.signInWithEmail({ email: email.trim(), password });
-      if (!mounted.current) return;
-      if (result.session) await load(result.session);
-      else setConfirmationPending(true);
-    } catch (error) {
-      if (mounted.current)
-        setAuthError(
-          isSyncError(error, 'installation_revoked')
-            ? strings.installationRevokedError
-            : error instanceof Error
-              ? error.message
-              : strings.error,
-        );
-    } finally {
-      endBusy();
-    }
-  };
-  const submitOAuth = async (provider: 'apple' | 'google') => {
-    if (busyCount.current > 0) return;
-    beginBusy();
-    setAuthError(null);
-    try {
-      const session = await cloudAuthService.signInWithOAuth(provider);
-      if (!mounted.current) return;
-      if (session) await load(session);
-    } catch (error) {
-      if (mounted.current)
-        setAuthError(
-          isSyncError(error, 'installation_revoked')
-            ? strings.installationRevokedError
-            : error instanceof Error
-              ? error.message
-              : strings.error,
-        );
-    } finally {
-      endBusy();
-    }
-  };
+  const auth = useCloudAuthentication({
+    allowSignUp: false,
+    onResetSent: setResetNotice,
+    onAuthenticated: async session => {
+      if (mounted.current) await load(session);
+    },
+  });
   const restorePending = async (space: PendingDeletionWorkplace, session: Session) => {
     if (busyCount.current > 0 || disabled) return;
     beginBusy();
@@ -302,8 +261,8 @@ export function SetupCloudRestoreSection({
         return;
       }
       await cloudAuthService.signOutLocal();
-      setEmail('');
-      setPassword('');
+      auth.setEmail('');
+      auth.setPassword('');
       setPhase({ kind: 'signed_out' });
     } catch (error) {
       if (mounted.current) setPhase(restoreErrorPhase(error, { kind: 'load' }, strings.error));
@@ -322,48 +281,14 @@ export function SetupCloudRestoreSection({
             title={strings.setupCloudRestoreTitle}
             subtitle={strings.setupCloudRestoreSubtitle}
             allowSignUp={false}
-            showSignUpName={false}
-            authMode="signIn"
-            setAuthMode={() => {}}
-            email={email}
-            setEmail={setEmail}
-            password={password}
-            setPassword={setPassword}
-            showPassword={showPassword}
-            toggleShowPassword={() => setShowPassword(value => !value)}
-            emailError={null}
-            passwordError={null}
+            {...auth}
             profileName=""
             setProfileName={() => {}}
             profileError={null}
-            confirmationPending={confirmationPending}
-            isAuthSubmitting={busy && !resettingPassword}
-            isResettingPassword={resettingPassword}
-            submitAuth={submitAuth}
-            submitOAuth={submitOAuth}
-            requestPasswordReset={async () => {
-              if (busyCount.current > 0) return;
-              beginBusy();
-              setResettingPassword(true);
-              try {
-                setAuthError(null);
-                setResetNotice(null);
-                if (!email.trim()) {
-                  setAuthError(strings.forgotPasswordNeedEmail);
-                  return;
-                }
-                await cloudAuthService.requestPasswordReset(email.trim());
-                setResetNotice(recoveryCopy.resetSent(email.trim()));
-              } catch {
-                setAuthError(strings.error);
-              } finally {
-                setResettingPassword(false);
-                endBusy();
-              }
-            }}
+            isAuthSubmitting={busy || disabled || auth.isAuthSubmitting}
           />
           {resetNotice && <AppText variant="bodySmall">{resetNotice}</AppText>}
-          {authError && <ErrorStateView variant="inline" message={authError} />}
+          {auth.authError && <ErrorStateView variant="inline" message={auth.authError} />}
         </>
       )}
       {phase.kind === 'loading_spaces' && <LoadingView loading variant="inline" />}

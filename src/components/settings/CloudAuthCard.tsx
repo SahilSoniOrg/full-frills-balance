@@ -46,7 +46,6 @@ export interface CloudAuthCardProps {
   title?: string;
   subtitle?: string;
   initialEmailExpanded?: boolean;
-  showSignUpName?: boolean;
   allowSignUp?: boolean;
 }
 

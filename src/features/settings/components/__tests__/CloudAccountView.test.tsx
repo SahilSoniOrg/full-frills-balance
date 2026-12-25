@@ -37,6 +37,7 @@ function makeVm(overrides: Partial<CloudAccountViewModel> = {}): CloudAccountVie
   return {
     configured: true,
     authMode: 'signIn',
+    authError: null,
     setAuthMode: jest.fn(),
     email: 'a@example.test',
     setEmail: jest.fn(),

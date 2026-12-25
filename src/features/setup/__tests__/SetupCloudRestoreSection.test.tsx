@@ -68,10 +68,18 @@ jest.mock('@/src/components/settings/CloudAuthCard', () => ({
     email,
     setEmail,
     requestPasswordReset,
+    emailError,
+    passwordError,
+    setPassword,
+    submitAuth,
   }: {
     title: string;
     email: string;
     setEmail: (value: string) => void;
+    emailError: string | null;
+    passwordError: string | null;
+    setPassword: (value: string) => void;
+    submitAuth: () => void;
     requestPasswordReset: () => void;
   }) => {
     const { Text, TextInput, TouchableOpacity, View } =
@@ -80,6 +88,12 @@ jest.mock('@/src/components/settings/CloudAuthCard', () => ({
       <View>
         <Text>{title}</Text>
         <TextInput testID="setup-auth-email" value={email} onChangeText={setEmail} />
+        <Text>{emailError}</Text>
+        <Text>{passwordError}</Text>
+        <TextInput testID="setup-password" onChangeText={setPassword} />
+        <TouchableOpacity testID="setup-submit" onPress={submitAuth}>
+          <Text>Submit</Text>
+        </TouchableOpacity>
         <TouchableOpacity testID="setup-reset" onPress={requestPasswordReset}>
           <Text>Reset</Text>
         </TouchableOpacity>
@@ -105,6 +119,7 @@ jest.mock('../setupFinishers', () => ({ finishDeviceSetup: jest.fn() }));
 jest.mock('@/src/services/sync', () => ({
   cloudAuthService: {
     getSession: jest.fn(),
+    signInWithEmail: jest.fn(),
     requestPasswordReset: jest.fn(),
     getProfileUser: jest.fn(),
     resolveEnrollment: jest.fn(),
@@ -294,4 +309,34 @@ it('offers creation without completing device setup when the account has no work
   expect(finishDeviceSetup).not.toHaveBeenCalled();
   expect(AppNavigation.toCloudAccount).not.toHaveBeenCalled();
   expect(cloudAuthService.signOutLocal).not.toHaveBeenCalled();
+});
+
+it('validates both fields before sign-in and rejects malformed reset addresses', async () => {
+  mockSession.mockResolvedValueOnce(null);
+  render(<SetupCloudRestoreSection />);
+  fireEvent.changeText(await screen.findByTestId('setup-auth-email'), 'invalid');
+  fireEvent.changeText(screen.getByTestId('setup-password'), 'short');
+  fireEvent.press(screen.getByTestId('setup-submit'));
+  expect(screen.getByText(CLOUD_ACCOUNT_STRINGS.invalidEmailError)).toBeTruthy();
+  expect(screen.getByText(CLOUD_ACCOUNT_STRINGS.shortPasswordError)).toBeTruthy();
+  fireEvent.press(screen.getByTestId('setup-reset'));
+  expect(cloudAuthService.signInWithEmail).not.toHaveBeenCalled();
+  expect(cloudAuthService.requestPasswordReset).not.toHaveBeenCalled();
+});
+
+it('explains invalid credentials safely and loads spaces after a successful retry', async () => {
+  mockSession.mockResolvedValueOnce(null);
+  mockCloud.mockResolvedValue({ workplaces: [space('one')] } as never);
+  jest
+    .mocked(cloudAuthService.signInWithEmail)
+    .mockRejectedValueOnce({ code: 'invalid_credentials', message: 'private detail' })
+    .mockResolvedValueOnce({ session } as never);
+  render(<SetupCloudRestoreSection />);
+  fireEvent.changeText(await screen.findByTestId('setup-auth-email'), 'ada@example.com');
+  fireEvent.changeText(screen.getByTestId('setup-password'), 'password');
+  fireEvent.press(screen.getByTestId('setup-submit'));
+  expect(await screen.findByText(CLOUD_ACCOUNT_STRINGS.invalidCredentials)).toBeTruthy();
+  expect(screen.queryByText('private detail')).toBeNull();
+  fireEvent.press(screen.getByTestId('setup-submit'));
+  expect(await screen.findByTestId('setup-cloud-space-one')).toBeTruthy();
 });

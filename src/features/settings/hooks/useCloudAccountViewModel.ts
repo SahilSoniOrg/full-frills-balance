@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking } from 'react-native';
 import { AppConfig } from '@/src/constants/app-config';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
-import { useCloudAuthentication } from './useCloudAuthentication';
+import { useCloudAuthentication } from '@/src/hooks/useCloudAuthentication';
 import { refreshAccountDevices, useAccountDevices } from './useAccountDevices';
 import { storage } from '@/src/data/storage/storage';
 import { useOptionalWorkplace } from '@/src/contexts/WorkplaceContext';
@@ -322,10 +322,11 @@ export function useCloudAccountViewModel() {
     session,
     profileName,
     setProfileError,
-    setError,
-    setSession,
-    setPostAuthGuidance,
-    refreshSnapshot,
+    onAuthenticated: async next => {
+      setSession(next);
+      setPostAuthGuidance(true);
+      await refreshSnapshot();
+    },
   });
 
   const remoteName =

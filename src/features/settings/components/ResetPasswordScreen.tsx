@@ -1,3 +1,4 @@
+import { validEmail, authMessage } from '@/src/services/sync/cloudAuthFeedback';
 import { AppButton, AppInput, AppText, ErrorStateView, LoadingView } from '@/src/components/core';
 import { recoverySetupCopy } from '@/src/constants/copy/domains/recoverySetup';
 import { CLOUD_ACCOUNT_STRINGS as strings } from '@/src/constants/copy/domains/cloudAccountStrings';
@@ -108,11 +109,14 @@ export default function ResetPasswordScreen() {
     setError(null);
     setNotice(null);
     try {
-      if (!email.trim()) throw new Error(strings.forgotPasswordNeedEmail);
+      if (!validEmail(email)) {
+        setError(strings.forgotPasswordNeedEmail);
+        return;
+      }
       await cloudAuthService.requestPasswordReset(email.trim());
       setNotice(copy.resetSent(email.trim()));
-    } catch {
-      setError(email.trim() ? strings.error : strings.forgotPasswordNeedEmail);
+    } catch (cause) {
+      setError(authMessage(cause));
     } finally {
       setBusy(false);
     }

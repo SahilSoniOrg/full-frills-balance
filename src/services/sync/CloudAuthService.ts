@@ -41,6 +41,11 @@ import {
 
 export type CloudOAuthProvider = 'google' | 'apple';
 
+function throwAuthError(error: { message: string; code?: string }): never {
+  if (error.code) throw Object.assign(new Error(error.message), { code: error.code });
+  throwSyncRpcError(error);
+}
+
 function resolveCurrentDeviceName(): string {
   const candidates = [Device.deviceName, Device.modelName];
   for (const candidate of candidates) {
@@ -70,7 +75,7 @@ export class CloudAuthService {
           password,
           options: { data: { display_name: displayName.trim() } },
         });
-        if (error) throwSyncRpcError(error);
+        if (error) throwAuthError(error);
         return data;
       } finally {
         completeAccountTransition(transition);
@@ -79,7 +84,7 @@ export class CloudAuthService {
   }
   async resendConfirmation(email: string): Promise<void> {
     const { error } = await this.client.auth.resend({ type: 'signup', email: email.trim() });
-    if (error) throwSyncRpcError(error);
+    if (error) throwAuthError(error);
   }
   async signInWithEmail(credentials: { email: string; password: string }) {
     return withAccountTransitionLock(async () => {
@@ -87,7 +92,7 @@ export class CloudAuthService {
       try {
         clearDeviceEnrollment();
         const { data, error } = await this.client.auth.signInWithPassword(credentials);
-        if (error) throwSyncRpcError(error);
+        if (error) throwAuthError(error);
         return data;
       } finally {
         completeAccountTransition(transition);
@@ -174,7 +179,7 @@ export class CloudAuthService {
     const { error } = await getRecoverySupabaseClient().auth.resetPasswordForEmail(email.trim(), {
       redirectTo: Linking.createURL('/reset-password'),
     });
-    if (error) throwSyncRpcError(error);
+    if (error) throwAuthError(error);
   }
   async signOutLocal(alreadyLocked = false): Promise<void> {
     if (!alreadyLocked) return withAccountTransitionLock(() => this.signOutLocal(true));
