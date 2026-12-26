@@ -127,28 +127,31 @@ describe('applyEvidenceDrivenObservationSettlement', () => {
     expect(mockSettlePlannedOccurrence).not.toHaveBeenCalled();
   });
 
-  it('flags soft matches for review and blocks capture auto-post', async () => {
-    mockFindSharedMovementMatch.mockResolvedValue({
-      kind: 'soft',
-      candidates: [occurrence()],
-    } satisfies MovementMatchResult);
-    await expect(
-      applyEvidenceDrivenObservationSettlement({
-        session,
-        workplaceId,
-        observation,
-        captureGate: gate,
-        loader: { loadFacts: jest.fn() },
-      }),
-    ).resolves.toMatchObject({
-      kind: 'review',
-      flagDuplicate: true,
-      blockCaptureAutoPost: true,
-      matchKind: 'soft',
-    });
-    expect(mockDecideCapture).not.toHaveBeenCalled();
-    expect(mockSettlePlannedOccurrence).not.toHaveBeenCalled();
-  });
+  it.each(['soft', 'ambiguous', 'conflict'] as const)(
+    'flags %s matches for review and blocks capture auto-post',
+    async kind => {
+      mockFindSharedMovementMatch.mockResolvedValue({
+        kind,
+        candidates: [occurrence()],
+      } satisfies MovementMatchResult);
+      await expect(
+        applyEvidenceDrivenObservationSettlement({
+          session,
+          workplaceId,
+          observation,
+          captureGate: gate,
+          loader: { loadFacts: jest.fn() },
+        }),
+      ).resolves.toMatchObject({
+        kind: 'review',
+        flagDuplicate: true,
+        blockCaptureAutoPost: true,
+        matchKind: kind,
+      });
+      expect(mockDecideCapture).not.toHaveBeenCalled();
+      expect(mockSettlePlannedOccurrence).not.toHaveBeenCalled();
+    },
+  );
 
   it('does not settle when decideCapture would not post', async () => {
     mockFindSharedMovementMatch.mockResolvedValue({

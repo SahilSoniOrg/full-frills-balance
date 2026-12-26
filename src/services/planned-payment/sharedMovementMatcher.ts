@@ -69,7 +69,7 @@ export type SharedMovementMatchLoaderDeps = {
   findInboxLinkedToJournals: (
     workplaceId: WorkplaceId,
     journalIds: JournalId[],
-  ) => Promise<{ journalId: JournalId; channel: MovementChannel; reference?: string | null }[]>;
+  ) => Promise<InboxLink[]>;
   now: () => number;
 };
 
@@ -173,10 +173,38 @@ function claimDay(journal: Journal, metadataByJournal: Map<JournalId, JournalMet
   return readOriginalPlannedDate(journal, metadataByJournal) ?? journal.journalDate;
 }
 
-function channelFromMetadata(row: JournalMetadata | undefined): MovementChannel | undefined {
-  const capture = row ? readCaptureMetadata(row.metadataJson) : null;
-  const source = capture?.sources?.[0];
-  return source?.channel;
+type InboxLink = { journalId: JournalId; channel: MovementChannel; reference?: string | null };
+
+function groupSources(links: InboxLink[]) {
+  const grouped = new Map<JournalId, InboxLink[]>();
+  for (const link of links) {
+    const sources = grouped.get(link.journalId) ?? [];
+    sources.push(link);
+    grouped.set(link.journalId, sources);
+  }
+  return grouped;
+}
+
+function movementSources(
+  links: InboxLink[] = [],
+  meta?: JournalMetadata,
+  fallback?: string | null,
+) {
+  const capture = readCaptureMetadata(meta?.metadataJson);
+  const sourceChannels = [
+    ...links.map(link => link.channel),
+    ...(capture?.sources.map(source => source.channel) ?? []),
+  ];
+  const sourceReferences = [...links.map(link => link.reference), meta?.referenceNumber].filter(
+    (value): value is string => Boolean(value?.trim()),
+  );
+  return {
+    sourceChannels,
+    sourceReferences,
+    reference: sourceReferences[0] ?? fallback ?? null,
+    channel: sourceChannels[0],
+    linked: links.length > 0,
+  };
 }
 
 function toPendingObservation(record: InboxRecordSnapshot): MovementObservation | null {
@@ -238,7 +266,7 @@ export function createRepositorySharedMovementMatchLoader(
         d.findInboxLinkedToJournals(workplaceId, planJournalIds),
       ]);
       const metadataByJournal = new Map(metadataRows.map(row => [row.journalId, row]));
-      const inboxByJournal = new Map(inboxLinks.map(link => [link.journalId, link]));
+      const inboxByJournal = groupSources(inboxLinks);
 
       const journalsByPlan = new Map<PlannedPaymentId, Journal[]>();
       for (const journal of planJournals) {
@@ -288,8 +316,6 @@ export function createRepositorySharedMovementMatchLoader(
           if (settled) {
             const meta = metadataByJournal.get(settled.id);
             const inbox = inboxByJournal.get(settled.id);
-            const channel = inbox?.channel ?? channelFromMetadata(meta);
-            const reference = inbox?.reference ?? meta?.referenceNumber ?? null;
             const occurrenceId = settled.id;
             const original = readOriginalPlannedDate(settled, metadataByJournal);
             if (!seenOccurrenceIds.has(occurrenceId)) {
@@ -321,9 +347,7 @@ export function createRepositorySharedMovementMatchLoader(
                 currency: settled.currencyCode,
                 accountId: leg.accountId,
                 direction: leg.direction,
-                reference,
-                channel,
-                linked: Boolean(inbox),
+                ...movementSources(inbox, meta),
                 planLinked: true,
                 status: 'posted',
                 structure,
@@ -441,7 +465,7 @@ export function createRepositorySharedMovementMatchLoader(
         d.findInboxLinkedToJournals(workplaceId, captureIds),
       ]);
       const captureMetaById = new Map(captureMeta.map(row => [row.journalId, row]));
-      const captureInboxById = new Map(captureInbox.map(row => [row.journalId, row]));
+      const captureInboxById = groupSources(captureInbox);
       const obsAccount = observation.visibleAccountId ?? observation.accountId;
       const captureJournals: ExistingMovement[] = [];
       for (const journal of nearbyCapture) {
@@ -465,9 +489,7 @@ export function createRepositorySharedMovementMatchLoader(
           currency: journal.currencyCode,
           accountId: obsAccount,
           direction,
-          reference: inbox?.reference ?? meta?.referenceNumber ?? null,
-          channel: inbox?.channel ?? channelFromMetadata(meta),
-          linked: Boolean(inbox),
+          ...movementSources(inbox, meta),
           planLinked: false,
           status: 'posted',
           structure: capture?.economicKind ?? null,
@@ -483,7 +505,7 @@ export function createRepositorySharedMovementMatchLoader(
           d.findTransactionsByJournals(workplaceId, refIds),
         ]);
         const refMetaById = new Map(refMeta.map(row => [row.journalId, row]));
-        const refInboxById = new Map(refInbox.map(row => [row.journalId, row]));
+        const refInboxById = groupSources(refInbox);
         for (const journal of referenceJournals) {
           const meta = refMetaById.get(journal.id);
           const inbox = refInboxById.get(journal.id);
@@ -503,9 +525,7 @@ export function createRepositorySharedMovementMatchLoader(
             currency: journal.currencyCode,
             accountId: (leg?.accountId as string) ?? obsAccount,
             direction,
-            reference: inbox?.reference ?? meta?.referenceNumber ?? observation.reference ?? null,
-            channel: inbox?.channel ?? channelFromMetadata(meta),
-            linked: Boolean(inbox),
+            ...movementSources(inbox, meta, observation.reference),
             planLinked: Boolean(journal.plannedPaymentId),
             status: journal.status === JournalStatus.PLANNED ? 'planned' : 'posted',
             structure: readCaptureMetadata(meta?.metadataJson)?.economicKind ?? null,

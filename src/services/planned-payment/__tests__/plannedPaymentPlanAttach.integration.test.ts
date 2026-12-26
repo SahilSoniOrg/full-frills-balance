@@ -232,7 +232,13 @@ describe('planned payment plan attach', () => {
 
     expect(result.upgraded).toBe(false);
     expect(capture.description).toBe('My rent note');
-    const captureMeta = readCaptureMetadata((await metadataFor(capture.id)).metadataJson);
+    expect(capture.plannedPaymentId).toBe(payment.id);
+    const meta = await metadataFor(capture.id);
+    expect(parseJSONRecord(meta.metadataJson)[MetadataKeys.ORIGINAL_PLANNED_DATE]).toBe(
+      occurrenceDay,
+    );
+    expect((await journalQueryRepository.findWithDeleted(WP, planned.id))?.deletedAt).toBeTruthy();
+    const captureMeta = readCaptureMetadata(meta.metadataJson);
     expect(captureMeta?.allocations).toEqual([
       expect.objectContaining({ accountId: rentId, origin: 'user', confirmedAt: 42 }),
     ]);

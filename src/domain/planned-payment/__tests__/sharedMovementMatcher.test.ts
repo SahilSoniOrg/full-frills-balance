@@ -46,6 +46,20 @@ describe('matchSharedMovement', () => {
     expect(
       matchSharedMovement(facts({ observation: { ...obs, date: obs.date + 2 * 86400000 } })).kind,
     ).toBe('soft'));
+  it('selects only today among adjacent daily occurrences', () => {
+    const occurrences = [-1, 0, 1].map(offset =>
+      occurrence({
+        id: String(offset),
+        intervalDays: 1,
+        date: obs.date + offset * 86400000,
+      }),
+    );
+    expect(matchSharedMovement(facts({ occurrences }))).toMatchObject({
+      kind: 'strictUnique',
+      occurrence: { id: '0' },
+      silentAttach: false,
+    });
+  });
   it('caps daily plans to same day', () =>
     expect(
       matchSharedMovement(
@@ -113,7 +127,7 @@ describe('matchSharedMovement', () => {
         facts({
           journals: [
             {
-              id: 'posted',
+              id: occurrence().id,
               planLinked: true,
               status: 'posted',
               channel: 'sms',
@@ -135,7 +149,7 @@ describe('matchSharedMovement', () => {
         observation: { ...obs, channel: 'email', date: journalDate },
         journals: [
           {
-            id: 'posted',
+            id: occurrence().id,
             planLinked: true,
             status: 'posted',
             channel: 'sms',
@@ -160,7 +174,7 @@ describe('matchSharedMovement', () => {
           observation: { ...obs, date: journalDate },
           journals: [
             {
-              id: 'posted',
+              id: occurrence().id,
               planLinked: true,
               status: 'posted',
               channel: 'sms',

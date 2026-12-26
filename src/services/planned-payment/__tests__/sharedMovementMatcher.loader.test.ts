@@ -81,6 +81,115 @@ function deps(
 }
 
 describe('createRepositorySharedMovementMatchLoader', () => {
+  function postedWithSources(
+    links: Awaited<ReturnType<SharedMovementMatchLoaderDeps['findInboxLinkedToJournals']>>,
+  ) {
+    return createRepositorySharedMovementMatchLoader(
+      workplaceId,
+      deps({
+        findLinkedForMatcher: async () => [journal({ status: JournalStatus.POSTED }) as never],
+        findInboxLinkedToJournals: async () => links,
+      }),
+    );
+  }
+
+  const sms = { journalId: 'j1' as JournalId, channel: 'sms' as const, reference: 'AB 123' };
+  const email = { journalId: 'j1' as JournalId, channel: 'email' as const, reference: null };
+  it('recognizes a second channel saved only in restored journal metadata', async () => {
+    const loader = createRepositorySharedMovementMatchLoader(
+      workplaceId,
+      deps({
+        findLinkedForMatcher: async () => [journal({ status: JournalStatus.POSTED }) as never],
+        loadJournalMetadata: async () =>
+          [
+            {
+              journalId: 'j1',
+              metadataJson: JSON.stringify({
+                transactionCapture: {
+                  version: 1,
+                  economicKind: 'expense',
+                  reviewState: 'confirmed',
+                  allocations: [],
+                  sources: [
+                    { channel: 'email', sourceId: 'email1', occurredAt: obs.date },
+                    { channel: 'sms', sourceId: 'prior', occurredAt: obs.date },
+                  ],
+                },
+              }),
+            },
+          ] as never,
+      }),
+    );
+    expect((await findSharedMovementMatch(obs, loader)).kind).toBe('reviewSameChannel');
+  });
+
+  it.each([true, false])(
+    'checks all linked channels and references (SMS first: %s)',
+    async smsFirst => {
+      const loader = postedWithSources(smsFirst ? [sms, email] : [email, sms]);
+      for (const channel of ['sms', 'email'] as const) {
+        const incoming = { ...obs, channel, date: day(1, 11) };
+        expect(await findSharedMovementMatch(incoming, loader)).toMatchObject({
+          kind: 'reviewSameChannel',
+        });
+        expect(await findSharedMovementMatch({ ...incoming, reference: 'other' }, loader)).toEqual({
+          kind: 'none',
+        });
+        expect(
+          await findSharedMovementMatch({ ...incoming, reference: 'ab123' }, loader),
+        ).toMatchObject({ kind: 'hard' });
+      }
+    },
+  );
+
+  it('does not accept a matching reference when another linked source conflicts', async () => {
+    const loader = postedWithSources([{ ...email, reference: 'other' }, sms]);
+    expect(await findSharedMovementMatch({ ...obs, reference: 'ab123' }, loader)).toEqual({
+      kind: 'none',
+    });
+  });
+
+  it('holds two active plans with identical payments for review', async () => {
+    const loader = createRepositorySharedMovementMatchLoader(
+      workplaceId,
+      deps({
+        findAllActive: async () => [payment(), payment({ id: 'plan2' })] as never,
+      }),
+    );
+    expect(await findSharedMovementMatch(obs, loader)).toMatchObject({
+      kind: 'ambiguous',
+      candidates: [{ planId: 'plan1' }, { planId: 'plan2' }],
+    });
+  });
+
+  it('allows a confirming email when only SMS has been linked', async () => {
+    expect(
+      await findSharedMovementMatch({ ...obs, channel: 'email' }, postedWithSources([sms])),
+    ).toMatchObject({
+      kind: 'strictUnique',
+      silentAttach: true,
+      occurrence: { id: 'j1' },
+    });
+  });
+
+  it('keeps a separate due plan eligible when another plan on the same account and day was paid', async () => {
+    const loader = createRepositorySharedMovementMatchLoader(
+      workplaceId,
+      deps({
+        findAllActive: async () => [payment({ amount: 250 }), payment({ id: 'plan2' })] as never,
+        findLinkedForMatcher: async () => [
+          journal({ status: JournalStatus.POSTED, totalAmount: 250 }) as never,
+        ],
+        findInboxLinkedToJournals: async () => [sms],
+      }),
+    );
+    expect(await findSharedMovementMatch(obs, loader)).toMatchObject({
+      kind: 'strictUnique',
+      silentAttach: false,
+      occurrence: { planId: 'plan2' },
+    });
+  });
+
   it('projects an ungenerated due occurrence and returns a strict unique match', async () => {
     const loader = createRepositorySharedMovementMatchLoader(workplaceId, deps());
     const result = await findSharedMovementMatch(obs, loader);

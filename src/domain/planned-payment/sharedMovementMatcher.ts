@@ -45,6 +45,8 @@ export interface ExistingMovement {
   direction: MovementObservation['direction'];
   reference?: string | null;
   channel?: MovementChannel;
+  sourceChannels?: MovementChannel[];
+  sourceReferences?: string[];
   linked?: boolean;
   planLinked?: boolean;
   status?: 'planned' | 'posted';
@@ -77,14 +79,16 @@ function dayDistance(a: number, b: number): number {
 function windowDays(interval: number, requested: number): number {
   return Math.min(requested, Math.max(0, Math.ceil(interval / 2) - 1));
 }
+function normalizeReference(value?: string | null) {
+  return value?.trim().replace(/\s+/g, '').toLowerCase();
+}
 function refConflict(obs: MovementObservation, journal: ExistingMovement): boolean {
-  const normalize = (value?: string | null) => value?.trim().replace(/\s+/g, '').toLowerCase();
-  return (
-    !!normalize(obs.reference) &&
-    !!normalize(journal.reference) &&
-    normalize(obs.reference) !== normalize(journal.reference) &&
-    obs.accountId === journal.accountId
-  );
+  const reference = normalizeReference(obs.reference);
+  if (!reference || (obs.visibleAccountId ?? obs.accountId) !== journal.accountId) return false;
+  return [journal.reference, ...(journal.sourceReferences ?? [])].some(value => {
+    const existing = normalizeReference(value);
+    return existing && existing !== reference;
+  });
 }
 function sameMovement(
   obs: MovementObservation,
@@ -101,12 +105,14 @@ function sameMovement(
 
 export function matchSharedMovement(facts: MovementMatchFacts): MovementMatchResult {
   const { observation: obs } = facts;
-  const normalize = (value?: string | null) => value?.trim().replace(/\s+/g, '').toLowerCase();
+  const reference = normalizeReference(obs.reference);
   const refs = facts.journals.filter(
     j =>
       j.status === 'posted' &&
-      normalize(obs.reference) &&
-      normalize(j.reference) === normalize(obs.reference) &&
+      reference &&
+      [j.reference, ...(j.sourceReferences ?? [])].some(
+        value => normalizeReference(value) === reference,
+      ) &&
       sameMovement(obs, j, j.amount) &&
       !refConflict(obs, j),
   );
@@ -191,10 +197,12 @@ export function matchSharedMovement(facts: MovementMatchFacts): MovementMatchRes
     j =>
       j.planLinked &&
       j.status === 'posted' &&
+      j.id === occurrence.id &&
       claimDay(j) === occurrence.date &&
       j.accountId === occurrence.accountId,
   );
-  const sameChannel = claiming?.channel === obs.channel;
+  const sameChannel =
+    claiming?.channel === obs.channel || claiming?.sourceChannels?.includes(obs.channel);
   if (claiming && sameChannel) return { kind: 'reviewSameChannel', candidates: [occurrence] };
   return { kind: 'strictUnique', occurrence, silentAttach: !!claiming && !sameChannel };
 }

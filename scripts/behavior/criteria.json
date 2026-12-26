@@ -111,6 +111,21 @@
     "evidence": "integration"
   },
   {
+    "area": "Planned payment matching across SMS and email",
+    "routes": ["planned-payment-form"],
+    "controls": [],
+    "suite": "src/services/planned-payment/__tests__/sharedMovementMatcher.loader.test.ts",
+    "tests": [
+      "checks all linked channels and references (SMS first: true)",
+      "checks all linked channels and references (SMS first: false)",
+      "does not accept a matching reference when another linked source conflicts",
+      "allows a confirming email when only SMS has been linked",
+      "holds two active plans with identical payments for review",
+      "keeps a separate due plan eligible when another plan on the same account and day was paid"
+    ],
+    "evidence": "logic"
+  },
+  {
     "area": "Commitments fuzzing & rollback",
     "routes": ["planned-payment-form", "budget-edit"],
     "controls": [],
