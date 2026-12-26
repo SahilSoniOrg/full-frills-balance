@@ -49,17 +49,23 @@ type SetupCloudRestorePhase =
       session: Session;
     }
   | { kind: 'syncing_space'; name: string }
-  | { kind: 'error'; message: string; retryTarget: RestoreRetryTarget | null };
+  | { kind: 'error'; session?: Session; message: string; retryTarget: RestoreRetryTarget | null };
 
 function restoreErrorPhase(
   error: unknown,
   retryTarget: RestoreRetryTarget,
   fallback: string,
+  session: Session | undefined = retryTarget.kind === 'load' ? undefined : retryTarget.session,
 ): SetupCloudRestorePhase {
   if (isSyncError(error, 'installation_revoked')) {
-    return { kind: 'error', message: strings.installationRevokedError, retryTarget: null };
+    return { kind: 'error', session, message: strings.installationRevokedError, retryTarget: null };
   }
-  return { kind: 'error', message: error instanceof Error ? error.message : fallback, retryTarget };
+  return {
+    kind: 'error',
+    session,
+    message: error instanceof Error ? error.message : fallback,
+    retryTarget,
+  };
 }
 
 export function SetupCloudRestoreSection({
@@ -152,8 +158,9 @@ export function SetupCloudRestoreSection({
   );
   const fetchSpaces = useCallback(async (knownSession?: Session) => {
     const request = ++generation.current;
+    let session = knownSession;
     try {
-      const session = knownSession ?? (await cloudAuthService.getSession());
+      session ??= (await cloudAuthService.getSession()) ?? undefined;
       if (!mounted.current || generation.current !== request) return;
       if (!session) {
         setPhase({ kind: 'signed_out' });
@@ -187,7 +194,7 @@ export function SetupCloudRestoreSection({
       else setPhase({ kind: 'no_spaces', pending, alreadyOnDeviceCount, session });
     } catch (error) {
       if (mounted.current && generation.current === request)
-        setPhase(restoreErrorPhase(error, { kind: 'load' }, strings.cloudLoadFailed));
+        setPhase(restoreErrorPhase(error, { kind: 'load' }, strings.cloudLoadFailed, session));
     }
   }, []);
   const load = useCallback(
@@ -254,8 +261,10 @@ export function SetupCloudRestoreSection({
     beginBusy();
     try {
       const local = await listLocalWorkplacesWithSyncState();
-      if ((await cloudAuthService.getSession())?.user.id !== session.user.id)
-        throw new Error(recoverySetupCopy().accountChanged);
+      if ((await cloudAuthService.getSession())?.user.id !== session.user.id) {
+        await load();
+        return;
+      }
       if (local.some(item => item.cloudWorkplaceId || item.hasPendingPublish)) {
         AppNavigation.toCloudAccount({ signOutReview: '1' });
         return;
@@ -265,11 +274,13 @@ export function SetupCloudRestoreSection({
       auth.setPassword('');
       setPhase({ kind: 'signed_out' });
     } catch (error) {
-      if (mounted.current) setPhase(restoreErrorPhase(error, { kind: 'load' }, strings.error));
+      if (mounted.current)
+        setPhase(restoreErrorPhase(error, { kind: 'load' }, strings.error, session));
     } finally {
       endBusy();
     }
   };
+  const switchSession = 'session' in phase ? phase.session : undefined;
   const pending =
     phase.kind === 'no_spaces' || phase.kind === 'selecting_space' ? phase.pending : [];
   return (
@@ -294,6 +305,11 @@ export function SetupCloudRestoreSection({
       {phase.kind === 'loading_spaces' && <LoadingView loading variant="inline" />}
       {phase.kind === 'syncing_space' && (
         <LoadingView loading variant="inline" text={strings.postSignInSyncingSpace(phase.name)} />
+      )}
+      {phase.kind === 'error' && phase.session && (
+        <AppText>
+          {recoveryCopy.signedInAs(phase.session.user.email ?? phase.session.user.id)}
+        </AppText>
       )}
       {phase.kind === 'error' && (
         <ErrorStateView
@@ -350,11 +366,11 @@ export function SetupCloudRestoreSection({
           </ListGroup>
         </>
       )}
-      {(phase.kind === 'no_spaces' || phase.kind === 'selecting_space') && (
+      {switchSession && (
         <AppButton
           variant="ghost"
           disabled={busy || disabled}
-          onPress={() => void switchAccount(phase.session)}
+          onPress={() => void switchAccount(switchSession)}
           testID="setup-cloud-switch-account"
         >
           {recoveryCopy.switchAccount}

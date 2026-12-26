@@ -1,5 +1,10 @@
+import {
+  getWebOAuthFailure,
+  setWebOAuthFailure,
+  subscribeWebOAuthFailure,
+} from '@/src/services/sync/webOAuthCallback';
 import { validEmail, authMessage } from '@/src/services/sync/cloudAuthFeedback';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import type { CloudAuthMode } from '@/src/components/settings/CloudAuthCard';
 import { CLOUD_ACCOUNT_STRINGS as strings } from '@/src/constants/copy/domains/cloudAccountStrings';
@@ -25,12 +30,21 @@ export function useCloudAuthentication({
   onResetSent?: (message: string | null) => void;
   allowSignUp?: boolean;
 }) {
-  const [authError, setError] = useState<string | null>(null);
+  const webFailed = useSyncExternalStore(
+    subscribeWebOAuthFailure,
+    getWebOAuthFailure,
+    getWebOAuthFailure,
+  );
+  const [authError, setAuthError] = useState<string | null>(null);
+  const setError = useCallback((message: string | null) => {
+    setWebOAuthFailure(false);
+    setAuthError(message);
+  }, []);
   const [confirmationEmail, setConfirmationEmail] = useState(
     () => (allowSignUp && storage.getString(pendingKey)) || '',
   );
-  const [authMode, setAuthMode] = useState<CloudAuthMode>('signIn');
-  const [email, setEmail] = useState(() => (allowSignUp && storage.getString(pendingKey)) || '');
+  const [authMode, setMode] = useState<CloudAuthMode>(confirmationEmail ? 'signUp' : 'signIn');
+  const [email, setEmail] = useState(confirmationEmail);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [emailError, setEmailError] = useState<string | null>(null);
@@ -39,6 +53,7 @@ export function useCloudAuthentication({
   const [isResettingPassword, setIsResettingPassword] = useState(false);
   const lock = useRef(false);
   const clearConfirmation = useCallback(() => {
+    setWebOAuthFailure(false);
     storage.remove(pendingKey);
     storage.remove('cloud_confirmation_pending');
     setConfirmationEmail('');
@@ -48,17 +63,27 @@ export function useCloudAuthentication({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (session) clearConfirmation();
   }, [session, clearConfirmation]);
+  const setAuthMode = useCallback(
+    (mode: CloudAuthMode) => {
+      if (lock.current) return;
+      setMode(allowSignUp ? mode : 'signIn');
+      setError(null);
+      setEmailError(null);
+      setPasswordError(null);
+      setProfileError?.(null);
+      setShowPassword(false);
+    },
+    [allowSignUp, setProfileError, setError],
+  );
   const changeConfirmationEmail = useCallback(() => {
     clearConfirmation();
-    setAuthMode('signUp');
+    setAuthMode(authMode);
     setPassword('');
-    setError(null);
-  }, [clearConfirmation, setError]);
+  }, [clearConfirmation, setAuthMode, authMode]);
   const confirmedSignIn = useCallback(() => {
     clearConfirmation();
     setAuthMode('signIn');
-    setError(null);
-  }, [clearConfirmation, setError]);
+  }, [clearConfirmation, setAuthMode]);
   const updateEmail = useCallback(
     (value: string) => {
       setEmail(value);
@@ -66,13 +91,16 @@ export function useCloudAuthentication({
       setError(null);
       onResetSent?.(null);
     },
-    [onResetSent],
+    [onResetSent, setError],
   );
-  const updatePassword = useCallback((value: string) => {
-    setPassword(value);
-    setPasswordError(null);
-    setError(null);
-  }, []);
+  const updatePassword = useCallback(
+    (value: string) => {
+      setPassword(value);
+      setPasswordError(null);
+      setError(null);
+    },
+    [setError],
+  );
   const toggleShowPassword = useCallback(() => setShowPassword(value => !value), []);
   const submitAuth = useCallback(async () => {
     if (lock.current) return;
@@ -119,13 +147,26 @@ export function useCloudAuthentication({
         await onAuthenticated(result.session);
       }
     } catch (error) {
-      setError(authMessage(error));
+      if (
+        authMode === 'signIn' &&
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        error.code === 'email_not_confirmed'
+      ) {
+        setPassword('');
+        setShowPassword(false);
+        setConfirmationEmail(email.trim());
+      } else {
+        setError(authMessage(error));
+      }
     } finally {
       lock.current = false;
       setIsAuthSubmitting(false);
     }
   }, [
     authMode,
+    setError,
     email,
     password,
     profileName,
@@ -157,7 +198,7 @@ export function useCloudAuthentication({
         setIsAuthSubmitting(false);
       }
     },
-    [clearConfirmation, onAuthenticated, onResetSent, setProfileError],
+    [clearConfirmation, onAuthenticated, onResetSent, setProfileError, setError],
   );
   const resendConfirmation = useCallback(async () => {
     if (lock.current || !confirmationEmail) return;
@@ -195,9 +236,9 @@ export function useCloudAuthentication({
       lock.current = false;
       setIsResettingPassword(false);
     }
-  }, [email, onResetSent]);
+  }, [email, onResetSent, setError]);
   return {
-    authError,
+    authError: authError ?? (webFailed ? strings.oauthFailed : null),
     authMode,
     setAuthMode,
     email,

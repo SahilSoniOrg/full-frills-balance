@@ -38,6 +38,7 @@ export function PersonalizationSettingsView({ vm, cloudVm }: PersonalizationSett
   const { copyTone } = useCopyTone();
   const copy = accountSpacesCopy(copyTone);
   const devices = useAccountDevices();
+  const editingMissingName = cloudVm?.session && cloudVm.profileChoice && !cloudVm.remoteName;
   const showGuidance =
     cloudVm?.session &&
     cloudVm.postAuthGuidance &&
@@ -80,40 +81,42 @@ export function PersonalizationSettingsView({ vm, cloudVm }: PersonalizationSett
                 title={cloudVm?.session ? copy.nameShared : copy.nameLocal}
                 subtitle={profileSubtitle}
               >
-                <Stack gap="sm">
-                  <AppInput
-                    value={vm.draftName}
-                    onChangeText={vm.setDraftName}
-                    onBlur={cloudVm?.session ? undefined : () => vm.commitName('device')}
-                    onSubmitEditing={() => vm.commitName(cloudVm?.session ? 'account' : 'device')}
-                    placeholder={AppConfig.strings.settings.personalization.yourName}
-                  />
-                  {cloudVm?.session && vm.isDirty && (
-                    <>
-                      <AppButton
-                        size="sm"
-                        variant="primary"
-                        disabled={vm.isSaving}
-                        loading={vm.isSaving}
-                        onPress={() => vm.commitName('account')}
-                        testID="profile-name-save"
-                      >
-                        {copy.save}
-                      </AppButton>
-                      {vm.canSaveLocalFallback && (
+                {!editingMissingName && (
+                  <Stack gap="sm">
+                    <AppInput
+                      value={vm.draftName}
+                      onChangeText={vm.setDraftName}
+                      onBlur={cloudVm?.session ? undefined : () => vm.commitName('device')}
+                      onSubmitEditing={() => vm.commitName(cloudVm?.session ? 'account' : 'device')}
+                      placeholder={AppConfig.strings.settings.personalization.yourName}
+                    />
+                    {cloudVm?.session && vm.isDirty && (
+                      <>
                         <AppButton
                           size="sm"
-                          variant="secondary"
+                          variant="primary"
                           disabled={vm.isSaving}
-                          onPress={() => vm.commitName('device')}
-                          testID="profile-name-save-device"
+                          loading={vm.isSaving}
+                          onPress={() => vm.commitName('account')}
+                          testID="profile-name-save"
                         >
-                          {copy.saveDeviceOnly}
+                          {copy.save}
                         </AppButton>
-                      )}
-                    </>
-                  )}
-                </Stack>
+                        {vm.canSaveLocalFallback && (
+                          <AppButton
+                            size="sm"
+                            variant="secondary"
+                            disabled={vm.isSaving}
+                            onPress={() => vm.commitName('device')}
+                            testID="profile-name-save-device"
+                          >
+                            {copy.saveDeviceOnly}
+                          </AppButton>
+                        )}
+                      </>
+                    )}
+                  </Stack>
+                )}
               </ListRow>
             </ListGroup>
           )}

@@ -1,3 +1,4 @@
+import { webOAuthCallback, setWebOAuthFailure } from './webOAuthCallback';
 import * as Device from 'expo-device';
 import {
   beginAccountTransition,
@@ -202,24 +203,57 @@ export class CloudAuthService {
       }
     }
   }
+  private webExchange?: Promise<Session | null>;
+
   async getSession(adoptOAuth = true): Promise<Session | null> {
     const { data, error } = await this.client.auth.getSession();
     if (error) throwSyncRpcError(error);
-    if (data.session) return data.session;
-    if (!adoptOAuth || !isOAuthFlowPending()) return null;
-    const oauthGeneration = currentAccountTransition();
+    if (data.session || !adoptOAuth) return data.session;
+    if (Platform.OS === 'web') {
+      if (this.webExchange) return this.webExchange;
+      const callback = webOAuthCallback(true);
+      if (!callback) return null;
+      const generation = currentAccountTransition();
+      this.webExchange = this.finishWebOAuth(callback, generation)
+        .catch(() => {
+          if (currentAccountTransition() === generation) setWebOAuthFailure(true);
+          return null;
+        })
+        .finally(() => {
+          this.webExchange = undefined;
+        });
+      return this.webExchange;
+    }
+    if (!isOAuthFlowPending()) return null;
+    const generation = currentAccountTransition();
     const { data: oauthData, error: oauthError } = await getOAuthSupabaseClient().auth.getSession();
     if (oauthError) throwSyncRpcError(oauthError);
     if (!oauthData.session) return null;
+    return this.adoptPendingSession(oauthData.session, generation);
+  }
+
+  private async finishWebOAuth(
+    callback: NonNullable<ReturnType<typeof webOAuthCallback>>,
+    generation: number,
+  ) {
+    const { code, flowId, denied } = callback;
+    if (denied || !code) throw new Error('OAuth callback failed');
+    const { data, error } = await getOAuthSupabaseClient().auth.exchangeCodeForSession(
+      code,
+      flowId ? { flowId } : undefined,
+    );
+    if (error || !data.session) throw new Error('OAuth exchange failed');
+    return this.adoptPendingSession(data.session, generation);
+  }
+
+  private adoptPendingSession(session: Session, generation: number) {
     return withAccountTransitionLock(async () => {
-      const { data: current, error: currentError } = await this.client.auth.getSession();
-      if (currentError) throwSyncRpcError(currentError);
+      const { data: current, error } = await this.client.auth.getSession();
+      if (error) throwSyncRpcError(error);
       if (current.session) return current.session;
-      // On web Supabase removes the callback code during exchange. The generation
-      // still invalidates callbacks superseded by sign-out or another sign-in.
-      if (currentAccountTransition() !== oauthGeneration) return null;
+      if (currentAccountTransition() !== generation) return null;
       if (Platform.OS !== 'web' && !isOAuthFlowPending()) return null;
-      return this.adoptOAuthSession(oauthData.session!);
+      return this.adoptOAuthSession(session);
     });
   }
   subscribeToAuthStateChange(listener: (session: Session | null) => void): () => void {

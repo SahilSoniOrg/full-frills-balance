@@ -1,3 +1,4 @@
+import { getWebOAuthFailure, setWebOAuthFailure } from '../webOAuthCallback';
 import {
   withAccountTransitionLock,
   beginAccountTransition,
@@ -6,7 +7,7 @@ import {
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { asWorkplaceId } from '@/src/types/ids';
 import { Platform } from 'react-native';
-import { getOAuthSupabaseClient, isOAuthFlowPending, saveProfileName } from '../supabaseClient';
+import { getOAuthSupabaseClient, saveProfileName } from '../supabaseClient';
 import { CloudAuthService } from '../CloudAuthService';
 import {
   clearCloudSyncIdentity,
@@ -340,33 +341,83 @@ test('cloud list checks revocation when its cached enrollment has been removed',
   expect(getCachedDeviceEnrollment()).toBeNull();
 });
 
-test.each([false, true])(
-  'web callback survives URL cleanup unless superseded (%s)',
-  async superseded => {
-    const original = Platform.OS;
-    const session = { access_token: 'access', refresh_token: 'refresh', user: { id: userId } };
-    const setSession = jest.fn().mockResolvedValue({ data: { session } });
-    const client = new CloudAuthService({
-      auth: {
-        getSession: async () => ({ data: { session: null } }),
-        setSession,
+describe('web OAuth callbacks', () => {
+  const original = Platform.OS;
+  const location = Object.getOwnPropertyDescriptor(window, 'location');
+  const history = Object.getOwnPropertyDescriptor(window, 'history');
+  const session = { access_token: 'access', refresh_token: 'refresh', user: { id: userId } };
+  const setSession = jest.fn().mockResolvedValue({ data: { session } });
+  const exchangeCodeForSession = jest.fn();
+  const client = new CloudAuthService({
+    auth: { getSession: async () => ({ data: { session: null } }), setSession },
+  } as unknown as SupabaseClient);
+
+  beforeEach(() => {
+    Platform.OS = 'web';
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: {
+        href: 'https://example.test/cloud-account?publishWorkplaceId=abc&code=token&sb_flow_id=flow',
       },
-    } as unknown as SupabaseClient);
-    try {
-      Platform.OS = 'web';
-      jest.mocked(isOAuthFlowPending).mockReturnValueOnce(true);
-      jest.mocked(getOAuthSupabaseClient).mockReturnValueOnce({
-        auth: {
-          getSession: async () => {
-            if (superseded) completeAccountTransition(beginAccountTransition());
-            return { data: { session } };
-          },
+    });
+    Object.defineProperty(window, 'history', {
+      configurable: true,
+      value: {
+        replaceState: (_state: unknown, _title: string, url: string) => {
+          window.location.href = url;
         },
-      } as unknown as SupabaseClient);
-      expect(await client.getSession()).toEqual(superseded ? null : session);
+      },
+    });
+    jest
+      .mocked(getOAuthSupabaseClient)
+      .mockReturnValue({ auth: { exchangeCodeForSession } } as unknown as SupabaseClient);
+  });
+  afterEach(() => {
+    Platform.OS = original;
+    if (location) Object.defineProperty(window, 'location', location);
+    else Reflect.deleteProperty(window, 'location');
+    if (history) Object.defineProperty(window, 'history', history);
+    else Reflect.deleteProperty(window, 'history');
+    setWebOAuthFailure(false);
+  });
+
+  test.each([false, true])(
+    'exchanges once and rejects superseded sign-ins (%s)',
+    async superseded => {
+      exchangeCodeForSession.mockImplementationOnce(async () => {
+        if (superseded) completeAccountTransition(beginAccountTransition());
+        return { data: { session } };
+      });
+      const result = await Promise.all([client.getSession(), client.getSession()]);
+      expect(result).toEqual(superseded ? [null, null] : [session, session]);
       expect(setSession).toHaveBeenCalledTimes(superseded ? 0 : 1);
-    } finally {
-      Platform.OS = original;
-    }
-  },
-);
+      expect(exchangeCodeForSession).toHaveBeenCalledTimes(1);
+      expect(exchangeCodeForSession).toHaveBeenCalledWith('token', { flowId: 'flow' });
+      expect(window.location.href).toBe(
+        'https://example.test/cloud-account?publishWorkplaceId=abc',
+      );
+    },
+  );
+
+  test.each(['?error=access_denied', '#error_description=private', '?code=expired'])(
+    'surfaces failed callback %s and clears the URL',
+    async suffix => {
+      window.location.href = 'https://example.test/cloud-account' + suffix;
+      exchangeCodeForSession.mockResolvedValue({
+        data: { session: null },
+        error: new Error('private'),
+      });
+      expect(await client.getSession()).toBeNull();
+      expect(getWebOAuthFailure()).toBe(true);
+      expect(window.location.href).toBe('https://example.test/cloud-account');
+      expect(setSession).not.toHaveBeenCalled();
+      expect(exchangeCodeForSession).toHaveBeenCalledTimes(suffix.includes('expired') ? 1 : 0);
+    },
+  );
+  test('leaves password recovery alone', async () => {
+    window.location.href = 'https://example.test/reset-password?code=recovery';
+    expect(await client.getSession()).toBeNull();
+    expect(exchangeCodeForSession).not.toHaveBeenCalled();
+    expect(window.location.href).toContain('code=recovery');
+  });
+});

@@ -58,6 +58,7 @@ export const FRIENDLY_CLOUD_ACCOUNT_STRINGS = {
   resetPasswordInvalidLink: 'This reset link is invalid or has expired. Request a new link.',
   forgotPasswordSent: (email: string) => `Password reset link sent to ${email}.`,
   forgotPasswordNeedEmail: 'Enter your email address first.',
+  oauthFailed: 'Sign-in didn’t finish. Try again or sign in with email.',
   invalidCredentials: 'Check your email and password and try again.',
   authRateLimited: 'Too many attempts. Wait a few minutes and try again.',
   invalidEmailError: 'Enter a valid email address.',

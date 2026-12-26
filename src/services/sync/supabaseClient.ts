@@ -1,3 +1,4 @@
+import { webOAuthCallback } from './webOAuthCallback';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
@@ -36,20 +37,11 @@ function getOAuthStorage() {
   return oauthStorage;
 }
 
-function hasOAuthCodeInCurrentUrl(): boolean {
-  return (
-    Platform.OS === 'web' &&
-    typeof window !== 'undefined' &&
-    !isRecoveryUrl(window.location.href) &&
-    new URL(window.location.href).searchParams.has('code')
-  );
-}
-
 export function getSupabaseClient(): SupabaseClient {
   if (client) return client;
   const config = getSupabaseConfig();
   if (!config) throw new SyncError('not_configured', 'Cloud account is not configured');
-  const oauthCallbackPending = hasOAuthCodeInCurrentUrl();
+  const oauthCallbackPending = Boolean(webOAuthCallback());
   if (oauthCallbackPending) clearDeviceEnrollment();
   client = createClient(config.url, config.anonKey, {
     auth: {
@@ -74,7 +66,8 @@ export function getOAuthSupabaseClient(): SupabaseClient {
       storageKey: OAUTH_STORAGE_KEY,
       autoRefreshToken: true,
       persistSession: true,
-      detectSessionInUrl: Platform.OS === 'web' && !isRecoveryUrl(window.location.href),
+      // CloudAuthService exchanges the code exactly once and reports failures.
+      detectSessionInUrl: false,
       flowType: 'pkce',
     },
   });
@@ -90,7 +83,7 @@ export function setOAuthFlowPending(pending: boolean): void {
 }
 
 export function isOAuthFlowPending(): boolean {
-  return oauthFlowPending || hasOAuthCodeInCurrentUrl();
+  return oauthFlowPending;
 }
 
 // updateUser reads the active session again. Pin this request to the account that began the edit.

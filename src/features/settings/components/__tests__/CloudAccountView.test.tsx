@@ -460,3 +460,15 @@ test('signup presents only the account display name editor', () => {
   expect(screen.getByTestId('cloud-profile-signup-name')).toBeTruthy();
   expect(screen.queryByPlaceholderText('Your Name')).toBeNull();
 });
+
+test('a signed-in account without a name has one editor and still shows its email', () => {
+  const vm = makeVm({
+    session: { user: { id: 'user', email: 'alex@example.test' } } as never,
+    remoteName: '',
+    profileChoice: true,
+  });
+  const screen = render(<CloudAccountView vm={vm} />);
+  expect(screen.queryByPlaceholderText('Your Name')).toBeNull();
+  expect(screen.getByText('alex@example.test')).toBeTruthy();
+  expect(screen.getByTestId('cloud-profile-name')).toBeTruthy();
+});

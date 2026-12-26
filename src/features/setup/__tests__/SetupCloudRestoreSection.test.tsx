@@ -340,3 +340,27 @@ it('explains invalid credentials safely and loads spaces after a successful retr
   fireEvent.press(screen.getByTestId('setup-submit'));
   expect(await screen.findByTestId('setup-cloud-space-one')).toBeTruthy();
 });
+
+it('can switch accounts after enrollment is revoked', async () => {
+  jest
+    .mocked(cloudAuthService.resolveEnrollment)
+    .mockRejectedValueOnce(new SyncError('installation_revoked', 'INSTALLATION_REVOKED'));
+  render(<SetupCloudRestoreSection />);
+  await screen.findByText(CLOUD_ACCOUNT_STRINGS.installationRevokedError);
+  fireEvent.press(screen.getByTestId('setup-cloud-switch-account'));
+  await screen.findByText(CLOUD_ACCOUNT_STRINGS.setupCloudRestoreTitle);
+  expect(cloudAuthService.signOutLocal).toHaveBeenCalledTimes(1);
+});
+
+it('keeps sign-out review for local cloud data after a load failure', async () => {
+  mockCloud.mockRejectedValueOnce(new Error('offline'));
+  jest
+    .mocked(listLocalWorkplacesWithSyncState)
+    .mockResolvedValue([{ hasPendingPublish: true }] as never);
+  render(<SetupCloudRestoreSection />);
+  fireEvent.press(await screen.findByTestId('setup-cloud-switch-account'));
+  await waitFor(() =>
+    expect(AppNavigation.toCloudAccount).toHaveBeenCalledWith({ signOutReview: '1' }),
+  );
+  expect(cloudAuthService.signOutLocal).not.toHaveBeenCalled();
+});

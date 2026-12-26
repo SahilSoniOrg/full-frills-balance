@@ -1,3 +1,4 @@
+import { setWebOAuthFailure } from '@/src/services/sync/webOAuthCallback';
 import { storage } from '@/src/data/storage/storage';
 import { CLOUD_ACCOUNT_STRINGS } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { useCloudAccountViewModel } from '@/src/features/settings/hooks/useCloudAccountViewModel';
@@ -488,4 +489,66 @@ test('offers guidance once after a browser callback restores a session', async (
   } finally {
     delete mockSetupParams.code;
   }
+});
+
+test('unconfirmed sign-in offers resend and returns to sign-in', async () => {
+  storage.remove('cloud_confirmation_email');
+  jest.mocked(cloudAuthService.getSession).mockResolvedValue(null);
+  jest
+    .mocked(cloudAuthService.signInWithEmail)
+    .mockRejectedValueOnce({ code: 'email_not_confirmed' });
+  const { result } = renderHook(() => useCloudAccountViewModel());
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  act(() => {
+    result.current.setEmail(' a@example.test ');
+    result.current.setPassword('password');
+  });
+  await act(async () => {
+    await result.current.submitAuth();
+  });
+  expect(result.current.confirmationEmail).toBe('a@example.test');
+  expect(result.current.password).toBe('');
+  await act(async () => {
+    await result.current.resendConfirmation();
+  });
+  expect(cloudAuthService.resendConfirmation).toHaveBeenCalledWith('a@example.test');
+  act(() => result.current.changeConfirmationEmail());
+  expect(result.current.authMode).toBe('signIn');
+  expect(result.current.confirmationPending).toBe(false);
+});
+
+test('changing modes clears a failed sign-in and field validation', async () => {
+  jest.mocked(cloudAuthService.getSession).mockResolvedValue(null);
+  jest
+    .mocked(cloudAuthService.signInWithEmail)
+    .mockRejectedValueOnce({ code: 'invalid_credentials' });
+  const { result } = renderHook(() => useCloudAccountViewModel());
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  act(() => {
+    result.current.setEmail('a@example.test');
+    result.current.setPassword('password');
+  });
+  await act(async () => {
+    await result.current.submitAuth();
+  });
+  expect(result.current.authError).toBe(CLOUD_ACCOUNT_STRINGS.invalidCredentials);
+  act(() => result.current.setAuthMode('signUp'));
+  expect(result.current.authError).toBeNull();
+  act(() => result.current.setPassword('x'));
+  await act(async () => {
+    await result.current.submitAuth();
+  });
+  expect(result.current.passwordError).toBeTruthy();
+  act(() => result.current.setAuthMode('signIn'));
+  expect(result.current.passwordError).toBeNull();
+});
+
+test('a failed callback reaches the next login form and clears when the user retries', async () => {
+  jest.mocked(cloudAuthService.getSession).mockResolvedValue(null);
+  setWebOAuthFailure(true);
+  const { result } = renderHook(() => useCloudAccountViewModel());
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  expect(result.current.authError).toBe(CLOUD_ACCOUNT_STRINGS.oauthFailed);
+  act(() => result.current.setEmail('a@example.test'));
+  expect(result.current.authError).toBeNull();
 });
