@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SetupCloudRestoreSection } from '../SetupCloudRestoreSection';
 import { recoverySetupCopy } from '@/src/constants/copy/domains/recoverySetup';
 import { SyncError } from '@/src/domain/sync/wire';
@@ -363,4 +363,61 @@ it('keeps sign-out review for local cloud data after a load failure', async () =
     expect(AppNavigation.toCloudAccount).toHaveBeenCalledWith({ signOutReview: '1' }),
   );
   expect(cloudAuthService.signOutLocal).not.toHaveBeenCalled();
+});
+
+describe('slow cloud checks', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('offers retry if session lookup stalls and ignores a late response', async () => {
+    let finish!: (value: never) => void;
+    mockSession
+      .mockReturnValueOnce(
+        new Promise(resolve => {
+          finish = resolve;
+        }),
+      )
+      .mockResolvedValue(null);
+    render(<SetupCloudRestoreSection />);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(15000);
+    });
+    fireEvent.press(screen.getByText('Try again'));
+    await act(async () => {
+      finish(session as never);
+    });
+    expect(screen.getByText(CLOUD_ACCOUNT_STRINGS.setupCloudRestoreTitle)).toBeTruthy();
+    expect(cloudAuthService.resolveEnrollment).not.toHaveBeenCalled();
+  });
+
+  it('can switch accounts when enrollment hangs', async () => {
+    jest.mocked(cloudAuthService.resolveEnrollment).mockReturnValueOnce(new Promise(() => {}));
+    render(<SetupCloudRestoreSection />);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(15000);
+    });
+    fireEvent.press(screen.getByTestId('setup-cloud-switch-account'));
+    await act(async () => {});
+    expect(screen.getByText(CLOUD_ACCOUNT_STRINGS.setupCloudRestoreTitle)).toBeTruthy();
+  });
+});
+
+it('does not discard the session result when the busy callback changes', async () => {
+  let finish!: (value: null) => void;
+  mockSession.mockReturnValueOnce(
+    new Promise(resolve => {
+      finish = resolve;
+    }),
+  );
+  const view = render(<SetupCloudRestoreSection onBusyChange={() => {}} />);
+  await act(async () => {});
+  view.rerender(<SetupCloudRestoreSection onBusyChange={() => {}} />);
+  await act(async () => {
+    finish(null);
+  });
+  expect(screen.getByText(CLOUD_ACCOUNT_STRINGS.setupCloudRestoreTitle)).toBeTruthy();
 });

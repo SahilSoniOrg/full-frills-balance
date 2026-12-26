@@ -49,6 +49,7 @@ export const AppConfig = {
     /** Brief pause so save CTA settle is perceptible before leave. */
     saveConfirmMs: 320,
     focusDelayMs: 100,
+    setupCloudLoadTimeoutMs: 12_000,
     toastDurationMs: 3000,
     appLockGracePeriodMs: 10000,
     appLockFadeDurationMs: 400,

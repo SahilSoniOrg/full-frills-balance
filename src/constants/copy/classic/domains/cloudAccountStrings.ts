@@ -269,6 +269,10 @@ export const CLOUD_ACCOUNT_STRINGS = {
   spacesStayLocal:
     'Signing in does not sync your local Spaces. Turn on sync for each Space you want to upload.',
   devicesLoadFailed: 'Could not load connected devices.',
+  setupCloudChecking: 'Checking your cloud account…',
+  setupCloudLoading: 'Loading cloud spaces…',
+  setupCloudTimeout:
+    'The cloud check timed out. Check your connection and try again, or restore a local backup below.',
   cloudLoadFailed: 'Could not load cloud Spaces.',
   setupCloudRestoreTitle: 'Sign in to your account',
   setupNameRequired: 'Choose a display name above before downloading a Workplace.',
