@@ -1,3 +1,4 @@
+import * as syncStatus from '@/src/hooks/useSyncStatus';
 import { AppConfig } from '@/src/constants';
 import { act, fireEvent, render, screen, waitFor } from '@/src/testing/render';
 import { NavigationDrawer } from '@/src/features/navigation/NavigationDrawer';
@@ -169,6 +170,20 @@ describe('NavigationDrawer shell', () => {
     mockSwitchError = null;
     mockIsSwitching = false;
     jest.clearAllMocks();
+  });
+
+  it('shows the last sync and pending edits for the active Space', () => {
+    jest.spyOn(syncStatus, 'useGlobalSyncStatus').mockReturnValue({
+      ...syncStatus.getGlobalSyncStatus(),
+      observation: 'ready',
+      byWorkplace: new Map([
+        ['home', { health: 'pending', pendingEditCount: 2, lastSyncedAt: Date.now() - 60000 }],
+      ]) as unknown as syncStatus.GlobalSyncStatus['byWorkplace'],
+    });
+    renderDrawer();
+    expect(screen.getByTestId('drawer-active-sync-detail')).toHaveTextContent(
+      'Changes waiting to sync · Last synced 1m ago · 2 pending edits',
+    );
   });
 
   it('opens profile from the account header', () => {

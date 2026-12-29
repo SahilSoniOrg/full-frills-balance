@@ -40,6 +40,8 @@ import {
   type WorkplaceSyncStatusSummary,
 } from '@/src/hooks/useSyncStatus';
 import { useTheme } from '@/src/hooks/use-theme';
+import { activeSpaceSync } from '@/src/navigation/activeSpaceSync';
+import { formatSyncSubtitle } from '@/src/utils/formatSyncSubtitle';
 import { globalSyncLabel } from '@/src/hooks/syncStatusPresentation';
 import { syncProjectionCopy } from '@/src/constants/copy/domains/syncProjection';
 import {
@@ -327,6 +329,20 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
   const accountStatus = globalSyncLabel(globalSync);
   const statusCopy = syncProjectionCopy();
 
+  const active = activeSpaceSync(globalSync, activeWorkplace.id);
+  const activeSync = active.status;
+  const syncDetail =
+    activeSync && activeSync.health !== 'local_only'
+      ? [
+          formatSyncSubtitle(activeSync.health, activeSync.lastSyncedAt),
+          activeSync.pendingEditCount > 0
+            ? cloudStrings.pendingEditsBadge(activeSync.pendingEditCount)
+            : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : null;
+
   const drawerContent = (
     <View
       ref={surfaceRef}
@@ -435,9 +451,7 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
                 accessibilityRole="button"
                 accessibilityLabel={[
                   copy.activeWorkplace(activeWorkplace.name),
-                  globalSync.byWorkplace.get(activeWorkplace.id)
-                    ? syncHealthLabel(globalSync.byWorkplace.get(activeWorkplace.id)!.health)
-                    : null,
+                  syncDetail ?? (activeSync ? active.label : null),
                 ]
                   .filter(Boolean)
                   .join(', ')}
@@ -456,41 +470,32 @@ export function NavigationDrawer({ children }: NavigationDrawerProps) {
                     color={getReadableColor(theme.primary, theme.primaryLight, 3)}
                   />
                 </View>
-                <AppText
-                  variant="body"
-                  weight="semibold"
-                  numberOfLines={2}
-                  style={styles.workplaceName}
-                >
-                  {activeWorkplace.name}
-                </AppText>
-                {(() => {
-                  const activeSync = globalSync.byWorkplace.get(activeWorkplace.id);
-                  if (!activeSync || activeSync.health === 'local_only') return null;
-                  if (activeSync.totalIssueCount > 0) {
-                    return (
-                      <Badge
-                        variant="warning"
-                        size="sm"
-                        accessibilityLabel={syncHealthLabel(activeSync.health)}
-                        testID="drawer-active-sync-issues"
-                      >
-                        {activeSync.totalIssueCount}
-                      </Badge>
-                    );
-                  }
-                  if (
-                    activeSync.health === 'installation_revoked' ||
-                    activeSync.health === 'owner_unknown' ||
-                    activeSync.health === 'auth_required' ||
-                    activeSync.health === 'error' ||
-                    activeSync.health === 'deletion_pending' ||
-                    activeSync.health === 'cloud_expired'
-                  ) {
-                    return <AppIcon name={Icon.Alert} size={Size.iconSm} color={theme.warning} />;
-                  }
-                  return <AppIcon name={Icon.Refresh} size={Size.xs} color={theme.textSecondary} />;
-                })()}
+                <View style={styles.workplaceName}>
+                  <AppText variant="body" weight="semibold" numberOfLines={2}>
+                    {activeWorkplace.name}
+                  </AppText>
+                  {syncDetail ? (
+                    <AppText variant="caption" color="secondary" testID="drawer-active-sync-detail">
+                      {syncDetail}
+                    </AppText>
+                  ) : null}
+                </View>
+                {activeSync && activeSync.totalIssueCount > 0 ? (
+                  <Badge
+                    variant="warning"
+                    size="sm"
+                    accessibilityLabel={active.label}
+                    testID="drawer-active-sync-issues"
+                  >
+                    {activeSync.totalIssueCount}
+                  </Badge>
+                ) : syncDetail ? (
+                  <AppIcon
+                    name={active.icon}
+                    size={Size.iconSm}
+                    color={getReadableColor(theme[active.tone], theme.surfaceSecondary, 3)}
+                  />
+                ) : null}
                 <DisclosureChevron
                   expanded={selectorOpen}
                   size={Size.sm}
