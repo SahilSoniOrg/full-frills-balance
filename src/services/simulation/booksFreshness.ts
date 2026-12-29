@@ -1,3 +1,4 @@
+import { AccountSubtype } from '@/src/types/enums';
 import { isActiveJournalStatus } from '@/src/domain/journal/journalStatus';
 import dayjs from 'dayjs';
 
@@ -31,6 +32,8 @@ export interface SpendableAccountFreshness {
   accountName: string;
   latestEvidenceAt: number | null;
   recordedBalance?: number;
+  forecastBalance?: number | null;
+  reviewAfterDays?: number;
   currencyCode?: string;
 }
 
@@ -69,5 +72,28 @@ export function accountFreshnessFromEvidence(
       latestEvidenceAt:
         validCheck === null ? transaction : Math.max(validCheck, transaction ?? -Infinity),
     };
+  });
+}
+
+// Use distinct activity days so a burst of purchases doesn't imply daily use.
+export function reviewIntervalDays(
+  subtype: AccountSubtype | undefined,
+  days: ReadonlySet<number> | undefined,
+): number {
+  const reserve =
+    subtype === AccountSubtype.BANK_SAVINGS ||
+    subtype === AccountSubtype.MONEY_MARKET ||
+    subtype === AccountSubtype.EMERGENCY_FUND;
+  const floor = reserve ? 30 : 7;
+  if (!days || days.size < 2) return reserve ? 60 : 30;
+  const span = dayjs(Math.max(...days)).diff(Math.min(...days), 'day');
+  return Math.min(90, Math.max(floor, Math.ceil((3 * span) / (days.size - 1))));
+}
+
+export function accountsDueForReview(accounts: readonly SpendableAccountFreshness[], now: number) {
+  return accounts.filter(account => {
+    if (account.recordedBalance === 0) return false;
+    const age = booksGapDays(account.latestEvidenceAt, now);
+    return age === null || age >= (account.reviewAfterDays ?? 30);
   });
 }

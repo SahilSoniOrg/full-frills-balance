@@ -1,5 +1,6 @@
 import { AppConfig } from '@/src/constants';
 import {
+  accountsDueForReview,
   booksGapDays,
   type SpendableAccountFreshness,
 } from '@/src/services/simulation/booksFreshness';
@@ -22,18 +23,33 @@ function lowConfidenceAge(
   return gap;
 }
 
+function materialReviewAccounts(
+  accounts: SpendableAccountFreshness[],
+  now: number,
+  safeToSpend: number,
+) {
+  const due = accountsDueForReview(accounts, now);
+  // Compare in forecast currency. Missing conversions have their own warning.
+  const exposure = due.reduce((sum, account) => sum + Math.abs(account.forecastBalance ?? 0), 0);
+  return exposure > 0 && exposure >= Math.abs(safeToSpend) * 0.1 ? due : [];
+}
+
 /** Sentences that tell the user this Safe to Spend figure may be wrong. */
 export function safeToSpendNotices(input: {
   quality: 'ready' | 'stale' | 'unavailable';
   staleReason?: SafeToSpendStaleReason;
   latestActiveJournalAt?: number | null;
+  safeToSpend: number;
   accountFreshness?: SpendableAccountFreshness[];
   now?: number;
 }): SafeToSpendNotice[] {
   const notices: SafeToSpendNotice[] = [];
   const now = input.now ?? Date.now();
-  const ages = input.accountFreshness
-    ?.map(account => lowConfidenceAge(account.latestEvidenceAt, now))
+  const due =
+    input.accountFreshness &&
+    materialReviewAccounts(input.accountFreshness, now, input.safeToSpend);
+  const ages = due
+    ?.map(account => booksGapDays(account.latestEvidenceAt, now))
     .filter((age): age is number => age !== null);
   const age =
     input.quality === 'unavailable'
@@ -43,8 +59,7 @@ export function safeToSpendNotices(input: {
           ? Math.max(...ages)
           : null
         : lowConfidenceAge(input.latestActiveJournalAt, now);
-  const withoutEvidence =
-    input.accountFreshness?.filter(account => account.latestEvidenceAt === null).length ?? 0;
+  const withoutEvidence = due?.filter(account => account.latestEvidenceAt === null).length ?? 0;
   if (age !== null) {
     notices.push({
       id: 'safe-to-spend-low-confidence',
@@ -80,6 +95,7 @@ export function safeToSpendAmountTone(input: {
   isPositiveSafeToSpend: boolean;
   quality: 'ready' | 'stale' | 'unavailable';
   latestActiveJournalAt?: number | null;
+  safeToSpend: number;
   accountFreshness?: SpendableAccountFreshness[];
   now?: number;
   incomplete: boolean;
@@ -88,9 +104,8 @@ export function safeToSpendAmountTone(input: {
   if (
     input.quality === 'stale' ||
     (input.accountFreshness
-      ? input.accountFreshness.some(
-          account => lowConfidenceAge(account.latestEvidenceAt, input.now ?? Date.now()) !== null,
-        )
+      ? materialReviewAccounts(input.accountFreshness, input.now ?? Date.now(), input.safeToSpend)
+          .length > 0
       : lowConfidenceAge(input.latestActiveJournalAt, input.now ?? Date.now()) !== null)
   )
     return 'uncertain';

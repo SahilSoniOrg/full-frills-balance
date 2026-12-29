@@ -4,7 +4,7 @@ import { useMoneyFormat, useStsMoneyFormat } from '@/src/components/shared/money
 import { AppButton, AppCard, AppText, ListGroup, ListRow } from '@/src/components/core';
 import { AppConfig, Shape, Spacing, Typography } from '@/src/constants';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
-import { booksGapDays } from '@/src/services/simulation/booksFreshness';
+import { accountsDueForReview, booksGapDays } from '@/src/services/simulation/booksFreshness';
 import { CATCH_UP_STRINGS } from '@/src/constants/copy/domains/reviewWorkStrings';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { safeToSpendNotices } from '@/src/features/dashboard/safeToSpendNotices';
@@ -79,10 +79,14 @@ export const SafeToSpendExplanationModal = ({
   const formulaDays = viewModel.safeToSpendDays;
   const { workplaceId } = useWorkplace();
   const { theme } = useTheme();
+  const now = asOf ?? 0;
+  const due = accountsDueForReview(viewModel.accountFreshness ?? [], now);
   const notices = safeToSpendNotices({
     quality: viewModel.quality ?? 'ready',
     staleReason,
     latestActiveJournalAt: viewModel.latestActiveJournalAt,
+    safeToSpend: viewModel.safeToSpend,
+    now: viewModel.accountFreshness ? viewModel.asOf : undefined,
     accountFreshness: viewModel.accountFreshness,
   });
   const formatSts = useStsMoneyFormat(isLoading);
@@ -193,10 +197,15 @@ export const SafeToSpendExplanationModal = ({
               }}
             />
           ) : null}
-          {viewModel.accountFreshness?.some(account => {
-            const age = booksGapDays(account.latestEvidenceAt, asOf ?? 0);
-            return age !== null && age >= 7;
-          }) ? (
+          {due.map(account => (
+            <AppText key={account.accountId} variant="caption" color="secondary">
+              {AppConfig.strings.dashboard.accountReviewDetail(
+                account.accountName,
+                booksGapDays(account.latestEvidenceAt, now),
+              )}
+            </AppText>
+          ))}
+          {due.length > 0 ? (
             <AppButton
               variant="ghost"
               onPress={() => {

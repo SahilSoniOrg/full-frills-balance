@@ -286,8 +286,12 @@ export const CLASSIC_UI_STRINGS = {
       incompleteEstimateWarning:
         'Some amounts could not be included. This estimate may be incomplete.',
     },
+    accountReviewDetail: (name: string, days: number | null) =>
+      days === null
+        ? `${name} · No transaction or balance check recorded`
+        : `${name} · Last transaction or balance check ${days} days ago`,
     accountRecordsOld: (days: number) =>
-      `Some account records are ${days} days old. Recent activity may be missing.`,
+      `Check your balances. One account has gone ${days} days without a transaction or balance check.`,
     accountRecordsMissing: (count: number) =>
       `${count === 1 ? 'One account has' : `${count} accounts have`} no transaction or balance check on record.`,
     lowConfidenceWarning: (days: number) =>

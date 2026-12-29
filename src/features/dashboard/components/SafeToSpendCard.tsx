@@ -49,6 +49,8 @@ export const SafeToSpendCard = (props: SafeToSpendCardProps) => {
     quality,
     staleReason: viewModel.staleReason,
     latestActiveJournalAt: viewModel.latestActiveJournalAt,
+    safeToSpend: viewModel.safeToSpend,
+    now: viewModel.accountFreshness ? viewModel.asOf : undefined,
     accountFreshness: viewModel.accountFreshness,
   });
   const amountTone = safeToSpendAmountTone({
@@ -56,6 +58,8 @@ export const SafeToSpendCard = (props: SafeToSpendCardProps) => {
     isPositiveSafeToSpend,
     quality,
     latestActiveJournalAt: viewModel.latestActiveJournalAt,
+    safeToSpend: viewModel.safeToSpend,
+    now: viewModel.accountFreshness ? viewModel.asOf : undefined,
     accountFreshness: viewModel.accountFreshness,
     incomplete: Boolean(viewModel.hasUnvaluedEntries),
   });
@@ -116,7 +120,11 @@ export const SafeToSpendCard = (props: SafeToSpendCardProps) => {
         notice={notices[0]?.message}
         warningKind={
           quality === 'stale' ||
-          notices.some(notice => notice.id === 'safe-to-spend-low-confidence')
+          notices.some(
+            notice =>
+              notice.id === 'safe-to-spend-low-confidence' ||
+              notice.id === 'safe-to-spend-no-records',
+          )
             ? 'stale'
             : viewModel.hasUnvaluedEntries
               ? 'unvalued'

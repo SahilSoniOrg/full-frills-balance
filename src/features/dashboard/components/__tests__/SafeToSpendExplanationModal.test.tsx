@@ -160,6 +160,25 @@ describe('SafeToSpendExplanationModal dated explanation', () => {
     );
   });
 
+  it('names overdue accounts even below the dashboard warning threshold', () => {
+    renderExplanation(1000, {
+      accountFreshness: [
+        {
+          accountId: 'wallet',
+          accountName: 'Travel wallet',
+          recordedBalance: 5,
+          forecastBalance: 5,
+          latestEvidenceAt: new Date(2026, 8, 20, 9).getTime(),
+          reviewAfterDays: 7,
+        },
+      ],
+    });
+    expect(
+      screen.getByText(AppConfig.strings.dashboard.accountReviewDetail('Travel wallet', 10)),
+    ).toBeTruthy();
+    expect(screen.queryByTestId('safe-to-spend-low-confidence')).toBeNull();
+  });
+
   it('puts quiet books, a saved forecast, and a missing rate in the info sheet', () => {
     renderExplanation(1000, {
       quality: 'stale',

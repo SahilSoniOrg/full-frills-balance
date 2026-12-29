@@ -9,7 +9,7 @@ import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { reconcileAccount } from '@/src/services/accounts/accountReconcileCommands';
 import { showErrorAlert } from '@/src/services/feedback/alerts';
 import { preferences } from '@/src/services/preferences';
-import { booksGapDays } from '@/src/services/simulation/booksFreshness';
+import { accountsDueForReview } from '@/src/services/simulation/booksFreshness';
 import { asAccountId } from '@/src/types/ids';
 import { useState } from 'react';
 
@@ -24,10 +24,7 @@ export function CatchUp({ work, startOpen = false }: { work: RequiredWork; start
     { resetKey: workplaceId },
   );
   const money = useMoneyFormat();
-  const overdue = work.accounts.filter(account => {
-    const age = booksGapDays(account.latestEvidenceAt, work.asOf);
-    return age !== null && age >= 7;
-  });
+  const overdue = accountsDueForReview(work.accounts, work.asOf);
 
   if (!open) {
     if (overdue.length === 0 || (snoozedUntil ?? 0) > work.asOf) return null;

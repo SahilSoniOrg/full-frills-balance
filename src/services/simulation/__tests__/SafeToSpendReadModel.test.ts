@@ -116,7 +116,12 @@ describe('SafeToSpendReadModel', () => {
     const journal = { id: 'j', status: JournalStatus.REVERSED, journalDate: now - 1000 };
     const transaction = { accountId: 'cash', journalId: 'j', transactionDate: now - 2000 };
     const raw = jest.spyOn(rawSqlExecutor, 'query').mockResolvedValue(null);
-    (accountObserveQueries.observeAll as jest.Mock).mockReturnValue(of([cash]));
+    const archived = { ...cash, id: 'old', archivedAt: new Date(now - 500) };
+    (accountObserveQueries.observeAll as jest.Mock).mockReturnValue(of([archived, cash]));
+    (balanceReadService.getAccountBalances as jest.Mock).mockResolvedValueOnce([
+      { accountId: 'cash', balance: 40 },
+      { accountId: 'old', balance: 60 },
+    ]);
     (journalObserveQueries.observeStatusMeta as jest.Mock).mockReturnValue(of([journal]));
     (transactionQueryRepository.findByAccountsAndDateRange as jest.Mock).mockImplementation(
       async (_workplace, _accounts, start) => (start === 0 ? [transaction] : []),
@@ -133,7 +138,14 @@ describe('SafeToSpendReadModel', () => {
         ),
       );
       if (outcome.kind !== 'ready') throw new Error('Expected ready snapshot');
-      expect(outcome.snapshot.accountFreshness[0].latestEvidenceAt).toBe(now - 1000);
+      expect(outcome.snapshot.totalLiquidAssetsAmount).toBe(100);
+      expect(outcome.snapshot.accountFreshness).toEqual([
+        expect.objectContaining({
+          accountId: 'cash',
+          forecastBalance: 40,
+          latestEvidenceAt: now - 1000,
+        }),
+      ]);
     } finally {
       raw.mockRestore();
     }

@@ -1,3 +1,4 @@
+import { isActiveJournalStatus } from '@/src/domain/journal/journalStatus';
 import { Animation, AppConfig } from '@/src/constants';
 import Account from '@/src/data/models/Account';
 import Budget from '@/src/data/models/Budget';
@@ -31,6 +32,7 @@ import { roundToPrecision } from '@/src/domain/money/money';
 import type { UnvaluedStartingBalance } from './types';
 import {
   accountFreshnessFromEvidence,
+  reviewIntervalDays,
   latestActiveJournalAt,
   spendableAccountFreshness,
   type SpendableAccountFreshness,
@@ -406,6 +408,7 @@ export function observeSafeToSpendInputSnapshot(
           const balancesMapByAccountId = new Map(allBalances.map(b => [b.accountId, b.balance]));
           const accountById = new Map(mapped.liquidAssets.map(account => [account.id, account]));
           const journalById = new Map(journals.map(journal => [journal.id, journal]));
+          const activityDays = new Map<string, Set<number>>();
           const rawDeltas: DailyDelta[] = [];
           const unvaluedStartingBalances: UnvaluedStartingBalance[] = [];
           let hasUnvaluedEntries = false;
@@ -421,6 +424,15 @@ export function observeSafeToSpendInputSnapshot(
                 journalId: transaction.journalId,
               });
               continue;
+            }
+            if (
+              isActiveJournalStatus(journal.status) &&
+              journal.journalDate <= asOf &&
+              transaction.transactionDate <= asOf
+            ) {
+              const days = activityDays.get(account.id) ?? new Set<number>();
+              days.add(dayjs(journal.journalDate).startOf('day').valueOf());
+              activityDays.set(account.id, days);
             }
             rawDeltas.push({
               dayStart: dayjs(transaction.transactionDate).startOf('day').valueOf(),
@@ -506,11 +518,22 @@ export function observeSafeToSpendInputSnapshot(
             lookbackDate,
             asOf,
             latestActiveJournalAt: taggedJournalAt,
-            accountFreshness: freshness.map((item, index) => ({
-              ...item,
-              recordedBalance: balancesMapByAccountId.get(mapped.liquidAssets[index].id) ?? 0,
-              currencyCode: mapped.liquidAssets[index].currencyCode || mapped.defaultCurrencyCode,
-            })),
+            accountFreshness: freshness.flatMap((item, index) => {
+              const account = mapped.liquidAssets[index];
+              if (account.archivedAt) return [];
+              return [
+                {
+                  ...item,
+                  recordedBalance: balancesMapByAccountId.get(account.id) ?? 0,
+                  forecastBalance: convertedAssetBalances[index],
+                  reviewAfterDays: reviewIntervalDays(
+                    account.accountSubtype,
+                    activityDays.get(account.id),
+                  ),
+                  currencyCode: account.currencyCode || mapped.defaultCurrencyCode,
+                },
+              ];
+            }),
             reuseKey,
           };
 

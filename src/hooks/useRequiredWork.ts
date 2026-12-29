@@ -1,6 +1,6 @@
 import { useObservable } from '@/src/hooks/useObservable';
 import {
-  booksGapDays,
+  accountsDueForReview,
   type SpendableAccountFreshness,
 } from '@/src/services/simulation/booksFreshness';
 import { safeToSpendReadModel } from '@/src/services/simulation/SafeToSpendReadModel';
@@ -61,10 +61,10 @@ export function useRequiredWork(workplaceId: WorkplaceId, enabled = true): Requi
             safeToSpendReadModel.forWorkplace(workplaceId).watch(),
           ]).pipe(
             map(([conflicts, rejected, pendingImports, categorization, forecast]) => {
-              const overdueAccounts = (forecast.accountFreshness ?? []).filter(account => {
-                const age = booksGapDays(account.latestEvidenceAt, forecast.asOf);
-                return age !== null && age >= 7;
-              }).length;
+              const overdueAccounts = accountsDueForReview(
+                forecast.accountFreshness ?? [],
+                forecast.asOf,
+              ).length;
               return {
                 syncIssues: conflicts + rejected.length,
                 pendingImports,
