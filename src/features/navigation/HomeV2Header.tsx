@@ -1,6 +1,6 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { View, StyleSheet, useWindowDimensions } from 'react-native';
-import { AppIcon, AppTabs, AppText, Icon, type TabOption } from '@/src/components/core';
+import { AppIcon, AppText, Icon } from '@/src/components/core';
 import { coveredInteractionProps } from '@/src/components/shared/coveredInteractionProps';
 import { usePersistentTabChrome } from '@/src/components/layout/PersistentTabChrome';
 import { PrivacyScopeProvider } from '@/src/contexts/PrivacyScope';
@@ -12,15 +12,11 @@ import {
   PRIMARY_NAVIGATION_TRIGGER_SIZE,
   useHasMultipleWorkplaces,
 } from '@/src/navigation/primaryNavigation';
-import {
-  PRIMARY_PAGES,
-  primaryPageFromRouteName,
-  primaryPagesInGroup,
-} from '@/src/navigation/primaryPages';
+import { PRIMARY_PAGES, primaryPagesInGroup } from '@/src/navigation/primaryPages';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { HomeV2PagePicker } from './HomeV2PagePicker';
 
-/** Identity and screen actions above the active group’s page tabs. */
+/** One row for the page title, page picker, and screen actions. */
 export function HomeV2Header({
   activeRouteName,
   pageProgress,
@@ -49,21 +45,6 @@ export function HomeV2Header({
     );
   }, []);
   const searching = !!chrome?.isSearchActive;
-  const activePage = primaryPageFromRouteName(activeRouteName);
-  const siblingPages = useMemo(
-    () => (activePage ? primaryPagesInGroup(activePage.group) : []),
-    [activePage],
-  );
-  const siblingOptions = useMemo<readonly TabOption<string>[]>(
-    () =>
-      siblingPages.map(sibling => ({
-        id: sibling.routeName,
-        label: sibling.title,
-        pageIndex: sibling.order,
-      })),
-    [siblingPages],
-  );
-  const showSiblingTabs = !searching && siblingOptions.length > 1;
   const widths = PRIMARY_PAGES.map(page =>
     Math.max(Size.touchTarget, actionWidths[page.routeName] ?? 0),
   );
@@ -79,69 +60,54 @@ export function HomeV2Header({
     <View
       testID="home-v2-header"
       {...coveredInteractionProps(covered)}
-      style={[covered && styles.coveredToolbar, { backgroundColor: theme.background }]}
+      style={[
+        styles.toolbar,
+        covered && styles.coveredToolbar,
+        {
+          backgroundColor: theme.background,
+          minHeight: Math.ceil((Size.buttonLg + Spacing.xs) * Math.max(1, fontScale)),
+        },
+      ]}
     >
-      <View
-        style={[
-          styles.toolbar,
-          {
-            minHeight: Math.ceil((Size.buttonLg + Spacing.xs) * Math.max(1, fontScale)),
-          },
-        ]}
-      >
-        <PrimaryNavigationHeader />
-        {!searching ? (
-          <HomeV2PagePicker
-            activeRouteName={activeRouteName}
-            disabled={isTransitioning || covered}
-            onNavigate={onNavigate}
-          >
-            <View style={{ height: Math.ceil(Size.lg * Math.max(1, fontScale)) }}>
-              {PRIMARY_PAGES.map((page, index) => (
-                <HeaderTitle key={page.id} index={index} pageProgress={pageProgress} />
-              ))}
-            </View>
-            {hasMultipleWorkplaces ? (
-              <AppText
-                variant="caption"
-                color="secondary"
-                numberOfLines={1}
-                ellipsizeMode="tail"
-                testID="primary-navigation-workplace-name"
-              >
-                {activeWorkplace.name}
-              </AppText>
-            ) : null}
-          </HomeV2PagePicker>
-        ) : null}
-        <Animated.View style={[styles.actions, actionLayout]} pointerEvents="none" />
-        <View style={styles.actionOverlay} pointerEvents="box-none">
-          {PRIMARY_PAGES.map((page, index) => (
-            <HeaderActions
-              key={page.id}
-              routeName={page.routeName}
-              index={index}
-              pageProgress={pageProgress}
-              reportWidth={reportWidth}
-              expanded={searching}
-              interactive={!covered && !isTransitioning && activeRouteName === page.routeName}
-            />
-          ))}
-        </View>
-      </View>
-      {showSiblingTabs && activePage ? (
-        <AppTabs
-          key={activePage.group}
-          options={siblingOptions}
-          value={activeRouteName}
-          pageProgress={pageProgress}
-          onChange={routeName => {
-            if (covered || isTransitioning || routeName === activeRouteName) return;
-            onNavigate(routeName);
-          }}
-          testID="home-v2-sibling-tabs"
-        />
+      <PrimaryNavigationHeader />
+      {!searching ? (
+        <HomeV2PagePicker
+          activeRouteName={activeRouteName}
+          disabled={isTransitioning || covered}
+          onNavigate={onNavigate}
+        >
+          <View style={{ height: Math.ceil(Size.lg * Math.max(1, fontScale)) }}>
+            {PRIMARY_PAGES.map((page, index) => (
+              <HeaderTitle key={page.id} index={index} pageProgress={pageProgress} />
+            ))}
+          </View>
+          {hasMultipleWorkplaces ? (
+            <AppText
+              variant="caption"
+              color="secondary"
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              testID="primary-navigation-workplace-name"
+            >
+              {activeWorkplace.name}
+            </AppText>
+          ) : null}
+        </HomeV2PagePicker>
       ) : null}
+      <Animated.View style={[styles.actions, actionLayout]} pointerEvents="none" />
+      <View style={styles.actionOverlay} pointerEvents="box-none">
+        {PRIMARY_PAGES.map((page, index) => (
+          <HeaderActions
+            key={page.id}
+            routeName={page.routeName}
+            index={index}
+            pageProgress={pageProgress}
+            reportWidth={reportWidth}
+            expanded={searching}
+            interactive={!covered && !isTransitioning && activeRouteName === page.routeName}
+          />
+        ))}
+      </View>
     </View>
   );
 }

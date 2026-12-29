@@ -6,7 +6,7 @@ import {
 import type { TabScreenChrome } from '@/src/components/layout/screenChrome';
 import { HomeV2Header } from '@/src/features/navigation/HomeV2Header';
 import { getSelectionState } from '@/src/hooks/selectionState';
-import { fireEvent, render, screen } from '@/src/testing/render';
+import { render, screen } from '@/src/testing/render';
 import { View } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
 
@@ -58,13 +58,11 @@ function Publisher({ chrome }: { chrome: TabScreenChrome }) {
 function Harness({
   selectionActive,
   activeRouteName = 'index',
-  onNavigate = jest.fn(),
   isTransitioning = false,
   isSearchActive = false,
 }: {
   selectionActive: boolean;
   activeRouteName?: string;
-  onNavigate?: jest.Mock;
   isTransitioning?: boolean;
   isSearchActive?: boolean;
 }) {
@@ -92,7 +90,7 @@ function Harness({
       <HomeV2Header
         activeRouteName={activeRouteName}
         pageProgress={pageProgress}
-        onNavigate={onNavigate}
+        onNavigate={jest.fn()}
         isTransitioning={isTransitioning}
         covered={selectionActive}
       />
@@ -134,70 +132,23 @@ describe('HomeV2Header selection coverage', () => {
   });
 });
 
-describe('HomeV2Header sibling page choices', () => {
-  it('shows Accounts, Categories, and People as labeled tabs and navigates on press', () => {
-    const onNavigate = jest.fn();
-    render(<Harness selectionActive={false} activeRouteName="accounts" onNavigate={onNavigate} />);
+describe('HomeV2Header page navigation', () => {
+  it.each(['accounts', 'categories', 'people', 'commitments', 'planned-payments'])(
+    'keeps the title picker without a second row of tabs on %s',
+    routeName => {
+      render(<Harness selectionActive={false} activeRouteName={routeName} />);
+      expect(screen.getByTestId('home-v2-page-picker')).toBeTruthy();
+      expect(screen.queryAllByRole('tab')).toHaveLength(0);
+    },
+  );
 
-    expect(screen.getByTestId('home-v2-sibling-tabs')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'Accounts' }).props.accessibilityState.selected).toBe(
-      true,
-    );
-    expect(screen.getByRole('tab', { name: 'Categories' }).props.accessibilityState.selected).toBe(
-      false,
-    );
-    expect(screen.getByRole('tab', { name: 'People' }).props.accessibilityState.selected).toBe(
-      false,
-    );
-
-    fireEvent.press(screen.getByRole('tab', { name: 'People' }));
-    expect(onNavigate).toHaveBeenCalledWith('people');
-  });
-
-  it('shows Budgets and Planned Payments as labeled tabs for Plans', () => {
-    const onNavigate = jest.fn();
-    render(
-      <Harness selectionActive={false} activeRouteName="commitments" onNavigate={onNavigate} />,
-    );
-
-    expect(screen.getByRole('tab', { name: 'Budgets' }).props.accessibilityState.selected).toBe(
-      true,
-    );
-    expect(
-      screen.getByRole('tab', { name: 'Planned Payments' }).props.accessibilityState.selected,
-    ).toBe(false);
-
-    fireEvent.press(screen.getByRole('tab', { name: 'Planned Payments' }));
-    expect(onNavigate).toHaveBeenCalledWith('planned-payments');
-  });
-
-  it.each(['index', 'activity'])('omits sibling tabs on single-page group %s', routeName => {
-    render(<Harness selectionActive={false} activeRouteName={routeName} />);
-    expect(screen.queryByTestId('home-v2-sibling-tabs')).toBeNull();
-  });
-
-  it('hides sibling tabs while header search is active', () => {
+  it('hides the title picker while searching', () => {
     render(<Harness selectionActive={false} activeRouteName="accounts" isSearchActive />);
-    expect(screen.queryByTestId('home-v2-sibling-tabs')).toBeNull();
+    expect(screen.queryByTestId('home-v2-page-picker')).toBeNull();
   });
 
-  it('ignores sibling tab presses while transitioning or covered', () => {
-    const onNavigate = jest.fn();
-    const { rerender } = render(
-      <Harness
-        selectionActive={false}
-        activeRouteName="accounts"
-        onNavigate={onNavigate}
-        isTransitioning
-      />,
-    );
-    fireEvent.press(screen.getByRole('tab', { name: 'People' }));
-    expect(onNavigate).not.toHaveBeenCalled();
-
-    rerender(<Harness selectionActive activeRouteName="accounts" onNavigate={onNavigate} />);
-    expect(screen.queryByTestId('home-v2-sibling-tabs')).toBeNull();
-    expect(
-      screen.getByTestId('home-v2-sibling-tabs', { includeHiddenElements: true }),
-    ).toBeTruthy();
+  it('disables the title picker during transitions', () => {
+    render(<Harness selectionActive={false} activeRouteName="accounts" isTransitioning />);
+    expect(screen.getByTestId('home-v2-page-picker').props.accessibilityState.disabled).toBe(true);
   });
 });

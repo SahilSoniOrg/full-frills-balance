@@ -5,16 +5,13 @@ import { Box } from '@/src/design-system';
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion';
 import { useTheme } from '@/src/hooks/use-theme';
 import { triggerPressHaptic } from '@/src/design-system/haptics';
-import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import { Animated, LayoutChangeEvent, ScrollView, StyleSheet, View } from 'react-native';
-import Reanimated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
 export interface TabOption<T extends string | number = string> {
   id: T;
   label: string;
   badge?: string | number;
-  /** Primary-page index used to track an underline during a native page drag. */
-  pageIndex?: number;
 }
 
 interface AppTabsProps<T extends string | number> {
@@ -22,77 +19,9 @@ interface AppTabsProps<T extends string | number> {
   value: T;
   onChange: (id: T) => void;
   testID?: string;
-  pageProgress?: SharedValue<number>;
 }
 
 type TabLayout = { x: number; width: number };
-
-type PageIndicatorStop = {
-  index: number;
-  x: number;
-  width: number;
-};
-
-/** Underline driven by pager SharedValue — only shareable numbers enter the worklet. */
-function PageProgressIndicator({
-  pageProgress,
-  stops,
-  color,
-  testID,
-}: {
-  pageProgress: SharedValue<number>;
-  stops: readonly PageIndicatorStop[] | null;
-  color: string;
-  testID?: string;
-}) {
-  const pageIndicatorStyle = useAnimatedStyle(() => {
-    if (!stops || stops.length < 2) return { width: 0 };
-    const first = stops[0];
-    const last = stops[stops.length - 1];
-    const progress = Math.max(first.index, Math.min(pageProgress.value, last.index));
-    let from = first;
-    let to = last;
-    for (let i = 0; i < stops.length - 1; i += 1) {
-      if (progress <= stops[i + 1].index) {
-        from = stops[i];
-        to = stops[i + 1];
-        break;
-      }
-    }
-    const span = to.index - from.index;
-    const fraction = span === 0 ? 0 : (progress - from.index) / span;
-    return {
-      width: from.width + (to.width - from.width) * fraction,
-      transform: [{ translateX: from.x + (to.x - from.x) * fraction }],
-    };
-  }, [stops, pageProgress]);
-
-  return (
-    <Reanimated.View
-      pointerEvents="none"
-      style={[styles.indicator, { backgroundColor: color }, pageIndicatorStyle]}
-      testID={testID}
-    />
-  );
-}
-
-function pageIndicatorStops(
-  options: readonly TabOption<string | number>[],
-  layouts: Partial<Record<string, TabLayout>>,
-): PageIndicatorStop[] | null {
-  const pages = options
-    .filter(option => option.pageIndex !== undefined)
-    .slice()
-    .sort((a, b) => (a.pageIndex ?? 0) - (b.pageIndex ?? 0));
-  if (pages.length < 2) return null;
-  const stops: PageIndicatorStop[] = [];
-  for (const page of pages) {
-    const layout = layouts[String(page.id)];
-    if (!layout) return null;
-    stops.push({ index: page.pageIndex ?? 0, x: layout.x, width: layout.width });
-  }
-  return stops;
-}
 
 /**
  * Shared header tabs with a springing underline.
@@ -105,7 +34,6 @@ function AppTabsComponent<T extends string | number>({
   value,
   onChange,
   testID,
-  pageProgress,
 }: AppTabsProps<T>) {
   const { theme } = useTheme();
   const reduceMotion = useReducedMotion();
@@ -118,10 +46,6 @@ function AppTabsComponent<T extends string | number>({
 
   const selectedKey = String(value);
   const selectedLayout = layouts[selectedKey];
-  const progressStops = useMemo(
-    () => (pageProgress ? pageIndicatorStops(options, layouts) : null),
-    [pageProgress, options, layouts],
-  );
   useEffect(() => {
     if (!selectedLayout || selectedLayout.width <= 0) return;
 
@@ -234,14 +158,7 @@ function AppTabsComponent<T extends string | number>({
               </PressScaleTouchable>
             );
           })}
-          {pageProgress ? (
-            <PageProgressIndicator
-              pageProgress={pageProgress}
-              stops={progressStops}
-              color={theme.primary}
-              testID={testID ? `${testID}-indicator` : 'tab-indicator'}
-            />
-          ) : selectedLayout ? (
+          {selectedLayout ? (
             <Animated.View
               pointerEvents="none"
               style={[
