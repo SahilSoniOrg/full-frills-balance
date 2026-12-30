@@ -60,8 +60,8 @@ describe('updateInsightService', () => {
       expect.objectContaining({
         id: 'app-update-11-12-available',
         type: 'app-update',
-        message: 'Please update.',
-        description: 'Installed build 11. Available build 12.',
+        message: 'App update available',
+        description: 'Build 11 → 12',
         storeUrl: policy.storeUrl,
       }),
     ]);

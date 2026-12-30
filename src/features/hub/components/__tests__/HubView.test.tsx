@@ -86,7 +86,39 @@ describe('HubView', () => {
     expect(retryInsights).toHaveBeenCalledTimes(1);
   });
 
-  it('renders a single Insights heading when active insights are present', () => {
+  it.each([false, true])(
+    'shows update actions without financial alert labels (ready=%s)',
+    updateReady => {
+      const insight = {
+        id: 'app-update',
+        type: 'app-update' as const,
+        severity: 'low' as const,
+        updateReady,
+        message: updateReady ? 'Update downloaded' : 'App update available',
+        description: updateReady ? 'Restart the app to finish installing.' : 'Build 216 → 219',
+        suggestion: 'Redundant update suggestion',
+        journalIds: [],
+      };
+      const props = baseProps({ activeInsights: [insight] });
+      const view = render(<HubView {...props} />);
+      expect(screen.queryByText(props.strings.emptyState)).toBeNull();
+
+      expect(screen.getByText(insight.description)).toBeTruthy();
+      expect(screen.queryByText(AppConfig.strings.alerts.info)).toBeNull();
+      expect(screen.queryByText(/Redundant update suggestion/)).toBeNull();
+      const action = updateReady
+        ? AppConfig.strings.update.restart
+        : AppConfig.strings.update.updateNow;
+      fireEvent.press(screen.getByLabelText(action));
+      expect(props.onOpenInsight).toHaveBeenCalledWith(insight);
+      fireEvent.press(screen.getByLabelText('Dismiss update'));
+      expect(props.dismissInsight).toHaveBeenCalledWith(insight.id);
+      view.rerender(<HubView {...props} activeInsights={[]} />);
+      expect(screen.queryByText(insight.message)).toBeNull();
+    },
+  );
+
+  it('places the update once before the other insights even when it arrives last', () => {
     render(
       <HubView
         {...baseProps({
@@ -100,11 +132,27 @@ describe('HubView', () => {
               journalIds: [],
               severity: 'medium',
             },
+            {
+              id: 'app-update',
+              type: 'app-update',
+              message: 'App update available',
+              description: 'Build 216 → 219',
+              suggestion: 'Update the app.',
+              journalIds: [],
+              severity: 'low',
+            },
           ],
         })}
       />,
     );
 
-    expect(screen.getAllByText('Insights')).toHaveLength(1);
+    const titles = screen.getAllByText(
+      /^(App update available|Insights|No Rainy-Day Cushion Set Up)$/,
+    );
+    expect(titles.map(title => title.props.children)).toEqual([
+      'App update available',
+      'Insights',
+      'No Rainy-Day Cushion Set Up',
+    ]);
   });
 });

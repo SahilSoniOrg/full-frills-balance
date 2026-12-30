@@ -20,7 +20,7 @@ export function insightTypePresentation(type: Insight['type']): InsightTypePrese
         dismissible: true,
       };
     case 'app-update':
-      return { icon: Icon.TrendingUp, actionLabel: strings.update.updateNow, dismissible: true };
+      return { icon: Icon.Save, actionLabel: strings.update.updateNow, dismissible: true };
     case 'unbalanced-journals':
       return {
         icon: Icon.Scale,

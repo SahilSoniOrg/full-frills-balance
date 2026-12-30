@@ -1,6 +1,8 @@
 import {
   Icon,
   AppButton,
+  AppCard,
+  AppText,
   AppIcon,
   AppTabs,
   EmptyStateView,
@@ -15,7 +17,7 @@ import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { ScreenWithChrome } from '@/src/components/layout';
 import type { ScreenNavChrome } from '@/src/components/layout/screenChrome';
 import { AppConfig, Shape, Size, Spacing } from '@/src/constants';
-import { Box } from '@/src/design-system';
+import { Box, Inline, Stack } from '@/src/design-system';
 import { DeferredSetupSuggestions } from '@/src/features/hub/components/DeferredSetupSuggestions';
 import { CatchUp } from '@/src/features/hub/components/CatchUp';
 import { HubWidget } from '@/src/features/hub/components/HubWidget';
@@ -30,7 +32,7 @@ function HubActiveContent({
   isInsightsLoading,
   insightsError,
   retryInsights,
-  unreadSmsCount,
+  hasOtherContent,
   currencyCode,
   emptyStateTitle,
   dismissInsight,
@@ -41,7 +43,7 @@ function HubActiveContent({
   isInsightsLoading: boolean;
   insightsError?: Error | null;
   retryInsights?: () => void;
-  unreadSmsCount: number;
+  hasOtherContent: boolean;
   currencyCode: string;
   emptyStateTitle: string;
   dismissInsight: (id: string) => void;
@@ -68,7 +70,7 @@ function HubActiveContent({
       <ErrorStateView variant="inline" message={insightsError.message} onRetry={retryInsights} />
     );
   }
-  if (unreadSmsCount === 0) {
+  if (!hasOtherContent) {
     return <EmptyStateView icon={Icon.Info} title={emptyStateTitle} style={styles.emptyState} />;
   }
   return null;
@@ -153,6 +155,15 @@ export function HubView({
   chrome,
   startCatchUp,
 }: HubViewModel & { chrome: ScreenNavChrome; startCatchUp?: boolean }) {
+  const { theme } = useTheme();
+  const update = activeInsights.find(item => item.type === 'app-update');
+  const remainingInsights = update
+    ? activeInsights.filter(item => item !== update)
+    : activeInsights;
+  const updateAction = update?.updateReady
+    ? AppConfig.strings.update.restart
+    : AppConfig.strings.update.updateNow;
+
   return (
     <ScreenWithChrome chrome={chrome} withPadding={false} scrollable>
       <Box marginTop="md">
@@ -160,6 +171,41 @@ export function HubView({
       </Box>
 
       <Box padding="lg" flex={1}>
+        {activeTab === 'active' && update ? (
+          <AppCard padding="lg" marginBottom="lg" elevation="none" borderColor="primaryLight">
+            <Stack gap="md">
+              <Inline align="center" gap="md">
+                <Box style={[styles.updateIcon, { backgroundColor: theme.primaryLight }]}>
+                  <AppIcon
+                    name={update.updateReady ? Icon.Refresh : Icon.Save}
+                    size={Size.iconMd}
+                    color={theme.onPrimaryLight}
+                  />
+                </Box>
+                <Stack gap="xs" flex={1}>
+                  <AppText variant="subheading" weight="semibold">
+                    {update.message}
+                  </AppText>
+                  <AppText variant="caption" color="secondary">
+                    {update.description}
+                  </AppText>
+                </Stack>
+              </Inline>
+              <Inline gap="sm" align="center" flexWrap="wrap">
+                <AppButton accessibilityLabel={updateAction} onPress={() => onOpenInsight(update)}>
+                  {updateAction}
+                </AppButton>
+                <AppButton
+                  variant="ghost"
+                  accessibilityLabel="Dismiss update"
+                  onPress={() => dismissInsight(update.id)}
+                >
+                  {strings.dismiss}
+                </AppButton>
+              </Inline>
+            </Stack>
+          </AppCard>
+        ) : null}
         {activeTab === 'active' && requiredWork ? (
           <Box marginBottom="md">
             <CatchUp work={requiredWork} startOpen={startCatchUp} />
@@ -223,17 +269,16 @@ export function HubView({
 
         {activeTab === 'active' ? (
           <HubActiveContent
-            activeInsights={activeInsights}
+            activeInsights={remainingInsights}
             isInsightsLoading={isInsightsLoading}
             insightsError={insightsError}
             retryInsights={retryInsights}
-            unreadSmsCount={
-              requiredWork
+            hasOtherContent={Boolean(
+              update ||
+              (requiredWork
                 ? requiredWork.taskCount || requiredWork.loading || requiredWork.error
-                  ? 1
-                  : 0
-                : unreadSmsCount
-            }
+                : unreadSmsCount),
+            )}
             currencyCode={currencyCode}
             emptyStateTitle={strings.emptyState}
             dismissInsight={dismissInsight}
@@ -270,6 +315,13 @@ export function HubView({
 }
 
 const styles = StyleSheet.create({
+  updateIcon: {
+    width: Size.xl,
+    height: Size.xl,
+    borderRadius: Shape.radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   emptyState: {
     marginTop: Spacing.xxxl,
   },

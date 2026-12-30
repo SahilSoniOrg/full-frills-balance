@@ -79,18 +79,20 @@ class UpdateInsightService {
 
   private buildInsight(policy: VersionPolicy, ready: boolean): Insight {
     const currentBuild = getCurrentBuild();
+    const buildChange =
+      currentBuild !== null && policy.latestBuild != null
+        ? `Build ${currentBuild} → ${policy.latestBuild}`
+        : undefined;
     return {
       id: this.getNoticeKey(policy, ready),
       type: 'app-update',
       severity: 'low',
-      message: ready
-        ? 'Update downloaded. Restart when you’re ready.'
-        : (policy.availableMessage ?? 'A newer version is available.'),
+      message: ready ? 'Update downloaded' : 'App update available',
       description: ready
-        ? 'The update has finished downloading.'
-        : currentBuild !== null
-          ? `Installed build ${currentBuild}. Available build ${policy.latestBuild}.`
-          : 'A newer version of Full Frills Balance is available.',
+        ? 'Restart the app to finish installing.'
+        : (buildChange ??
+          policy.availableMessage ??
+          'A new version of Full Frills Balance is available.'),
       suggestion: ready ? 'Restart to update.' : 'Update the app.',
       updateReady: ready,
       journalIds: [],

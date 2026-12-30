@@ -92,8 +92,6 @@ export const HubWidget = ({
         <Stack gap="sm">
           {insights.map(insight => {
             const presentation = insightTypePresentation(insight.type);
-            if (insight.type === 'app-update' && insight.updateReady)
-              presentation.actionLabel = AppConfig.strings.update.restart;
             const severity = resolveInsightSeverityPresentation(
               insight.severity,
               theme,
