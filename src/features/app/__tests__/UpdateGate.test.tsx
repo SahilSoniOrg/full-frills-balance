@@ -2,7 +2,6 @@
 import React, { useSyncExternalStore } from 'react';
 import { Text } from 'react-native';
 import { act, fireEvent, render, renderHook } from '@testing-library/react-native';
-import { useToastListener } from '@/src/hooks/useToastListener';
 import { AppConfig } from '@/src/constants/app-config';
 import type { WorkplaceId } from '@/src/types/ids';
 import { storage } from '@/src/data/storage/storage';
@@ -122,12 +121,9 @@ describe('UpdateGate presentation', () => {
     jest.useRealTimers();
   });
 
-  it('leaves the update in Hub after its untouched toast expires', () => {
-    const { toast: realToast } = jest.requireActual('@/src/services/feedback/alerts');
-    jest.mocked(toast.info).mockImplementationOnce(realToast.info);
+  it('keeps the update in Hub and saves dismissal only after cancellation', () => {
     const workplaceId = 'workplace-1' as WorkplaceId;
     const { result } = renderHook(() => ({
-      toasts: useToastListener().toasts,
       insights: useSyncExternalStore(
         listener => updateInsightService.subscribe(listener),
         () => updateInsightService.observe(workplaceId, false),
@@ -140,11 +136,11 @@ describe('UpdateGate presentation', () => {
       </UpdateGate>,
     );
     act(() => jest.advanceTimersByTime(0));
-    expect(result.current.toasts).toHaveLength(1);
-    expect(result.current.insights).toHaveLength(1);
-    act(() => jest.advanceTimersByTime(AppConfig.timing.toastDurationMs));
-    expect(result.current.toasts).toHaveLength(0);
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
     expect(updateInsightService.dismissAvailableUpdate).not.toHaveBeenCalled();
+    publish({ phase: 'starting' });
+    publish({ phase: 'idle', dismissedNotice: notice, interrupted: true });
+    expect(updateInsightService.isNoticeDismissed(notice)).toBe(true);
     expect(result.current.insights).toEqual([
       expect.objectContaining({ type: 'app-update', updateReady: false }),
     ]);
@@ -165,15 +161,13 @@ describe('UpdateGate presentation', () => {
       jest.runOnlyPendingTimers();
     });
     expect(screen.getByText('Books')).toBeTruthy();
-    expect(toast.info).toHaveBeenCalledTimes(1);
-    const options = jest.mocked(toast.info).mock.calls[0][1];
-    options?.action?.onPress();
+    expect(toast.info).not.toHaveBeenCalled();
     expect(mockUpdate).toHaveBeenCalledTimes(1);
     publish({ notice: { ...notice } });
     act(() => {
       jest.runOnlyPendingTimers();
     });
-    expect(toast.info).toHaveBeenCalledTimes(1);
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
   });
 
   it('honors persisted dismissal while leaving the update in Hub', () => {
@@ -188,10 +182,11 @@ describe('UpdateGate presentation', () => {
       jest.runOnlyPendingTimers();
     });
     expect(toast.info).not.toHaveBeenCalled();
+    expect(mockUpdate).not.toHaveBeenCalled();
     expect(updateInsightService.publishAvailableUpdate).toHaveBeenCalledWith(notice, false);
   });
 
-  it('uses the same toast key when an available update becomes ready', () => {
+  it('only shows a toast when the download is ready and waits for explicit restart', () => {
     mockSnapshot.notice = notice;
     render(
       <UpdateGate>
@@ -206,10 +201,10 @@ describe('UpdateGate presentation', () => {
       jest.runOnlyPendingTimers();
     });
     const calls = jest.mocked(toast.info).mock.calls;
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(1);
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
     expect(calls[0][1]?.key).toBe('app-update');
-    expect(calls[1][1]?.key).toBe('app-update');
-    expect(calls[1][1]?.action?.label).toBe('Restart to update');
+    expect(calls[0][1]?.action?.label).toBe('Restart to update');
   });
 
   it('shows progress without removing the books, then supports restart and Later', () => {
@@ -242,6 +237,21 @@ describe('UpdateGate presentation', () => {
     expect(screen.queryByText(AppConfig.strings.update.checking)).toBeNull();
     publish({ access: 'allowed' });
     expect(screen.getByText('Books')).toBeTruthy();
+  });
+
+  it('opens a mandatory update once even after optional dismissal and allows manual retry', () => {
+    updateInsightService.dismissAvailableUpdate(notice);
+    mockSnapshot = { access: 'required', policy: notice, phase: 'idle' };
+    const screen = render(<UpdateGate>Books</UpdateGate>);
+    act(() => jest.runOnlyPendingTimers());
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+    publish({ phase: 'starting' });
+    publish({ phase: 'idle', policy: { ...notice } });
+    act(() => jest.runOnlyPendingTimers());
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('update-export-backup')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('update-now'));
+    expect(mockUpdate).toHaveBeenCalledTimes(2);
   });
 
   it('retains required-update backup and retry actions while showing download status', () => {

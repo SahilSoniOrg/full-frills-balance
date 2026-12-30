@@ -1,11 +1,19 @@
 import { by, element, expect, waitFor } from 'detox';
-import { launchWithUpdateGate } from '../../actions/launch';
+import { launchWithUpdateGate, waitForDashboard } from '../../actions/launch';
 
 jest.setTimeout(180000);
+
+async function cancelAutomaticUpdate() {
+  await waitFor(element(by.text('Mock Play update')))
+    .toBeVisible()
+    .withTimeout(120000);
+  await element(by.text('Cancel')).tap();
+}
 
 describe('Mandatory update gate', () => {
   it('renders the blocking update screen with a backup option', async () => {
     await launchWithUpdateGate('required');
+    await cancelAutomaticUpdate();
 
     await waitFor(element(by.id('update-required-title')))
       .toBeVisible()
@@ -26,21 +34,10 @@ describe('Mandatory update gate', () => {
 });
 
 describe('Available update notice', () => {
-  it('moves the update notice into Hub when swiped away', async () => {
+  it('keeps the update in Hub after cancelling the automatic prompt', async () => {
     await launchWithUpdateGate('available');
-
-    await waitFor(element(by.text('A newer version of Full Frills Balance is available.')))
-      .toBeVisible()
-      .withTimeout(120000);
-    await expect(element(by.text('UPDATE NOW'))).toBeVisible();
-
-    // Swipe the toast surface that owns the dismiss pan responder, not the
-    // inner text. A short swipe does not travel far enough to cross the
-    // dismiss threshold.
-    await element(by.id('app-toast')).swipe('up', 'slow', 0.9);
-    await expect(
-      element(by.text('A newer version of Full Frills Balance is available.')),
-    ).not.toBeVisible();
+    await cancelAutomaticUpdate();
+    await waitForDashboard();
 
     await element(by.label('View Notifications')).tap();
     await waitFor(element(by.text('A newer version of Full Frills Balance is available.')))

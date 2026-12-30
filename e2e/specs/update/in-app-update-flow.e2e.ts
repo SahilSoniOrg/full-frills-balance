@@ -16,21 +16,12 @@ async function launch(
 ) {
   await launchWithUpdateGate('available', { flow, seedProfile });
   await device.disableSynchronization();
-  await waitForDashboard();
-}
-
-async function startUpdate() {
-  await waitFor(element(by.text('UPDATE NOW')))
-    .toBeVisible()
-    .withTimeout(30000);
-  await showScreen();
-  await element(by.text('UPDATE NOW')).tap();
+  if (flow === 'downloaded' || flow === 'install-failure') await waitForDashboard();
 }
 
 describe(':android: mocked Play update flow', () => {
   it('downloads while the app stays usable, then installs only after Restart', async () => {
     await launch('download');
-    await startUpdate();
     await waitFor(element(by.text('Mock Play update')))
       .toBeVisible()
       .withTimeout(15000);
@@ -61,12 +52,12 @@ describe(':android: mocked Play update flow', () => {
 
   it('lets the user cancel the Play prompt without blocking their books', async () => {
     await launch('cancel');
-    await startUpdate();
     await waitFor(element(by.text('Mock Play update')))
       .toBeVisible()
       .withTimeout(15000);
     await showScreen();
     await element(by.text('Cancel')).tap();
+    await waitForDashboard();
     await expect(element(by.id('update-download-status'))).not.toExist();
     await expect(element(by.id(dashboard.tab))).toBeVisible();
     await element(by.id(tabs.accounts)).tap();
@@ -76,13 +67,13 @@ describe(':android: mocked Play update flow', () => {
 
   it('uses the store fallback when the native update cannot start', async () => {
     await launch('failure');
-    await startUpdate();
     await waitFor(element(by.text('Mock store fallback')))
       .toBeVisible()
       .withTimeout(15000);
     await showScreen();
     await device.takeScreenshot('update-store-fallback');
     await element(by.text('OK')).tap();
+    await waitForDashboard();
     await expect(element(by.id(dashboard.tab))).toBeVisible();
     await showScreen();
   });

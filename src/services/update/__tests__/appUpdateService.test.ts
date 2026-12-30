@@ -160,6 +160,16 @@ describe('AppUpdateService', () => {
     expect(deps.openStore).toHaveBeenCalledWith(policy.storeUrl);
   });
 
+  it('only records an external store dismissal after the store opens', async () => {
+    const { service, deps } = harness({ ...allowed, available: policy }, null);
+    await service.check();
+    deps.openStore.mockRejectedValueOnce(new Error('Unavailable'));
+    await service.update();
+    expect(service.getSnapshot().dismissedNotice?.latestBuild).toBeUndefined();
+    await service.update();
+    expect(service.getSnapshot().dismissedNotice?.latestBuild).toBe(policy.latestBuild);
+  });
+
   it('offers the Play build this device can obtain below a newer optional recommendation', async () => {
     const { service, deps, play } = harness({
       ...allowed,
@@ -309,6 +319,7 @@ describe('AppUpdateService', () => {
     await service.update();
     expect(service.getSnapshot().phase).toBe('idle');
     expect(deps.openStore).not.toHaveBeenCalled();
+    expect(service.getSnapshot().dismissedNotice?.latestBuild).toBe(available.build);
     emit({ kind: 'accepted' });
     expect(play.install).not.toHaveBeenCalled();
   });

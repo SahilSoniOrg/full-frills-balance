@@ -83,10 +83,26 @@ export function UpdateGate({ children }: { children: React.ReactNode }) {
 
   const ready = state.phase === 'downloaded';
   useEffect(() => {
+    const policy = state.policy;
+    if (state.access !== 'required' || !policy || state.phase !== 'idle' || state.interrupted)
+      return;
+    const noticeKey = `required-${updateInsightService.getNoticeKey(policy)}`;
+    if (notifiedAvailableUpdate.current === noticeKey) return;
+    const timeoutId = setTimeout(() => {
+      if (appUpdateService.getSnapshot().phase !== state.phase) return;
+      notifiedAvailableUpdate.current = noticeKey;
+      update();
+    }, 0);
+    return () => clearTimeout(timeoutId);
+  }, [state.access, state.interrupted, state.phase, state.policy, update]);
+
+  useEffect(() => {
     const notice = state.notice;
     if (state.access !== 'allowed' || !notice?.latestBuild || (state.phase !== 'idle' && !ready))
       return;
     updateInsightService.publishAvailableUpdate(notice, ready);
+    if (!ready && (state.interrupted || state.dismissedNotice?.latestBuild === notice.latestBuild))
+      return;
     const noticeKey = updateInsightService.getNoticeKey(notice, ready);
     if (
       notifiedAvailableUpdate.current === noticeKey ||
@@ -94,30 +110,43 @@ export function UpdateGate({ children }: { children: React.ReactNode }) {
     )
       return;
     const timeoutId = setTimeout(() => {
+      if (appUpdateService.getSnapshot().phase !== state.phase) return;
       notifiedAvailableUpdate.current = noticeKey;
-      toast.info(
-        ready
-          ? AppConfig.strings.update.ready
-          : (notice.availableMessage ?? AppConfig.strings.update.availableMessage),
-        {
-          key: 'app-update',
-          duration: isE2eAvailableNotice() ? 120000 : undefined,
-          dismissible: true,
-          action: {
-            label: ready ? AppConfig.strings.update.restart : AppConfig.strings.update.updateNow,
-            onPress: update,
-          },
-          onDismiss: () => updateInsightService.dismissAvailableUpdate(notice, ready),
+      if (!ready) {
+        update();
+        return;
+      }
+      toast.info(AppConfig.strings.update.ready, {
+        key: 'app-update',
+        duration: isE2eAvailableNotice() ? 120000 : undefined,
+        dismissible: true,
+        action: {
+          label: AppConfig.strings.update.restart,
+          onPress: update,
         },
-      );
+        onDismiss: () => updateInsightService.dismissAvailableUpdate(notice, true),
+      });
     }, 0);
     return () => clearTimeout(timeoutId);
-  }, [ready, state.access, state.notice, state.phase, update]);
+  }, [
+    ready,
+    state.access,
+    state.dismissedNotice,
+    state.interrupted,
+    state.notice,
+    state.phase,
+    update,
+  ]);
 
   useEffect(() => {
     if (!state.notice || state.access === 'required') updateInsightService.clearAvailableUpdate();
     if (state.access === 'required') void SplashScreen.hideAsync();
   }, [state.access, state.notice, state.phase]);
+
+  useEffect(() => {
+    if (state.dismissedNotice)
+      updateInsightService.dismissAvailableUpdate(state.dismissedNotice, false);
+  }, [state.dismissedNotice]);
 
   const exportBackup = async () => {
     setExportFailed(false);

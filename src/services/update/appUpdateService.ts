@@ -27,6 +27,8 @@ export type AppUpdateSnapshot = {
   access: 'checking' | 'allowed' | 'required';
   policy?: VersionPolicy;
   notice?: VersionPolicy;
+  dismissedNotice?: VersionPolicy;
+  interrupted?: boolean;
   noticeSource?: 'play' | 'policy';
   phase: 'idle' | 'starting' | 'downloading' | 'downloaded' | 'installing';
   progress?: number;
@@ -55,6 +57,7 @@ export class AppUpdateService {
   private connections = 0;
   private policyResolved: boolean;
   private nativeRevision = 0;
+  private dismissedNotice?: VersionPolicy;
   private interruptedBuild: number | null = null;
 
   constructor(
@@ -150,6 +153,8 @@ export class AppUpdateService {
       access: required ? 'required' : this.policyResolved ? 'allowed' : 'checking',
       policy: this.policy.kind === 'required' ? this.policy.policy : undefined,
       notice,
+      dismissedNotice: this.dismissedNotice,
+      interrupted: this.interruptedBuild !== null && this.interruptedBuild === native?.build,
       noticeSource: notice ? noticeSource : undefined,
     };
     this.listeners.forEach(listener => listener());
@@ -226,6 +231,7 @@ export class AppUpdateService {
       event.kind === 'cancelled' ||
       (event.kind === 'status' && event.status === PlayInstallStatus.Cancelled);
     if (failed || cancelled) this.interruptedBuild = this.delivery.info?.build ?? null;
+    if (cancelled && this.state.notice) this.dismissedNotice = this.state.notice;
     this.transition(event, failed ? 'install' : undefined);
   };
 
@@ -301,10 +307,16 @@ export class AppUpdateService {
     }
     if (this.delivery.phase !== 'downloaded') this.transition({ kind: 'idle' });
     if (resume) return;
+    const storeNotice = this.state.notice ?? (fromPlay ? candidate : undefined);
     try {
       await this.deps.openStore(
         latestCandidate?.storeUrl ?? candidate?.storeUrl ?? ANDROID_STORE_URL,
       );
+      // External stores report a successful handoff but no dismissal event.
+      if (storeNotice && this.state.access === 'allowed') {
+        this.dismissedNotice = storeNotice;
+        this.publish();
+      }
     } catch {
       this.error = 'store';
       this.publish();
