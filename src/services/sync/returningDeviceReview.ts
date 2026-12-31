@@ -12,27 +12,12 @@ import { decodeSyncRecord, type SyncRecord } from '@/src/domain/sync/recordCodec
 import { throwSyncRpcError, type DeviceEnrollment } from './contracts';
 import { applySyncWorkplaceLocalEffects } from './syncWorkplaceLocalEffects';
 
-const reviews = new Map<string, Promise<void>>();
-
-// Account discovery, foreground checks and automatic sync can enroll concurrently.
-export function prepareReturningDevice(
+// Enrollment owns coalescing so a replacement session never joins an old review.
+export async function prepareReturningDevice(
   client: SupabaseClient,
   enrollment: DeviceEnrollment,
   isCurrent: () => boolean,
-) {
-  const existing = reviews.get(enrollment.deviceId);
-  if (existing) return existing;
-  const review = stageChanges(client, enrollment, isCurrent).finally(() =>
-    reviews.delete(enrollment.deviceId),
-  );
-  reviews.set(enrollment.deviceId, review);
-  return review;
-}
-
-async function stageChanges(
-  client: SupabaseClient,
-  enrollment: DeviceEnrollment,
-  isCurrent: () => boolean,
+  assertSession?: () => Promise<void>,
 ) {
   const states = await workplaceSyncStateRepository.listSyncedStates();
   const origin = { p_origin_device_id: enrollment.deviceId };
@@ -61,6 +46,7 @@ async function stageChanges(
         accepted.set(key, record);
       }
     }
+    await assertSession?.();
     const updatedSettings = await syncConflictRepository.stageReturningDevice(
       state.workplaceId,
       state.cloudWorkplaceId,
@@ -83,6 +69,7 @@ async function stageChanges(
     await flushDatabasePersistence(database);
     if (!isCurrent()) throw new Error('Account changed during device review');
   }
+  await assertSession?.();
   const { data, error } = await client.rpc('finish_device_review', origin);
   if (error) throwSyncRpcError(error);
   if (data !== enrollment.deviceId) throw new Error('Unexpected review confirmation');

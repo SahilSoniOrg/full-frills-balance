@@ -1,3 +1,4 @@
+import { hasRecoveryActivity } from '@/src/domain/sync/recoveryGroup';
 import { SYNC_CONFLICTS_STRINGS } from '@/src/constants/copy/domains/syncConflictsStrings';
 import { SYNC_RECORD_PAYLOAD_SCHEMAS } from '@/src/domain/sync/records';
 import { conflictScopeFingerprint } from '@/src/services/sync/WorkplaceConflictResolutionService';
@@ -21,6 +22,7 @@ export interface PresentedSyncConflict {
   conflictReason: SyncConflictRecord['conflictReason'];
   recovery?: boolean;
   groupSize?: number;
+  applyTogether?: boolean;
   reasonBadge: string;
   reasonDetail: string;
   isCloudDeleted: boolean;
@@ -186,10 +188,23 @@ function describePayload(payload: Record<string, unknown>): string {
     .join('\n');
 }
 
+function activitySummary(payload: Record<string, unknown> | null) {
+  if (!payload) return null;
+  return { action: payload.action, record: payload.entityType, date: payload.timestamp };
+}
+
 function describeWrite(write: SyncOutboxActionRecord['writes'][number]): string {
   const { entityType, entityId } = splitRecordKey(write.recordKey);
   const label = SYNC_CONFLICTS_STRINGS.entityLabels[entityType] ?? entityType;
   const payload = write.deleted ? null : validatedPayload(entityType, write.payload);
+  if (entityType === 'audit_log')
+    return (
+      label +
+      ' · ' +
+      (write.deleted
+        ? SYNC_CONFLICTS_STRINGS.actionDelete
+        : describePayload(activitySummary(payload) ?? {}))
+    );
   const name = title(payload) || `${label} ${entityId}`;
   return `${label} · ${name} · ${write.deleted ? SYNC_CONFLICTS_STRINGS.actionDelete : SYNC_CONFLICTS_STRINGS.actionEdit}\n${write.deleted ? '' : payload ? describePayload(payload) : SYNC_CONFLICTS_STRINGS.reviewUnavailable}`;
 }
@@ -212,13 +227,22 @@ function presentSyncConflict(
   const validatedLocal = validatedPayload(conflictEntityType, local);
   const action = actions.find(item => item.actionId === conflict.actionId);
   const related = conflicts.filter(item => item.actionId === conflict.actionId);
+  const grouped = hasRecoveryActivity(action);
+  if (grouped) {
+    const primary = related.find(item => item.entityType !== 'audit_log') ?? related[0];
+    if (primary !== conflict) return null;
+  }
+  const activity = entityType === 'audit_log';
   const entityLabel = SYNC_CONFLICTS_STRINGS.entityLabels[conflictEntityType];
   const shortId = entityId.length <= 12 ? entityId : `${entityId.slice(0, 8)}…`;
-  const recordTitle = title(local ?? null) || title(accepted) || `${entityLabel} ${shortId}`;
+  const recordTitle = activity
+    ? SYNC_CONFLICTS_STRINGS.activityTitle
+    : title(local ?? null) || title(accepted) || `${entityLabel} ${shortId}`;
   const isCloudDeleted = conflict.acceptedDeleted || isDeletedPayload(accepted);
   const isLocalDeleted = conflict.proposed?.deleted === true || isDeletedPayload(local ?? null);
   const reviewable = Boolean(
     action &&
+    (!grouped || action.writes.length === related.length) &&
     conflict.proposed &&
     (isCloudDeleted || accepted) &&
     (isLocalDeleted || validatedLocal) &&
@@ -248,11 +272,16 @@ function presentSyncConflict(
       conflict.conflictReason === 'returning_device' ||
       action?.lastErrorCode === 'returning_device',
     groupSize: related.length,
+    applyTogether: grouped && related.length > 1,
     reasonBadge: safeReasonCopy.badge,
     reasonDetail: safeReasonCopy.detail,
     isCloudDeleted: isCloudDeleted && conflict.acceptedRevision !== 0,
     isLocalDeleted,
-    supportsKeepMine: reviewable && conflict.conflictReason !== 'planned_occurrence_diverged',
+    supportsKeepMine:
+      reviewable &&
+      !(grouped ? related : [conflict]).some(
+        item => item.conflictReason === 'planned_occurrence_diverged',
+      ),
     reviewable,
     scopeFingerprint: conflictScopeFingerprint(related, action ? [action] : []),
     scopeDetails: [
@@ -260,6 +289,20 @@ function presentSyncConflict(
         .filter(item => item.conflictId !== conflict.conflictId)
         .map(item => {
           const type = splitRecordKey(item.recordKey).entityType;
+          if (type === 'audit_log') {
+            const summary = (payload: unknown) =>
+              describePayload(activitySummary(validatedPayload(type, payload)) ?? {});
+            const cloud =
+              item.acceptedRevision === 0
+                ? SYNC_CONFLICTS_STRINGS.valueAbsent
+                : item.acceptedDeleted
+                  ? SYNC_CONFLICTS_STRINGS.valueDeleted
+                  : summary(readAcceptedPayload(item.acceptedPayloadJson));
+            const mine = item.proposed?.deleted
+              ? SYNC_CONFLICTS_STRINGS.valueDeleted
+              : summary(item.proposed?.payload);
+            return `${SYNC_CONFLICTS_STRINGS.entityLabels.audit_log}\n${SYNC_CONFLICTS_STRINGS.cloudVersionLabel}: ${cloud}\n${SYNC_CONFLICTS_STRINGS.localVersionLabel}: ${mine}`;
+          }
           const cloud =
             item.acceptedRevision === 0
               ? SYNC_CONFLICTS_STRINGS.valueAbsent
@@ -273,7 +316,7 @@ function presentSyncConflict(
             : describePayload(validatedPayload(type, item.proposed?.payload) ?? {});
           return `${SYNC_CONFLICTS_STRINGS.relatedConflictLabel}: ${SYNC_CONFLICTS_STRINGS.entityLabels[type]} · ${item.entityId}\n${SYNC_CONFLICTS_STRINGS.cloudVersionLabel}: ${cloud}\n${SYNC_CONFLICTS_STRINGS.localVersionLabel}: ${mine}`;
         }),
-      ...(action?.writes.map(describeWrite) ?? []),
+      ...(grouped ? [] : (action?.writes.map(describeWrite) ?? [])),
     ],
     acceptedRevision: conflict.acceptedRevision,
     proposedBaseRevision: conflict.proposedBaseRevision,
@@ -283,8 +326,8 @@ function presentSyncConflict(
         ? SYNC_CONFLICTS_STRINGS.actionCreate
         : SYNC_CONFLICTS_STRINGS.actionEdit,
     fields: computeFieldDiffs(
-      accepted,
-      validatedLocal,
+      activity ? activitySummary(accepted) : accepted,
+      activity ? activitySummary(validatedLocal) : validatedLocal,
       isCloudDeleted,
       isLocalDeleted,
       conflict.acceptedRevision === 0,

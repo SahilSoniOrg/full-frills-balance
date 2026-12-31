@@ -1,3 +1,4 @@
+import { recordWrite } from '@/src/data/repositories/syncEntities';
 import { conflictFixture, journalPayload } from '@/src/testing/syncFixtures';
 import { formatRecordKey } from '@/src/domain/sync/keys';
 import type { SyncWorkplacePayload } from '@/src/domain/sync/records';
@@ -131,4 +132,68 @@ it('distinguishes a new returning-device record from a cloud deletion', () => {
   expect(conflict?.reasonBadge).toBe('Saved on this device');
   expect(conflict?.isCloudDeleted).toBe(false);
   expect(conflict?.fields[0].cloudValue).toBe('Not in cloud');
+});
+
+it('reviews activity with its journals and summarizes standalone history without raw metadata', () => {
+  const journal = conflictFixture({ conflictReason: 'returning_device' });
+  const second = conflictFixture({
+    conflictId: 'second',
+    conflictReason: 'returning_device',
+    recordKey: formatRecordKey('journal', 'second'),
+    entityId: 'second',
+    proposed: { deleted: false, payload: journalPayload('Lunch', 'second') },
+  });
+  const activity = conflictFixture({
+    conflictId: 'activity',
+    conflictReason: 'returning_device',
+    entityType: 'audit_log',
+    entityId: 'log',
+    recordKey: formatRecordKey('audit_log', 'log'),
+    acceptedDeleted: true,
+    acceptedRevision: 0,
+    acceptedPayloadJson: null,
+    proposed: {
+      deleted: false,
+      payload: {
+        id: 'log',
+        workplaceId: journal.workplaceId,
+        entityType: 'journal',
+        entityId: 'journal-1',
+        action: 'CREATE',
+        changes: '{"privateMetadata":42}',
+        timestamp: 100,
+        createdAt: 100,
+        source: null,
+        eventType: null,
+        correlationId: null,
+      },
+    },
+  });
+  for (const rows of [[activity, journal, second], [activity]]) {
+    const cards = presentSyncConflicts(rows, [
+      {
+        workplaceId: journal.workplaceId,
+        actionId: journal.actionId,
+        sequenceNum: 1,
+        status: 'conflicted',
+        writes: rows.map(row => recordWrite(row.recordKey, false, row.proposed!.payload)),
+        attemptCount: 1,
+        nextRetryAt: null,
+        lastErrorCode: 'returning_device',
+        lastErrorMessage: null,
+        serverSeq: null,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ]);
+    expect(cards).toHaveLength(1);
+    const [card] = cards;
+    expect(card.reviewable).toBe(true);
+    expect(card.applyTogether).toBe(rows.length > 1);
+    expect(card.entityType).toBe(rows.length > 1 ? 'journal' : 'audit_log');
+    const details = JSON.stringify([card.fields, card.scopeDetails]);
+    expect(details).not.toContain('privateMetadata');
+    expect(details).toContain('CREATE');
+    if (rows.length > 1) expect(details).toContain('Lunch');
+  }
 });

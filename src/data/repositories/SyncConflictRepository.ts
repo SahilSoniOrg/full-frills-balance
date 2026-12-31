@@ -1,3 +1,4 @@
+import { hasRecoveryActivity } from '@/src/domain/sync/recoveryGroup';
 import { database } from '@/src/data/database/Database';
 import SyncConflict from '@/src/data/models/SyncConflict';
 import {
@@ -88,7 +89,12 @@ export function conflictScopeFingerprint(
     actions: actions
       .filter(action => ids.has(action.actionId))
       .sort((a, b) => a.actionId.localeCompare(b.actionId))
-      .map(action => ({ id: action.actionId, status: action.status, writes: action.writes })),
+      .map(action => ({
+        id: action.actionId,
+        status: action.status,
+        lastErrorCode: action.lastErrorCode,
+        writes: action.writes,
+      })),
   });
 }
 
@@ -104,6 +110,7 @@ export interface DiscardConflictsPersistenceResult {
 }
 
 interface KeepMinePersistenceResult {
+  updatedSettings?: ReturnType<typeof applySyncRecords>['updatedSettings'];
   conflict: SyncConflictRecord;
   alreadyResolved: boolean;
   oldActionId: string;
@@ -595,44 +602,53 @@ export class SyncConflictRepository {
         rebasedBaseRevisions: {},
       };
       if (result.alreadyResolved) return result;
-      await this.assertReviewedScope(
-        workplaceId,
-        (await this.openRows(workplaceId).fetch()).filter(
-          item => item.actionId === conflict.actionId,
-        ),
-        reviewedScope,
+      const related = (await this.openRows(workplaceId).fetch()).filter(
+        item => item.actionId === conflict.actionId,
       );
-      if (conflict.conflictReason === 'planned_occurrence_diverged') {
-        throw new SyncError(
-          'conflict_invariant',
-          'Keep mine is not supported for diverged planned occurrences',
-        );
-      }
-      const proposed = conflict.proposed;
-      if (!proposed)
-        throw new SyncError('conflict_invariant', 'Conflict is missing its proposed payload');
-      const open = await this.openRows(workplaceId).fetch();
-      const blocked = new Set(
-        open
-          .filter(item => item.actionId === conflict.actionId && item.id !== row.id)
-          .map(item => item.recordKey),
-      );
+      await this.assertReviewedScope(workplaceId, related, reviewedScope);
       const [old] = await syncOutboxActions()
         .query(Q.where('id', `${workplaceId}:${conflict.actionId}`))
         .fetch();
-      const oldWrites = old ? readOutboxAction(old).writes : [];
-      const siblings = oldWrites.filter(
-        write => write.recordKey !== conflict.recordKey && !blocked.has(write.recordKey),
+      const action = old && readOutboxAction(old);
+      const oldWrites = action?.writes ?? [];
+      const grouped = hasRecoveryActivity(action);
+      const closing = grouped ? related : [row];
+      const selected = new Map(closing.map(item => [item.recordKey, toRecord(item)]));
+      if (
+        grouped &&
+        (selected.size !== oldWrites.length ||
+          oldWrites.some(write => !selected.has(write.recordKey)))
+      ) {
+        throw new SyncError(
+          'conflict_invariant',
+          'Review the complete action before applying changes',
+        );
+      }
+      const blocked = new Set(
+        related.filter(item => !selected.has(item.recordKey)).map(item => item.recordKey),
       );
       const remainingBlockedWrites = oldWrites.filter(write => blocked.has(write.recordKey));
-      const rebasedBaseRevision = conflict.acceptedRevision > 0 ? conflict.acceptedRevision : null;
-      const submission = recordWrite(
-        conflict.recordKey,
-        proposed.deleted,
-        proposed.payload,
-        rebasedBaseRevision,
-      );
-      const writes = [submission, ...siblings];
+      const submissions = [...selected.values()].map(item => {
+        if (item.conflictReason === 'planned_occurrence_diverged')
+          throw new SyncError(
+            'conflict_invariant',
+            'Keep mine is not supported for diverged planned occurrences',
+          );
+        if (!item.proposed)
+          throw new SyncError('conflict_invariant', 'Conflict is missing its proposed payload');
+        return recordWrite(
+          item.recordKey,
+          item.proposed.deleted,
+          item.proposed.payload,
+          item.acceptedRevision > 0 ? item.acceptedRevision : null,
+        );
+      });
+      const writes = [
+        ...submissions,
+        ...oldWrites.filter(
+          write => !selected.has(write.recordKey) && !blocked.has(write.recordKey),
+        ),
+      ];
       const request = emptySyncLoadRequest();
       for (const write of writes) addRecordKey(request, write.recordKey);
       const loaded = await loadSyncRecords(workplaceId, request);
@@ -674,16 +690,21 @@ export class SyncConflictRepository {
         ...prepareRebuilds(),
         ...(oldActionOp ? [oldActionOp] : []),
         ...replacement.operations(),
-        row.prepareUpdate(item => {
-          item.status = 'resolved_mine';
-          item.replacementActionId = replacementId;
-        }),
+        ...closing.map(entry =>
+          entry.prepareUpdate(item => {
+            item.status = 'resolved_mine';
+            item.replacementActionId = replacementId;
+          }),
+        ),
       ]);
       return {
         ...result,
         conflict: { ...conflict, status: 'resolved_mine', replacementActionId: replacementId },
         newActionId: replacementId,
-        rebasedBaseRevisions: { [conflict.recordKey]: rebasedBaseRevision },
+        rebasedBaseRevisions: Object.fromEntries(
+          submissions.map(write => [write.recordKey, write.baseRevision]),
+        ),
+        updatedSettings: applied.updatedSettings,
       };
     });
   }

@@ -454,3 +454,67 @@ test('a delayed revocation cannot sign out a replacement session', async () => {
   await expect(service.checkInstallation()).resolves.toBe('unchanged');
   expect(auth.signOut).not.toHaveBeenCalled();
 });
+
+test('concurrent forced and uncached enrollment share failure and retry cleanly', async () => {
+  rpc.mockRejectedValueOnce(new Error('offline'));
+  const results = await Promise.allSettled([
+    service.enrollCurrentDevice(),
+    service.resolveEnrollment(),
+  ]);
+  expect(results.map(result => result.status)).toEqual(['rejected', 'rejected']);
+  expect(rpc).toHaveBeenCalledTimes(1);
+  expect(getCachedDeviceEnrollment()).toBeNull();
+  const [first, second] = await Promise.all([
+    service.resolveEnrollment(),
+    service.enrollCurrentDevice(),
+  ]);
+  expect(first).toEqual(second);
+  expect(rpc).toHaveBeenCalledTimes(2);
+});
+
+test.each(['transition', 'installation', 'session'])(
+  'a delayed enrollment cannot replace a newer %s',
+  async change => {
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    let started!: () => void;
+    const ready = new Promise<void>(resolve => {
+      started = resolve;
+    });
+    rpc.mockImplementationOnce(async (_, args) => {
+      started();
+      await wait;
+      return {
+        data: {
+          userId,
+          deviceId: deviceIds[1],
+          installationKey: args?.p_installation_key,
+          platform: 'ios',
+        },
+        error: null,
+      };
+    });
+    const old = service.enrollCurrentDevice();
+    await ready;
+    const original = auth.getSession.getMockImplementation()!;
+    try {
+      if (change === 'transition') completeAccountTransition(beginAccountTransition());
+      if (change === 'installation') clearCloudSyncIdentity();
+      if (change === 'session')
+        auth.getSession.mockResolvedValue({
+          data: { session: { user: { id: userId }, access_token: 'replacement' } },
+          error: null,
+        });
+      const fresh = await service.enrollCurrentDevice();
+      release();
+      await expect(old).rejects.toThrow('Account changed');
+      expect(getCachedDeviceEnrollment()).toEqual(fresh);
+      expect(rpc).toHaveBeenCalledTimes(2);
+    } finally {
+      release();
+      auth.getSession.mockImplementation(original);
+    }
+  },
+);

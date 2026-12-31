@@ -108,9 +108,11 @@ function SyncConflictCard({
           : strings.keepCloudVersion;
   const localLabel = !recovery
     ? strings.keepMine
-    : transaction
-      ? strings.addTransaction
-      : strings.applyLocal;
+    : conflict.applyTogether
+      ? strings.applyTogether
+      : transaction
+        ? strings.addTransaction
+        : strings.applyLocal;
   return (
     <AppCard
       elevation="none"
@@ -167,7 +169,9 @@ function SyncConflictCard({
           {!recovery
             ? strings.affectedWritesNote
             : group
-              ? strings.groupNote
+              ? conflict.applyTogether
+                ? strings.activityGroupNote
+                : strings.groupNote
               : creation
                 ? strings.creationNote
                 : strings.recoveryNote}

@@ -1,3 +1,5 @@
+import { recordWrite } from '@/src/data/repositories/syncEntities';
+import { formatRecordKey } from '@/src/domain/sync/keys';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { database } from '@/src/data/database/Database';
 import * as databaseUtils from '@/src/data/database/DatabaseUtils';
@@ -245,3 +247,59 @@ test('skips persistence flush when there are no unapplied outbox actions', async
     flushSpy.mockRestore();
   }
 });
+
+test.each(['apply', 'discard', 'standalone'])(
+  'activity recovery keeps complete action boundaries on %s',
+  async choice => {
+    const audit = recordWrite(formatRecordKey('audit_log', 'log1'), false, {
+      id: 'log1',
+      workplaceId: id,
+      entityType: 'account',
+      entityId: 'new',
+      action: 'CREATE',
+      changes: '{"privateMetadata":42}',
+      timestamp: 100,
+      createdAt: 100,
+      source: null,
+      eventType: null,
+      correlationId: null,
+    });
+    const writes = choice === 'standalone' ? [audit] : [audit, created, rename];
+    await enqueueSyncWrite({ workplaceId: id, writes });
+    const run = rpc.getMockImplementation()!;
+    rpc.mockImplementation(async method =>
+      method === 'device_review_records'
+        ? {
+            data: { [audit.recordKey]: null, [created.recordKey]: null, [rename.recordKey]: cloud },
+          }
+        : run(method),
+    );
+    await Promise.all([service.enrollCurrentDevice(), service.resolveEnrollment()]);
+    expect(rpc.mock.calls.filter(([method]) => method === 'finish_device_review')).toHaveLength(1);
+    const rows = await syncConflictRepository.listOpenConflicts(id);
+    const actions = await syncOutboxRepository.listActions(id);
+    const activity = rows.find(item => item.recordKey === audit.recordKey)!;
+    const group = rows.filter(item => item.actionId === activity.actionId);
+    const card = group.find(item => item.entityType !== 'audit_log') ?? activity;
+    const scope = conflictScopeFingerprint(group, actions);
+    await expect(
+      syncConflictRepository.applyKeepMine(
+        id,
+        card.conflictId,
+        conflictScopeFingerprint(
+          group.filter(item => item !== activity),
+          actions,
+        ),
+      ),
+    ).rejects.toThrow();
+    expect(await syncConflictRepository.countOpenConflicts(id)).toBe(rows.length);
+    if (choice === 'discard')
+      await syncConflictRepository.applyKeepCloud(id, card.conflictId, scope);
+    else await syncConflictRepository.applyKeepMine(id, card.conflictId, scope);
+    expect(await syncConflictRepository.countOpenConflicts(id)).toBe(2);
+    const remaining = await syncOutboxRepository.listActions(id);
+    const queued = remaining.filter(action => action.status !== 'conflicted');
+    expect(queued).toHaveLength(choice === 'discard' ? 0 : 1);
+    if (choice !== 'discard') expect(queued[0].writes).toEqual(expect.arrayContaining(writes));
+  },
+);

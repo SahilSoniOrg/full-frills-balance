@@ -24,6 +24,10 @@ export const SYNC_CONFLICTS_STRINGS = {
   discardGroupTitle: 'Discard these changes together?',
   discardGroupBody: (count: number) =>
     `This will discard all ${count} local changes in this group. The cloud versions will stay in place.`,
+  activityTitle: 'Activity history',
+  applyTogether: 'Apply all related changes',
+  activityGroupNote:
+    'These changes and their activity history belong to one action. Applying or discarding affects everything shown here.',
   groupNote:
     'Discarding removes all the changes listed together below. Applying a change sends only the selected version for sync.',
   creationNote:

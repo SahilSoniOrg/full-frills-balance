@@ -312,7 +312,8 @@ export class CloudAuthService {
     }
     const cached = getCachedDeviceEnrollment();
     if (cached) {
-      if (cached.userId === session.user.id) return cached;
+      if (cached.userId === session.user.id && cached.installationKey === getInstallationKey())
+        return cached;
       clearDeviceEnrollment();
     }
     return this.enrollForSession(session);
@@ -320,12 +321,42 @@ export class CloudAuthService {
   async enrollCurrentDevice() {
     return this.enrollForSession(await this.requireSession());
   }
-  private async enrollForSession(session: Session) {
+  private readonly enrollments = new Map<string, Promise<DeviceEnrollment>>();
+
+  private enrollForSession(session: Session) {
+    const generation = currentAccountTransition();
+    const installationKey = getInstallationKey();
+    const key = JSON.stringify([
+      session.user.id,
+      session.access_token,
+      installationKey,
+      generation,
+    ]);
+    const existing = this.enrollments.get(key);
+    if (existing) return existing;
+    const pending = this.performEnrollment(session, installationKey, generation).finally(() => {
+      this.enrollments.delete(key);
+    });
+    this.enrollments.set(key, pending);
+    return pending;
+  }
+
+  private async performEnrollment(session: Session, installationKey: string, generation: number) {
+    const isCurrent = () =>
+      currentAccountTransition() === generation && getInstallationKey() === installationKey;
+    const assertCurrent = async () => {
+      const current = await this.getSession(false);
+      if (
+        !isCurrent() ||
+        current?.user.id !== session.user.id ||
+        current.access_token !== session.access_token
+      )
+        throw new Error('Account changed. Try again.');
+    };
     const platform =
       Platform.OS === 'ios' || Platform.OS === 'android' || Platform.OS === 'web'
         ? Platform.OS
         : 'unknown';
-    const installationKey = getInstallationKey();
     const deviceName = resolveCurrentDeviceName();
     const { data, error } = await this.client.rpc('enroll_device', {
       p_installation_key: installationKey,
@@ -339,22 +370,14 @@ export class CloudAuthService {
     const enrollment = parseDeviceEnrollmentResponse(data);
     if (enrollment.installationKey !== installationKey)
       throw new Error('Unexpected installation key');
-    if (
-      enrollment.userId !== session.user.id ||
-      (await this.getSession(false))?.user.id !== session.user.id
-    )
-      throw new Error('Account changed. Try again.');
+    if (enrollment.userId !== session.user.id) throw new Error('Account changed. Try again.');
+    await assertCurrent();
     if (enrollment.reviewRequired) {
-      const generation = currentAccountTransition();
-      await prepareReturningDevice(
-        this.client,
-        enrollment,
-        () => currentAccountTransition() === generation && getInstallationKey() === installationKey,
-      );
-      if ((await this.getSession(false))?.user.id !== session.user.id)
-        throw new Error('Account changed during device review');
+      await prepareReturningDevice(this.client, enrollment, isCurrent, assertCurrent);
+      await assertCurrent();
       delete enrollment.reviewRequired;
     }
+    if (!isCurrent()) throw new Error('Account changed. Try again.');
     cacheDeviceEnrollment(enrollment);
     return enrollment;
   }

@@ -123,9 +123,11 @@ export class WorkplaceConflictResolutionService {
 
     if (!res.alreadyResolved) {
       applySyncWorkplaceLocalEffects(workplaceId, {
-        updatedSettings: isSettingsKey(res.conflict.recordKey)
-          ? settingsPayload(res.conflict.proposed?.payload)
-          : null,
+        updatedSettings:
+          res.updatedSettings ??
+          (isSettingsKey(res.conflict.recordKey)
+            ? settingsPayload(res.conflict.proposed?.payload)
+            : null),
         flushRebuilds: true,
         clearCaches: true,
         logLabel: 'Post-resolution',
