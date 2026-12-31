@@ -50,6 +50,7 @@ import {
 } from '@/src/services/setup/launchProjection';
 import { readBlockingSetupProjection } from '@/src/features/setup';
 import { useAppBootstrap } from './hooks/useAppBootstrap';
+import { useInstallationChecks } from './hooks/useInstallationChecks';
 import { useAppForegroundMaintenance } from './hooks/useAppForegroundMaintenance';
 import { useGmailCaptureLifecycle } from './hooks/useGmailCaptureLifecycle';
 import { useFonts } from './hooks/useFonts';
@@ -157,6 +158,7 @@ function RootLayout() {
 }
 
 function EarlyBootstrap() {
+  useInstallationChecks();
   useFonts();
   useTelemetry();
   useWidgetLaunchTracking();

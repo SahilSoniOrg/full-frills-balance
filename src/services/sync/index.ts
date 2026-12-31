@@ -21,6 +21,7 @@ export type {
   DeviceEnrollment,
   DeviceEnrollmentId,
   EnrolledDevice,
+  RemovedDevice,
   PendingDeletionWorkplace,
   SyncErrorCode,
 } from './contracts';

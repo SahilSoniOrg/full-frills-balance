@@ -12,7 +12,15 @@ const classic = {
   retry: 'Retry',
   empty: 'No other registered devices.',
   registered: (date: string) => `Registration updated ${date}`,
-  note: 'Device registrations do not show recent activity. Removing a registration does not sign the device out or erase its data; it can register again while signed in.',
+  note: 'Device registrations do not show recent activity. Removing a device stops cloud sync. Downloaded data stays accessible on that device.',
+  removedDevices: 'Removed devices',
+  removed: (date: string) => `Removed ${date}`,
+  allow: 'Allow again',
+  allowTitle: 'Allow this device again?',
+  allowMessage: (name: string) =>
+    `“${name}” can reconnect. Cloud versions stay in place. Review pending changes on that device before syncing them.`,
+  allowed: 'Device allowed to reconnect.',
+  failed: 'Could not update this device. Check the list and try again.',
 };
 const friendly: typeof classic = {
   ...classic,

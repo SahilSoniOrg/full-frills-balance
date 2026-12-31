@@ -12,6 +12,11 @@ import { act, render, renderHook, waitFor } from '@testing-library/react-native'
 import React from 'react';
 import { BehaviorSubject, map, of, Subject } from 'rxjs';
 
+let mockHealth = 'synced';
+jest.mock('@/src/hooks/useSyncStatus', () => ({
+  useWorkplaceSyncStatus: () => ({ health: mockHealth }),
+}));
+
 const WP_A = asWorkplaceId('11111111-1111-4111-8111-111111111111');
 const WP_B = asWorkplaceId('22222222-2222-4222-8222-222222222222');
 const ACT_1 = parseSyncActionId('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
@@ -149,6 +154,24 @@ describe('useSyncConflictsViewModel', () => {
         ),
       ),
     );
+  });
+
+  it('waits for successful sync before declaring a returning Space complete', async () => {
+    mockHealth = 'syncing';
+    conflictsSubject.next([makeRecord({ conflictReason: 'returning_device' })]);
+    const { result, rerender } = renderHook(() => useSyncConflictsViewModel());
+    expect(result.current.recoveryState).toBe('review');
+    act(() => conflictsSubject.next([]));
+    expect(result.current.recoveryState).toBe('pending');
+    mockHealth = 'error';
+    rerender(undefined);
+    expect(result.current.recoveryState).toBe('pending');
+    mockHealth = 'paused';
+    rerender(undefined);
+    expect(result.current.recoveryState).toBe('paused');
+    mockHealth = 'synced';
+    rerender(undefined);
+    expect(result.current.recoveryState).toBe('complete');
   });
 
   it('does not claim the workplace is unsynced while the first load is in flight', async () => {

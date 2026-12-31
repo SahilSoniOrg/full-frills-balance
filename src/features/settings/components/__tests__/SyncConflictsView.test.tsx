@@ -253,3 +253,27 @@ describe('SyncConflictsView', () => {
     expect(screen.queryByTestId('sync-failed-action-action-0')).toBeNull();
   });
 });
+
+it('uses transaction actions for a creation and warns about grouped discards', () => {
+  const creation = { ...journalConflict, recovery: true, acceptedRevision: 0, groupSize: 1 };
+  const vm = makeVm({ conflicts: [creation] });
+  const view = render(<SyncConflictsView vm={vm} />);
+  fireEvent.press(view.getByText('Add transaction'));
+  expect(vm.onKeepMine).toHaveBeenCalledWith(creation.conflictId);
+  expect(view.getByText('Discard local transaction')).toBeTruthy();
+  expect(view.getByText('Discard remaining local changes')).toBeTruthy();
+  view.rerender(<SyncConflictsView vm={makeVm({ conflicts: [{ ...creation, groupSize: 2 }] })} />);
+  expect(view.getByText('Discard related changes')).toBeTruthy();
+  expect(view.queryByText('Discard local transaction')).toBeNull();
+});
+
+it('keeps review pending until the Space has synced', () => {
+  const view = render(
+    <SyncConflictsView vm={makeVm({ conflicts: [], recoveryState: 'pending' })} />,
+  );
+  expect(view.getByText('Changes reviewed')).toBeTruthy();
+  expect(view.queryByText('Review complete')).toBeNull();
+  view.rerender(<SyncConflictsView vm={makeVm({ conflicts: [], recoveryState: 'complete' })} />);
+  expect(view.getByText('Review complete')).toBeTruthy();
+  expect(view.getByText(/All changes in Personal/)).toBeTruthy();
+});

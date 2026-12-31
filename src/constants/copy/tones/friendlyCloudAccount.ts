@@ -233,10 +233,12 @@ export const FRIENDLY_CLOUD_ACCOUNT_STRINGS = {
   devicesEmpty: 'No connected devices found.',
   thisDeviceBadge: 'This device',
   deviceLastSeen: (formatted: string) => `Last active ${formatted}`,
+  deviceSignedOut:
+    'This device was removed from cloud sync and signed out. Local data is still available. To reconnect, choose Allow again on another device.',
   revokeDevice: 'Remove',
   revokeDeviceConfirmTitle: 'Remove device?',
   revokeDeviceConfirmMessage: (name: string) =>
-    `The current installation of "${name}" will lose its cloud registration. This does not sign it out or erase its data. A new installation identity can register again.`,
+    `“${name}” will lose cloud sync. Updated apps sign out when they next check online. Downloaded data stays accessible. You can allow this installation again from another device.`,
   revokeDeviceSuccess: 'Device removed from cloud sync.',
   unknownDeviceName: 'Unnamed device',
   dashboardConflictsTitle: (count: number) =>
@@ -281,7 +283,7 @@ export const FRIENDLY_CLOUD_ACCOUNT_STRINGS = {
   authRequiredError: 'Sign in to access your cloud account.',
   installationRevokedStatus: 'Installation removed',
   installationRevokedError:
-    'This installation was removed from this account and cannot register again with its current identity.',
+    'This installation was removed from this account and cannot register again until you choose Allow again in Registered devices on another device.',
   deviceNotEnrolledError:
     'This installation is not registered for cloud sync. If it was removed, signing in again will not restore its registration.',
   accessDeniedError: 'You do not have permission to access these cloud spaces.',

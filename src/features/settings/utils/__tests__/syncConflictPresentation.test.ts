@@ -116,3 +116,19 @@ it('presents conflicting Space names and currencies for review', () => {
     ],
   });
 });
+
+it('distinguishes a new returning-device record from a cloud deletion', () => {
+  const conflict = presentOne(
+    conflictFixture({
+      conflictReason: 'returning_device',
+      acceptedRevision: 0,
+      acceptedDeleted: true,
+      acceptedPayloadJson: null,
+      proposedBaseRevision: null,
+      proposed: { deleted: false, payload: journalPayload() },
+    }),
+  );
+  expect(conflict?.reasonBadge).toBe('Saved on this device');
+  expect(conflict?.isCloudDeleted).toBe(false);
+  expect(conflict?.fields[0].cloudValue).toBe('Not in cloud');
+});

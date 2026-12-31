@@ -25,8 +25,8 @@ export function formatDeviceRegistrationDate(updatedAt: number): string {
 }
 
 export function disambiguatedDeviceLabel(
-  device: EnrolledDevice,
-  allDevices: EnrolledDevice[],
+  device: Pick<EnrolledDevice, 'deviceId' | 'deviceName'>,
+  allDevices: Pick<EnrolledDevice, 'deviceId' | 'deviceName'>[],
 ): string {
   const name = device.deviceName || CLOUD_ACCOUNT_STRINGS.unknownDeviceName;
   const duplicates = allDevices.filter(

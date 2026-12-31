@@ -8,6 +8,7 @@ import {
   LoadingView,
   parseIconName,
 } from '@/src/components/core';
+import { SYNC_CONFLICTS_STRINGS as review } from '@/src/constants/copy/domains/syncConflictsStrings';
 import { CLOUD_ACCOUNT_STRINGS as strings } from '@/src/constants/copy/domains/cloudAccountStrings';
 import { AppConfig } from '@/src/constants';
 import { Stack } from '@/src/design-system';
@@ -18,6 +19,7 @@ import {
   retrySyncStatusObservation,
   syncHealthLabel,
   useGlobalSyncStatus,
+  type WorkplaceSyncStatusSummary,
 } from '@/src/hooks/useSyncStatus';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { workplaceService } from '@/src/services/WorkplaceService';
@@ -31,6 +33,12 @@ import type { WorkplaceId } from '@/src/types/ids';
 import { CloudAccountSheets } from './CloudAccountSections';
 import { SettingsLayout } from './SettingsLayout';
 import { NoticeBanner } from '@/src/components/shared/NoticeBanner';
+
+function spaceSyncLabel(status: WorkplaceSyncStatusSummary) {
+  return status.health === 'conflicted' && status.recoveryCount
+    ? review.recoveryCount(status.recoveryCount)
+    : syncHealthLabel(status.health);
+}
 
 export default function ManageSpacesView() {
   const vm = useCloudAccountViewModel();
@@ -138,7 +146,7 @@ export default function ManageSpacesView() {
                   const canPublish = access === 'allowed';
                   const subtitle =
                     (access !== 'checking' ? accessLabel(access) : null) ??
-                    `${item.defaultCurrencyCode}${status ? ` · ${syncHealthLabel(status.health)}` : ''}`;
+                    `${item.defaultCurrencyCode}${status ? ` · ${spaceSyncLabel(status)}` : ''}`;
                   return (
                     <ListRow
                       key={item.id}
@@ -209,7 +217,7 @@ export default function ManageSpacesView() {
                       title={item.name}
                       subtitle={
                         (access !== 'checking' ? accessLabel(access) : null) ??
-                        (status ? syncHealthLabel(status.health) : undefined)
+                        (status ? spaceSyncLabel(status) : undefined)
                       }
                       trailing={
                         <AppButton

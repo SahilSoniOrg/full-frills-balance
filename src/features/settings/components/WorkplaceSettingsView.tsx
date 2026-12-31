@@ -201,7 +201,11 @@ export function WorkplaceSettingsView({ vm }: WorkplaceSettingsViewProps) {
               <ListRow
                 focusId="sync-conflicts"
                 icon={Icon.Alert}
-                title={SYNC_CONFLICTS_STRINGS.reviewRowTitle}
+                title={
+                  vm.recoveryCount
+                    ? SYNC_CONFLICTS_STRINGS.recoveryTitle
+                    : SYNC_CONFLICTS_STRINGS.reviewRowTitle
+                }
                 subtitle={
                   openConflictCount > 0
                     ? SYNC_CONFLICTS_STRINGS.reviewRowSubtitleOpen(openConflictCount)

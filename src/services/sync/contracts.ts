@@ -90,6 +90,7 @@ const zDeviceEnrollment = z.object({
   userId: zAuthUserId,
   deviceId: zDeviceEnrollmentId,
   installationKey: zNonEmptyString,
+  reviewRequired: z.boolean().optional(),
   platform: z.enum(['ios', 'android', 'web', 'unknown']),
   deviceName: z.string().optional(),
 });
@@ -103,9 +104,15 @@ const zEnrolledDevice = z.object({
   isCurrentDevice: z.boolean(),
 });
 
+const zRemovedDevice = zEnrolledDevice
+  .pick({ deviceId: true, platform: true, deviceName: true })
+  .extend({ removedAt: zTimestamp });
+export type RemovedDevice = z.infer<typeof zRemovedDevice>;
+
 const zEnrolledDevicesResponse = z.object({
   protocolVersion: zProtocolVersion,
   devices: z.array(zEnrolledDevice),
+  removed: z.array(zRemovedDevice).optional(),
 });
 
 const zRevokeDeviceResponse = z.object({
@@ -186,7 +193,10 @@ export function parseDeviceEnrollmentResponse(value: unknown): DeviceEnrollment 
   return parseWithSchema(zDeviceEnrollment, value, 'enroll_device response');
 }
 
-export function parseEnrolledDevicesResponse(value: unknown): { devices: EnrolledDevice[] } {
+export function parseEnrolledDevicesResponse(value: unknown): {
+  devices: EnrolledDevice[];
+  removed?: RemovedDevice[];
+} {
   return parseWithSchema(zEnrolledDevicesResponse, value, 'list_enrolled_devices response');
 }
 

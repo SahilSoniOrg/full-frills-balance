@@ -6,7 +6,7 @@ jest.mock('@/src/services/sync', () => ({
   isSupabaseConfigured: () => true,
   cloudAuthService: {
     getSession: jest.fn(),
-    listEnrolledDevices: jest.fn(),
+    listDeviceRegistrations: jest.fn(),
     subscribeToAuthStateChange: jest.fn(),
   },
 }));
@@ -25,14 +25,14 @@ beforeEach(() => {
 test('shares the loaded list and count between subscribers', async () => {
   jest.mocked(cloudAuthService.getSession).mockResolvedValue(session('a'));
   jest
-    .mocked(cloudAuthService.listEnrolledDevices)
-    .mockResolvedValue([{ deviceId: 'one' }] as never);
+    .mocked(cloudAuthService.listDeviceRegistrations)
+    .mockResolvedValue({ devices: [{ deviceId: 'one' }] } as never);
   const first = renderHook(() => useAccountDevices());
   const second = renderHook(() => useAccountDevices());
   await waitFor(() => expect(first.result.current.status).toBe('ready'));
   expect(second.result.current).toEqual(first.result.current);
   expect(first.result.current.count).toBe(1);
-  expect(cloudAuthService.listEnrolledDevices).toHaveBeenCalledTimes(1);
+  expect(cloudAuthService.listDeviceRegistrations).toHaveBeenCalledTimes(1);
   first.unmount();
   second.unmount();
 });
@@ -40,17 +40,17 @@ test('shares the loaded list and count between subscribers', async () => {
 test('discards an old account response after an auth change', async () => {
   let resolveOld!: (value: never) => void;
   jest.mocked(cloudAuthService.getSession).mockResolvedValue(session('a'));
-  jest.mocked(cloudAuthService.listEnrolledDevices).mockReturnValueOnce(
+  jest.mocked(cloudAuthService.listDeviceRegistrations).mockReturnValueOnce(
     new Promise(resolve => {
       resolveOld = resolve;
     }),
   );
   const hook = renderHook(() => useAccountDevices());
-  await waitFor(() => expect(cloudAuthService.listEnrolledDevices).toHaveBeenCalled());
+  await waitFor(() => expect(cloudAuthService.listDeviceRegistrations).toHaveBeenCalled());
   jest.mocked(cloudAuthService.getSession).mockResolvedValue(null);
   act(() => authChanged());
   await act(async () => {
-    resolveOld([{ deviceId: 'old' }] as never);
+    resolveOld({ devices: [{ deviceId: 'old' }] } as never);
   });
   await waitFor(() => expect(hook.result.current.status).toBe('signed_out'));
   expect(hook.result.current.devices).toBeNull();

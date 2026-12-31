@@ -37,6 +37,43 @@ import { SafeToSpendCard } from './SafeToSpendCard';
 import { SafeToSpendExplanationModal } from './SafeToSpendExplanationModal';
 import { SafeToSpendLegendModal } from './SafeToSpendLegendModal';
 
+function RecoveryBanner({ count }: { count: number }) {
+  const [later, setLater] = React.useState(false);
+  const strings = SYNC_CONFLICTS_STRINGS;
+  return (
+    <Box marginBottom="md" gap="xs">
+      <NoticeBanner
+        tone="info"
+        icon={Icon.Info}
+        testID="dashboard-recovery-banner"
+        title={later ? undefined : strings.reconnectTitle}
+        message={later ? strings.recoveryCount(count) : strings.recoveryBody(count)}
+        action={
+          later ? (
+            <AppButton
+              variant="secondary"
+              size="sm"
+              onPress={() => AppNavigation.toSyncConflicts()}
+            >
+              {strings.reviewChanges}
+            </AppButton>
+          ) : undefined
+        }
+      />
+      {!later && (
+        <Box flexDirection="row" gap="sm" flexWrap="wrap">
+          <AppButton size="sm" onPress={() => AppNavigation.toSyncConflicts()}>
+            {strings.reviewChanges}
+          </AppButton>
+          <AppButton size="sm" variant="secondary" onPress={() => setLater(true)}>
+            {strings.later}
+          </AppButton>
+        </Box>
+      )}
+    </Box>
+  );
+}
+
 const EMPTY_REPORT: SafeToSpendDashboard['report'] = {
   allFlows: [],
   liabilities: {
@@ -254,6 +291,8 @@ export function DashboardScreenView({
                     testID="dashboard-sync-observation-error"
                   />
                 </Box>
+              ) : syncStatus?.health === 'conflicted' && syncStatus.recoveryCount ? (
+                <RecoveryBanner key={activeWorkplaceId} count={syncStatus.recoveryCount} />
               ) : syncStatus?.health === 'conflicted' ||
                 syncStatus?.health === 'validation_failed' ? (
                 <Box marginBottom="md">
@@ -285,8 +324,8 @@ export function DashboardScreenView({
                   <NoticeBanner
                     tone="warning"
                     icon={Icon.Alert}
-                    title={CLOUD_ACCOUNT_STRINGS.installationRevokedStatus}
-                    message={CLOUD_ACCOUNT_STRINGS.installationRevokedError}
+                    title={SYNC_CONFLICTS_STRINGS.removedTitle}
+                    message={SYNC_CONFLICTS_STRINGS.removedBody}
                     testID="dashboard-sync-revoked-banner"
                   />
                 </Box>

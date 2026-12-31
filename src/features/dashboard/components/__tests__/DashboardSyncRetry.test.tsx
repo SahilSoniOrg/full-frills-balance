@@ -22,6 +22,7 @@ jest.mock('@/src/hooks/useSyncStatus', () => ({
   useGlobalSyncStatus: () => ({ observation: 'ready' }),
   useWorkplaceSyncStatus: () => ({
     health: mockSyncHealth,
+    recoveryCount: mockSyncHealth === 'conflicted' ? 2 : 0,
     isSynced: mockIsSynced,
     isSyncing: false,
   }),
@@ -103,4 +104,44 @@ it.each<[WorkplaceAccess, string, string]>([
   );
   expect(screen.getByTestId(testID)).toBeTruthy();
   expect(screen.getByText(expectedText)).toBeTruthy();
+});
+
+it('keeps the review action available after Later', () => {
+  mockSyncHealth = 'conflicted';
+  render(
+    <DashboardScreenView
+      {...({
+        hasCompletedOnboarding: true,
+        recentJournalEntries: { items: [] },
+        plannedOccurrences: { items: [] },
+        explanationModalState: { visible: false },
+        legendModalState: { selectedItem: null },
+        chrome: {},
+      } as unknown as React.ComponentProps<typeof DashboardScreenView>)}
+    />,
+  );
+
+  expect(screen.getByText(/We saved 2 local changes/)).toBeTruthy();
+  fireEvent.press(screen.getByText('Later'));
+  expect(screen.getByText('2 local changes need review')).toBeTruthy();
+  expect(screen.getByText('Review changes')).toBeTruthy();
+  expect(screen.queryByText('Later')).toBeNull();
+});
+it('explains local access after remote removal', () => {
+  mockSyncHealth = 'installation_revoked';
+  render(
+    <DashboardScreenView
+      {...({
+        hasCompletedOnboarding: true,
+        recentJournalEntries: { items: [] },
+        plannedOccurrences: { items: [] },
+        explanationModalState: { visible: false },
+        legendModalState: { selectedItem: null },
+        chrome: {},
+      } as unknown as React.ComponentProps<typeof DashboardScreenView>)}
+    />,
+  );
+
+  expect(screen.getByText('This device was removed')).toBeTruthy();
+  expect(screen.getByText(/still use this Space locally/)).toBeTruthy();
 });

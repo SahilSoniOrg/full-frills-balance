@@ -421,3 +421,36 @@ describe('web OAuth callbacks', () => {
     expect(window.location.href).toContain('code=recovery');
   });
 });
+
+test('confirmed removal signs out only this session and preserves the installation key', async () => {
+  const enrollment = await service.enrollCurrentDevice();
+  rpc.mockResolvedValueOnce({ data: 'revoked', error: null });
+  await expect(service.checkInstallation()).resolves.toBe('signed_out');
+  expect(rpc).toHaveBeenLastCalledWith('installation_status', {
+    p_user_id: userId,
+    p_installation_key: enrollment.installationKey,
+  });
+  expect(auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+  expect(getCachedDeviceEnrollment()).toBeNull();
+  expect(getInstallationKey()).toBe(enrollment.installationKey);
+});
+
+test('offline and invalid responses never sign out a device', async () => {
+  rpc.mockResolvedValueOnce({ data: null, error: { message: 'offline' } });
+  await expect(service.checkInstallation()).rejects.toThrow('offline');
+  rpc.mockResolvedValueOnce({ data: 'true', error: null });
+  await expect(service.checkInstallation()).rejects.toThrow('Invalid installation status');
+  expect(auth.signOut).not.toHaveBeenCalled();
+});
+
+test('a delayed revocation cannot sign out a replacement session', async () => {
+  rpc.mockImplementationOnce(async () => {
+    auth.getSession.mockResolvedValueOnce({
+      data: { session: { user: { id: userId }, access_token: 'new' } },
+      error: null,
+    });
+    return { data: 'revoked', error: null };
+  });
+  await expect(service.checkInstallation()).resolves.toBe('unchanged');
+  expect(auth.signOut).not.toHaveBeenCalled();
+});

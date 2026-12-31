@@ -233,5 +233,59 @@ export async function runSnapshotChecks(ctx) {
   assert.equal(revokedWorkplace?.owner_user_id, user.userId);
   assert.equal(revokedWorkplace?.published_by_device_id, null);
 
+  const status = () =>
+    ctx.rpc(user.session, 'installation_status', {
+      p_user_id: user.userId,
+      p_installation_key: firstDevice.installationKey,
+    });
+  assert.equal((await status()).value, 'revoked');
+  const registrations = await ctx.rpc(user.session, 'list_device_registrations', {
+    p_origin_device_id: secondDevice.deviceId,
+  });
+  assert.equal(registrations.value.removed[0].deviceId, firstDevice.deviceId);
+  assert.equal(registrations.value.removed[0].installationKey, undefined);
+  const denied = await ctx.rpc(other.session, 'allow_device', {
+    p_origin_device_id: otherDevice.deviceId,
+    p_target_device_id: firstDevice.deviceId,
+  });
+  assert.notEqual(denied.status, 200);
+  assert.equal((await status()).value, 'revoked');
+  const approved = await ctx.rpc(user.session, 'allow_device', {
+    p_origin_device_id: secondDevice.deviceId,
+    p_target_device_id: firstDevice.deviceId,
+  });
+  assert.equal(approved.value, firstDevice.deviceId);
+  assert.equal((await status()).value, 'review');
+  const restored = await ctx.enroll(user, firstDevice.installationKey);
+  assert.notEqual(restored.deviceId, firstDevice.deviceId);
+  assert.equal(restored.reviewRequired, true);
+  const origin = { p_origin_device_id: restored.deviceId };
+  const blocked = await ctx.push(user, restored, workplaceId, [
+    {
+      actionId: ctx.randomUUID(),
+      writes: [
+        {
+          recordKey: 'account:offline',
+          deleted: false,
+          payload: {},
+          baseRevision: null,
+        },
+      ],
+    },
+  ]);
+  assert.equal(blocked.value.message, 'INSTALLATION_REVIEW_REQUIRED');
+  const preview = await ctx.rpc(user.session, 'device_review_records', {
+    ...origin,
+    p_workplace_id: workplaceId,
+    p_keys: ['account:offline', 'account:card'],
+  });
+  assert.equal(preview.value['account:offline'], null);
+  assert.equal(preview.value['account:card'].deleted, true);
+  assert.equal(
+    (await ctx.rpc(user.session, 'finish_device_review', origin)).value,
+    restored.deviceId,
+  );
+  assert.equal((await status()).value, 'active');
+
   return { user, firstDevice, secondDevice, workplaceId, checkpoint };
 }

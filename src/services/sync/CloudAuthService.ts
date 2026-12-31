@@ -1,3 +1,5 @@
+import { prepareReturningDevice } from './returningDeviceReview';
+import { requestInstallationCheck } from './installationChecks';
 import { webOAuthCallback, setWebOAuthFailure } from './webOAuthCallback';
 import * as Device from 'expo-device';
 import {
@@ -15,6 +17,7 @@ import { workplaceSyncStateRepository } from '@/src/data/repositories/WorkplaceS
 import type { WorkplaceId } from '@/src/types/ids';
 import {
   cacheDeviceEnrollment,
+  clearPlaintextUploadDisclosureAccepted,
   clearDeviceEnrollment,
   getCachedDeviceEnrollment,
   getInstallationKey,
@@ -37,7 +40,6 @@ import {
   throwSyncRpcError,
   type DeviceEnrollment,
   type DeviceEnrollmentId,
-  type EnrolledDevice,
 } from './contracts';
 
 export type CloudOAuthProvider = 'google' | 'apple';
@@ -330,7 +332,10 @@ export class CloudAuthService {
       p_platform: platform,
       p_device_name: deviceName,
     });
-    if (error) throwSyncRpcError(error);
+    if (error) {
+      if (error.message === 'INSTALLATION_REVOKED') requestInstallationCheck();
+      throwSyncRpcError(error);
+    }
     const enrollment = parseDeviceEnrollmentResponse(data);
     if (enrollment.installationKey !== installationKey)
       throw new Error('Unexpected installation key');
@@ -339,6 +344,17 @@ export class CloudAuthService {
       (await this.getSession(false))?.user.id !== session.user.id
     )
       throw new Error('Account changed. Try again.');
+    if (enrollment.reviewRequired) {
+      const generation = currentAccountTransition();
+      await prepareReturningDevice(
+        this.client,
+        enrollment,
+        () => currentAccountTransition() === generation && getInstallationKey() === installationKey,
+      );
+      if ((await this.getSession(false))?.user.id !== session.user.id)
+        throw new Error('Account changed during device review');
+      delete enrollment.reviewRequired;
+    }
     cacheDeviceEnrollment(enrollment);
     return enrollment;
   }
@@ -408,13 +424,71 @@ export class CloudAuthService {
       return reconciled;
     });
   }
-  async listEnrolledDevices(providedEnrollment?: DeviceEnrollment): Promise<EnrolledDevice[]> {
-    const enrollment = await this.resolveEnrollment(providedEnrollment);
-    const { data, error } = await this.client.rpc('list_enrolled_devices', {
-      p_origin_device_id: enrollment.deviceId,
+  async checkInstallation(): Promise<'signed_out' | 'unchanged' | 'resumed'> {
+    const session = await this.getSession(false);
+    if (!session) return 'unchanged';
+    const key = getInstallationKey();
+    const { data, error } = await this.client.rpc('installation_status', {
+      p_user_id: session.user.id,
+      p_installation_key: key,
     });
     if (error) throwSyncRpcError(error);
-    return parseEnrolledDevicesResponse(data).devices;
+    if (data !== 'active' && data !== 'review' && data !== 'revoked')
+      throw new Error('Invalid installation status');
+    if (data === 'review') {
+      if (
+        (await this.getSession(false))?.access_token !== session.access_token ||
+        key !== getInstallationKey()
+      )
+        return 'unchanged';
+      await this.enrollForSession(session);
+    }
+    return withAccountTransitionLock(async () => {
+      const current = await this.getSession(false);
+      if (
+        current?.user.id !== session.user.id ||
+        current.access_token !== session.access_token ||
+        getInstallationKey() !== key
+      )
+        return 'unchanged';
+      if (data === 'revoked') {
+        await this.signOutLocal(true);
+        clearPlaintextUploadDisclosureAccepted();
+        await workplaceSyncStateRepository.pauseRemovedInstallation(session.user.id);
+        return 'signed_out';
+      }
+      return (await workplaceSyncStateRepository.resumeAllowedInstallation(session.user.id)) ||
+        data === 'review'
+        ? 'resumed'
+        : 'unchanged';
+    });
+  }
+
+  async allowDevice(targetDeviceId: DeviceEnrollmentId) {
+    const enrollment = await this.resolveEnrollment();
+    const { data, error } = await this.client.rpc('allow_device', {
+      p_origin_device_id: enrollment.deviceId,
+      p_target_device_id: targetDeviceId,
+    });
+    if (error) throwSyncRpcError(error);
+    if (data !== targetDeviceId) throw new Error('Unexpected device');
+  }
+
+  async listDeviceRegistrations(
+    providedEnrollment?: DeviceEnrollment,
+  ): Promise<ReturnType<typeof parseEnrolledDevicesResponse>> {
+    const enrollment = await this.resolveEnrollment(providedEnrollment);
+    const { data, error } = await this.client.rpc('list_device_registrations', {
+      p_origin_device_id: enrollment.deviceId,
+    });
+    // The owner may have already allowed this installation while it was offline.
+    // Its old registration ID is gone even though it can now enroll again.
+    if (!providedEnrollment && error?.message === 'DEVICE_NOT_ENROLLED') {
+      const fresh = await this.enrollCurrentDevice();
+      return this.listDeviceRegistrations(fresh);
+    }
+    if (error) throwSyncRpcError(error);
+    return parseEnrolledDevicesResponse(data);
   }
   async revokeDevice(
     targetDeviceId: DeviceEnrollmentId,

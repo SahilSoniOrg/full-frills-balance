@@ -43,6 +43,7 @@ export interface WorkplaceSyncStatusSummary {
   lastSyncedAt: number | null;
   lastSyncError: string | null;
   openConflictCount: number;
+  recoveryCount?: number;
   failedValidationCount: number;
   totalIssueCount: number;
   pendingEditCount: number;
@@ -168,7 +169,16 @@ function projectSyncStatus(): GlobalSyncStatus {
   const byWorkplace = new Map<WorkplaceId, WorkplaceSyncStatusSummary>();
 
   const conflictsByWorkplace = new Map<WorkplaceId, number>();
+  const recoveryCounts = new Map<WorkplaceId, number>();
+  const returningActions = new Set(
+    raw.actions
+      .filter(action => action.lastErrorCode === 'returning_device')
+      .map(action => action.actionId),
+  );
   for (const conflict of raw.conflicts) {
+    if (conflict.conflictReason === 'returning_device' || returningActions.has(conflict.actionId)) {
+      recoveryCounts.set(conflict.workplaceId, (recoveryCounts.get(conflict.workplaceId) ?? 0) + 1);
+    }
     conflictsByWorkplace.set(
       conflict.workplaceId,
       (conflictsByWorkplace.get(conflict.workplaceId) ?? 0) + 1,
@@ -244,6 +254,7 @@ function projectSyncStatus(): GlobalSyncStatus {
       lastSyncError,
       openConflictCount,
       failedValidationCount: outbox.failedValidationCount,
+      recoveryCount: recoveryCounts.get(workplaceId) ?? 0,
       totalIssueCount: totalIssues,
       pendingEditCount: outbox.pendingCount,
       blockedByConflictCount: outbox.blockedByConflictCount,

@@ -66,7 +66,7 @@ jest.mock('@/src/services/sync', () => {
       enrollCurrentDevice: jest.fn(),
       resolveEnrollment: jest.fn(),
       listCloudWorkplaces: jest.fn().mockResolvedValue({ workplaces: [] }),
-      listEnrolledDevices: jest.fn().mockResolvedValue([]),
+      listDeviceRegistrations: jest.fn().mockResolvedValue({ devices: [] }),
       signInWithEmail: jest.fn(),
       signInWithOAuth: jest.fn(),
       signUpWithEmail: jest.fn(),

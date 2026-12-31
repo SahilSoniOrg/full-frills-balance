@@ -1,5 +1,43 @@
 export const SYNC_CONFLICTS_STRINGS = {
   screenTitle: 'Sync conflicts',
+  removedTitle: 'This device was removed',
+  removedBody:
+    'You can still use this Space locally. Changes won’t sync until you select Allow again on another device and sign back in.',
+  reconnectTitle: 'This device has reconnected',
+  recoveryTitle: 'Review local changes',
+  recoveryCount: (count: number) =>
+    count === 1 ? '1 local change needs review' : `${count} local changes need review`,
+  recoveryBody: (count: number) =>
+    count === 1
+      ? 'This Space shows the cloud version. We saved 1 local change for you to review before it syncs.'
+      : `This Space shows the cloud versions. We saved ${count} local changes for you to review before they sync.`,
+  reviewChanges: 'Review changes',
+  later: 'Later',
+  keepCloudVersion: 'Keep cloud version',
+  applyLocal: 'Apply local change',
+  addTransaction: 'Add transaction',
+  discardTransaction: 'Discard local transaction',
+  discardLocal: 'Discard local change',
+  discardGroup: 'Discard related changes',
+  discardRemaining: 'Discard remaining local changes',
+  discardRemainingTitle: 'Discard all remaining local changes under review?',
+  discardGroupTitle: 'Discard these changes together?',
+  discardGroupBody: (count: number) =>
+    `This will discard all ${count} local changes in this group. The cloud versions will stay in place.`,
+  groupNote:
+    'Discarding removes all the changes listed together below. Applying a change sends only the selected version for sync.',
+  creationNote:
+    'This record exists only on this device. Add it to your Space or discard the saved copy.',
+  recoveryNote:
+    'The cloud version is in your Space. Apply this local change to replace it, or keep the cloud version.',
+  reviewedTitle: 'Review complete',
+  reviewedBody: (name: string) => `All changes in ${name} have been reviewed and synced.`,
+  reviewPendingTitle: 'Changes reviewed',
+  reviewPendingBody: 'Sync hasn’t finished yet. Check the sync status for this Space.',
+  reviewPausedBody: 'Sync is off for this Space. Turn it on to send any changes you kept.',
+  savedForSync: 'Local change queued for sync.',
+  discardedLocal: 'Local change discarded.',
+  discardedGroup: 'Related local changes discarded.',
   settingsSectionHeader: 'Cloud sync',
   reviewRowTitle: 'Review sync issues',
   reviewRowSubtitleEmpty: 'No sync issues to review',
@@ -125,7 +163,13 @@ export const SYNC_CONFLICTS_STRINGS = {
     settlement_allocation: 'Settlement allocation',
   },
 
+  valueAbsent: 'Not in cloud',
   reasonLabels: {
+    returning_device: {
+      badge: 'Saved on this device',
+      detail:
+        'This change was pending when this device reconnected. Review it before sending it to the cloud.',
+    },
     revision_mismatch: {
       badge: 'Changed on another device',
       detail: 'Another device updated this record before your edit synced.',

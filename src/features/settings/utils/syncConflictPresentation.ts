@@ -19,6 +19,8 @@ export interface PresentedSyncConflict {
   entityLabel: string;
   recordTitle: string;
   conflictReason: SyncConflictRecord['conflictReason'];
+  recovery?: boolean;
+  groupSize?: number;
   reasonBadge: string;
   reasonDetail: string;
   isCloudDeleted: boolean;
@@ -153,14 +155,17 @@ function computeFieldDiffs(
   local: Record<string, unknown> | null,
   cloudDeleted: boolean,
   localDeleted: boolean,
+  absent: boolean,
 ): ConflictFieldDiff[] {
   const fields: ConflictFieldDiff[] = [];
   if (cloudDeleted || localDeleted) {
     fields.push({
       label: SYNC_CONFLICTS_STRINGS.fieldLabels.state,
-      cloudValue: cloudDeleted
-        ? SYNC_CONFLICTS_STRINGS.valueDeleted
-        : SYNC_CONFLICTS_STRINGS.actionEdit,
+      cloudValue: absent
+        ? SYNC_CONFLICTS_STRINGS.valueAbsent
+        : cloudDeleted
+          ? SYNC_CONFLICTS_STRINGS.valueDeleted
+          : SYNC_CONFLICTS_STRINGS.actionEdit,
       localValue: localDeleted
         ? SYNC_CONFLICTS_STRINGS.valueDeleted
         : SYNC_CONFLICTS_STRINGS.actionEdit,
@@ -239,9 +244,13 @@ function presentSyncConflict(
     entityLabel,
     recordTitle,
     conflictReason: conflict.conflictReason,
+    recovery:
+      conflict.conflictReason === 'returning_device' ||
+      action?.lastErrorCode === 'returning_device',
+    groupSize: related.length,
     reasonBadge: safeReasonCopy.badge,
     reasonDetail: safeReasonCopy.detail,
-    isCloudDeleted,
+    isCloudDeleted: isCloudDeleted && conflict.acceptedRevision !== 0,
     isLocalDeleted,
     supportsKeepMine: reviewable && conflict.conflictReason !== 'planned_occurrence_diverged',
     reviewable,
@@ -251,11 +260,14 @@ function presentSyncConflict(
         .filter(item => item.conflictId !== conflict.conflictId)
         .map(item => {
           const type = splitRecordKey(item.recordKey).entityType;
-          const cloud = item.acceptedDeleted
-            ? SYNC_CONFLICTS_STRINGS.valueDeleted
-            : describePayload(
-                validatedPayload(type, readAcceptedPayload(item.acceptedPayloadJson)) ?? {},
-              );
+          const cloud =
+            item.acceptedRevision === 0
+              ? SYNC_CONFLICTS_STRINGS.valueAbsent
+              : item.acceptedDeleted
+                ? SYNC_CONFLICTS_STRINGS.valueDeleted
+                : describePayload(
+                    validatedPayload(type, readAcceptedPayload(item.acceptedPayloadJson)) ?? {},
+                  );
           const mine = item.proposed?.deleted
             ? SYNC_CONFLICTS_STRINGS.valueDeleted
             : describePayload(validatedPayload(type, item.proposed?.payload) ?? {});
@@ -270,7 +282,13 @@ function presentSyncConflict(
       : conflict.proposedBaseRevision === null
         ? SYNC_CONFLICTS_STRINGS.actionCreate
         : SYNC_CONFLICTS_STRINGS.actionEdit,
-    fields: computeFieldDiffs(accepted, validatedLocal, isCloudDeleted, isLocalDeleted),
+    fields: computeFieldDiffs(
+      accepted,
+      validatedLocal,
+      isCloudDeleted,
+      isLocalDeleted,
+      conflict.acceptedRevision === 0,
+    ),
   };
 }
 

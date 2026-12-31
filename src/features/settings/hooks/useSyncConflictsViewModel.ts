@@ -1,5 +1,6 @@
 import { conflictScopeFingerprint } from '@/src/services/sync/WorkplaceConflictResolutionService';
 import { SYNC_CONFLICTS_STRINGS } from '@/src/constants/copy/domains/syncConflictsStrings';
+import { useWorkplaceSyncStatus } from '@/src/hooks/useSyncStatus';
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { confirm } from '@/src/services/feedback/alerts';
@@ -23,6 +24,7 @@ type SyncConflictBusyAction = 'keep_cloud' | 'keep_mine' | 'discard_all' | null;
 type ConflictResolutionChoice = 'cloud' | 'mine';
 
 export interface SyncConflictsViewModel {
+  recoveryState?: 'review' | 'pending' | 'paused' | 'complete';
   workplaceName: string;
   isWorkplaceSynced: boolean;
   openConflictCount: number;
@@ -56,6 +58,9 @@ function noticeForMineOutcome(outcome: 'queued' | 'reconflicted'): SyncConflicts
 
 export function useSyncConflictsViewModel(): SyncConflictsViewModel {
   const { workplaceId, activeWorkplace } = useWorkplace();
+  const status = useWorkplaceSyncStatus(workplaceId);
+  const [reviewSpace, setReviewSpace] = useState<string | null>(null);
+  const [unappliedCount, setUnappliedCount] = useState(0);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [isWorkplaceSynced, setIsWorkplaceSynced] = useState(false);
   const [allScope, setAllScope] = useState('');
@@ -81,6 +86,7 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
           ]).pipe(
             map(([rows, failed, unapplied]) => ({
               synced,
+              unappliedCount: unapplied.length,
               conflicts: presentSyncConflicts(rows, unapplied),
               allScope: conflictScopeFingerprint(rows, unapplied),
               failedActions: presentFailedSyncActions(failed),
@@ -90,6 +96,7 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
             catchError(cause =>
               of({
                 synced,
+                unappliedCount: 0,
                 conflicts: [] as PresentedSyncConflict[],
                 allScope: '',
                 failedActions: [] as PresentedFailedAction[],
@@ -105,6 +112,8 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
           if (!active) return;
           setIsWorkplaceSynced(result.synced);
           setConflicts(result.conflicts);
+          setUnappliedCount(result.unappliedCount);
+          if (result.conflicts.some(item => item.recovery)) setReviewSpace(workplaceId);
           setAllScope(result.allScope);
           setFailedActions(result.failedActions);
           setBlockedEditCount(result.blockedEditCount);
@@ -163,10 +172,22 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
             setNotice({
               tone: 'info',
               actionId: conflictId,
-              message: SYNC_CONFLICTS_STRINGS.keepCloudSuccess,
+              message: conflict.recovery
+                ? (conflict.groupSize ?? 1) > 1
+                  ? SYNC_CONFLICTS_STRINGS.discardedGroup
+                  : SYNC_CONFLICTS_STRINGS.discardedLocal
+                : SYNC_CONFLICTS_STRINGS.keepCloudSuccess,
             });
           } else if ('outcome' in result) {
-            setNotice({ ...noticeForMineOutcome(result.outcome), actionId: conflictId });
+            setNotice(
+              conflict.recovery && result.outcome === 'queued'
+                ? {
+                    tone: 'info',
+                    message: SYNC_CONFLICTS_STRINGS.savedForSync,
+                    actionId: conflictId,
+                  }
+                : { ...noticeForMineOutcome(result.outcome), actionId: conflictId },
+            );
           }
         })
         .catch(cause => {
@@ -185,8 +206,21 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
   );
 
   const onKeepCloud = useCallback(
-    (conflictId: string) => resolveConflict(conflictId, 'cloud'),
-    [resolveConflict],
+    (conflictId: string) => {
+      const conflict = conflicts.find(item => item.conflictId === conflictId);
+      if (conflict?.recovery && conflict.groupSize && conflict.groupSize > 1) {
+        confirm.show({
+          title: SYNC_CONFLICTS_STRINGS.discardGroupTitle,
+          message: SYNC_CONFLICTS_STRINGS.discardGroupBody(conflict.groupSize),
+          confirmText: SYNC_CONFLICTS_STRINGS.discardGroup,
+          destructive: true,
+          onConfirm: () => resolveConflict(conflictId, 'cloud'),
+        });
+        return;
+      }
+      resolveConflict(conflictId, 'cloud');
+    },
+    [conflicts, resolveConflict],
   );
 
   const onKeepMine = useCallback(
@@ -202,9 +236,13 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
     )
       return;
     confirm.show({
-      title: SYNC_CONFLICTS_STRINGS.discardMyConflictsConfirmTitle,
+      title: conflicts.every(item => item.recovery)
+        ? SYNC_CONFLICTS_STRINGS.discardRemainingTitle
+        : SYNC_CONFLICTS_STRINGS.discardMyConflictsConfirmTitle,
       message: SYNC_CONFLICTS_STRINGS.discardMyConflictsConfirmMessage(conflicts.length),
-      confirmText: SYNC_CONFLICTS_STRINGS.discardMyConflicts,
+      confirmText: conflicts.every(item => item.recovery)
+        ? SYNC_CONFLICTS_STRINGS.discardRemaining
+        : SYNC_CONFLICTS_STRINGS.discardMyConflicts,
       destructive: true,
       onConfirm: () => {
         setBusyConflictId(null);
@@ -259,6 +297,15 @@ export function useSyncConflictsViewModel(): SyncConflictsViewModel {
   }, []);
 
   return {
+    recoveryState: conflicts.some(item => item.recovery)
+      ? 'review'
+      : reviewSpace !== workplaceId || conflicts.length || failedActions.length || loading || error
+        ? undefined
+        : status?.health === 'paused'
+          ? 'paused'
+          : !busyAction && !unappliedCount && status?.health === 'synced'
+            ? 'complete'
+            : 'pending',
     workplaceName: activeWorkplace.name,
     isWorkplaceSynced,
     openConflictCount: conflicts.length,

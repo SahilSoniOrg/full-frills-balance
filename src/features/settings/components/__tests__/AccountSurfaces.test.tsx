@@ -1,4 +1,5 @@
-import { fireEvent, waitFor } from '@testing-library/react-native';
+import { confirm, toast } from '@/src/services/feedback/alerts';
+import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import { render } from '@/src/testing/render';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { cloudAuthService } from '@/src/services/sync';
@@ -11,7 +12,9 @@ jest.mock('@/src/services/sync', () => ({
   isSupabaseConfigured: () => true,
   cloudAuthService: {
     getSession: jest.fn(),
-    listEnrolledDevices: jest.fn(),
+    listDeviceRegistrations: jest.fn(),
+    revokeDevice: jest.fn(),
+    allowDevice: jest.fn(),
     subscribeToAuthStateChange: jest.fn(() => jest.fn()),
   },
 }));
@@ -106,32 +109,57 @@ test('signed-out profile shows Local profile rather than stale connected status'
   expect(screen.queryByText(/stale@example\.test/)).toBeNull();
 });
 
-test('devices screen describes registrations without claiming remote sign-out', async () => {
+test('devices screen offers removal and explains local access', async () => {
   jest.mocked(cloudAuthService.getSession).mockResolvedValue({ user: { id: 'owner' } } as never);
-  jest.mocked(cloudAuthService.listEnrolledDevices).mockResolvedValue([
-    {
-      deviceId: 'tablet',
-      deviceName: 'Tablet',
-      platform: 'android',
-      updatedAt: Date.now(),
-      isCurrentDevice: false,
-    },
-  ] as never);
+  jest.mocked(cloudAuthService.listDeviceRegistrations).mockResolvedValue({
+    devices: [
+      {
+        deviceId: 'tablet',
+        deviceName: 'Tablet',
+        platform: 'android',
+        updatedAt: Date.now(),
+        isCurrentDevice: false,
+      },
+    ],
+  } as never);
   const screen = render(<DeviceSettingsView />);
   await waitFor(() => expect(screen.getByText('Tablet')).toBeTruthy());
+  expect(screen.getByText('Remove')).toBeTruthy();
+  expect(screen.getByText(/Downloaded data stays accessible/)).toBeTruthy();
+  const success = jest.spyOn(toast, 'success').mockImplementation(() => {});
+  const dialog = jest.spyOn(confirm, 'show').mockImplementation(() => {});
+  fireEvent.press(screen.getByText('Remove'));
+  expect(dialog).toHaveBeenCalledWith(expect.objectContaining({ destructive: true }));
+  expect(cloudAuthService.revokeDevice).not.toHaveBeenCalled();
+  jest.mocked(cloudAuthService.listDeviceRegistrations).mockResolvedValue({
+    devices: [{ deviceId: 'self', isCurrentDevice: true }],
+    removed: [
+      { deviceId: 'tablet', deviceName: 'Tablet', platform: 'android', removedAt: Date.now() },
+    ],
+  } as never);
+  await act(async () => {
+    await dialog.mock.calls[0][0].onConfirm();
+  });
+  expect(cloudAuthService.revokeDevice).toHaveBeenCalledWith('tablet');
   expect(screen.queryByText('Remove')).toBeNull();
-  expect(screen.getByText(/does not sign the device out or erase its data/)).toBeTruthy();
+  fireEvent.press(screen.getByText('Allow again'));
+  await act(async () => {
+    await dialog.mock.calls[1][0].onConfirm();
+  });
+  expect(cloudAuthService.allowDevice).toHaveBeenCalledWith('tablet');
+  dialog.mockRestore();
+  success.mockRestore();
 });
 
 test('device listing can be retried after a failure', async () => {
   jest.mocked(cloudAuthService.getSession).mockResolvedValue({ user: { id: 'owner' } } as never);
   jest
-    .mocked(cloudAuthService.listEnrolledDevices)
+    .mocked(cloudAuthService.listDeviceRegistrations)
     .mockRejectedValueOnce(new Error('offline'))
-    .mockResolvedValueOnce([]);
+    .mockResolvedValueOnce({ devices: [] });
   const screen = render(<DeviceSettingsView />);
   await waitFor(() => expect(screen.getByText('Retry')).toBeTruthy());
   fireEvent.press(screen.getByText('Retry'));
-  await waitFor(() => expect(cloudAuthService.listEnrolledDevices).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(cloudAuthService.listDeviceRegistrations).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(screen.queryByText('Retry')).toBeNull());
 });

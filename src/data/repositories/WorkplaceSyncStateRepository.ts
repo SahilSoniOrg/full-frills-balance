@@ -99,6 +99,47 @@ export class WorkplaceSyncStateRepository {
     return rows.map(stateRecord);
   }
 
+  async pauseRemovedInstallation(accountId: string): Promise<void> {
+    await database.write(async () => {
+      const rows = await states()
+        .query(
+          Q.where('cloud_account_user_id', accountId),
+          Q.where('cloud_workplace_id', Q.notEq(null)),
+        )
+        .fetch();
+      const affected = rows.filter(
+        row => !row.syncPausedReason || row.syncPausedReason === 'auth_required',
+      );
+      if (affected.length)
+        await database.batch(
+          affected.map(row =>
+            row.prepareUpdate(record => {
+              record.syncPausedReason = 'installation_revoked';
+            }),
+          ),
+        );
+    });
+  }
+
+  async resumeAllowedInstallation(accountId: string): Promise<boolean> {
+    const paused = states().query(
+      Q.where('cloud_account_user_id', accountId),
+      Q.where('sync_paused_reason', 'installation_revoked'),
+    );
+    if (!(await paused.fetchCount())) return false;
+    return database.write(async () => {
+      const rows = await paused.fetch();
+      await database.batch(
+        rows.map(row =>
+          row.prepareUpdate(record => {
+            record.syncPausedReason = undefined;
+          }),
+        ),
+      );
+      return rows.length > 0;
+    });
+  }
+
   async listOutboxCaptureWorkplaceIds(): Promise<Set<WorkplaceId>> {
     const rows = await states()
       .query(Q.where('cloud_workplace_id', Q.notEq(null)))

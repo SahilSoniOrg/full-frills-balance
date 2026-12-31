@@ -505,7 +505,7 @@ test('switching identities removes downloaded books, preserves local-only books 
   expect(await lab.cloudName(second)).toBe('Second account');
 });
 
-for (const rpc of ['list_cloud_workplaces', 'list_enrolled_devices'] as const) {
+for (const rpc of ['list_cloud_workplaces', 'list_device_registrations'] as const) {
   test(`authenticated session survives a failed ${rpc} and retries without credentials`, async ({
     lab,
   }) => {

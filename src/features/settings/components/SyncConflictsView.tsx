@@ -93,6 +93,24 @@ function SyncConflictCard({
   onKeepMine,
   notice,
 }: SyncConflictCardProps) {
+  const recovery = conflict.recovery;
+  const creation = recovery && conflict.acceptedRevision === 0 && !conflict.isLocalDeleted;
+  const transaction = creation && conflict.entityType === 'journal';
+  const group = recovery && (conflict.groupSize ?? 1) > 1;
+  const cloudLabel = !recovery
+    ? strings.keepCloud
+    : group
+      ? strings.discardGroup
+      : transaction
+        ? strings.discardTransaction
+        : creation
+          ? strings.discardLocal
+          : strings.keepCloudVersion;
+  const localLabel = !recovery
+    ? strings.keepMine
+    : transaction
+      ? strings.addTransaction
+      : strings.applyLocal;
   return (
     <AppCard
       elevation="none"
@@ -138,20 +156,34 @@ function SyncConflictCard({
         </Stack>
 
         <ConflictDiffTable fields={conflict.fields} />
-        <AppText variant="caption" color="secondary">
-          {strings.revisionLabel(conflict.acceptedRevision)} ·{' '}
-          {strings.baseRevisionLabel(conflict.proposedBaseRevision)} ·{' '}
-          {conflict.proposedActionLabel}
-        </AppText>
-        <AppText variant="bodySmall">{strings.affectedWritesNote}</AppText>
-        <AppText variant="subheading" accessibilityRole="header">
-          {strings.affectedWrites}
-        </AppText>
-        {conflict.scopeDetails.map((detail, index) => (
-          <AppText key={index} variant="bodySmall" selectable>
-            {detail}
+        {!recovery && (
+          <AppText variant="caption" color="secondary">
+            {strings.revisionLabel(conflict.acceptedRevision)} ·{' '}
+            {strings.baseRevisionLabel(conflict.proposedBaseRevision)} ·{' '}
+            {conflict.proposedActionLabel}
           </AppText>
-        ))}
+        )}
+        <AppText variant="bodySmall">
+          {!recovery
+            ? strings.affectedWritesNote
+            : group
+              ? strings.groupNote
+              : creation
+                ? strings.creationNote
+                : strings.recoveryNote}
+        </AppText>
+        {(!recovery || group) && (
+          <>
+            <AppText variant="subheading" accessibilityRole="header">
+              {strings.affectedWrites}
+            </AppText>
+            {conflict.scopeDetails.map((detail, index) => (
+              <AppText key={index} variant="bodySmall" selectable>
+                {detail}
+              </AppText>
+            ))}
+          </>
+        )}
         {!conflict.reviewable && (
           <NoticeBanner tone="warning" message={strings.reviewUnavailable} />
         )}
@@ -177,30 +209,30 @@ function SyncConflictCard({
         )}
 
         {notice && <NoticeBanner tone={notice.tone} message={notice.message} />}
-        <Box flexDirection="row" gap="sm">
+        <Box flexDirection={recovery ? 'column' : 'row'} gap="sm">
           <AppButton
             variant="secondary"
             size="sm"
-            style={styles.actionButton}
+            style={recovery ? undefined : styles.actionButton}
             disabled={anyActionBusy || !conflict.reviewable}
             loading={isBusy && busyAction === 'keep_cloud'}
             onPress={() => onKeepCloud(conflict.conflictId)}
-            accessibilityLabel={`${strings.keepCloud} for ${conflict.recordTitle}`}
+            accessibilityLabel={`${cloudLabel} for ${conflict.recordTitle}`}
             testID={`sync-conflict-keep-cloud-${conflict.conflictId}`}
           >
-            {strings.keepCloud}
+            {cloudLabel}
           </AppButton>
           <AppButton
             variant="secondary"
             size="sm"
-            style={styles.actionButton}
+            style={recovery ? undefined : styles.actionButton}
             disabled={anyActionBusy || !conflict.supportsKeepMine}
             loading={isBusy && busyAction === 'keep_mine'}
             onPress={() => onKeepMine(conflict.conflictId)}
-            accessibilityLabel={`${strings.keepMine} for ${conflict.recordTitle}`}
+            accessibilityLabel={`${localLabel} for ${conflict.recordTitle}`}
             testID={`sync-conflict-keep-mine-${conflict.conflictId}`}
           >
-            {strings.keepMine}
+            {localLabel}
           </AppButton>
         </Box>
       </Stack>
@@ -282,6 +314,8 @@ function FailedActionCard({ action, disabled, onRepair, notice }: FailedActionCa
 
 export function SyncConflictsView({ vm }: { vm: SyncConflictsViewModel }) {
   const anyActionBusy = vm.busyAction !== null;
+  const recoveryCount = vm.conflicts.filter(item => item.recovery).length;
+  const recovery = !!recoveryCount || !!vm.recoveryState;
   const [page, setPage] = useState(0);
   const pageSize = 5;
   const issues = [
@@ -306,16 +340,26 @@ export function SyncConflictsView({ vm }: { vm: SyncConflictsViewModel }) {
   const showDiscardAll = !vm.loading && !vm.error && vm.conflicts.length > 0;
 
   return (
-    <SettingsLayout title={strings.screenTitle}>
+    <SettingsLayout title={recovery ? strings.recoveryTitle : strings.screenTitle}>
       <Stack gap="md">
-        {vm.isWorkplaceSynced && (
+        {!!recoveryCount && (
+          <NoticeBanner
+            tone="info"
+            title={strings.reconnectTitle}
+            message={strings.recoveryBody(recoveryCount)}
+            testID="review-local-changes"
+          />
+        )}
+        {vm.isWorkplaceSynced && (!recovery || !!recoveryCount) && (
           <AppText
             variant="caption"
             color="secondary"
             accessibilityLiveRegion="polite"
             testID="sync-conflicts-scope-summary"
           >
-            {strings.scopeSummary(vm.workplaceName, vm.totalIssueCount)}
+            {recovery && vm.totalIssueCount === recoveryCount
+              ? vm.workplaceName
+              : strings.scopeSummary(vm.workplaceName, vm.totalIssueCount)}
           </AppText>
         )}
 
@@ -331,6 +375,7 @@ export function SyncConflictsView({ vm }: { vm: SyncConflictsViewModel }) {
         )}
 
         {vm.notice &&
+          (!recovery || vm.notice.tone !== 'info' || !showEmpty) &&
           (!vm.notice.actionId ||
             !visibleIssues.some(issue =>
               issue.kind === 'failed'
@@ -364,8 +409,22 @@ export function SyncConflictsView({ vm }: { vm: SyncConflictsViewModel }) {
         ) : showEmpty ? (
           <EmptyStateView
             icon={Icon.CheckCircle}
-            title={strings.emptyTitle}
-            subtitle={strings.emptySubtitle(vm.workplaceName)}
+            title={
+              !recovery
+                ? strings.emptyTitle
+                : vm.recoveryState === 'complete'
+                  ? strings.reviewedTitle
+                  : strings.reviewPendingTitle
+            }
+            subtitle={
+              !recovery
+                ? strings.emptySubtitle(vm.workplaceName)
+                : vm.recoveryState === 'complete'
+                  ? strings.reviewedBody(vm.workplaceName)
+                  : vm.recoveryState === 'paused'
+                    ? strings.reviewPausedBody
+                    : strings.reviewPendingBody
+            }
           />
         ) : (
           visibleIssues.map(issue =>
@@ -425,7 +484,9 @@ export function SyncConflictsView({ vm }: { vm: SyncConflictsViewModel }) {
               onPress={vm.onDiscardMyConflicts}
               testID="sync-conflicts-discard-all"
             >
-              {strings.discardMyConflicts}
+              {recoveryCount === vm.conflicts.length
+                ? strings.discardRemaining
+                : strings.discardMyConflicts}
             </AppButton>
           </Stack>
         )}

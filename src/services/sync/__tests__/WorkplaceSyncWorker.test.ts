@@ -66,6 +66,24 @@ describe('WorkplaceSyncWorker', () => {
     jest.restoreAllMocks();
   });
 
+  it('clears only the approved account’s revocation pause and keeps manual sync off', async () => {
+    await workplaceSyncStateRepository.upsertState(WP_ID, {
+      syncMode: 'off',
+    });
+    await workplaceSyncStateRepository.pauseRemovedInstallation(USER_ID);
+    expect((await workplaceSyncStateRepository.findState(WP_ID))?.syncPausedReason).toBe(
+      'installation_revoked',
+    );
+    expect(await workplaceSyncStateRepository.resumeAllowedInstallation('other')).toBe(false);
+    expect(await workplaceSyncStateRepository.resumeAllowedInstallation(USER_ID)).toBe(true);
+    expect(await workplaceSyncStateRepository.findState(WP_ID)).toMatchObject({
+      syncMode: 'off',
+      syncPausedReason: null,
+    });
+    await workplaceSyncStateRepository.upsertState(WP_ID, { syncPausedReason: 'deletion_pending' });
+    expect(await workplaceSyncStateRepository.resumeAllowedInstallation(USER_ID)).toBe(false);
+  });
+
   it('returns the persisted revocation for manual sync even when signed out', async () => {
     await workplaceSyncStateRepository.upsertState(WP_ID, {
       syncPausedReason: 'installation_revoked',

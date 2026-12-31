@@ -1,5 +1,10 @@
 import { useSyncExternalStore } from 'react';
-import { cloudAuthService, isSupabaseConfigured, type EnrolledDevice } from '@/src/services/sync';
+import {
+  cloudAuthService,
+  isSupabaseConfigured,
+  type EnrolledDevice,
+  type RemovedDevice,
+} from '@/src/services/sync';
 
 export type AccountDevicesState =
   | {
@@ -8,7 +13,13 @@ export type AccountDevicesState =
       devices: null;
       count: null;
     }
-  | { status: 'ready'; accountId: string; devices: EnrolledDevice[]; count: number };
+  | {
+      status: 'ready';
+      accountId: string;
+      devices: EnrolledDevice[];
+      removed: RemovedDevice[];
+      count: number;
+    };
 
 const initial: AccountDevicesState = {
   status: 'unknown',
@@ -43,14 +54,14 @@ export async function refreshAccountDevices(): Promise<void> {
     }
     const accountId = session.user.id;
     publish({ status: 'loading', accountId, devices: null, count: null });
-    const devices = await cloudAuthService.listEnrolledDevices();
+    const { devices, removed = [] } = await cloudAuthService.listDeviceRegistrations();
     const current = await cloudAuthService.getSession();
     if (request !== generation) return;
     if (current?.user.id !== accountId) {
       void refreshAccountDevices();
       return;
     }
-    publish({ status: 'ready', accountId, devices, count: devices.length });
+    publish({ status: 'ready', accountId, devices, removed, count: devices.length });
   } catch {
     if (request === generation)
       publish({ status: 'error', accountId: null, devices: null, count: null });

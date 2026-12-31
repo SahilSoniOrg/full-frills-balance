@@ -47,6 +47,7 @@ export interface WorkplaceSettingsViewModel {
   lastSyncError: string | null;
   syncPausedReason: SyncPausedReason;
   cloudDeletionExpiresAt: number | null;
+  recoveryCount?: number;
   openConflictCount: number;
   pendingEditCount: number;
   isSyncing: boolean;
@@ -448,6 +449,7 @@ export function useWorkplaceSettingsViewModel(): WorkplaceSettingsViewModel {
     lastSyncError: syncStatus?.lastSyncError ?? null,
     syncPausedReason: syncStatus?.syncPausedReason ?? null,
     cloudDeletionExpiresAt: syncStatus?.cloudDeletionExpiresAt ?? null,
+    recoveryCount: syncStatus?.recoveryCount,
     openConflictCount: syncStatus?.totalIssueCount ?? 0,
     pendingEditCount: syncStatus?.pendingEditCount ?? 0,
     isSyncing: isActionSyncing || Boolean(syncStatus?.isSyncing),

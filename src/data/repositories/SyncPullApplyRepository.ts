@@ -119,7 +119,14 @@ export class SyncPullApplyRepository {
             workplaceId,
             actionId: writer.action.actionId,
             recordKey: record.recordKey,
-            conflictReason: record.deleted ? 'accepted_deletion' : 'revision_mismatch',
+            conflictReason:
+              existingConflicts.get(id)?.conflictReason === 'planned_occurrence_diverged'
+                ? 'planned_occurrence_diverged'
+                : writer.action.lastErrorCode === 'returning_device'
+                  ? 'returning_device'
+                  : record.deleted
+                    ? 'accepted_deletion'
+                    : 'revision_mismatch',
             proposal: {
               acceptedRevision: record.revision,
               acceptedDeleted: record.deleted,

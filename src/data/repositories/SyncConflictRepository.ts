@@ -35,7 +35,7 @@ import {
   reconcileNextOccurrence,
 } from '@/src/domain/sync/occurrenceConvergence';
 import type { SyncOutboxActionRecord } from '@/src/domain/sync/outboxState';
-import type { SyncRecordPayload } from '@/src/domain/sync/recordCodec';
+import type { SyncRecord, SyncRecordPayload } from '@/src/domain/sync/recordCodec';
 import type { SyncJournalPayload, SyncPlannedPaymentPayload } from '@/src/domain/sync/records';
 import { SyncError } from '@/src/domain/sync/wire';
 import type { WorkplaceId } from '@/src/types/ids';
@@ -44,7 +44,8 @@ import { Q, type Model } from '@nozbe/watermelondb';
 import { map } from 'rxjs';
 
 type SyncConflictStatus = 'open' | 'resolved_cloud' | 'resolved_mine' | 'discarded';
-type StoredConflictReason = SyncConflictProposal['conflictReason'] | 'planned_occurrence_diverged';
+type StoredConflictReason =
+  SyncConflictProposal['conflictReason'] | 'planned_occurrence_diverged' | 'returning_device';
 
 export interface SyncConflictRecord {
   conflictId: string;
@@ -345,6 +346,95 @@ export class SyncConflictRepository {
       .extend(Q.where('action_id', actionId), Q.take(1))
       .fetch();
     return row ? toRecord(row) : null;
+  }
+
+  // Reconnection differs from a stale push. Every unaccepted write must be
+  // reviewable, including matching revisions, new keys and scheduled entries.
+  async stageReturningDevice(
+    workplaceId: WorkplaceId,
+    cloudId: string,
+    accountId: string,
+    accepted: ReadonlyMap<SyncRecordKey, SyncRecord | null>,
+    isCurrent: () => boolean,
+  ) {
+    return database.write(async () => {
+      const state = await workplaceSyncStateRepository.findState(workplaceId);
+      const rows = await syncOutboxActions()
+        .query(Q.where('workplace_id', workplaceId), Q.where('status', Q.oneOf(unappliedStatuses)))
+        .fetch();
+      const actions = rows.map(readOutboxAction);
+      const keys = new Set(actions.flatMap(action => action.writes.map(write => write.recordKey)));
+      // Retry from a fresh server snapshot if a local edit arrived during the fetch.
+      if (
+        state?.cloudWorkplaceId !== cloudId ||
+        state.cloudAccountUserId !== accountId ||
+        keys.size !== accepted.size ||
+        [...keys].some(key => !accepted.has(key)) ||
+        actions.some(action => !action.writes.length)
+      )
+        throw new Error('Pending changes or Space ownership changed during review');
+      const existing = new Map(
+        (await this.openRows(workplaceId).fetch()).map(row => [row.id, row]),
+      );
+      const request = emptySyncLoadRequest();
+      const revisions: Record<string, number> = {};
+      const records: SyncRecordApplyInput[] = [];
+      for (const [recordKey, record] of accepted) {
+        addRecordKey(request, recordKey);
+        if (record) revisions[recordKey] = record.revision;
+        records.push(record ?? { recordKey, deleted: true, payload: null });
+      }
+      const loaded = await loadSyncRecords(workplaceId, request);
+      const prepareRevisions = await workplaceSyncStateRepository.prepareEntityRevisionUpserts(
+        workplaceId,
+        revisions,
+      );
+      if (!isCurrent()) throw new Error('Account changed during review');
+      // Install the cloud version once per key, retaining each individual
+      // proposal in the same transaction. Do not advance the pull checkpoint.
+      const applied = applySyncRecords({ workplaceId, records, loaded });
+      const rebuilds = await balanceRebuildIntentRepository.prepareUpserts(applied.rebuilds);
+      const ops: Model[] = [...applied.ops, ...prepareRevisions(), ...rebuilds()];
+      for (const [index, action] of actions.entries()) {
+        ops.push(
+          rows[index].prepareUpdate(row => {
+            row.status = 'conflicted';
+            row.lastErrorCode = 'returning_device';
+            row.nextRetryAt = undefined;
+          }),
+        );
+        for (const write of action.writes) {
+          const { recordKey } = write;
+          const record = accepted.get(recordKey);
+          const prior = existing.get(conflictRowId(workplaceId, action.actionId, recordKey));
+          const cloudJournal = journalPayload(record?.payload);
+          const localJournal = journalPayload(write.payload);
+          const diverged =
+            prior?.conflictReason === 'planned_occurrence_diverged' ||
+            (cloudJournal &&
+              localJournal &&
+              convergePlannedOccurrence(cloudJournal, localJournal).kind === 'diverged');
+          ops.push(
+            prepareOpenConflict({
+              workplaceId,
+              actionId: action.actionId,
+              recordKey,
+              existing: prior,
+              conflictReason: diverged ? 'planned_occurrence_diverged' : 'returning_device',
+              proposed: { deleted: write.deleted, payload: write.payload },
+              proposal: {
+                acceptedRevision: record?.revision ?? 0,
+                acceptedDeleted: record?.deleted ?? true,
+                acceptedPayload: record?.payload ?? null,
+                proposedBaseRevision: write.baseRevision,
+              },
+            }),
+          );
+        }
+      }
+      await batchPreparedModels(ops);
+      return applied.updatedSettings;
+    });
   }
 
   async recordPushConflicts(

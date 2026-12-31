@@ -1,3 +1,4 @@
+import { requestInstallationCheck } from './installationChecks';
 import { syncOutboxRepository } from '@/src/data/repositories/SyncOutboxRepository';
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import { AppState, type AppStateStatus, Platform } from 'react-native';
@@ -400,6 +401,7 @@ export class WorkplaceSyncWorker {
         ...options,
         ...(forceRetry ? { forceRetry: true } : {}),
       });
+      if (runRes.skippedReason === 'installation_revoked') requestInstallationCheck();
       this.reconcileRealtimeAfterRun(workplaceId, state, runRes);
       this.enqueueOutboxRetryLookup(workplaceId, runRes);
       return runRes;
@@ -535,6 +537,7 @@ export class WorkplaceSyncWorker {
       .subscribe(status => {
         if (status === 'SUBSCRIBED') {
           if (hasSubscribedOnce) {
+            requestInstallationCheck();
             // Channel reconnected after a drop — run cursor-based catch-up for missed hints.
             this.handleRealtimeHint(workplaceId);
           }
