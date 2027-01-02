@@ -1,3 +1,4 @@
+import { exchangeRateService } from '@/src/services/exchange-rate-service';
 import { database } from '@/src/data/database/Database';
 import { accountWriteRepository } from '@/src/data/repositories/account';
 import { transactionRawMetricsQueries } from '@/src/data/repositories/raw/TransactionRawMetricsQueries';
@@ -65,6 +66,19 @@ it('retains nested totals, archived balances, and lifetime counts in a scoped de
     undefined,
     scope,
   );
+  expect(exchangeRateService.fetchRatesForBase).not.toHaveBeenCalled();
+  const forecast = await balanceReadService.getLeafBalances(workplaceId, Date.now(), [
+    leaf.id,
+    nested.id,
+  ]);
+  expect(forecast).toEqual([
+    { accountId: leaf.id, balance: 250 },
+    { accountId: nested.id, balance: 40 },
+  ]);
+  expect(readLatest).toHaveBeenCalledTimes(1);
+  expect(await balanceReadService.getLeafBalances(workplaceId, 0, [leaf.id])).toEqual([
+    { accountId: leaf.id, balance: 0 },
+  ]);
   expect(readLatest.mock.calls[0][1].map(boundary => boundary.accountId).sort()).toEqual(
     [...scope].sort(),
   );

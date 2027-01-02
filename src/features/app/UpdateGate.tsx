@@ -19,6 +19,7 @@ import { AppState, StyleSheet } from 'react-native';
 import { PressScaleTouchable } from '@/src/components/core/PressScaleTouchable';
 import * as SplashScreen from 'expo-splash-screen';
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { EMPTY } from 'rxjs';
 import { useWindowSafeAreaLayout } from '@/src/design-system/SafeArea';
 
 function isE2eAvailableNotice(): boolean {
@@ -45,9 +46,10 @@ export function UpdateGate({ children }: { children: React.ReactNode }) {
   const [isBackupScopeVisible, setIsBackupScopeVisible] = useState(false);
   const [backupScope, setBackupScope] = useState<BackupScope>('all');
   const [selectedWorkplaceIds, setSelectedWorkplaceIds] = useState<string[]>([]);
+  const needsWorkplaces = state.access === 'required' && Boolean(state.policy);
   const { data: workplaces = [] } = useObservable(
-    () => workplaceService.observeAllWorkplaces(),
-    [],
+    () => (needsWorkplaces ? workplaceService.observeAllWorkplaces() : EMPTY),
+    [needsWorkplaces],
     [],
   );
   const notifiedAvailableUpdate = useRef<string | null>(null);

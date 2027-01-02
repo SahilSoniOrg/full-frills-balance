@@ -135,6 +135,33 @@ function projectRow(row: BulkJournalDraft, accounts: AccountFields[], workplaceC
   return projectRowFx(row, resolveBulkRowFxPair(row, accounts, workplaceCurrency));
 }
 
+function createDraftProjector(accounts: AccountFields[], workplaceCurrency: string) {
+  const cache = new WeakMap<BulkJournalDraft, BulkJournalRow>();
+  return (draft: BulkJournalDraft) => {
+    const cached = cache.get(draft);
+    if (cached) return cached;
+    const projected = projectRow(draft, accounts, workplaceCurrency);
+    cache.set(draft, projected);
+    return projected;
+  };
+}
+
+function withValidationError(
+  row: BulkJournalDraft,
+  validationError: string | undefined,
+): BulkJournalDraft {
+  return row.validationError === validationError ? row : { ...row, validationError };
+}
+
+function validateDraftRow(
+  row: BulkJournalDraft,
+  accounts: AccountFields[],
+  workplaceCurrency: string,
+): string | undefined {
+  const projected = projectRow(row, accounts, workplaceCurrency);
+  return isBulkJournalRowEmpty(projected) ? undefined : validateBulkJournalRow(projected);
+}
+
 export function useBulkJournalEditor({
   workplaceId,
   workplaceCurrency,
@@ -182,10 +209,13 @@ export function useBulkJournalEditor({
   }, []);
 
   const [drafts, setDrafts] = useState<BulkJournalDraft[]>(() => [createRow()]);
-  const rows = useMemo(
-    () => drafts.map(row => projectRow(row, accounts, workplaceCurrency)),
-    [accounts, drafts, workplaceCurrency],
+  // A change in account metadata or currency invalidates every FX projection.
+  // Otherwise memoized row cards can keep their props across sibling edits.
+  const projectDraft = useMemo(
+    () => createDraftProjector(accounts, workplaceCurrency),
+    [accounts, workplaceCurrency],
   );
+  const rows = useMemo(() => drafts.map(projectDraft), [drafts, projectDraft]);
 
   // Maintain a synchronous ref for immediate reads/writes inside callbacks to prevent race conditions during rapid updates
   const latestRowsRef = useRef(drafts);
@@ -203,12 +233,16 @@ export function useBulkJournalEditor({
     clearValidationTimer();
     validationTimerRef.current = setTimeout(() => {
       validationTimerRef.current = null;
-      const validatedRows = latestRowsRef.current.map(row => ({
-        ...row,
-        validationError: isBulkJournalRowEmpty(projectRow(row, accounts, workplaceCurrency))
-          ? undefined
-          : validateBulkJournalRow(projectRow(row, accounts, workplaceCurrency)),
-      }));
+      let changed = false;
+      const validatedRows = latestRowsRef.current.map(row => {
+        const nextRow = withValidationError(
+          row,
+          validateDraftRow(row, accounts, workplaceCurrency),
+        );
+        if (nextRow !== row) changed = true;
+        return nextRow;
+      });
+      if (!changed) return;
       latestRowsRef.current = validatedRows;
       setDrafts(validatedRows);
     }, BULK_VALIDATION_DEBOUNCE_MS);
@@ -561,7 +595,7 @@ export function useBulkJournalEditor({
     const validatedRows = latestRowsRef.current.map(row => {
       const error = validateBulkJournalRow(projectRow(row, accounts, workplaceCurrency));
       if (error) hasErrors = true;
-      return { ...row, validationError: error };
+      return withValidationError(row, error);
     });
 
     if (hasErrors) {

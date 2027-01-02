@@ -188,6 +188,21 @@ describe('planned occurrence settlement plan wire', () => {
     expect(settlement.nextOccurrence).toBeGreaterThan(occurrenceDay);
   }, 20_000);
 
+  it('keeps two equal captures ambiguous even with unrelated amounts nearby', async () => {
+    const payment = await createPlan();
+    await createCaptureJournal();
+    await createCaptureJournal({ amount: 800 });
+    await createCaptureJournal({ journalDate: occurrenceDay + 1000 });
+
+    const candidate = await findPlanAttachCandidateForOccurrence(
+      WP,
+      payment.id,
+      occurrenceDay,
+      occurrenceDay,
+    );
+    expect(candidate?.matchKind).toBe('ambiguous');
+  });
+
   it('returns a strict candidate from the public lookup seam without attaching it', async () => {
     const payment = await createPlan({ isAutoPost: false });
     const planned = await createPlannedJournal(payment.id);

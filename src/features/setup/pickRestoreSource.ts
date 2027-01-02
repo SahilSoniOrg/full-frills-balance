@@ -271,22 +271,32 @@ export interface PreparedRestoreJournalIssueView extends PreparedRestoreJournalV
   readonly evaluation: JournalBalanceEvaluation;
 }
 
-async function precisionByCurrencyForJournal(
-  canonicalData: PreparedRestore['canonicalData'],
-  journal: CanonicalJournal,
-  lines: readonly { transaction: CanonicalTransaction; accountCurrency?: string }[],
-): Promise<Map<string, number>> {
-  const activeImportedPrecisions = new Map(
+function restorePrecisionResolver(canonicalData: PreparedRestore['canonicalData']) {
+  const precisions = new Map<string, number | Promise<number>>(
     (canonicalData.currencies ?? [])
       .filter(currency => currency.deletedAt == null)
       .map(currency => [currency.code.trim().toUpperCase(), currency.precision]),
   );
+  return (code: string) => {
+    const cached = precisions.get(code);
+    if (cached !== undefined) return cached;
+    const pending = currencyReadService.getPrecision(code);
+    precisions.set(code, pending);
+    return pending;
+  };
+}
+
+async function precisionByCurrencyForJournal(
+  getPrecision: ReturnType<typeof restorePrecisionResolver>,
+  journal: CanonicalJournal,
+  lines: readonly { transaction: CanonicalTransaction; accountCurrency?: string }[],
+): Promise<Map<string, number>> {
   return resolveCurrencyPrecisions(
     [
       journal.currencyCode,
       ...lines.map(line => line.accountCurrency ?? line.transaction.currencyCode),
     ],
-    code => activeImportedPrecisions.get(code) ?? currencyReadService.getPrecision(code),
+    getPrecision,
   );
 }
 
@@ -325,13 +335,22 @@ function rememberRestoreAt(
   rememberPreparedRestore(prepared, source?.operationId, source?.source.workplaceIndex);
 }
 
-async function preparedRestoreJournalView(
+function indexRestoreIssues(
   canonicalData: PreparedRestore['canonicalData'],
-  journalId: string,
-  fxProposal?: PostedJournalFxProposal,
-): Promise<PreparedRestoreJournalView | undefined> {
-  const journal = canonicalData.journals.find(candidate => candidate.id === journalId);
-  if (!journal) return undefined;
+  issues: readonly PostedJournalImportIssue[],
+) {
+  const requested = new Set<string>(issues.map(issue => issue.journalId));
+  const journals = new Map<string, CanonicalJournal>();
+  for (const journal of canonicalData.journals) {
+    if (requested.has(journal.id) && !journals.has(journal.id)) journals.set(journal.id, journal);
+  }
+  const linesByJournal = new Map<string, CanonicalTransaction[]>();
+  for (const transaction of canonicalData.transactions) {
+    if (transaction.deletedAt || !journals.has(transaction.journalId)) continue;
+    const lines = linesByJournal.get(transaction.journalId);
+    if (lines) lines.push(transaction);
+    else linesByJournal.set(transaction.journalId, [transaction]);
+  }
   const accounts = new Map(
     canonicalData.accounts.map(account => [
       account.id,
@@ -341,9 +360,23 @@ async function preparedRestoreJournalView(
       },
     ]),
   );
-  const transactions = canonicalData.transactions.filter(
-    transaction => transaction.journalId === journalId && !transaction.deletedAt,
-  );
+  return {
+    journals,
+    linesByJournal,
+    accounts,
+    getPrecision: restorePrecisionResolver(canonicalData),
+  };
+}
+
+async function preparedRestoreJournalView(
+  index: ReturnType<typeof indexRestoreIssues>,
+  journalId: string,
+  fxProposal?: PostedJournalFxProposal,
+): Promise<PreparedRestoreJournalView | undefined> {
+  const { journals, linesByJournal, accounts } = index;
+  const journal = journals.get(journalId);
+  if (!journal) return undefined;
+  const transactions = linesByJournal.get(journalId) ?? [];
   const lines = transactions.map(transaction => ({
     transaction,
     accountName: accounts.get(transaction.accountId)?.name,
@@ -352,7 +385,11 @@ async function preparedRestoreJournalView(
     proposedExchangeRate:
       fxProposal?.transactionId === transaction.id ? fxProposal.exchangeRate : undefined,
   }));
-  const precisionByCurrency = await precisionByCurrencyForJournal(canonicalData, journal, lines);
+  const precisionByCurrency = await precisionByCurrencyForJournal(
+    index.getPrecision,
+    journal,
+    lines,
+  );
   return {
     journal,
     precisionByCurrency,
@@ -368,14 +405,11 @@ export async function getPreparedRestoreJournalIssues(
   issues: readonly PostedJournalImportIssue[],
 ): Promise<PreparedRestoreJournalIssueView[]> {
   const item = await preparedRestoreAt(draft, workplaceId);
-  if (!item) return [];
+  if (!item || !issues.length) return [];
+  const index = indexRestoreIssues(item.prepared.canonicalData, issues);
   const views = await Promise.all(
     issues.map(async issue => {
-      const entry = await preparedRestoreJournalView(
-        item.prepared.canonicalData,
-        issue.journalId,
-        issue.fxProposal,
-      );
+      const entry = await preparedRestoreJournalView(index, issue.journalId, issue.fxProposal);
       return entry ? { ...entry, details: issue.details, evaluation: issue.evaluation } : undefined;
     }),
   );
@@ -436,7 +470,7 @@ export async function editPreparedRestoreJournal(
     transaction => transaction.journalId === journalId && !transaction.deletedAt,
   );
   const precisionByCurrency = await precisionByCurrencyForJournal(
-    canonicalData,
+    restorePrecisionResolver(canonicalData),
     journal,
     updatedLines.map(transaction => ({
       transaction,
@@ -537,6 +571,7 @@ export async function applyPreparedRestoreFxSuggestions(
   let journals = canonicalData.journals;
   const changes: string[] = [];
 
+  const getPrecision = restorePrecisionResolver(canonicalData);
   for (const issue of issues) {
     const proposal = issue.fxProposal;
     if (!proposal?.evaluation.isBalanced) {
@@ -552,7 +587,7 @@ export async function applyPreparedRestoreFxSuggestions(
       transaction => transaction.journalId === journal.id && !transaction.deletedAt,
     );
     const precisionByCurrency = await precisionByCurrencyForJournal(
-      canonicalData,
+      getPrecision,
       journal,
       activeLines.map(transaction => ({
         transaction,

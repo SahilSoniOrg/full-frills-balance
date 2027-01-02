@@ -130,7 +130,10 @@ function RootLayout() {
                           <SharingLifecycle />
                           <AppLockInterceptor>
                             <UpdateGate>
-                              <LaunchCoordinatorContent gateChildren={<AppContent />}>
+                              <LaunchCoordinatorContent
+                                gateChildren={<AppContent />}
+                                sessionChildren={<AppSessionMaintenance />}
+                              >
                                 <WorkplaceBootstrap />
                                 <AppLockContent>
                                   <SmsNotificationNavigation />
@@ -182,10 +185,14 @@ function EarlyBootstrap() {
   return null;
 }
 
+function AppSessionMaintenance() {
+  useAppForegroundMaintenance();
+  return null;
+}
+
 function WorkplaceBootstrap() {
   const { workplaceId, defaultCurrencyCode } = useWorkplace();
   useAppBootstrap(workplaceId, defaultCurrencyCode);
-  useAppForegroundMaintenance();
   useGmailCaptureLifecycle();
   useWidgetSync(workplaceId, defaultCurrencyCode);
   return null;

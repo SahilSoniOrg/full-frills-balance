@@ -33,19 +33,24 @@ export class BalanceHierarchyAggregator {
       trace.metric('hierarchyBuilt');
       const { accountsById, levelMap, maxDepth } = hierarchy;
 
-      // 2. Pre-fetch all required exchange rates for the entire hierarchy in parallel
-      const uniqueBaseCurrencies = new Set<string>();
-      uniqueBaseCurrencies.add(targetDefaultCurrency); // Always pre-fetch default
-
+      // Only warm sources for actual conversions. A local balance must never
+      // wait for the workplace's background rate refresh.
+      const conversionBases = new Set<string>();
       for (const account of accounts) {
         const balance = balancesMap.get(account.id);
-        if (balance) {
-          uniqueBaseCurrencies.add(balance.currencyCode);
+        if (!balance) continue;
+        const parent = account.parentAccountId && balancesMap.get(account.parentAccountId);
+        const category =
+          account.accountType === AccountType.INCOME || account.accountType === AccountType.EXPENSE;
+        if (
+          (parent && parent.currencyCode !== balance.currencyCode) ||
+          (category && balance.currencyCode !== targetDefaultCurrency)
+        ) {
+          conversionBases.add(balance.currencyCode);
         }
       }
-
       await Promise.all(
-        Array.from(uniqueBaseCurrencies).map(base =>
+        Array.from(conversionBases, base =>
           exchangeRateService.fetchRatesForBase(base).catch(() => {}),
         ),
       );

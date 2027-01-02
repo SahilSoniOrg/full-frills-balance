@@ -1,6 +1,6 @@
+import { assertAcyclicAccounts } from './assertAcyclicAccounts';
 import type {
   BatchImportData,
-  CanonicalAccount,
   CanonicalAccountMatcher,
   CanonicalOpenItem,
   CanonicalPersonAccount,
@@ -290,19 +290,7 @@ function validateStructuralRules(data: BatchImportData): void {
 
   // Detect parent cycles before persistence. A self-reference is handled above;
   // this catches longer cycles such as A → B → C → A.
-  for (const account of data.accounts) {
-    const visited = new Set<string>();
-    let current: CanonicalAccount | undefined = account;
-    while (current?.parentAccountId) {
-      if (visited.has(current.id)) {
-        throw new Error(
-          `Import validation failed: account hierarchy contains a cycle involving "${current.id}"`,
-        );
-      }
-      visited.add(current.id);
-      current = data.accounts.find(candidate => candidate.id === current?.parentAccountId);
-    }
-  }
+  assertAcyclicAccounts(accountById, 'Import');
 
   for (const transaction of data.transactions) {
     if (transaction.deletedAt != null) continue;

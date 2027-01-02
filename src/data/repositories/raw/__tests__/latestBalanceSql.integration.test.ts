@@ -23,6 +23,12 @@ it.each([false, true])(
         asWorkplaceId('A'),
         includeCount,
       );
+      await transactionRawMetricsQueries.getLatestBalancesRaw(
+        asWorkplaceId('A'),
+        ['a', 'empty', 'foreign'],
+        20,
+        'chartOpening',
+      );
       const result = runMigrationSqlFixture(
         `
 for name, columns in payload['tables'].items():
@@ -50,7 +56,9 @@ for id, date, created, balance, journal, workplace, account, deleted in [
     insert('transactions', id=id, workplace_id=workplace, account_id=account, journal_id=journal, transaction_date=date, created_at=created, running_balance=balance, amount=10, transaction_type='DEBIT', deleted_at=deleted)
 db.row_factory = sqlite3.Row
 rows = [[dict(row) for row in db.execute(query['sql'], query['args'])] for query in payload['queries']]
-print(json.dumps(dict(latest=rows[0], metrics=rows[1])))
+insert('transactions', id='unbuilt', workplace_id='A', account_id='a', journal_id='posted', transaction_date=19, created_at=5, running_balance=None, amount=10, transaction_type='DEBIT')
+opening = payload['queries'][2]
+print(json.dumps(dict(latest=rows[0], metrics=rows[1], opening=[dict(row) for row in db.execute(opening['sql'], opening['args'])])))
 `,
         {
           tables: Object.fromEntries(
@@ -63,6 +71,7 @@ print(json.dumps(dict(latest=rows[0], metrics=rows[1])))
       expect(result.status).toBe(0);
       expect(result.stderr).toBe('');
       const data: {
+        opening: { accountId: string; runningBalance: number }[];
         latest: { accountId: string; runningBalance: number }[];
         metrics: {
           id: string;
@@ -72,6 +81,7 @@ print(json.dumps(dict(latest=rows[0], metrics=rows[1])))
           periodDecrease: number;
         }[];
       } = JSON.parse(result.stdout);
+      expect(data.opening).toEqual([{ accountId: 'a', runningBalance: 10 }]);
       expect(data.latest).toEqual([{ accountId: 'a', runningBalance: 30 }]);
       expect(data.metrics).toHaveLength(2);
       expect(data.metrics.find(row => row.id === 'a')).toMatchObject({

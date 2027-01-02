@@ -497,10 +497,13 @@ export function LaunchCoordinatorProvider({
 export function LaunchCoordinatorContent({
   children,
   gateChildren,
+  sessionChildren,
 }: {
   children: React.ReactNode;
   /** Routes usable without a Workplace (onboarding/import/picker shell). */
   gateChildren?: React.ReactNode;
+  /** App-session side effects that stay mounted across Workplace switches. */
+  sessionChildren?: React.ReactNode;
 }) {
   const state = useLaunchCoordinator();
   const { isRestartRequired, isResetInProgress } = useAppRestart();
@@ -641,6 +644,7 @@ export function LaunchCoordinatorContent({
     }
     return (
       <View style={styles.workplaceContent}>
+        {sessionChildren}
         <WorkplaceProvider
           key={state.workplaceId}
           targetWorkplaceId={state.workplaceId}

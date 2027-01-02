@@ -16,6 +16,7 @@ import {
   type IncrementalSyncOptions,
   type IncrementalSyncRunResult,
 } from './WorkplaceIncrementalSyncService';
+import { runAfterInteractions } from '@/src/utils/scheduler';
 
 const REALTIME_HINT_DEBOUNCE_MS = 250;
 
@@ -48,6 +49,7 @@ export class WorkplaceSyncWorker {
   private readonly syncingWorkplaces = new Set<WorkplaceId>();
   private readonly syncingListeners = new Set<() => void>();
   private syncingSnapshot: ReadonlySet<WorkplaceId> = new Set();
+  private cancelStartupCatchUp: (() => void) | null = null;
 
   constructor(
     private readonly providedClient?: SupabaseClient,
@@ -105,8 +107,11 @@ export class WorkplaceSyncWorker {
       },
     );
 
-    // 1. Startup catch-up + subscribe Realtime wake-up hints
-    void this.catchUpAll('startup');
+    // 1. Startup catch-up after first paint; listeners register immediately.
+    this.cancelStartupCatchUp?.();
+    this.cancelStartupCatchUp = runAfterInteractions(() => {
+      if (this.running && !this.stopping) void this.catchUpAll('startup');
+    });
 
     // 2. App foreground catch-up
     this.appStateSub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
@@ -151,6 +156,8 @@ export class WorkplaceSyncWorker {
   /** Tears down listeners and waits for in-flight sync passes to finish. */
   async stop(): Promise<void> {
     this.stopping = true;
+    this.cancelStartupCatchUp?.();
+    this.cancelStartupCatchUp = null;
     try {
       if (this.running) {
         this.running = false;

@@ -1,3 +1,4 @@
+import { exchangeRateService } from '@/src/services/exchange-rate-service';
 import { AccountSubtype, AccountType, JournalStatus } from '@/src/types/enums';
 import { WorkplaceId } from '@/src/types/ids';
 
@@ -63,7 +64,7 @@ jest.mock('@/src/services/currencyConversion', () => ({
 jest.mock('@/src/services/budget/budgetReadService');
 jest.mock('@/src/services/balance/balanceReadService', () => ({
   balanceReadService: {
-    getAccountBalances: jest.fn().mockResolvedValue([]),
+    getLeafBalances: jest.fn().mockResolvedValue([]),
   },
 }));
 jest.mock('@/src/services/simulation/CashFlowSimulationService');
@@ -104,10 +105,48 @@ describe('SafeToSpendReadModel', () => {
     reactiveCacheCoordinator.clearNamespaces([
       REACTIVE_CACHE_NAMESPACES.workplaceAccounts,
       REACTIVE_CACHE_NAMESPACES.workplaceJournalMeta,
+      REACTIVE_CACHE_NAMESPACES.workplaceJournalLedgerStamp,
       REACTIVE_CACHE_NAMESPACES.workplaceActiveCount,
     ]);
     safeToSpendReadModel.clearCache();
     installStsMocks();
+  });
+
+  it('starts local forecast reads while FX is pending and waits to value balances', async () => {
+    const now = Date.now();
+    const wallet = { ...mockLiquidCashAsset(), currencyCode: 'EUR' };
+    (accountObserveQueries.observeAll as jest.Mock).mockReturnValue(of([wallet]));
+    let releaseRates!: () => void;
+    const pendingRates = new Promise<void>(resolve => {
+      releaseRates = resolve;
+    });
+    (exchangeRateService.fetchRatesForBase as jest.Mock).mockReturnValueOnce(pendingRates);
+    let started!: () => void;
+    const startedReading = new Promise<void>(resolve => {
+      started = resolve;
+    });
+    (balanceReadService.getLeafBalances as jest.Mock).mockImplementationOnce(async () => {
+      started();
+      return [{ accountId: wallet.id, balance: 10 }];
+    });
+    const ready = firstValueFrom(
+      observeSafeToSpendInputSnapshot(
+        STS_TEST_WORKPLACE,
+        'USD',
+        of({ asOf: now, startOfToday: dayjs(now).startOf('day').valueOf() }),
+      ).pipe(
+        filter(value => value.kind === 'ready'),
+        timeout({ first: 2000 }),
+      ),
+    );
+    await Promise.race([startedReading, ready]);
+    expect(exchangeRateService.fetchRatesForBase).toHaveBeenCalledWith('EUR');
+    expect(convertAmount).not.toHaveBeenCalled();
+    releaseRates();
+    await ready;
+    expect(convertAmount).toHaveBeenCalledWith(
+      expect.objectContaining({ fromCurrency: 'EUR', amount: 10 }),
+    );
   });
 
   it('computes freshness through the model fallback when SQL is unavailable', async () => {
@@ -118,11 +157,18 @@ describe('SafeToSpendReadModel', () => {
     const raw = jest.spyOn(rawSqlExecutor, 'query').mockResolvedValue(null);
     const archived = { ...cash, id: 'old', archivedAt: new Date(now - 500) };
     (accountObserveQueries.observeAll as jest.Mock).mockReturnValue(of([archived, cash]));
-    (balanceReadService.getAccountBalances as jest.Mock).mockResolvedValueOnce([
+    (balanceReadService.getLeafBalances as jest.Mock).mockResolvedValueOnce([
       { accountId: 'cash', balance: 40 },
       { accountId: 'old', balance: 60 },
     ]);
-    (journalObserveQueries.observeStatusMeta as jest.Mock).mockReturnValue(of([journal]));
+    (journalObserveQueries.observeActiveJournalLedgerStamp as jest.Mock).mockReturnValue(
+      of({
+        latestActiveJournalAt: journal.journalDate,
+        metaRevision: '1:0',
+        fallbackJournals: [journal],
+      }),
+    );
+    (journalObserveQueries.fetchStatusMeta as jest.Mock).mockResolvedValue([journal]);
     (transactionQueryRepository.findByAccountsAndDateRange as jest.Mock).mockImplementation(
       async (_workplace, _accounts, start) => (start === 0 ? [transaction] : []),
     );
@@ -138,6 +184,7 @@ describe('SafeToSpendReadModel', () => {
         ),
       );
       if (outcome.kind !== 'ready') throw new Error('Expected ready snapshot');
+      expect(journalObserveQueries.fetchStatusMeta).not.toHaveBeenCalled();
       expect(outcome.snapshot.totalLiquidAssetsAmount).toBe(100);
       expect(outcome.snapshot.accountFreshness).toEqual([
         expect.objectContaining({
@@ -161,7 +208,7 @@ describe('SafeToSpendReadModel', () => {
         .mockImplementation(() => realObserveDateBasis(basisHarness.dependencies));
       const cash = mockLiquidCashAsset();
       (accountObserveQueries.observeAll as jest.Mock).mockReturnValue(of([cash]));
-      (balanceReadService.getAccountBalances as jest.Mock)
+      (balanceReadService.getLeafBalances as jest.Mock)
         .mockRejectedValueOnce(new Error('temporary balance read failure'))
         .mockResolvedValue([{ accountId: 'cash', balance: 1000 }]);
       (cashFlowSimulationService.simulate as jest.Mock).mockImplementation(
@@ -185,7 +232,7 @@ describe('SafeToSpendReadModel', () => {
           ),
         );
         expect(failed.projectionError).toBe('Input unavailable');
-        expect(balanceReadService.getAccountBalances).toHaveBeenCalledTimes(1);
+        expect(balanceReadService.getLeafBalances).toHaveBeenCalledTimes(1);
         expect(basisHarness.timers.size).toBe(1);
 
         basisHarness.advanceNow(60 * 60 * 1000);
@@ -200,7 +247,7 @@ describe('SafeToSpendReadModel', () => {
         expect(ready.summary.safeToSpend).toBe(1000);
         expect(ready.totalLiquidAssets).toBe(1000);
         expect(ready.asOf).toBe(basisHarness.dependencies.now());
-        expect(balanceReadService.getAccountBalances).toHaveBeenCalledTimes(2);
+        expect(balanceReadService.getLeafBalances).toHaveBeenCalledTimes(2);
         expect(basisHarness.timers.size).toBe(1);
       } finally {
         safeToSpendReadModel.clearCache();
@@ -218,7 +265,7 @@ describe('SafeToSpendReadModel', () => {
         .mockImplementation(() => realObserveDateBasis(basisHarness.dependencies));
       const cash = mockLiquidCashAsset();
       (accountObserveQueries.observeAll as jest.Mock).mockReturnValue(of([cash]));
-      (balanceReadService.getAccountBalances as jest.Mock).mockResolvedValue([
+      (balanceReadService.getLeafBalances as jest.Mock).mockResolvedValue([
         { accountId: 'cash', balance: 1000 },
       ]);
       (cashFlowSimulationService.simulate as jest.Mock).mockImplementation(
@@ -241,7 +288,7 @@ describe('SafeToSpendReadModel', () => {
             timeout({ first: 1000 }),
           ),
         );
-        expect(balanceReadService.getAccountBalances).toHaveBeenCalledTimes(1);
+        expect(balanceReadService.getLeafBalances).toHaveBeenCalledTimes(1);
         expect(cashFlowSimulationService.simulate).toHaveBeenCalledTimes(1);
 
         const next = firstValueFrom(stream.pipe(skip(1), take(1), timeout({ first: 1000 })));
@@ -252,7 +299,7 @@ describe('SafeToSpendReadModel', () => {
         expect(reused.staleReason).toBeUndefined();
         expect(reused.asOf).toBe(ready.asOf);
         expect(reused.summary.safeToSpend).toBe(1000);
-        expect(balanceReadService.getAccountBalances).toHaveBeenCalledTimes(1);
+        expect(balanceReadService.getLeafBalances).toHaveBeenCalledTimes(1);
         expect(cashFlowSimulationService.simulate).toHaveBeenCalledTimes(1);
       } finally {
         safeToSpendReadModel.clearCache();
@@ -267,17 +314,14 @@ describe('SafeToSpendReadModel', () => {
         .spyOn(forecastDateBasis, 'observeForecastDateBasis')
         .mockImplementation(() => realObserveDateBasis(basisHarness.dependencies));
       const journalDate = dayjs(basisHarness.dependencies.now()).subtract(1, 'day').valueOf();
-      const journals$ = new BehaviorSubject([
-        {
-          status: JournalStatus.POSTED,
-          journalDate,
-          updatedAt: new Date(journalDate),
-        },
-      ]);
-      (journalObserveQueries.observeStatusMeta as jest.Mock).mockReturnValue(journals$);
+      const stamp$ = new BehaviorSubject({
+        latestActiveJournalAt: journalDate,
+        metaRevision: `1:${journalDate}`,
+      });
+      (journalObserveQueries.observeActiveJournalLedgerStamp as jest.Mock).mockReturnValue(stamp$);
       const cash = mockLiquidCashAsset();
       (accountObserveQueries.observeAll as jest.Mock).mockReturnValue(of([cash]));
-      (balanceReadService.getAccountBalances as jest.Mock).mockResolvedValue([
+      (balanceReadService.getLeafBalances as jest.Mock).mockResolvedValue([
         { accountId: 'cash', balance: 1000 },
       ]);
       (cashFlowSimulationService.simulate as jest.Mock).mockImplementation(
@@ -312,16 +356,13 @@ describe('SafeToSpendReadModel', () => {
             timeout({ first: 1500 }),
           ),
         );
-        journals$.next([
-          {
-            status: JournalStatus.POSTED,
-            journalDate,
-            updatedAt: new Date(basisHarness.dependencies.now()),
-          },
-        ]);
+        stamp$.next({
+          latestActiveJournalAt: journalDate,
+          metaRevision: `1:${basisHarness.dependencies.now()}`,
+        });
         const next = await recalculated;
         expect(next.latestActiveJournalAt).toBe(journalDate);
-        expect(balanceReadService.getAccountBalances).toHaveBeenCalledTimes(2);
+        expect(balanceReadService.getLeafBalances).toHaveBeenCalledTimes(2);
         expect(cashFlowSimulationService.simulate).toHaveBeenCalledTimes(2);
       } finally {
         safeToSpendReadModel.clearCache();
@@ -340,7 +381,7 @@ describe('SafeToSpendReadModel', () => {
       (accountObserveQueries.observeByType as jest.Mock).mockImplementation((_wp, type) =>
         type === AccountType.ASSET ? of([cash]) : of([]),
       );
-      (balanceReadService.getAccountBalances as jest.Mock).mockResolvedValue([
+      (balanceReadService.getLeafBalances as jest.Mock).mockResolvedValue([
         { accountId: 'cash', balance: 1000 },
       ]);
       let releaseEur: ((value: unknown) => void) | undefined;
@@ -408,7 +449,7 @@ describe('SafeToSpendReadModel', () => {
       (budgetRepository.observeAllActive as jest.Mock).mockReturnValue(
         of([{ id: 'budget-1', currencyCode: 'USD' }]),
       );
-      (balanceReadService.getAccountBalances as jest.Mock).mockImplementation(
+      (balanceReadService.getLeafBalances as jest.Mock).mockImplementation(
         async (_wp: WorkplaceId, asOf: number) => [
           { accountId: 'cash', balance: asOf === dayTwo ? 1200 : 1000 },
         ],
@@ -434,10 +475,10 @@ describe('SafeToSpendReadModel', () => {
             new Date(2026, 7, 2).getTime(),
             new Date(2026, 10, 30, 23, 59, 59, 999).getTime(),
           );
-          expect(budgetReadService.observeBudgetUsage).toHaveBeenLastCalledWith(
+          expect(budgetReadService.observeActiveBudgetUsages).toHaveBeenLastCalledWith(
             STS_TEST_WORKPLACE,
-            'budget-1',
             dayTwo,
+            expect.any(Array),
           );
           subscription.unsubscribe();
           dateNow.mockRestore();
@@ -454,7 +495,7 @@ describe('SafeToSpendReadModel', () => {
         accountSubtype: AccountSubtype.CASH,
       };
       (accountObserveQueries.observeAll as jest.Mock).mockReturnValue(of([cash]));
-      (balanceReadService.getAccountBalances as jest.Mock).mockResolvedValue([
+      (balanceReadService.getLeafBalances as jest.Mock).mockResolvedValue([
         { accountId: 'cash', balance: 1000 },
       ]);
       const sources: BehaviorSubject<unknown[]>[] = [];
@@ -530,7 +571,7 @@ describe('SafeToSpendReadModel', () => {
       (accountObserveQueries.observeByType as jest.Mock).mockImplementation((_wp, type) =>
         type === AccountType.ASSET ? accounts$.asObservable() : of([]),
       );
-      (balanceReadService.getAccountBalances as jest.Mock).mockImplementation(
+      (balanceReadService.getLeafBalances as jest.Mock).mockImplementation(
         async (_wp: WorkplaceId, asOf: number) => [
           { accountId: 'cash', balance: asOf >= noon ? 1200 : 1000 },
         ],
@@ -565,9 +606,9 @@ describe('SafeToSpendReadModel', () => {
           } else {
             expect(result.asOf).toBeGreaterThanOrEqual(noon);
             expect(result.summary.safeToSpend).toBe(1200);
-            expect(
-              (balanceReadService.getAccountBalances as jest.Mock).mock.calls.at(-1)?.[1],
-            ).toBe(result.asOf);
+            expect((balanceReadService.getLeafBalances as jest.Mock).mock.calls.at(-1)?.[1]).toBe(
+              result.asOf,
+            );
             expect(
               (cashFlowSimulationService.simulate as jest.Mock).mock.calls.at(-1)?.[0].asOf,
             ).toBe(result.asOf);
@@ -588,7 +629,7 @@ describe('SafeToSpendReadModel', () => {
         type === AccountType.ASSET ? of([euroWallet]) : of([]),
       );
       (accountObserveQueries.observeAll as jest.Mock).mockReturnValue(of([euroWallet]));
-      (balanceReadService.getAccountBalances as jest.Mock).mockResolvedValue([
+      (balanceReadService.getLeafBalances as jest.Mock).mockResolvedValue([
         { accountId: euroWallet.id, balance: 10, currencyCode: 'EUR' },
       ]);
       (convertAmount as jest.Mock).mockImplementation(
@@ -648,7 +689,7 @@ describe('SafeToSpendReadModel', () => {
         type === AccountType.ASSET ? of(assets) : of([]),
       );
       (accountObserveQueries.observeAll as jest.Mock).mockReturnValue(of(assets));
-      (balanceReadService.getAccountBalances as jest.Mock).mockResolvedValue([
+      (balanceReadService.getLeafBalances as jest.Mock).mockResolvedValue([
         { accountId: usdWallet.id, balance: 5, currencyCode: 'USD' },
         { accountId: euroWallet.id, balance: 10, currencyCode: 'EUR' },
       ]);
@@ -704,7 +745,7 @@ describe('SafeToSpendReadModel', () => {
       (accountObserveQueries.observeAll as jest.Mock).mockReturnValue(
         of([...mockAssets, ...mockLiabilities]),
       );
-      (balanceReadService.getAccountBalances as jest.Mock).mockResolvedValue([
+      (balanceReadService.getLeafBalances as jest.Mock).mockResolvedValue([
         { accountId: 'a1', balance: 5000 },
         { accountId: 'l1', balance: -1000 },
       ]);
@@ -774,7 +815,7 @@ describe('SafeToSpendReadModel', () => {
         { id: 'a1', accountType: AccountType.ASSET, accountSubtype: AccountSubtype.CASH },
       ];
       (accountObserveQueries.observeAll as jest.Mock).mockReturnValue(of(mockAssets));
-      (balanceReadService.getAccountBalances as jest.Mock).mockResolvedValue([
+      (balanceReadService.getLeafBalances as jest.Mock).mockResolvedValue([
         { accountId: 'a1', balance: 5000 },
       ]);
 
@@ -807,7 +848,7 @@ describe('SafeToSpendReadModel', () => {
         { id: 'a1', accountType: AccountType.ASSET, accountSubtype: AccountSubtype.CASH },
       ];
       (accountObserveQueries.observeAll as jest.Mock).mockReturnValue(of(mockAssets));
-      (balanceReadService.getAccountBalances as jest.Mock).mockResolvedValue([
+      (balanceReadService.getLeafBalances as jest.Mock).mockResolvedValue([
         { accountId: 'a1', balance: 5000 },
       ]);
       (cashFlowSimulationService.simulate as jest.Mock).mockImplementation(
@@ -865,7 +906,7 @@ describe('SafeToSpendReadModel', () => {
         { id: 'a1', accountType: AccountType.ASSET, accountSubtype: AccountSubtype.CASH },
       ];
       (accountObserveQueries.observeAll as jest.Mock).mockReturnValue(of(mockAssets));
-      (balanceReadService.getAccountBalances as jest.Mock).mockResolvedValue([
+      (balanceReadService.getLeafBalances as jest.Mock).mockResolvedValue([
         { accountId: 'a1', balance: 5000 },
       ]);
       (cashFlowSimulationService.simulate as jest.Mock).mockResolvedValue({
@@ -937,7 +978,7 @@ describe('SafeToSpendReadModel', () => {
       'marks projection failure unavailable instead of a valid zero (%s)',
       (simulateError, done) => {
         (accountObserveQueries.observeAll as jest.Mock).mockReturnValue(of([mockCashAssetRow()]));
-        (balanceReadService.getAccountBalances as jest.Mock).mockResolvedValue([
+        (balanceReadService.getLeafBalances as jest.Mock).mockResolvedValue([
           { accountId: 'a1', balance: 100 },
         ]);
         (cashFlowSimulationService.simulate as jest.Mock).mockRejectedValue(simulateError);
@@ -960,7 +1001,7 @@ describe('SafeToSpendReadModel', () => {
         { id: 'a1', accountType: AccountType.ASSET, accountSubtype: AccountSubtype.CASH },
       ];
       (accountObserveQueries.observeAll as jest.Mock).mockReturnValue(of(assets));
-      (balanceReadService.getAccountBalances as jest.Mock).mockResolvedValue([
+      (balanceReadService.getLeafBalances as jest.Mock).mockResolvedValue([
         { accountId: 'a1', balance: 500 },
       ]);
       const days$ = new BehaviorSubject(60);
@@ -1007,7 +1048,7 @@ describe('SafeToSpendReadModel', () => {
       ];
       const accounts$ = new BehaviorSubject(liquid);
       (accountObserveQueries.observeAll as jest.Mock).mockReturnValue(accounts$.asObservable());
-      (balanceReadService.getAccountBalances as jest.Mock).mockResolvedValue([
+      (balanceReadService.getLeafBalances as jest.Mock).mockResolvedValue([
         { accountId: 'a1', balance: 500 },
       ]);
       const days$ = new BehaviorSubject(60);
@@ -1055,7 +1096,7 @@ describe('SafeToSpendReadModel', () => {
       ];
       const accounts$ = new BehaviorSubject(liquid);
       (accountObserveQueries.observeAll as jest.Mock).mockReturnValue(accounts$.asObservable());
-      (balanceReadService.getAccountBalances as jest.Mock)
+      (balanceReadService.getLeafBalances as jest.Mock)
         .mockRejectedValueOnce(new Error('balance read failed'))
         .mockResolvedValue([{ accountId: 'a1', balance: 500 }]);
       (cashFlowSimulationService.simulate as jest.Mock).mockResolvedValue({
@@ -1088,7 +1129,7 @@ describe('SafeToSpendReadModel', () => {
         { id: 'a1', accountType: AccountType.ASSET, accountSubtype: AccountSubtype.CASH },
       ];
       (accountObserveQueries.observeAll as jest.Mock).mockReturnValue(of(mockAssets));
-      (balanceReadService.getAccountBalances as jest.Mock).mockResolvedValue([
+      (balanceReadService.getLeafBalances as jest.Mock).mockResolvedValue([
         { accountId: 'a1', balance: 5000 },
       ]);
       (cashFlowSimulationService.simulate as jest.Mock).mockResolvedValue({
@@ -1117,7 +1158,7 @@ describe('SafeToSpendReadModel', () => {
         { id: 'a1', accountType: AccountType.ASSET, accountSubtype: AccountSubtype.CASH },
       ];
       (accountObserveQueries.observeAll as jest.Mock).mockReturnValue(of(mockAssets));
-      (balanceReadService.getAccountBalances as jest.Mock).mockResolvedValue([
+      (balanceReadService.getLeafBalances as jest.Mock).mockResolvedValue([
         { accountId: 'a1', balance: 5000 },
       ]);
 

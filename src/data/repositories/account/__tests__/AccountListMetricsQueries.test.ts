@@ -1,3 +1,7 @@
+import { database } from '@/src/data/database/Database';
+import type Journal from '@/src/data/models/Journal';
+import type Transaction from '@/src/data/models/Transaction';
+import { Q } from '@nozbe/watermelondb';
 import { accountListMetricsQueries } from '@/src/data/repositories/account/AccountListMetricsQueries';
 import { rawSqlExecutor } from '@/src/data/repositories/raw/RawSqlExecutor';
 import { seedAccountListMetricsWorkplaceIsolation } from '@/src/testing/rawQueryWorkplaceIsolationHarness';
@@ -19,6 +23,49 @@ describe('AccountListMetricsQueries workplace isolation', () => {
       WORKPLACE_TWO,
       DAY,
     ));
+  });
+
+  it('signals local ledger edits even when row counts stay constant and detaches on unsubscribe', async () => {
+    const transactions = database.collections.get<Transaction>('transactions');
+    const [local] = await transactions
+      .query(Q.where('workplace_id', WORKPLACE_ONE), Q.where('transaction_date', DAY))
+      .fetch();
+    const [foreign] = await transactions
+      .query(Q.where('workplace_id', WORKPLACE_TWO), Q.where('transaction_date', DAY + 1000))
+      .fetch();
+    const journal = await database.collections.get<Journal>('journals').find(local.journalId);
+    const revisions: number[] = [];
+    const subscription = accountListMetricsQueries
+      .observeLedgerRevision(WORKPLACE_ONE)
+      .subscribe(value => revisions.push(value));
+    try {
+      expect(revisions).toEqual([0]);
+      await database.write(() =>
+        foreign.update(row => {
+          row.amount += 1;
+        }),
+      );
+      expect(revisions).toEqual([0]);
+      await database.write(() =>
+        local.update(row => {
+          row.amount += 1;
+        }),
+      );
+      await database.write(() =>
+        journal.update(row => {
+          row.deletedAt = new Date();
+        }),
+      );
+      expect(revisions).toEqual([0, 1, 2]);
+    } finally {
+      subscription.unsubscribe();
+    }
+    await database.write(() =>
+      local.update(row => {
+        row.amount += 1;
+      }),
+    );
+    expect(revisions).toEqual([0, 1, 2]);
   });
 
   it('scopes accounts, transactions, and journals in every raw SQL branch', async () => {

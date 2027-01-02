@@ -5,6 +5,7 @@ import { AccountId, WorkplaceId } from '@/src/types/ids';
 import { useAccountDetailsMetrics } from '@/src/features/accounts/hooks/details/useAccountDetailsMetrics';
 import {
   observeAccountChartTransactions,
+  observeAccountGroupChart,
   observeAccountOpeningBalance,
   observeAccountPeriodMetrics,
 } from '@/src/services/accounts/accountDerivedReads';
@@ -20,6 +21,7 @@ jest.mock('@/src/hooks/useExchangeRates', () => ({
 }));
 
 jest.mock('@/src/services/accounts/accountDerivedReads', () => ({
+  observeAccountGroupChart: jest.fn(),
   observeAccountChartTransactions: jest.fn(() => mockOf([])),
   observeAccountOpeningBalance: jest.fn(() => mockOf(100)),
   observeAccountPeriodMetrics: jest.fn((_, __, startDate) =>
@@ -184,20 +186,18 @@ describe('useAccountDetailsMetrics', () => {
     const start = dayjs('2024-09-01').valueOf();
     const end = dayjs('2024-09-30').endOf('day').valueOf();
 
-    jest
-      .mocked(observeAccountOpeningBalance)
-      .mockImplementation((_wp, id) => mockOf(id === parentId ? 10 : 90));
-    jest.mocked(observeAccountChartTransactions).mockImplementation((_wp, id) =>
-      id === childId
-        ? mockOf([
-            {
-              id: 't-child',
-              accountId: childId,
-              transactionDate: dayjs('2024-09-05').valueOf(),
-              runningBalance: 130,
-            } as unknown as Transaction,
-          ])
-        : mockOf([]),
+    jest.mocked(observeAccountGroupChart).mockReturnValue(
+      mockOf({
+        openingBalances: [10, 90],
+        transactions: [
+          {
+            id: 't-child',
+            accountId: childId,
+            transactionDate: dayjs('2024-09-05').valueOf(),
+            runningBalance: 130,
+          } as unknown as Transaction,
+        ],
+      }),
     );
 
     const { result } = renderHook(() =>

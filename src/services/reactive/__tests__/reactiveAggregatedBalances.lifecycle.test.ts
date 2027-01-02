@@ -4,12 +4,11 @@ import { accountListMetricsQueries } from '@/src/data/repositories/account/Accou
 import { exchangeRateRepository } from '@/src/data/repositories/ExchangeRateRepository';
 import { balanceHierarchyAggregator } from '@/src/services/balance/balanceHierarchyAggregator';
 import { currencyReadService } from '@/src/services/currency-read-service';
-import { observeAggregatedAccountBalances } from '@/src/services/reactive/reactiveAggregatedBalances';
 import {
-  observeWorkplaceAccounts,
-  observeWorkplaceActiveTransactionCount,
-  observeWorkplaceJournalMeta,
-} from '@/src/services/reactive/reactiveWorkplaceObserves';
+  observeAggregatedAccountBalances,
+  peekAccountListBalances,
+} from '@/src/services/reactive/reactiveAggregatedBalances';
+import { observeWorkplaceAccounts } from '@/src/services/reactive/reactiveWorkplaceObserves';
 import { wealthService } from '@/src/services/wealth-service';
 import { WorkplaceId } from '@/src/types/ids';
 import {
@@ -19,14 +18,15 @@ import {
 
 jest.mock('@/src/services/reactive/reactiveWorkplaceObserves', () => ({
   observeWorkplaceAccounts: jest.fn(),
-  observeWorkplaceActiveTransactionCount: jest.fn(),
-  observeWorkplaceJournalMeta: jest.fn(),
 }));
 jest.mock('@/src/data/repositories/ExchangeRateRepository', () => ({
   exchangeRateRepository: { observeRevision: jest.fn() },
 }));
 jest.mock('@/src/data/repositories/account/AccountListMetricsQueries', () => ({
-  accountListMetricsQueries: { getAccountListItemsRaw: jest.fn() },
+  accountListMetricsQueries: {
+    getAccountListItemsRaw: jest.fn(),
+    observeLedgerRevision: jest.fn(),
+  },
 }));
 jest.mock('@/src/services/balance/balanceHierarchyAggregator', () => ({
   balanceHierarchyAggregator: { aggregateBalances: jest.fn() },
@@ -42,8 +42,7 @@ describe('reactiveAggregatedBalances lifecycle', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     reactiveCacheCoordinator.clearNamespace(REACTIVE_CACHE_NAMESPACES.aggregatedAccountBalances);
-    (observeWorkplaceJournalMeta as jest.Mock).mockReturnValue(NEVER);
-    (observeWorkplaceActiveTransactionCount as jest.Mock).mockReturnValue(NEVER);
+    (accountListMetricsQueries.observeLedgerRevision as jest.Mock).mockReturnValue(NEVER);
     (exchangeRateRepository.observeRevision as jest.Mock).mockReturnValue(NEVER);
     (accountListMetricsQueries.getAccountListItemsRaw as jest.Mock).mockResolvedValue([]);
     (currencyReadService.getAllPrecisions as jest.Mock).mockResolvedValue(new Map());
@@ -87,8 +86,7 @@ describe('reactiveAggregatedBalances lifecycle', () => {
     const workplaceId = 'workplace-one' as WorkplaceId;
     const revision$ = new BehaviorSubject(0);
     (observeWorkplaceAccounts as jest.Mock).mockReturnValue(of([]));
-    (observeWorkplaceJournalMeta as jest.Mock).mockReturnValue(of([]));
-    (observeWorkplaceActiveTransactionCount as jest.Mock).mockReturnValue(of(0));
+    (accountListMetricsQueries.observeLedgerRevision as jest.Mock).mockReturnValue(of(0));
     (exchangeRateRepository.observeRevision as jest.Mock).mockReturnValue(revision$);
     (wealthService.calculateSummary as jest.Mock).mockResolvedValue({ netWorth: 0 });
 
@@ -103,11 +101,17 @@ describe('reactiveAggregatedBalances lifecycle', () => {
     };
 
     await waitForEmissions(1);
+    expect(peekAccountListBalances('USD', workplaceId)).toBe(emissions[0]);
+    expect(peekAccountListBalances('EUR', workplaceId)).toBeUndefined();
+    expect(peekAccountListBalances('USD', 'other' as WorkplaceId)).toBeUndefined();
     revision$.next(1);
     await waitForEmissions(2);
     subscription.unsubscribe();
 
     expect(emissions).toHaveLength(2);
+    expect(peekAccountListBalances('USD', workplaceId)).toBe(emissions[1]);
+    reactiveCacheCoordinator.clearAll(workplaceId);
+    expect(peekAccountListBalances('USD', workplaceId)).toBeUndefined();
     expect(accountListMetricsQueries.getAccountListItemsRaw).toHaveBeenCalledTimes(2);
   });
 
@@ -120,8 +124,7 @@ describe('reactiveAggregatedBalances lifecycle', () => {
     });
 
     (observeWorkplaceAccounts as jest.Mock).mockReturnValue(accounts$);
-    (observeWorkplaceJournalMeta as jest.Mock).mockReturnValue(of([]));
-    (observeWorkplaceActiveTransactionCount as jest.Mock).mockReturnValue(of(0));
+    (accountListMetricsQueries.observeLedgerRevision as jest.Mock).mockReturnValue(of(0));
     (exchangeRateRepository.observeRevision as jest.Mock).mockReturnValue(of(0));
     (wealthService.calculateSummary as jest.Mock).mockReturnValue(wealthPromise);
     const calculateSummary = wealthService.calculateSummary as jest.Mock;

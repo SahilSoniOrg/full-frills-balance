@@ -4,7 +4,11 @@ import {
   resolvePlainAccountIcon,
   resolvePlainAccountIcons,
 } from '@/src/presentation/mappers/accountPlainMapper';
-import { observeAggregatedAccountBalances } from '@/src/services/reactive/reactiveAggregatedBalances';
+import {
+  observeAggregatedAccountBalances,
+  peekAccountListBalances,
+  type AggregatedAccountBalances,
+} from '@/src/services/reactive/reactiveAggregatedBalances';
 import {
   clearReactiveWorkplaceAccountsAndJournalMetaCache,
   observeWorkplaceAccounts,
@@ -69,6 +73,22 @@ export interface LiveAccountsSummaryData {
   accounts: PlainAccount[];
   balances: AccountBalance[];
   wealthSummary: WealthSummary;
+}
+
+// Each recalculation emits a new aggregate, even when Watermelon reuses its
+// model objects. Share only that emission's projection across dashboard and tabs.
+const accountSummaries = new WeakMap<AggregatedAccountBalances, LiveAccountsSummaryData>();
+
+function projectAccounts(base: AggregatedAccountBalances): LiveAccountsSummaryData {
+  const existing = accountSummaries.get(base);
+  if (existing) return existing;
+  const summary = {
+    accounts: resolvePlainAccountIcons(toPlainAccounts(base.accounts)),
+    balances: Array.from(base.balancesMap.values()),
+    wealthSummary: base.wealthSummary,
+  };
+  accountSummaries.set(base, summary);
+  return summary;
 }
 
 export interface AccountDashboardData {
@@ -159,18 +179,7 @@ class ReactiveDataService {
             undefined,
           ),
         ]).pipe(
-          map(([base, enrichedJournals]) => {
-            const { accounts, balancesMap, wealthSummary } = base;
-            const plainAccounts = resolvePlainAccountIcons(toPlainAccounts(accounts));
-
-            const data: DashboardData = {
-              accounts: plainAccounts,
-              enrichedJournals,
-              balances: Array.from(balancesMap.values()),
-              wealthSummary,
-            };
-            return data;
-          }),
+          map(([base, enrichedJournals]) => ({ ...projectAccounts(base), enrichedJournals })),
           tap(data => {
             // Persist for Instant Boot on next launch
             snapshotService.deferDashboardSnapshot(workplaceId, data);
@@ -193,16 +202,7 @@ class ReactiveDataService {
   ): Observable<LiveAccountsSummaryData> {
     return withFirstEmissionMetric(
       observeAggregatedAccountBalances(targetCurrency, workplaceId).pipe(
-        map(({ accounts, balancesMap, wealthSummary }) => {
-          const plainAccounts = resolvePlainAccountIcons(toPlainAccounts(accounts));
-
-          const data: LiveAccountsSummaryData = {
-            accounts: plainAccounts,
-            balances: Array.from(balancesMap.values()),
-            wealthSummary,
-          };
-          return data;
-        }),
+        map(projectAccounts),
         tap(data => {
           // Persist for Instant Boot / Remount on Accounts Screen
           snapshotService.deferCustomSnapshot(workplaceId, 'accounts_list_data', data);
@@ -213,9 +213,14 @@ class ReactiveDataService {
   }
 
   /**
-   * Retrieves the last saved accounts list snapshot for a specific workplace.
+   * Prefer the current dashboard balance emission, falling back to disk on cold start.
    */
-  getAccountsListSnapshot(workplaceId: WorkplaceId): LiveAccountsSummaryData | null {
+  getAccountsListSnapshot(
+    workplaceId: WorkplaceId,
+    targetCurrency: string,
+  ): LiveAccountsSummaryData | null {
+    const live = peekAccountListBalances(targetCurrency, workplaceId);
+    if (live) return projectAccounts(live);
     return snapshotService.getCustomSnapshot<LiveAccountsSummaryData>(
       workplaceId,
       'accounts_list_data',

@@ -56,7 +56,7 @@ jest.mock('@/src/contexts/WorkplaceContext', () => ({
 jest.mock('@/src/hooks/useAccounts', () => ({
   useAccount: () => ({ account: mockAccountFormVmState.mockExistingAccount, isLoading: false }),
   useAccountBalance: () => ({ balanceData: null, isLoading: false }),
-  useAccountBalances: () => ({
+  useAccountPostingCounts: () => ({
     balancesByAccountId: new Map(
       mockAccountFormVmState.mockAccounts.map(account => [
         account.id,

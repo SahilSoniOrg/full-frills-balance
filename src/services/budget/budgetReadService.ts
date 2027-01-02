@@ -10,9 +10,20 @@ import { budgetRepository } from '@/src/data/repositories/BudgetRepository';
 import { ACTIVE_JOURNAL_STATUSES } from '@/src/domain/journal/journalStatus';
 import dayjs from 'dayjs';
 import { combineLatest, from, Observable, of } from 'rxjs';
-import { map, shareReplay, switchMap } from 'rxjs/operators';
-import type Transaction from '@/src/data/models/Transaction';
 import {
+  auditTime,
+  combineLatestWith,
+  map,
+  shareReplay,
+  startWith,
+  switchMap,
+} from 'rxjs/operators';
+import type Transaction from '@/src/data/models/Transaction';
+import type Budget from '@/src/data/models/Budget';
+import { accountQueries } from '@/src/services/accounts/accountQueries';
+import { exchangeRateService } from '@/src/services/exchange-rate-service';
+import {
+  calculateBudgetListUsage,
   calculateBudgetSpendFromTransactions,
   resolveLeafExpenseAccountIds,
 } from './budgetCalculationHelpers';
@@ -254,6 +265,114 @@ export function observeBudgetsForAccounts(
  * Resolves scopes to leaf expense accounts, fetches transactions
  * within the budget month, and computes totals.
  */
+type BudgetUsageBucket = {
+  budget: ValuedBudget & { id: BudgetId; name?: string };
+  transactions: Transaction[];
+  hasLeaves: boolean;
+};
+
+function observeActiveBudgetUsageBuckets(
+  workplaceId: WorkplaceId,
+  referenceDate: number,
+  activeBudgets?: Budget[],
+): Observable<BudgetUsageBucket[]> {
+  const scopedBudgets$ = (
+    activeBudgets ? of(activeBudgets) : budgetRepository.observeAllActive(workplaceId)
+  ).pipe(
+    switchMap(budgets =>
+      budgets.length === 0
+        ? of([])
+        : combineLatest(
+            budgets.map(budget =>
+              budgetRepository
+                .observeScopes(workplaceId, budget.id)
+                .pipe(map(scopes => ({ budget, scopes }))),
+            ),
+          ),
+    ),
+  );
+
+  return combineLatest([scopedBudgets$, accountQueries.observeAll(workplaceId)]).pipe(
+    switchMap(([entries, accounts]) => {
+      if (entries.length === 0) return of([]);
+      const accountsById = new Map(accounts.map(account => [account.id, account]));
+      const expenses = accounts.filter(account => account.accountType === AccountType.EXPENSE);
+      const queries = new Map<string, Observable<Transaction[]>>();
+      return combineLatest(
+        entries.map(({ budget, scopes }) => {
+          const scopeAccounts = scopes.map(scope => accountsById.get(scope.accountId));
+          const leafIds = [
+            ...resolveLeafExpenseAccountIds(scopeAccounts, expenses, workplaceId),
+          ].sort();
+          const { startDate, endDate } = getBudgetCurrentPeriod(budget, referenceDate);
+          const key = JSON.stringify([leafIds, startDate, endDate]);
+          let transactions$ = queries.get(key);
+          if (!transactions$) {
+            transactions$ = (
+              leafIds.length === 0
+                ? of([])
+                : transactionQueryRepository.observeBudgetTransactionsByJournalDateRange(
+                    workplaceId,
+                    leafIds,
+                    startDate,
+                    endDate,
+                    ACTIVE_JOURNAL_STATUSES,
+                  )
+            ).pipe(shareReplay({ bufferSize: 1, refCount: true }));
+            queries.set(key, transactions$);
+          }
+          return transactions$.pipe(
+            map(transactions => ({
+              budget,
+              transactions,
+              hasLeaves: leafIds.length > 0,
+            })),
+          );
+        }),
+      );
+    }),
+    combineLatestWith(exchangeRateService.observeSpotRateUpdates().pipe(startWith(''))),
+    auditTime(0),
+    map(([buckets]) => buckets),
+  );
+}
+
+/** One shared transaction observer per scope/period for all active budgets. */
+export function observeActiveBudgetUsages(
+  workplaceId: WorkplaceId,
+  referenceDate: number,
+  activeBudgets?: Budget[],
+): Observable<BudgetUsage[]> {
+  if (activeBudgets?.length === 0) return of([]);
+  return observeActiveBudgetUsageBuckets(workplaceId, referenceDate, activeBudgets).pipe(
+    switchMap(buckets =>
+      buckets.length === 0
+        ? of([])
+        : from(
+            calculateBudgetListUsage(
+              workplaceId,
+              buckets.map(bucket => ({
+                transactions: bucket.transactions,
+                amount: bucket.budget.amount,
+                currencyCode: bucket.budget.currencyCode,
+              })),
+            ).then(usages =>
+              buckets.map((bucket, index) =>
+                bucket.hasLeaves
+                  ? usages[index]
+                  : {
+                      spent: 0,
+                      remaining: bucket.budget.amount,
+                      budgetAmount: bucket.budget.amount,
+                      usagePercent: 0,
+                    },
+              ),
+            ),
+          ),
+    ),
+  );
+}
+
 export function observeBudgetUsage(
   workplaceId: WorkplaceId,
   budgetId: BudgetId,
@@ -314,6 +433,7 @@ export const budgetReadService = {
   observeForAccounts: observeBudgetsForAccounts,
   observeSpendingHistory: observeBudgetSpendingHistory,
   observeAllActive: observeAllActiveBudgets,
+  observeActiveBudgetUsages,
   observeById: observeBudgetById,
   observeScopes: observeBudgetScopes,
   observeBudgetUsage,

@@ -105,6 +105,10 @@ export function installStsMocks() {
   (plannedPaymentRepository.observeAll as jest.Mock).mockReturnValue(of([]));
   (plannedPaymentRepository.observeActive as jest.Mock).mockReturnValue(of([]));
   (journalObserveQueries.observeStatusMeta as jest.Mock).mockReturnValue(of([]));
+  (journalObserveQueries.observeActiveJournalLedgerStamp as jest.Mock).mockReturnValue(
+    of({ latestActiveJournalAt: null, metaRevision: '0:0' }),
+  );
+  (journalObserveQueries.fetchStatusMeta as jest.Mock).mockResolvedValue([]);
   (journalObserveQueries.observePlannedInRange as jest.Mock).mockReturnValue(of([]));
   (journalQueryRepository.findByIds as jest.Mock).mockResolvedValue([]);
   (transactionObserveQueries.observeActiveCount as jest.Mock).mockReturnValue(of(0));
@@ -115,10 +119,11 @@ export function installStsMocks() {
   (transactionRawMetricsQueries.getLatestBalancesRaw as jest.Mock).mockResolvedValue(new Map());
   (exchangeRateService.fetchRatesForBase as jest.Mock).mockResolvedValue({});
   (exchangeRateService.observeSpotRateUpdates as jest.Mock).mockReturnValue(of(''));
+  (budgetReadService.observeActiveBudgetUsages as jest.Mock).mockReturnValue(of([]));
   (budgetReadService.observeBudgetUsage as jest.Mock).mockReturnValue(
     of({ remaining: 0, spent: 0 }),
   );
-  (balanceReadService.getAccountBalances as jest.Mock).mockResolvedValue([]);
+  (balanceReadService.getLeafBalances as jest.Mock).mockResolvedValue([]);
   (workplaceRepository.observeById as jest.Mock).mockReturnValue(
     of({ defaultCurrencyCode: 'USD' }),
   );

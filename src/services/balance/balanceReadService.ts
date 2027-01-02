@@ -13,6 +13,16 @@ import { Trace, startTrace } from '@/src/services/observability/TraceService';
 import { balanceHierarchyAggregator } from './balanceHierarchyAggregator';
 
 export class BalanceReadService {
+  /** Forecast inputs are already restricted to leaves, with no rollup or count needed. */
+  async getLeafBalances(workplaceId: WorkplaceId, asOf: number, accountIds: AccountId[]) {
+    const balances = await transactionRawMetricsQueries.getLatestBalancesRaw(
+      workplaceId,
+      accountIds,
+      asOf,
+    );
+    return accountIds.map(accountId => ({ accountId, balance: balances.get(accountId) ?? 0 }));
+  }
+
   /**
    * Returns an account's balance and transaction count as of a given date.
    * Logic integrated with snapshots and drift tracking.

@@ -1,6 +1,9 @@
 import { useAppReady } from '@/src/contexts/app-shell/appReady';
 import { accountQueries } from '@/src/services/accounts/accountQueries';
-import { useAppBootstrap } from '@/src/features/app/hooks/useAppBootstrap';
+import {
+  resetAppOpenTrackingForTests,
+  useAppBootstrap,
+} from '@/src/features/app/hooks/useAppBootstrap';
 import { currencyInitService } from '@/src/services/currency-init-service';
 import { exchangeRateService } from '@/src/services/exchange-rate-service';
 import { insightService } from '@/src/services/insight/InsightService';
@@ -13,6 +16,7 @@ import { purgeLocalAiCachesOnce } from '@/src/features/app/purgeLocalAiCaches';
 import { notificationService } from '@/src/services/notification/NotificationService';
 import { automaticSmsImportService } from '@/src/services/sms/AutomaticSmsImportService';
 import { analytics } from '@/src/services/analytics';
+import { runAfterInteractions } from '@/src/utils/scheduler';
 import { act, renderHook } from '@testing-library/react-native';
 
 jest.mock('@/src/contexts/app-shell/appReady', () => ({ useAppReady: jest.fn() }));
@@ -116,6 +120,7 @@ describe('useAppBootstrap generation safety', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.useFakeTimers();
+    resetAppOpenTrackingForTests();
     devicePrefs.anonymizedId = 'anonymous-test-id';
     devicePrefs.hasTrackedInstall = false;
     (useAppReady as jest.Mock).mockReturnValue({ isAppReady: true, setDataHydrated });
@@ -123,6 +128,35 @@ describe('useAppBootstrap generation safety', () => {
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it('cancels idle-scheduled early FX when the workplace scope tears down', async () => {
+    const runMock = runAfterInteractions as jest.Mock;
+    const prior = runMock.getMockImplementation();
+    let earlyFxTask: (() => void) | undefined;
+    let cancelEarlyFx = jest.fn();
+    try {
+      runMock.mockImplementation((task: () => void) => {
+        earlyFxTask = task;
+        cancelEarlyFx = jest.fn();
+        return cancelEarlyFx;
+      });
+
+      const { unmount } = renderHook(() => useAppBootstrap('workplace-a' as WorkplaceId, 'USD'));
+      expect(earlyFxTask).toBeDefined();
+      unmount();
+      expect(cancelEarlyFx).toHaveBeenCalled();
+      earlyFxTask?.();
+      expect(accountQueries.findAll).not.toHaveBeenCalled();
+    } finally {
+      runMock.mockImplementation(
+        prior ??
+          ((task: () => void) => {
+            task();
+            return jest.fn();
+          }),
+      );
+    }
   });
 
   it('does not run first-paint work at 50ms and only stabilizes the current workplace', async () => {
@@ -240,6 +274,34 @@ describe('useAppBootstrap generation safety', () => {
 
     expect(analytics.track).toHaveBeenCalledWith('app_installed', expect.any(Object));
     expect(devicePrefs.setHasTrackedInstall).toHaveBeenCalledWith(true);
+  });
+
+  it('does not repeat app_opened analytics when remounted for a workplace switch', async () => {
+    devicePrefs.hasTrackedInstall = true;
+
+    const firstMount = renderHook(() => useAppBootstrap('workplace-a' as WorkplaceId, 'USD'));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(analytics.delayedInitializePostHog).toHaveBeenCalledTimes(1);
+    expect(analytics.identify).toHaveBeenCalledTimes(1);
+    expect(analytics.track).toHaveBeenCalledWith('app_opened', expect.any(Object));
+    expect(analytics.flush).toHaveBeenCalledTimes(1);
+
+    firstMount.unmount();
+
+    renderHook(() => useAppBootstrap('workplace-b' as WorkplaceId, 'EUR'));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(analytics.delayedInitializePostHog).toHaveBeenCalledTimes(1);
+    expect(analytics.identify).toHaveBeenCalledTimes(1);
+    expect(
+      (analytics.track as jest.Mock).mock.calls.filter(([event]) => event === 'app_opened'),
+    ).toHaveLength(1);
+    expect(analytics.flush).toHaveBeenCalledTimes(1);
   });
 
   it('does not repeat app_installed after the install flag is set', async () => {

@@ -84,7 +84,9 @@ export function AccountsGroupProvider({
     },
     [active, defaultCurrencyCode, workplaceId],
     () =>
-      (workplaceId ? reactiveDataService.getAccountsListSnapshot(workplaceId) : null) ?? EMPTY_DATA,
+      (workplaceId
+        ? reactiveDataService.getAccountsListSnapshot(workplaceId, defaultCurrencyCode)
+        : null) ?? EMPTY_DATA,
     { keepPreviousData: false, resetKey: workplaceId },
   );
 

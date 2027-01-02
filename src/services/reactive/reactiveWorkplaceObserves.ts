@@ -1,7 +1,10 @@
 import Account from '@/src/data/models/Account';
 import Journal from '@/src/data/models/Journal';
 import { accountObserveQueries } from '@/src/data/repositories/account';
-import { journalObserveQueries } from '@/src/data/repositories/journal/JournalObserveQueries';
+import {
+  journalObserveQueries,
+  type ActiveJournalLedgerStamp,
+} from '@/src/data/repositories/journal/JournalObserveQueries';
 import { transactionObserveQueries } from '@/src/data/repositories/transaction';
 import {
   reactiveCacheCoordinator,
@@ -12,7 +15,11 @@ import { Observable } from 'rxjs';
 
 export function clearReactiveWorkplaceAccountsAndJournalMetaCache(workplaceId?: WorkplaceId): void {
   reactiveCacheCoordinator.clearNamespaces(
-    [REACTIVE_CACHE_NAMESPACES.workplaceAccounts, REACTIVE_CACHE_NAMESPACES.workplaceJournalMeta],
+    [
+      REACTIVE_CACHE_NAMESPACES.workplaceAccounts,
+      REACTIVE_CACHE_NAMESPACES.workplaceJournalMeta,
+      REACTIVE_CACHE_NAMESPACES.workplaceJournalLedgerStamp,
+    ],
     workplaceId,
   );
 }
@@ -32,6 +39,18 @@ export function observeWorkplaceJournalMeta(workplaceId: WorkplaceId): Observabl
     key: workplaceId,
     workplaceId,
     createSource: () => journalObserveQueries.observeStatusMeta(workplaceId),
+  });
+}
+
+/** Lightweight active-journal summary for forecast reuse keys (not full journal hydration). */
+export function observeWorkplaceActiveJournalLedgerStamp(
+  workplaceId: WorkplaceId,
+): Observable<ActiveJournalLedgerStamp> {
+  return reactiveCacheCoordinator.getOrCreate({
+    namespace: REACTIVE_CACHE_NAMESPACES.workplaceJournalLedgerStamp,
+    key: workplaceId,
+    workplaceId,
+    createSource: () => journalObserveQueries.observeActiveJournalLedgerStamp(workplaceId),
   });
 }
 

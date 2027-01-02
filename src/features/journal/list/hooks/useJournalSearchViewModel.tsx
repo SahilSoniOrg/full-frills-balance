@@ -20,6 +20,7 @@ import { confirm, showErrorAlert, toast } from '@/src/services/feedback/alerts';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useDebouncedJournalListSearchText } from './useDebouncedJournalListSearchText';
 import { useJournalSearchFilters } from './useJournalSearchFilters';
 import { useJournalEntryList } from './useJournalEntryList';
 import type { ShareableCsvControl } from '@/src/hooks/useJournalCsvExport';
@@ -142,6 +143,8 @@ export function useJournalSearchViewModel(): JournalSearchViewModel {
   });
 
   const journalsRef = useRef<EnrichedJournal[]>([]);
+  const { committed: committedSearchQuery, isPending: isSearchTextPending } =
+    useDebouncedJournalListSearchText(filters.searchQuery);
 
   const handleAttachJournal = useCallback(
     (journalId: JournalId) => {
@@ -240,7 +243,7 @@ export function useJournalSearchViewModel(): JournalSearchViewModel {
     workplaceId,
     pageSize: AppConfig.defaults.journalPageSize,
     dateRange: filters.queryDateRange,
-    searchQuery: filters.searchQuery,
+    searchQuery: committedSearchQuery,
     queryOptions: filters.queryOptions,
     shareTitle: attachMode ? captureCopy.attachToJournalTitle : 'Search Transactions',
     paginationPolicy: 'always',
@@ -323,7 +326,7 @@ export function useJournalSearchViewModel(): JournalSearchViewModel {
   return {
     csvExport: attachMode ? undefined : core.csvExport,
     items: core.items,
-    isLoading: core.isLoading,
+    isLoading: core.isLoading || isSearchTextPending,
     isLoadingMore: core.isLoadingMore,
     error: core.error,
     retry: core.retry,

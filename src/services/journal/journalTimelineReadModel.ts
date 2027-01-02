@@ -1,4 +1,3 @@
-import { journalEnrichmentQueries } from '@/src/data/repositories/journal/JournalEnrichmentQueries';
 import { throwIfShareAborted } from '@/src/services/sharing/sharingCancellation';
 import { journalObserveQueries } from '@/src/data/repositories/journal/JournalObserveQueries';
 import { accountObserveQueries } from '@/src/data/repositories/account';
@@ -7,11 +6,16 @@ import type {
   JournalTimelineQuery,
   JournalTimelineCursor,
 } from '@/src/data/repositories/journal/JournalObserveQueries';
+import { journalEnrichmentQueries } from '@/src/data/repositories/journal/JournalEnrichmentQueries';
 import { enrichJournals, enrichedJournalsAreEqual } from '@/src/services/journal/enrichJournals';
 import { EnrichedJournal } from '@/src/types/domainReadModels';
 import { JournalStatus } from '@/src/types/enums';
 import { WorkplaceId } from '@/src/types/ids';
-import { distinctUntilChanged, from, map, Observable, switchMap } from 'rxjs';
+import {
+  JournalTimelineEnrichmentSession,
+  timelineEnrichmentQueryKey,
+} from '@/src/services/journal/journalTimelineEnrichmentSession';
+import { defer, distinctUntilChanged, from, map, Observable, of, switchMap } from 'rxjs';
 import {
   journalsToTimelineRows,
   JournalTimelineRow,
@@ -51,8 +55,23 @@ export function observeEnrichedJournals(
   dateRange?: JournalTimelineDateRange,
   searchQuery?: string,
   status?: JournalStatus[],
-  options?: { minAmount?: number; maxAmount?: number; displayType?: string },
+  options?: {
+    session?: JournalTimelineEnrichmentSession;
+    minAmount?: number;
+    maxAmount?: number;
+    displayType?: string;
+  },
 ): Observable<EnrichedJournal[]> {
+  const sessionKey = timelineEnrichmentQueryKey({
+    workplaceId,
+    dateRange,
+    searchQuery,
+    status,
+    minAmount: options?.minAmount,
+    maxAmount: options?.maxAmount,
+    displayType: options?.displayType,
+  });
+
   const journalsObservable = journalObserveQueries.observeTimeline({
     workplaceId,
     limit,
@@ -64,24 +83,20 @@ export function observeEnrichedJournals(
     displayType: options?.displayType,
   });
 
-  return journalsObservable.pipe(
-    switchMap(journals => {
-      const journalIds = journals.map(j => j.id);
-      return from(
-        journals.length === 0
-          ? Promise.resolve([])
-          : journalEnrichmentQueries.getEnrichmentDataRaw(workplaceId, journalIds),
-      ).pipe(
-        switchMap(enrichmentData =>
-          accountObserveQueries
-            .observeByIds(workplaceId, [...new Set(enrichmentData.map(row => row.account_id))])
-            .pipe(
+  return defer(() => {
+    const session = options?.session ?? new JournalTimelineEnrichmentSession();
+    return journalsObservable.pipe(
+      switchMap(journals =>
+        from(session.prepareEnrichment(sessionKey, workplaceId, journals)).pipe(
+          switchMap(({ journals: resolved, enrichmentRows }) => {
+            if (resolved.length === 0) return of([] as EnrichedJournal[]);
+            const accountIds = [...new Set(enrichmentRows.map(row => row.account_id))];
+            return accountObserveQueries.observeByIds(workplaceId, accountIds).pipe(
               map(accounts => {
-                // Account color edits do not modify journals; observe only the linked accounts.
                 const accountColors = new Map(accounts.map(account => [account.id, account.color]));
                 return enrichJournals(
-                  journals,
-                  enrichmentData.map(row => ({
+                  resolved,
+                  enrichmentRows.map(row => ({
                     ...row,
                     account_color: accountColors.has(row.account_id)
                       ? accountColors.get(row.account_id)
@@ -89,12 +104,13 @@ export function observeEnrichedJournals(
                   })),
                 );
               }),
-            ),
+            );
+          }),
         ),
-      );
-    }),
-    distinctUntilChanged(enrichedJournalsAreEqual),
-  );
+      ),
+      distinctUntilChanged(enrichedJournalsAreEqual),
+    );
+  });
 }
 
 export function observeJournalTimelineRows(
@@ -103,7 +119,12 @@ export function observeJournalTimelineRows(
   dateRange?: JournalTimelineDateRange,
   searchQuery?: string,
   status?: JournalStatus[],
-  options?: { minAmount?: number; maxAmount?: number; displayType?: string },
+  options?: {
+    session?: JournalTimelineEnrichmentSession;
+    minAmount?: number;
+    maxAmount?: number;
+    displayType?: string;
+  },
   rowOptions?: JournalTimelineRowsOptions,
 ): Observable<JournalTimelineRow[]> {
   return observeEnrichedJournals(workplaceId, limit, dateRange, searchQuery, status, options).pipe(

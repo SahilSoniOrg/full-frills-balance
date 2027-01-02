@@ -1,3 +1,4 @@
+import { isLaterBalanceRow, type BalanceRow } from '../transaction/latestBalanceRow';
 import { database } from '@/src/data/database/Database';
 import { AccountId, WorkplaceId } from '@/src/types/ids';
 import { effect } from '@/src/domain/accounting/BalanceEffects';
@@ -133,9 +134,12 @@ export class TransactionRawMetricsQueries {
     workplaceId: WorkplaceId,
     accountIds: string[],
     cutoffDate: number = Number.MAX_SAFE_INTEGER,
+    mode: 'asOf' | 'chartOpening' = 'asOf',
   ): Promise<Map<string, number>> {
     if (accountIds.length === 0) return new Map();
 
+    // Chart openings precede the window and skip lines awaiting a running-balance rebuild.
+    const opening = mode === 'chartOpening';
     const accountPlaceholders = accountIds.map(() => '?').join(',');
     const placeholders = activeJournalStatusSqlPlaceholders();
 
@@ -153,7 +157,8 @@ export class TransactionRawMetricsQueries {
           FROM transactions t
           JOIN journals j ON t.journal_id = j.id
           WHERE t.account_id = a.id
-            AND t.transaction_date <= ?
+            AND t.transaction_date ${opening ? '<' : '<='} ?
+            ${opening ? 'AND t.running_balance IS NOT NULL' : ''}
             AND t.deleted_at IS NULL
             AND t.workplace_id = ?
             AND j.workplace_id = ?
@@ -178,25 +183,25 @@ export class TransactionRawMetricsQueries {
       return new Map(raws.map(r => [r.accountId, r.runningBalance]));
     }
 
-    const results = new Map<string, number>();
-    for (const accountId of accountIds) {
-      const txs = await database.collections
-        .get<Transaction>('transactions')
-        .query(
-          ...activeJournalLegClauses(workplaceId),
-          Q.on('accounts', 'workplace_id', Q.eq(workplaceId)),
-          Q.where('account_id', accountId),
-          Q.where('transaction_date', Q.lte(cutoffDate)),
-          Q.where('deleted_at', Q.eq(null)),
-          Q.sortBy('transaction_date', Q.desc),
-          Q.sortBy('created_at', Q.desc),
-          Q.sortBy('id', Q.desc),
-          Q.take(1),
-        )
-        .fetch();
-      results.set(accountId, txs[0]?.runningBalance || 0);
+    // The non-SQL adapter joins journals in memory. Do that once for the
+    // requested accounts, preserving the native latest-row tie breakers.
+    const txs: BalanceRow[] = await database.collections
+      .get<Transaction>('transactions')
+      .query(
+        ...activeJournalLegClauses(workplaceId),
+        Q.on('accounts', 'workplace_id', Q.eq(workplaceId)),
+        Q.where('account_id', Q.oneOf(accountIds)),
+        Q.where('transaction_date', opening ? Q.lt(cutoffDate) : Q.lte(cutoffDate)),
+        ...(opening ? [Q.where('running_balance', Q.notEq(null))] : []),
+        Q.where('deleted_at', Q.eq(null)),
+      )
+      .unsafeFetchRaw();
+    const latest = new Map<string, BalanceRow>();
+    for (const row of txs) {
+      const previous = latest.get(row.account_id);
+      if (!previous || isLaterBalanceRow(row, previous)) latest.set(row.account_id, row);
     }
-    return results;
+    return new Map(accountIds.map(id => [id, latest.get(id)?.running_balance ?? 0]));
   }
 
   async getDailyDeltasGroupedRaw(

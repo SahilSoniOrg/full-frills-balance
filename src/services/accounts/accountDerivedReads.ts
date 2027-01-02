@@ -4,9 +4,14 @@ import { AccountId, WorkplaceId } from '@/src/types/ids';
 import { Animation } from '@/src/constants';
 import Transaction from '@/src/data/models/Transaction';
 
-import { journalObserveQueries } from '@/src/data/repositories/journal/JournalObserveQueries';
 import { accountLedgerMetricsQueries } from '@/src/data/repositories/account/AccountLedgerMetricsQueries';
-import { transactionObserveQueries } from '@/src/data/repositories/transaction';
+import { accountListMetricsQueries } from '@/src/data/repositories/account/AccountListMetricsQueries';
+import { transactionRawMetricsQueries } from '@/src/data/repositories/raw/TransactionRawMetricsQueries';
+import { fetchSequentiallyInChunks } from '@/src/data/repositories/fetchSequentiallyInChunks';
+import {
+  transactionQueryRepository,
+  transactionObserveQueries,
+} from '@/src/data/repositories/transaction';
 import { accountQueries } from '@/src/services/accounts/accountQueries';
 import { balanceReadService } from '@/src/services/balance/balanceReadService';
 import { firstFastDebounce } from '@/src/utils/rxjs-operators';
@@ -25,7 +30,7 @@ export function observeAccountBalance(
 
   return combineLatest([
     accountQueries.observeById(workplaceId, accountId),
-    journalObserveQueries.observeStatusMeta(workplaceId),
+    accountListMetricsQueries.observeLedgerRevision(workplaceId),
   ]).pipe(
     firstFastDebounce(Animation.dataRefreshDebounce),
     switchMap(async ([account]) => {
@@ -72,9 +77,20 @@ export function observeAccountPeriodMetrics(
   );
 }
 
-/** Active transaction stream used to invalidate account balance projections. */
-export function observeActiveTransactions(workplaceId: WorkplaceId, columns: string[]) {
-  return transactionObserveQueries.observeActiveWithColumns(workplaceId, columns);
+/** Parent selection only needs the number of direct postings, independent of FX or rollups. */
+export function observeDirectPostingCounts(workplaceId: WorkplaceId, accountIds: AccountId[]) {
+  const boundaries = accountIds.map(accountId => ({ accountId, startDate: 0 }));
+  return accountListMetricsQueries.observeLedgerRevision(workplaceId).pipe(
+    firstFastDebounce(Animation.dataRefreshDebounce),
+    switchMap(async () => {
+      const counts = await transactionRawMetricsQueries.getAccountTransactionCounts(
+        workplaceId,
+        boundaries,
+        Number.MAX_SAFE_INTEGER,
+      );
+      return new Map(accountIds.map(id => [id, { directTransactionCount: counts.get(id) ?? 0 }]));
+    }),
+  );
 }
 
 /** Chart-range transactions with running balance for rolling-balance series. */
@@ -96,4 +112,31 @@ export function observeAccountOpeningBalance(
 ): Observable<number> {
   if (!accountId || !workplaceId) return of(0);
   return transactionObserveQueries.observeBalanceBefore(workplaceId, accountId, date);
+}
+
+/** Publish the entire parent chart together, including accounts quiet during the window. */
+export function observeAccountGroupChart(
+  workplaceId: WorkplaceId,
+  accountIds: AccountId[],
+  start: number,
+  end: number,
+) {
+  return accountListMetricsQueries.observeLedgerRevision(workplaceId).pipe(
+    firstFastDebounce(Animation.dataRefreshDebounce),
+    switchMap(async () => {
+      const [transactions, openingBalances] = await Promise.all([
+        transactionQueryRepository.findByAccountsAndDateRange(workplaceId, accountIds, start, end),
+        fetchSequentiallyInChunks(accountIds, async ids => {
+          const balances = await transactionRawMetricsQueries.getLatestBalancesRaw(
+            workplaceId,
+            [...ids],
+            start,
+            'chartOpening',
+          );
+          return ids.map(id => balances.get(id) ?? 0);
+        }),
+      ]);
+      return { transactions, openingBalances };
+    }),
+  );
 }

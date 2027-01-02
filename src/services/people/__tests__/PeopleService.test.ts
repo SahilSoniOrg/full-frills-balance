@@ -89,6 +89,23 @@ describe('PeopleService integration', () => {
     preferences.workplace.update(workplaceId, { autoSettlePeopleBalances: false });
   });
 
+  it('only refreshes an already loaded view on writes in its workplace', async () => {
+    const tick = jest.fn();
+    const subscription = PeopleService.peopleReadService
+      .observePeopleTick(workplaceId)
+      .subscribe(tick);
+    try {
+      await PeopleService.createPerson('other' as WorkplaceId, { name: 'Other' });
+      await new Promise(resolve => setTimeout(resolve, 10));
+      expect(tick).not.toHaveBeenCalled();
+      await PeopleService.createPerson(workplaceId, { name: 'Here' });
+      await new Promise(resolve => setTimeout(resolve, 10));
+      expect(tick).toHaveBeenCalledTimes(1);
+    } finally {
+      subscription.unsubscribe();
+    }
+  });
+
   it('supports person lifecycle and account linking rules', async () => {
     const person = await PeopleService.createPerson(workplaceId, { name: 'Ari' });
     const renamed = await PeopleService.updatePerson(workplaceId, person.id, { name: 'Ariana' });

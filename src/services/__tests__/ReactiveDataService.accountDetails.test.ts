@@ -7,6 +7,7 @@ import { reactiveDataService } from '@/src/services/ReactiveDataService';
 import { balanceReadService } from '@/src/services/balance/balanceReadService';
 import {
   observeAggregatedAccountBalances,
+  peekAccountListBalances,
   type AggregatedAccountBalances,
 } from '@/src/services/reactive/reactiveAggregatedBalances';
 import { observeWorkplaceAccounts } from '@/src/services/reactive/reactiveWorkplaceObserves';
@@ -17,6 +18,7 @@ jest.mock('@/src/services/balance/balanceReadService', () => ({
 }));
 jest.mock('@/src/services/reactive/reactiveAggregatedBalances', () => ({
   observeAggregatedAccountBalances: jest.fn(),
+  peekAccountListBalances: jest.fn(),
 }));
 jest.mock('@/src/services/reactive/reactiveWorkplaceObserves', () => ({
   observeWorkplaceAccounts: jest.fn(),
@@ -63,6 +65,44 @@ describe('account details balance scope', () => {
     reactiveDataService.clearCache();
   });
   afterEach(() => reactiveDataService.clearCache());
+
+  it('seeds Accounts from the current aggregate and remaps reused models on a new emission', async () => {
+    const model = account(accountId);
+    const base: AggregatedAccountBalances = {
+      accounts: [model],
+      balancesMap: new Map([[accountId, balance(accountId)]]),
+      wealthSummary: {
+        netWorth: 125,
+        totalAssets: 125,
+        totalLiabilities: 0,
+        totalEquity: 0,
+        totalIncome: 0,
+        totalExpense: 0,
+      },
+    };
+    jest.mocked(peekAccountListBalances).mockReturnValueOnce(base);
+    jest.mocked(observeAggregatedAccountBalances).mockReturnValue(mockOf(base));
+    const read = jest.spyOn(snapshotService, 'getCustomSnapshot').mockReturnValue(null);
+    const write = jest.spyOn(snapshotService, 'deferCustomSnapshot').mockImplementation(() => {});
+    try {
+      const seed = reactiveDataService.getAccountsListSnapshot(workplaceId, 'USD');
+      expect(seed).toBe(
+        await firstValueFrom(reactiveDataService.observeOptimizedAccountList('USD', workplaceId)),
+      );
+      expect(read).not.toHaveBeenCalled();
+      model.name = 'Edited';
+      jest.mocked(peekAccountListBalances).mockReturnValueOnce({ ...base });
+      expect(
+        reactiveDataService.getAccountsListSnapshot(workplaceId, 'USD')?.accounts[0].name,
+      ).toBe('Edited');
+      expect(seed?.accounts[0].name).toBe(accountId);
+      expect(reactiveDataService.getAccountsListSnapshot(workplaceId, 'USD')).toBeNull();
+      expect(read).toHaveBeenCalledWith(workplaceId, 'accounts_list_data');
+    } finally {
+      read.mockRestore();
+      write.mockRestore();
+    }
+  });
 
   it('stops account-list projection and snapshot work when its tab unsubscribes', () => {
     const aggregates = new Subject<AggregatedAccountBalances>();

@@ -71,6 +71,8 @@ describe('BalanceHierarchyAggregator account currency', () => {
       'INR',
     );
 
+    expect(exchangeRateService.fetchRatesForBase).toHaveBeenCalledWith('EUR');
+    expect(exchangeRateService.fetchRatesForBase).not.toHaveBeenCalledWith('INR');
     expect(balances.get('parent')?.currencyCode).toBe('USD');
     expect(balances.get('parent')?.balance).toBeCloseTo(144, 8);
     expect(balances.get('child')?.currencyCode).toBe('EUR');

@@ -1,4 +1,7 @@
+import { isLaterBalanceRow, type BalanceRow } from '../transaction/latestBalanceRow';
 import { database } from '@/src/data/database/Database';
+import { Observable } from 'rxjs';
+import type Journal from '@/src/data/models/Journal';
 import Account from '@/src/data/models/Account';
 import { isAccountSubtype, isAccountType } from '@/src/types/accountSubtype';
 import Transaction from '@/src/data/models/Transaction';
@@ -10,7 +13,7 @@ import { AccountBalance } from '@/src/types/domainReadModels';
 import { WorkplaceId } from '@/src/types/ids';
 import { effect } from '@/src/domain/accounting/BalanceEffects';
 import { periodFlowSQL } from '@/src/data/repositories/accounting/BalanceEffectSql';
-import { AccountType } from '@/src/types/enums';
+import { AccountType, type TransactionType } from '@/src/types/enums';
 import {
   ACTIVE_JOURNAL_STATUSES,
   activeJournalStatusSqlPlaceholders,
@@ -23,6 +26,24 @@ import { Q } from '@nozbe/watermelondb';
  * Raw SQL account list metrics (balances + period stats) for dashboard/account screens.
  */
 export class AccountListMetricsQueries {
+  // The balance query reads the ledger itself. Subscribe before the initial
+  // emission so writes during the first calculation also trigger a refresh.
+  observeLedgerRevision(workplaceId: WorkplaceId): Observable<number> {
+    return new Observable(subscriber => {
+      let revision = 0;
+      const changed = (changes: readonly { record: Journal | Transaction }[]) => {
+        if (changes.some(({ record }) => record.workplaceId === workplaceId)) {
+          subscriber.next(++revision);
+        }
+      };
+      subscriber.add(database.collections.get<Journal>('journals').experimentalSubscribe(changed));
+      subscriber.add(
+        database.collections.get<Transaction>('transactions').experimentalSubscribe(changed),
+      );
+      subscriber.next(revision);
+    });
+  }
+
   async getAccountListItemsRaw(
     startOfMonth: number,
     endOfMonth: number,
@@ -159,48 +180,39 @@ export class AccountListMetricsQueries {
       Q.where('deleted_at', Q.eq(null)),
     ];
 
-    const transactions = await database.collections
+    type PeriodRow = BalanceRow & {
+      readonly transaction_type: TransactionType;
+      readonly amount: number;
+    };
+    const transactions: PeriodRow[] = await database.collections
       .get<Transaction>('transactions')
       .query(...transactionClauses)
-      .fetch();
-    const transactionsByAccount = new Map<string, Transaction[]>();
-    for (const transaction of transactions) {
-      const accountTransactions = transactionsByAccount.get(transaction.accountId) ?? [];
-      accountTransactions.push(transaction);
-      transactionsByAccount.set(transaction.accountId, accountTransactions);
+      .unsafeFetchRaw();
+    const metrics = new Map(
+      accounts.map(account => [
+        account.id as string,
+        {
+          type: account.accountType,
+          latest: undefined as BalanceRow | undefined,
+          count: 0,
+          periodIncrease: 0,
+          periodDecrease: 0,
+        },
+      ]),
+    );
+    for (const row of transactions) {
+      const metric = metrics.get(row.account_id);
+      if (!metric) continue;
+      metric.count++;
+      if (!metric.latest || isLaterBalanceRow(row, metric.latest)) metric.latest = row;
+      if (row.transaction_date < startOfMonth || row.transaction_date > endOfMonth) continue;
+      const { sign } = effect(metric.type, row.transaction_type);
+      if (sign > 0) metric.periodIncrease += row.amount;
+      if (sign < 0) metric.periodDecrease += row.amount;
     }
 
     return accounts.map(account => {
-      const accountTransactions = transactionsByAccount.get(account.id) ?? [];
-      const latestTransaction = account.deletedAt
-        ? undefined
-        : accountTransactions.reduce<Transaction | undefined>((latest, transaction) => {
-            if (!latest) return transaction;
-            const transactionCreatedAt = transaction.createdAt?.getTime() ?? 0;
-            const latestCreatedAt = latest.createdAt?.getTime() ?? 0;
-            if (transaction.transactionDate !== latest.transactionDate) {
-              return transaction.transactionDate > latest.transactionDate ? transaction : latest;
-            }
-            if (transactionCreatedAt !== latestCreatedAt) {
-              return transactionCreatedAt > latestCreatedAt ? transaction : latest;
-            }
-            return transaction.id > latest.id ? transaction : latest;
-          }, undefined);
-
-      let periodIncrease = 0;
-      let periodDecrease = 0;
-      for (const transaction of accountTransactions) {
-        if (
-          transaction.transactionDate < startOfMonth ||
-          transaction.transactionDate > endOfMonth
-        ) {
-          continue;
-        }
-        const balanceEffect = effect(account.accountType, transaction.transactionType);
-        if (balanceEffect.sign > 0) periodIncrease += transaction.amount;
-        if (balanceEffect.sign < 0) periodDecrease += transaction.amount;
-      }
-
+      const { latest, count, periodIncrease, periodDecrease } = metrics.get(account.id)!;
       return {
         id: account.id,
         name: account.name,
@@ -210,8 +222,8 @@ export class AccountListMetricsQueries {
         icon: account.icon,
         color: account.color,
         parent_account_id: account.parentAccountId,
-        direct_balance: latestTransaction?.runningBalance ?? 0,
-        direct_transaction_count: includeTotalCount ? accountTransactions.length : 0,
+        direct_balance: latest?.running_balance ?? 0,
+        direct_transaction_count: includeTotalCount ? count : 0,
         periodIncrease,
         periodDecrease,
       } as AccountListItemRaw;

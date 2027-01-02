@@ -1,18 +1,13 @@
-import { Animation } from '@/src/constants';
 import { accountQueries } from '@/src/services/accounts/accountQueries';
 import {
   observeAccountBalance,
-  observeActiveTransactions,
+  observeDirectPostingCounts,
 } from '@/src/services/accounts/accountDerivedReads';
-import { journalObserveQueries } from '@/src/data/repositories/journal/JournalObserveQueries';
 import { useObservable } from '@/src/hooks/useObservable';
-import { balanceReadService } from '@/src/services/balance/balanceReadService';
-import { currencyReadService } from '@/src/services/currency-read-service';
 import { AccountBalance } from '@/src/types/domainReadModels';
 import { AccountId, WorkplaceId } from '@/src/types/ids';
 import { PlainAccount } from '@/src/types/plainDtos';
-import { combineLatest, of, switchMap } from 'rxjs';
-import { firstFastDebounce } from '@/src/utils/rxjs-operators';
+import { of } from 'rxjs';
 /**
  * Hook to reactively get all accounts
  * @param loadData Optional flag to delay fetching (useful for performance optimization)
@@ -71,54 +66,18 @@ export function useAccountBalance(
   return { balanceData, isLoading, version, error };
 }
 
-/**
- * Hook to reactively compute balances for a list of accounts.
- * Supports async balance aggregation with currency conversion.
- */
-export function useAccountBalances(
-  workplaceId: WorkplaceId,
-  accounts: PlainAccount[],
-  currencyCode: string,
-) {
-  const {
-    data: balancesByAccountId,
-    isLoading,
-    version,
-    error,
-  } = useObservable<Map<string, AccountBalance>>(
-    () => {
-      if (accounts.length === 0 || !workplaceId) {
-        return of(new Map<string, AccountBalance>());
-      }
-
-      return combineLatest([
-        observeActiveTransactions(workplaceId, [
-          'amount',
-          'transaction_type',
-          'transaction_date',
-          'currency_code',
-          'account_id',
-          'exchange_rate',
-          'updated_at',
-        ]),
-        currencyReadService.observeAll(),
-        journalObserveQueries.observeStatusMeta(workplaceId),
-      ]).pipe(
-        firstFastDebounce(Animation.dataRefreshDebounce),
-        switchMap(async () => {
-          const targetCurrency = currencyCode;
-          const balances = await balanceReadService.getAccountBalances(
+export function useAccountPostingCounts(workplaceId: WorkplaceId, accounts: PlainAccount[]) {
+  const { data: balancesByAccountId } = useObservable(
+    () =>
+      accounts.length && workplaceId
+        ? observeDirectPostingCounts(
             workplaceId,
-            undefined,
-            targetCurrency,
-          );
-          return new Map(balances.map(b => [b.accountId, b]));
-        }),
-      );
-    },
-    [accounts, currencyCode, workplaceId],
-    new Map<string, AccountBalance>(),
+            accounts.map(account => account.id),
+          )
+        : of(new Map<AccountId, { directTransactionCount: number }>()),
+    [accounts, workplaceId],
+    new Map<AccountId, { directTransactionCount: number }>(),
+    { resetKey: workplaceId, keepPreviousData: false },
   );
-
-  return { balancesByAccountId, isLoading, version, error };
+  return { balancesByAccountId };
 }

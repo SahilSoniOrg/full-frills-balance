@@ -1,3 +1,4 @@
+import { JournalTimelineEnrichmentSession } from '@/src/services/journal/journalTimelineEnrichmentSession';
 import { AppConfig } from '@/src/constants';
 import { useObservable } from '@/src/hooks/useObservable';
 import { usePaginatedObservable } from '@/src/hooks/usePaginatedObservable';
@@ -140,12 +141,15 @@ export function useJournals(
     displayType,
   ]);
 
+  // Limit changes replace the observable. Keep resolved lines local to this mounted list.
+  const session = useMemo(() => new JournalTimelineEnrichmentSession(), []);
   const observe = useCallback(
     (limit: number, range?: JournalFilterRange, query?: string) => {
       if (range?.accountIds?.length === 0 || range?.journalIds?.length === 0) {
         return of([]);
       }
       const effectiveOptions = {
+        session,
         minAmount: range?.minAmount,
         maxAmount: range?.maxAmount,
         displayType: range?.displayType,
@@ -170,7 +174,7 @@ export function useJournals(
         effectiveOptions,
       );
     },
-    [stableStatus, workplaceId, timelineRowOptions],
+    [stableStatus, workplaceId, timelineRowOptions, session],
   );
 
   const paginatedInitialItems = useMemo(() => {

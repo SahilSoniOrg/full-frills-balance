@@ -37,7 +37,7 @@ jest.mock('@/src/contexts/WorkplaceContext', () => ({
 
 jest.mock('@/src/hooks/useAccounts', () => ({
   useAccounts: () => ({ accounts: mockAccounts, isLoading: false }),
-  useAccountBalances: () => ({
+  useAccountPostingCounts: () => ({
     balancesByAccountId: new Map(
       mockAccounts.map(account => [account.id, { directTransactionCount: 0 }]),
     ),

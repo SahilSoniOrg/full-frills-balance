@@ -8,7 +8,7 @@ import { currencyReadService } from '@/src/services/currency-read-service';
 import { logger } from '@/src/services/observability/logger';
 import { preferences } from '@/src/services/preferences';
 import { runAfterInteractions } from '@/src/utils/scheduler';
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 
 // Cache Warmup Imports
 import { accountQueries } from '@/src/services/accounts/accountQueries';
@@ -29,13 +29,18 @@ import { snapshotService } from '@/src/data/cache/SnapshotService';
 import { automaticSmsImportService } from '@/src/services/sms/AutomaticSmsImportService';
 import { shortcutSmsIntakeService } from '@/src/services/sms/ShortcutSmsIntakeService';
 
+let hasTrackedAppOpenThisLaunch = false;
+
+export function resetAppOpenTrackingForTests(): void {
+  hasTrackedAppOpenThisLaunch = false;
+}
+
 /**
  * Bootstraps app-wide side effects and data hydration.
  * Optimized for fast initial render and background readiness.
  */
 export function useAppBootstrap(workplaceId: WorkplaceId, defaultCurrencyCode: string) {
   const { isAppReady, setDataHydrated } = useAppReady();
-  const didTrackAppOpen = useRef(false);
 
   // Register audit revert handlers once on cold start (idempotent).
   runAppBootstrapSideEffects();
@@ -54,34 +59,39 @@ export function useAppBootstrap(workplaceId: WorkplaceId, defaultCurrencyCode: s
     // Detox-tracked and contended with first-paint SQLite.
     setDataHydrated(true);
 
-    // Kick FX sheets as soon as the workplace is known so first-paint STS/wealth
-    // can recover via spotRateUpdates instead of waiting for the 3s delayed batch.
+    // Kick FX after first interactions so account list / STS balance SQL is not
+    // contending with a second accounts table read on cold launch.
     const earlyFx = new AbortController();
-    void (async () => {
-      try {
-        const accountCurrencyBases = await accountQueries
-          .findAll(workplaceId)
-          .then(accounts => accounts.map(account => account.currencyCode));
-        if (earlyFx.signal.aborted) return;
-        await exchangeRateService.refreshSpotBasesInBackground([
-          defaultCurrencyCode,
-          ...accountCurrencyBases,
-        ]);
-      } catch (error) {
-        logger.warn('[Bootstrap] Early FX refresh failed', { error });
-      }
-    })();
+    const cancelEarlyFx = runAfterInteractions(() => {
+      void (async () => {
+        try {
+          const accountCurrencyBases = await accountQueries
+            .findAll(workplaceId)
+            .then(accounts => accounts.map(account => account.currencyCode));
+          if (earlyFx.signal.aborted) return;
+          await exchangeRateService.refreshSpotBasesInBackground([
+            defaultCurrencyCode,
+            ...accountCurrencyBases,
+          ]);
+        } catch (error) {
+          logger.warn('[Bootstrap] Early FX refresh failed', { error });
+        }
+      })();
+    });
 
-    return () => earlyFx.abort();
+    return () => {
+      earlyFx.abort();
+      cancelEarlyFx();
+    };
   }, [workplaceId, defaultCurrencyCode, setDataHydrated]);
 
   // App-open analytics and device identity are app-lifetime work. Keep them out
   // of the workplace-scoped stabilization effect below.
   useEffect(() => {
-    if (!isAppReady || didTrackAppOpen.current) return;
+    if (!isAppReady || hasTrackedAppOpenThisLaunch) return;
 
     let isActive = true;
-    didTrackAppOpen.current = true;
+    hasTrackedAppOpenThisLaunch = true;
     const trackInitialEvents = async () => {
       try {
         analytics.delayedInitializePostHog();

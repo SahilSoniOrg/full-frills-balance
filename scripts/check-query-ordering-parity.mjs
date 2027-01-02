@@ -23,6 +23,23 @@ function extractOrmOrdering(source) {
   );
 }
 
+// The batched fallback selects the latest row per account in one pass.
+// Check its actual comparison fields and directions without requiring a full sort.
+function extractBalanceOrdering(source, rawDirectory) {
+  if (
+    !/import\s*\{[^}]*\bisLaterBalanceRow\b[^}]*\}\s*from\s*['"]\.\.\/transaction\/latestBalanceRow['"]/.test(source) ||
+    !/\bisLaterBalanceRow\(row, previous\)/.test(source)
+  ) return [];
+  const file = path.join(rawDirectory, '../transaction/latestBalanceRow.ts');
+  if (!fs.existsSync(file)) return [];
+  const body = fs.readFileSync(file, 'utf8').match(/function isLaterBalanceRow\([^)]*\): boolean\s*\{([^}]*)\}/)?.[1];
+  if (!body) return [];
+  const comparisons = /return\s+row\.(\w+)\s*([<>])\s*previous\.\1\s*;/g;
+  return normalizeTerms([...body.matchAll(comparisons)].map(([, field, op]) => [
+    field, op === '>' ? 'desc' : 'asc',
+  ]));
+}
+
 function hasConsecutiveSequence(haystack, needle) {
   return haystack.some((_, index) =>
     needle.every((term, offset) => haystack[index + offset] === term),
@@ -43,11 +60,12 @@ export function collectQueryOrderingParityFindings(root = ROOT) {
     if (rawOrderings.length === 0) return;
     const ormOrdering = extractOrmOrdering(source);
 
+    const balanceOrdering = extractBalanceOrdering(source, rawDirectory);
     for (const expected of rawOrderings) {
-      if (!hasConsecutiveSequence(ormOrdering, expected)) {
+      if (!hasConsecutiveSequence(ormOrdering, expected) && balanceOrdering.join() !== expected.join()) {
         findings.push({
           file: relativePath,
-          message: `ORM sortBy ordering does not match raw SQL ORDER BY: ${expected.join(', ')}`,
+          message: `Fallback ordering does not match raw SQL ORDER BY: ${expected.join(', ')}`,
         });
       }
     }

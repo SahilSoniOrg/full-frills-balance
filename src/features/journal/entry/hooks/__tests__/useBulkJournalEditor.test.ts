@@ -1040,4 +1040,77 @@ describe('useBulkJournalEditor', () => {
     // Validate that it succeeded
     expect(result.current.rows[0].validationError).toBeUndefined();
   });
+
+  it('keeps unchanged bulk row identities when a sibling row is edited', () => {
+    const { result } = renderHook(() =>
+      useBulkJournalEditor({
+        workplaceId: 'wp1' as WorkplaceId,
+        workplaceCurrency: 'USD',
+        accounts,
+        onSaveSuccess: onSaveSuccessMock,
+      }),
+    );
+
+    act(() => {
+      result.current.addRow();
+      result.current.addRow();
+    });
+
+    const [first, second, third] = result.current.rows;
+    act(() => {
+      result.current.rowActions.setAmount(first.id, '12.50');
+      result.current.rowActions.setDescription(first.id, 'Coffee');
+    });
+
+    expect(result.current.rows[0]).not.toBe(first);
+    expect(result.current.rows[0].amount).toBe('12.50');
+    expect(result.current.rows[0].description).toBe('Coffee');
+    expect(result.current.rows[1]).toBe(second);
+    expect(result.current.rows[2]).toBe(third);
+    expect(result.current.rows[1].amount).toBe(second.amount);
+    expect(result.current.rows[2].description).toBe(third.description);
+  });
+
+  it('reuses projected rows after a validation pass that does not change errors', () => {
+    jest.useFakeTimers();
+    const { result } = renderHook(() =>
+      useBulkJournalEditor({
+        workplaceId: 'wp1' as WorkplaceId,
+        workplaceCurrency: 'USD',
+        accounts,
+        onSaveSuccess: onSaveSuccessMock,
+      }),
+    );
+
+    act(() => {
+      result.current.addRow();
+    });
+    const [first, second] = result.current.rows;
+    act(() => {
+      result.current.rowActions.setDescription(first.id, 'Coffee');
+      result.current.rowActions.setAmount(first.id, '4.50');
+      result.current.rowActions.setSourceAccount(first.id, 'acc1' as AccountId);
+      result.current.rowActions.setDestinationAccount(first.id, 'acc2' as AccountId);
+    });
+
+    act(() => jest.advanceTimersByTime(1000));
+    const settledFirst = result.current.rows[0];
+    const settledSecond = result.current.rows[1];
+    expect(settledFirst.validationError).toBeUndefined();
+    expect(settledSecond.validationError).toBeUndefined();
+
+    act(() => {
+      result.current.rowActions.setNotes(first.id, 'beans');
+    });
+    const afterNotesFirst = result.current.rows[0];
+    const afterNotesSecond = result.current.rows[1];
+    expect(afterNotesSecond).toBe(settledSecond);
+
+    act(() => jest.advanceTimersByTime(1000));
+    expect(result.current.rows[0]).toBe(afterNotesFirst);
+    expect(result.current.rows[1]).toBe(afterNotesSecond);
+    expect(result.current.rows[0].notes).toBe('beans');
+    expect(result.current.rows[0].amount).toBe('4.50');
+    expect(second.id).toBe(result.current.rows[1].id);
+  });
 });

@@ -36,3 +36,24 @@ test('rejects a missing ORM id tie-breaker', t => {
 
   assert.equal(collectQueryOrderingParityFindings(root).length, 1);
 });
+
+test('checks the single-pass balance comparison including the final id direction', t => {
+  const root = fixtureRoot(t, `
+    import { isLaterBalanceRow } from '../transaction/latestBalanceRow';
+    const sql = 'ORDER BY t.transaction_date DESC, t.created_at DESC, t.id DESC';
+    if (isLaterBalanceRow(row, previous)) latest.set(row.account_id, row);
+  `);
+  const directory = path.join(root, 'src/data/repositories/transaction');
+  fs.mkdirSync(directory, { recursive: true });
+  const helper = path.join(directory, 'latestBalanceRow.ts');
+  const source = `function isLaterBalanceRow(row, previous): boolean {
+    if (row.transaction_date !== previous.transaction_date)
+      return row.transaction_date > previous.transaction_date;
+    if (row.created_at !== previous.created_at) return row.created_at > previous.created_at;
+    return row.id > previous.id;
+  }`;
+  fs.writeFileSync(helper, source);
+  assert.deepEqual(collectQueryOrderingParityFindings(root), []);
+  fs.writeFileSync(helper, source.replace('row.id >', 'row.id <'));
+  assert.equal(collectQueryOrderingParityFindings(root).length, 1);
+});

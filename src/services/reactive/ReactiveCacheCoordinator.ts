@@ -1,4 +1,4 @@
-import { Observable } from 'rxjs';
+import { Observable, tap } from 'rxjs';
 
 import { WorkplaceId } from '@/src/types/ids';
 import { createDisposableReplay } from '@/src/services/reactive/disposableReplay';
@@ -9,6 +9,7 @@ export const REACTIVE_CACHE_NAMESPACES = {
   aggregatedAccountBalances: 'reactive/aggregated-account-balances',
   workplaceAccounts: 'reactive/workplace-accounts',
   workplaceJournalMeta: 'reactive/workplace-journal-meta',
+  workplaceJournalLedgerStamp: 'reactive/workplace-journal-ledger-stamp',
   workplaceActiveCount: 'reactive/workplace-active-count',
   safeToSpend: 'reactive/safe-to-spend',
   insights: 'reactive/insights',
@@ -21,6 +22,7 @@ type ReactiveCacheEntry = {
   workplaceId: WorkplaceId;
   dispose: () => void;
   observable: Observable<unknown>;
+  latest: () => unknown;
 };
 
 function cacheKey(
@@ -54,11 +56,22 @@ class ReactiveCacheCoordinator {
       return existing.observable as Observable<T>;
     }
 
-    const replay = createDisposableReplay(options.createSource());
+    let latest: T | undefined;
+    const replay = createDisposableReplay(
+      options.createSource().pipe(
+        tap(value => {
+          latest = value;
+        }),
+      ),
+    );
     const observable = options.decorate ? options.decorate(replay.observable) : replay.observable;
     this.entries.set(entryKey, {
       workplaceId: options.workplaceId,
-      dispose: replay.dispose,
+      dispose: () => {
+        latest = undefined;
+        replay.dispose();
+      },
+      latest: () => latest,
       observable,
     });
     return observable;
@@ -69,6 +82,11 @@ class ReactiveCacheCoordinator {
       if (key.startsWith(`${namespace}:`)) return true;
     }
     return false;
+  }
+
+  /** Read an already running projection without starting a subscription during render. */
+  peek<T>(namespace: ReactiveCacheNamespace, workplaceId: WorkplaceId, key: string): T | undefined {
+    return this.entries.get(cacheKey(namespace, workplaceId, key))?.latest() as T | undefined;
   }
 
   has(namespace: ReactiveCacheNamespace, workplaceId: WorkplaceId, key: string): boolean {

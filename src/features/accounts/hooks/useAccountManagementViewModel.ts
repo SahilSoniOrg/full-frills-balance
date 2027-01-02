@@ -1,5 +1,5 @@
 import { useWorkplace } from '@/src/contexts/WorkplaceContext';
-import { useAccountBalances, useAccounts } from '@/src/hooks/useAccounts';
+import { useAccountPostingCounts, useAccounts } from '@/src/hooks/useAccounts';
 import type { AccountFields } from '@/src/types/plainDtos';
 import type { AccountId } from '@/src/types/ids';
 import { isBalanceSheetAccount } from '@/src/domain/accounts/accountClassification';
@@ -35,9 +35,9 @@ function toBaselineRows(accounts: readonly AccountFields[]): AccountTreeRowState
 }
 
 export function useAccountManagementViewModel() {
-  const { workplaceId, defaultCurrencyCode } = useWorkplace();
+  const { workplaceId } = useWorkplace();
   const { accounts, isLoading } = useAccounts(workplaceId);
-  const { balancesByAccountId } = useAccountBalances(workplaceId, accounts, defaultCurrencyCode);
+  const { balancesByAccountId } = useAccountPostingCounts(workplaceId, accounts);
   const { accountId: initialFocusedId, filterMode = 'accounts' } = useLocalSearchParams<{
     accountId?: AccountId;
     filterMode?: 'accounts' | 'categories';

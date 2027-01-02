@@ -93,6 +93,24 @@ function peopleImport(): BatchImportData {
 }
 
 describe('validateImportedData', () => {
+  it('validates deep parent paths and still rejects cycles in separate branches', () => {
+    const data = minimalImport();
+    const chain = Array.from({ length: 3000 }, (_, index) => ({
+      ...data.accounts[0],
+      id: 'child-' + index,
+      parentAccountId: (index === 2999 ? 'acc-1' : 'child-' + (index + 1)) as AccountId,
+    }));
+    const accounts = [...data.accounts, ...chain];
+    expect(() => validateImportedData({ ...data, accounts })).not.toThrow();
+    const cycle = [
+      { ...chain[0], id: 'left', parentAccountId: 'right' as AccountId },
+      { ...chain[0], id: 'right', parentAccountId: 'left' as AccountId },
+    ];
+    expect(() => validateImportedData({ ...data, accounts: [...accounts, ...cycle] })).toThrow(
+      /cycle involving "left"/,
+    );
+  });
+
   it('validates People links and active account uniqueness', () => {
     const data = peopleImport();
     data.accounts[0] = { ...data.accounts[0], accountSubtype: 'RECEIVABLE' };

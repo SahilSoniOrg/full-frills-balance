@@ -1,12 +1,17 @@
 import { database } from '@/src/data/database/Database';
 import Journal from '@/src/data/models/Journal';
 import { observeQueryWithModelChanges } from '@/src/data/repositories/observeQueryWithModelChanges';
+import { rawSqlExecutor } from '@/src/data/repositories/raw/RawSqlExecutor';
 import { JournalDisplayType, JournalStatus } from '@/src/types/enums';
 import { JournalId, PlannedPaymentId, WorkplaceId } from '@/src/types/ids';
 import type { PlainJournal } from '@/src/types/plainDtos';
-import { ACTIVE_JOURNAL_STATUSES } from '@/src/domain/journal/journalStatus';
+import {
+  ACTIVE_JOURNAL_STATUSES,
+  activeJournalStatusSqlPlaceholders,
+  isActiveJournalStatus,
+} from '@/src/domain/journal/journalStatus';
 import { Q } from '@nozbe/watermelondb';
-import { map, of } from 'rxjs';
+import { map, Observable, of } from 'rxjs';
 
 export interface JournalTimelineDateRange {
   startDate?: number;
@@ -27,6 +32,14 @@ export interface JournalTimelineQuery {
   maxAmount?: number;
   displayType?: string;
 }
+
+export type ActiveJournalLedgerStamp = {
+  latestActiveJournalAt: number | null;
+  /** Count and max updatedAt over active journals — reuse key without hydrating every row. */
+  metaRevision: string;
+  /** Reuse the same model read for freshness on adapters without SQL. */
+  fallbackJournals?: Journal[];
+};
 
 export interface JournalTimelineCursor {
   journalDate: number;
@@ -237,6 +250,93 @@ export class JournalObserveQueries {
     return this.journals
       .query(Q.where('deleted_at', Q.eq(null)), Q.where('workplace_id', workplaceId))
       .observeWithColumns(['status', 'deleted_at', 'journal_date', 'updated_at', 'total_amount']);
+  }
+
+  async fetchStatusMeta(workplaceId: WorkplaceId): Promise<Journal[]> {
+    return this.journals
+      .query(Q.where('deleted_at', Q.eq(null)), Q.where('workplace_id', workplaceId))
+      .fetch();
+  }
+
+  deriveActiveJournalLedgerStampFromMeta(journals: Journal[]): ActiveJournalLedgerStamp {
+    let latestActiveJournalAt: number | null = null;
+    let maxUpdated = 0;
+    let activeCount = 0;
+    for (const journal of journals) {
+      if (journal.deletedAt) continue;
+      if (!isActiveJournalStatus(journal.status)) continue;
+      activeCount += 1;
+      if (latestActiveJournalAt === null || journal.journalDate > latestActiveJournalAt) {
+        latestActiveJournalAt = journal.journalDate;
+      }
+      const updatedAt =
+        journal.updatedAt instanceof Date
+          ? journal.updatedAt.getTime()
+          : Number(journal.updatedAt ?? 0);
+      if (updatedAt > maxUpdated) maxUpdated = updatedAt;
+    }
+    return {
+      latestActiveJournalAt,
+      metaRevision: `${activeCount}:${maxUpdated}`,
+    };
+  }
+
+  async fetchActiveJournalLedgerStamp(workplaceId: WorkplaceId): Promise<ActiveJournalLedgerStamp> {
+    const placeholders = activeJournalStatusSqlPlaceholders();
+    const rows = await rawSqlExecutor.query<{
+      latest: number | null;
+      max_updated: number | null;
+      active_count: number | null;
+    }>(
+      `SELECT MAX(journal_date) AS latest, MAX(updated_at) AS max_updated, COUNT(*) AS active_count
+       FROM journals
+       WHERE workplace_id = ? AND deleted_at IS NULL AND status IN (${placeholders})`,
+      [workplaceId, ...ACTIVE_JOURNAL_STATUSES],
+    );
+    if (rows === null) {
+      const fallbackJournals = await this.fetchStatusMeta(workplaceId);
+      return { ...this.deriveActiveJournalLedgerStampFromMeta(fallbackJournals), fallbackJournals };
+    }
+    const row = rows[0];
+    const latest = row?.latest != null && Number.isFinite(row.latest) ? Number(row.latest) : null;
+    const maxUpdated =
+      row?.max_updated != null && Number.isFinite(row.max_updated) ? Number(row.max_updated) : 0;
+    const count =
+      row?.active_count != null && Number.isFinite(row.active_count) ? Number(row.active_count) : 0;
+    return {
+      latestActiveJournalAt: latest,
+      metaRevision: `${count}:${maxUpdated}`,
+    };
+  }
+
+  observeActiveJournalLedgerStamp(workplaceId: WorkplaceId): Observable<ActiveJournalLedgerStamp> {
+    return new Observable(subscriber => {
+      let disposed = false;
+      let emitGeneration = 0;
+      const emit = async () => {
+        const generation = ++emitGeneration;
+        if (disposed) return;
+        try {
+          const stamp = await this.fetchActiveJournalLedgerStamp(workplaceId);
+          if (disposed || generation !== emitGeneration) return;
+          subscriber.next(stamp);
+        } catch (error) {
+          if (!disposed) subscriber.error(error);
+        }
+      };
+      void emit();
+      const onJournalChange = (changes: readonly { record: Journal }[]) => {
+        if (changes.some(({ record }) => record.workplaceId === workplaceId)) {
+          void emit();
+        }
+      };
+      const unsubscribe = this.journals.experimentalSubscribe(onJournalChange);
+      return () => {
+        disposed = true;
+        emitGeneration += 1;
+        unsubscribe();
+      };
+    });
   }
 
   observePlannedInRange(workplaceId: WorkplaceId, startDate: number, endDate: number) {

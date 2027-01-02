@@ -7,9 +7,12 @@ import { resetDatabase } from '@/src/testing/resetDatabase';
 import { AccountType, TransactionType } from '@/src/types/enums';
 import { asWorkplaceId, type AccountId } from '@/src/types/ids';
 import dayjs from 'dayjs';
+import { waitFor } from '@testing-library/react-native';
 import { firstValueFrom } from 'rxjs';
 import {
+  observeDirectPostingCounts,
   observeAccountChartTransactions,
+  observeAccountGroupChart,
   observeAccountOpeningBalance,
 } from '../accountDerivedReads';
 
@@ -34,6 +37,24 @@ beforeEach(async () => {
   await resetDatabase();
 }, 15000);
 
+it('updates parent eligibility when the first posting arrives', async () => {
+  const create = (name: string, accountType: AccountType) =>
+    accountWriteRepository.create({ name, workplaceId, accountType, currencyCode: 'USD' });
+  const category = await create('Groceries', AccountType.EXPENSE);
+  const cash = await create('Cash', AccountType.ASSET);
+  const counts: number[] = [];
+  const subscription = observeDirectPostingCounts(workplaceId, [category.id]).subscribe(rows => {
+    counts.push(rows.get(category.id)!.directTransactionCount);
+  });
+  try {
+    await waitFor(() => expect(counts).toEqual([0]));
+    await spend(category.id, cash.id, '2026-08-10', 40);
+    await waitFor(() => expect(counts[counts.length - 1]).toBe(1));
+  } finally {
+    subscription.unsubscribe();
+  }
+});
+
 it('reads the running balance of the last entry before the period starts', async () => {
   const create = (name: string, accountType: AccountType) =>
     accountWriteRepository.create({ name, workplaceId, accountType, currencyCode: 'USD' });
@@ -49,6 +70,12 @@ it('reads the running balance of the last entry before the period starts', async
   expect(await opening('2026-10-01')).toBe(70);
   expect(await opening('2026-09-01')).toBe(40);
   expect(await opening('2026-08-01')).toBe(0);
+  const start = dayjs('2026-10-02').valueOf();
+  const group = await firstValueFrom(
+    observeAccountGroupChart(workplaceId, [cash.id, category.id], start, start),
+  );
+  expect(group.openingBalances[1]).toBe(70);
+  expect(group.transactions.map(tx => tx.accountId).sort()).toEqual([cash.id, category.id].sort());
 });
 
 it('uses the ledger ID tie-breaker for both opening balances and chart closing balances', async () => {

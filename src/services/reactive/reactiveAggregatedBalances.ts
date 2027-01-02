@@ -7,11 +7,7 @@ import {
 import { currencyReadService } from '@/src/services/currency-read-service';
 import { exchangeRateRepository } from '@/src/data/repositories/ExchangeRateRepository';
 import { balanceHierarchyAggregator } from '@/src/services/balance/balanceHierarchyAggregator';
-import {
-  observeWorkplaceAccounts,
-  observeWorkplaceActiveTransactionCount,
-  observeWorkplaceJournalMeta,
-} from '@/src/services/reactive/reactiveWorkplaceObserves';
+import { observeWorkplaceAccounts } from '@/src/services/reactive/reactiveWorkplaceObserves';
 import {
   reactiveCacheCoordinator,
   REACTIVE_CACHE_NAMESPACES,
@@ -46,10 +42,22 @@ export function snapshotAccountObservation(accounts: Account[]): AccountObservat
   const signature = accounts
     .map(
       account =>
-        `${account.id}:${account.color ?? ''}:${account.icon ?? ''}:${account.name}:${account.parentAccountId ?? 'null'}:${account.orderNum ?? 'null'}:${account.archivedAt?.getTime() ?? 'null'}:${account.updatedAt?.getTime() ?? 'null'}:${account.reconciledAt?.getTime() ?? 'null'}`,
+        `${account.id}:${account.color ?? ''}:${account.icon ?? ''}:${account.name}:${account.currencyCode}:${account.accountType}:${account.accountSubtype}:${account.description}:${account.parentAccountId ?? 'null'}:${account.orderNum ?? 'null'}:${account.archivedAt?.getTime() ?? 'null'}:${account.updatedAt?.getTime() ?? 'null'}:${account.reconciledAt?.getTime() ?? 'null'}`,
     )
     .join('|');
   return { accounts, signature };
+}
+
+function balanceKey(targetCurrency: string, workplaceId: WorkplaceId, includeTotalCount: boolean) {
+  return `${targetCurrency}_${workplaceId}_${includeTotalCount ? 'with-count' : 'period-only'}`;
+}
+
+export function peekAccountListBalances(targetCurrency: string, workplaceId: WorkplaceId) {
+  return reactiveCacheCoordinator.peek<AggregatedAccountBalances>(
+    REACTIVE_CACHE_NAMESPACES.aggregatedAccountBalances,
+    workplaceId,
+    balanceKey(targetCurrency, workplaceId, false),
+  );
 }
 
 /**
@@ -63,7 +71,7 @@ export function observeAggregatedAccountBalances(
 ): Observable<AggregatedAccountBalances> {
   return reactiveCacheCoordinator.getOrCreate({
     namespace: REACTIVE_CACHE_NAMESPACES.aggregatedAccountBalances,
-    key: `${targetCurrency}_${workplaceId}_${includeTotalCount ? 'with-count' : 'period-only'}`,
+    key: balanceKey(targetCurrency, workplaceId, includeTotalCount),
     workplaceId,
     createSource: () => {
       return combineLatest([
@@ -71,17 +79,13 @@ export function observeAggregatedAccountBalances(
         // the fields used by distinctUntilChanged before comparing, otherwise the
         // previous emission observes the mutation too and archive changes vanish.
         observeWorkplaceAccounts(workplaceId).pipe(map(snapshotAccountObservation)),
-        observeWorkplaceJournalMeta(workplaceId),
-        observeWorkplaceActiveTransactionCount(workplaceId),
+        accountListMetricsQueries.observeLedgerRevision(workplaceId),
         exchangeRateRepository.observeRevision(),
       ]).pipe(
         firstFastDebounce(Animation.dataRefreshDebounce),
         distinctUntilChanged((prev, curr) => {
           return (
-            prev[0].signature === curr[0].signature &&
-            prev[1] === curr[1] &&
-            prev[2] === curr[2] &&
-            prev[3] === curr[3]
+            prev[0].signature === curr[0].signature && prev[1] === curr[1] && prev[2] === curr[2]
           );
         }),
         switchMap(async ([accountsSnapshot]) => {

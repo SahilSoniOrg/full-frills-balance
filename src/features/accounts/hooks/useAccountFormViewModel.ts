@@ -25,7 +25,7 @@ import { useAccountFormPickers } from '@/src/features/accounts/hooks/form/useAcc
 import {
   useAccount,
   useAccountBalance,
-  useAccountBalances,
+  useAccountPostingCounts,
   useAccounts,
 } from '@/src/hooks/useAccounts';
 import { useAccountActions } from '@/src/features/accounts/hooks/useAccountActions';
@@ -145,7 +145,7 @@ export function useAccountFormViewModel(): AccountFormViewModel {
     workplaceCurrency,
   );
   const { accounts } = useAccounts(workplaceId);
-  const { balancesByAccountId } = useAccountBalances(workplaceId, accounts, workplaceCurrency);
+  const { balancesByAccountId } = useAccountPostingCounts(workplaceId, accounts);
 
   const { data: isParent } = useObservable(
     () => (accountId ? accountQueries.observeHasChildren(workplaceId, accountId) : of(false)),

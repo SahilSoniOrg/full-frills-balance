@@ -1,7 +1,19 @@
 import { Icon } from '@/src/types/domainIcons';
 import { asWorkplaceId } from '@/src/types/ids';
-import { selectPreparedRestoreSources } from '../pickRestoreSource';
-import { sameRestoreSources, type RestoreSourceOutput } from '../setupTypes';
+import { currencyReadService } from '@/src/services/currency-read-service';
+import type { PreparedRestore } from '@/src/services/import/restore';
+import type { JournalBalanceEvaluation } from '@/src/domain/accounting/journalBalanceEvaluator';
+import {
+  forgetAllPreparedRestores,
+  getPreparedRestoreJournalIssues,
+  rememberPreparedRestore,
+  selectPreparedRestoreSources,
+} from '../pickRestoreSource';
+import {
+  sameRestoreSources,
+  type RestoreSetupDraft,
+  type RestoreSourceOutput,
+} from '../setupTypes';
 
 function source(name: string, index: number): RestoreSourceOutput {
   return {
@@ -52,4 +64,45 @@ describe('sameRestoreSources', () => {
   it('treats a different selected set as a new publication plan', () => {
     expect(sameRestoreSources(sources, [sources[0], sources[2]])).toBe(false);
   });
+});
+
+it('groups active lines in issue order and resolves shared currencies once per review', async () => {
+  const wp = asWorkplaceId('review');
+  const draft = {
+    restore: { sources: [{ ...sources[0], operationId: wp }] },
+  } as unknown as RestoreSetupDraft;
+  const prepared = {
+    canonicalData: {
+      accounts: [{ id: 'cash', name: 'Cash', currencyCode: 'JPY' }],
+      currencies: [{ code: 'JPY', precision: 0 }],
+      journals: ['a', 'b'].map(id => ({ id, currencyCode: 'USD' })),
+      transactions: ['a', 'b', 'a', 'b'].map((journalId, i) => ({
+        journalId,
+        id: String(i),
+        accountId: 'cash',
+        transactionType: 'debit',
+        deletedAt: i === 1 ? 1 : undefined,
+      })),
+    },
+  } as unknown as PreparedRestore;
+  const precision = jest.spyOn(currencyReadService, 'getPrecision').mockResolvedValue(2);
+  try {
+    rememberPreparedRestore(prepared, wp);
+    const issues = ['b', 'missing', 'a'].map(journalId => ({
+      journalId,
+      details: journalId,
+      evaluation: {} as JournalBalanceEvaluation,
+    }));
+    const views = await getPreparedRestoreJournalIssues(draft, wp, issues);
+    expect(views.map(view => view.lines.map(line => line.transaction.id))).toEqual([
+      ['3'],
+      ['0', '2'],
+    ]);
+    expect(views[0].precisionByCurrency.get('JPY')).toBe(0);
+    expect(precision).toHaveBeenCalledTimes(1);
+    expect(precision).toHaveBeenCalledWith('USD');
+  } finally {
+    precision.mockRestore();
+    forgetAllPreparedRestores();
+  }
 });

@@ -6,7 +6,10 @@ import Journal from '@/src/data/models/Journal';
 import PlannedPayment from '@/src/data/models/PlannedPayment';
 import { budgetRepository } from '@/src/data/repositories/BudgetRepository';
 import { journalQueryRepository } from '@/src/data/repositories/journal/journalQueryRepository';
-import { journalObserveQueries } from '@/src/data/repositories/journal/JournalObserveQueries';
+import {
+  journalObserveQueries,
+  type ActiveJournalLedgerStamp,
+} from '@/src/data/repositories/journal/JournalObserveQueries';
 import { plannedPaymentRepository } from '@/src/data/repositories/PlannedPaymentRepository';
 import { transactionQueryRepository } from '@/src/data/repositories/transaction';
 import { findLatestAccountEvidence } from '@/src/data/repositories/transaction/freshnessEvidence';
@@ -21,7 +24,7 @@ import { AccountType } from '@/src/types/enums';
 import {
   observeWorkplaceAccounts,
   observeWorkplaceActiveTransactionCount,
-  observeWorkplaceJournalMeta,
+  observeWorkplaceActiveJournalLedgerStamp,
 } from '@/src/services/reactive/reactiveWorkplaceObserves';
 import { isLiquidAssetSubtype } from '@/src/domain/accounts/accountSubtypes';
 import { effect } from '@/src/domain/accounting/BalanceEffects';
@@ -33,7 +36,6 @@ import type { UnvaluedStartingBalance } from './types';
 import {
   accountFreshnessFromEvidence,
   reviewIntervalDays,
-  latestActiveJournalAt,
   spendableAccountFreshness,
   type SpendableAccountFreshness,
 } from '@/src/services/simulation/booksFreshness';
@@ -110,7 +112,7 @@ type LedgerReactiveBundle = {
   defaultCurrencyCode: string;
   workplaceId: WorkplaceId;
   dateBasis: ForecastDateBasis;
-  journals: Journal[];
+  ledgerStamp: ActiveJournalLedgerStamp;
   activeCount: number;
 };
 
@@ -148,7 +150,7 @@ function calculationReuseKey(input: {
   currency: string;
   latestActiveJournalAt: number | null;
   activeCount: number;
-  journals: readonly { updatedAt?: Date | number | null }[];
+  journalMetaRevision: string;
   accounts: readonly { updatedAt?: Date | number | null }[];
   budgets: readonly { updatedAt?: Date | number | null }[];
   plannedPayments: readonly { updatedAt?: Date | number | null }[];
@@ -168,7 +170,7 @@ function calculationReuseKey(input: {
     input.currency,
     input.latestActiveJournalAt ?? '',
     input.activeCount,
-    revision(input.journals),
+    input.journalMetaRevision,
     revision(input.accounts),
     revision(input.budgets),
     revision(input.plannedPayments),
@@ -247,34 +249,43 @@ export function observeSafeToSpendInputSnapshot(
             startOfToday.add(safeToSpendDays, 'day').endOf('day').valueOf(),
           ),
           observeWorkplaceActiveTransactionCount(workplaceId),
-          observeWorkplaceJournalMeta(workplaceId),
+          observeWorkplaceActiveJournalLedgerStamp(workplaceId),
         ] as [
           Observable<Account[]>,
           Observable<Budget[]>,
           Observable<PlannedPayment[]>,
           Observable<Journal[]>,
           Observable<number>,
-          Observable<Journal[]>,
+          Observable<ActiveJournalLedgerStamp>,
         ]).pipe(
           firstFastDebounce(Animation.observeDebounce),
-          map(([allAccounts, budgets, plannedPayments, plannedJournals, activeCount, journals]) => {
-            const assets = allAccounts.filter(a => a.accountType === AccountType.ASSET);
-            const liabilities = allAccounts.filter(a => a.accountType === AccountType.LIABILITY);
-            return {
-              assets,
-              liabilities,
+          map(
+            ([
+              allAccounts,
               budgets,
               plannedPayments,
-              allAccounts,
               plannedJournals,
-              safeToSpendDays,
-              defaultCurrencyCode,
-              workplaceId,
-              dateBasis,
-              journals,
               activeCount,
-            };
-          }),
+              ledgerStamp,
+            ]) => {
+              const assets = allAccounts.filter(a => a.accountType === AccountType.ASSET);
+              const liabilities = allAccounts.filter(a => a.accountType === AccountType.LIABILITY);
+              return {
+                assets,
+                liabilities,
+                budgets,
+                plannedPayments,
+                allAccounts,
+                plannedJournals,
+                safeToSpendDays,
+                defaultCurrencyCode,
+                workplaceId,
+                dateBasis,
+                ledgerStamp,
+                activeCount,
+              };
+            },
+          ),
           map(bundle => {
             const reuseThis = allowReuse;
             allowReuse = false;
@@ -298,14 +309,14 @@ export function observeSafeToSpendInputSnapshot(
       const now = dayjs(asOf);
       const startOfToday = now.startOf('day');
       const lookbackDate = startOfToday.subtract(mapped.safeToSpendDays, 'day').valueOf();
-      const taggedJournalAt = latestActiveJournalAt(mapped.journals);
+      const taggedJournalAt = mapped.ledgerStamp.latestActiveJournalAt;
       const reuseKey = calculationReuseKey({
         startOfToday: startOfToday.valueOf(),
         horizonDays: mapped.safeToSpendDays,
         currency: mapped.defaultCurrencyCode,
         latestActiveJournalAt: taggedJournalAt,
         activeCount: mapped.activeCount,
-        journals: mapped.journals,
+        journalMetaRevision: mapped.ledgerStamp.metaRevision,
         accounts: mapped.allAccounts,
         budgets: mapped.budgets,
         plannedPayments: mapped.plannedPayments,
@@ -344,28 +355,25 @@ export function observeSafeToSpendInputSnapshot(
           );
           if (evidence !== null)
             return accountFreshnessFromEvidence(mapped.liquidAssets, evidence, asOf);
-          const transactions = await transactionQueryRepository.findByAccountsAndDateRange(
-            workplaceId,
-            mapped.liquidAssetIds,
-            0,
-            asOf,
-          );
-          return spendableAccountFreshness(
-            mapped.liquidAssets,
-            transactions,
-            mapped.journals,
-            asOf,
-          );
+          const [transactions, statusMeta] = await Promise.all([
+            transactionQueryRepository.findByAccountsAndDateRange(
+              workplaceId,
+              mapped.liquidAssetIds,
+              0,
+              asOf,
+            ),
+            mapped.ledgerStamp.fallbackJournals ??
+              journalObserveQueries.fetchStatusMeta(workplaceId),
+          ]);
+          return spendableAccountFreshness(mapped.liquidAssets, transactions, statusMeta, asOf);
         })(),
       );
 
-      const budgetUsageObservables = mapped.budgets.map(b =>
-        budgetReadService.observeBudgetUsage(workplaceId, b.id, asOf),
+      const budgetUsage$ = budgetReadService.observeActiveBudgetUsages(
+        workplaceId,
+        asOf,
+        mapped.budgets,
       );
-      const budgetUsage$ =
-        budgetUsageObservables.length > 0
-          ? combineLatest(budgetUsageObservables)
-          : of([] as BudgetUsage[]);
 
       const spotRateUpdates$ = exchangeRateService.observeSpotRateUpdates().pipe(startWith(''));
       return combineLatest([budgetUsage$, history$, spotRateUpdates$, freshness$]).pipe(
@@ -388,7 +396,9 @@ export function observeSafeToSpendInputSnapshot(
             }
           }
 
-          await Promise.all(
+          // Native balances and journal context do not depend on the FX response.
+          // Wait for all three before converting amounts at the current rates.
+          const ratesReady = Promise.all(
             Array.from(uniqueBaseCurrencies).map(base =>
               exchangeRateService.fetchRatesForBase(base).catch(() => ({})),
             ),
@@ -396,14 +406,12 @@ export function observeSafeToSpendInputSnapshot(
 
           const journalIds = [...new Set(transactions.map(transaction => transaction.journalId))];
           const [allBalances, journals] = await Promise.all([
-            balanceReadService.getAccountBalances(
-              workplaceId,
-              asOf,
-              mapped.defaultCurrencyCode,
-              undefined,
-              [...mapped.liquidAssetIds, ...mapped.liquidLiabilities.map(l => l.id)],
-            ),
-            journalQueryRepository.findByIds(workplaceId, journalIds),
+            balanceReadService.getLeafBalances(workplaceId, asOf, [
+              ...mapped.liquidAssetIds,
+              ...mapped.liquidLiabilities.map(l => l.id),
+            ]),
+            journalIds.length ? journalQueryRepository.findByIds(workplaceId, journalIds) : [],
+            ratesReady,
           ]);
           const balancesMapByAccountId = new Map(allBalances.map(b => [b.accountId, b.balance]));
           const accountById = new Map(mapped.liquidAssets.map(account => [account.id, account]));

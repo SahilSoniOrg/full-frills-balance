@@ -94,17 +94,16 @@ function accountToPlanning(
 
 async function readBalanceInputs(
   query: ReportQuery,
-  snapshot: ReportLedgerSnapshot,
+  accounts: ReportLedgerSnapshot['accounts'],
   asOfDate: number,
 ): Promise<ReportBalanceRead> {
-  const accounts = selectScopedLeafAccounts(snapshot.accounts, query);
   const accountIds = accounts.map(account => account.id);
   if (accountIds.length === 0) return { balances: [], warnings: [] };
-  const balances = await balanceReadService.getAccountBalances(
+  // Read native leaf balances once per endpoint. Reports value them at the
+  // historical endpoint below, without spot rollups or lifetime posting counts.
+  const balances = await balanceReadService.getLeafBalances(
     query.workplaceId,
     asOfDate,
-    undefined,
-    undefined,
     accountIds,
   );
   const balanceById = new Map(balances.map(balance => [balance.accountId, balance]));
@@ -275,8 +274,8 @@ export async function readReportInputs(query: ReportQuery): Promise<ReportInputS
   );
   const [opening, closing] = needsBalances
     ? await Promise.all([
-        readBalanceInputs(queryForRead, snapshot, Math.max(0, period.startDate - 1)),
-        readBalanceInputs(queryForRead, snapshot, period.endDate),
+        readBalanceInputs(queryForRead, scopedAccounts, Math.max(0, period.startDate - 1)),
+        readBalanceInputs(queryForRead, scopedAccounts, period.endDate),
       ])
     : [
         { balances: [] as ReportBalanceInput[], warnings: [] as ReportWarning[] },

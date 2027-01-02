@@ -115,6 +115,10 @@ describe('budgetReadService', () => {
     expect(lastUsage.spent).toBe(100);
     expect(lastUsage.remaining).toBe(400);
     expect(lastUsage.usagePercent).toBe(0.2);
+    const batch = await firstValueFrom(
+      budgetReadService.observeActiveBudgetUsages('wp-1' as WorkplaceId, middleOfMonth, [budget]),
+    );
+    expect(batch).toEqual([lastUsage]);
   });
 
   it('should allow querying an older month natively', async () => {

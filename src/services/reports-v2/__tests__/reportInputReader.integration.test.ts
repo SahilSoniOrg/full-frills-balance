@@ -1,4 +1,9 @@
+import { database } from '@/src/data/database/Database';
+import { firstValueFrom, skip, timeout } from 'rxjs';
+import { observeReportInputChanges } from '../reportInputChanges';
+import { reactiveCacheCoordinator } from '@/src/services/reactive/ReactiveCacheCoordinator';
 import { accountWriteRepository } from '@/src/data/repositories/account';
+import { balanceReadService } from '@/src/services/balance/balanceReadService';
 import { exchangeRateService } from '@/src/services/exchange-rate-service';
 import {
   balancedUsdExpenseTransactions,
@@ -22,6 +27,77 @@ const allTimeQuery: ReportQuery = {
 };
 
 describe('Reports V2 input period', () => {
+  it('refreshes the report after a balance rebuild that keeps the same transaction count', async () => {
+    const { cashAccountId, expenseAccountId } = await resetJournalIntegrationWorkplace();
+    const { workplaceId } = allTimeQuery;
+    const journal = await createJournalFixture(
+      {
+        journalDate: Date.UTC(2026, 9, 10),
+        currencyCode: 'USD',
+        transactions: balancedUsdExpenseTransactions(cashAccountId, expenseAccountId, 10),
+      },
+      workplaceId,
+    );
+    const [line] = await journal.transactions.fetch();
+    try {
+      const changed = firstValueFrom(
+        observeReportInputChanges(workplaceId).pipe(skip(1), timeout(2000)),
+      );
+      await database.write(() =>
+        line.update(record => {
+          record.runningBalance = 30;
+        }),
+      );
+      await expect(changed).resolves.toBeUndefined();
+    } finally {
+      reactiveCacheCoordinator.clearAll(workplaceId);
+    }
+  });
+
+  it('reads opening and closing leaf balances without lifetime counts or spot conversions', async () => {
+    const { cashAccountId, expenseAccountId } = await resetJournalIntegrationWorkplace();
+    const startDate = Date.UTC(2026, 9, 10);
+    for (const [date, amount] of [
+      [startDate - 1, 100],
+      [startDate, 90],
+    ]) {
+      await createJournalFixture(
+        {
+          journalDate: date,
+          status: JournalStatus.POSTED,
+          currencyCode: 'USD',
+          transactions: balancedUsdExpenseTransactions(cashAccountId, expenseAccountId, 10),
+          calculatedBalances: new Map([[cashAccountId, amount]]),
+        },
+        allTimeQuery.workplaceId,
+      );
+    }
+    const fullRead = jest.spyOn(balanceReadService, 'getAccountBalances');
+    const rate = jest
+      .spyOn(exchangeRateService, 'getHistoricalRate')
+      .mockImplementation(async (_from, _to, date) => ({
+        rate: date < startDate ? 0.8 : 0.9,
+        requestedDate: date,
+        effectiveDate: date,
+        source: 'test',
+      }));
+    try {
+      const inputs = await readReportInputs({
+        ...allTimeQuery,
+        period: { ...allTimeQuery.period, startDate },
+        accountIds: [cashAccountId],
+        sections: ['overview'],
+        targetCurrency: 'EUR',
+      });
+      expect(inputs.opening.balances).toMatchObject([{ balance: 100, reportCurrencyBalance: 80 }]);
+      expect(inputs.closing.balances).toMatchObject([{ balance: 90, reportCurrencyBalance: 81 }]);
+      expect(fullRead).not.toHaveBeenCalled();
+    } finally {
+      rate.mockRestore();
+      fullRead.mockRestore();
+    }
+  });
+
   it('includes a scheduled cash movement before the first posted journal on All time', async () => {
     const { cashAccountId, expenseAccountId } = await resetJournalIntegrationWorkplace();
     const { workplaceId, period } = allTimeQuery;

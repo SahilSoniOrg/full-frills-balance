@@ -1,3 +1,4 @@
+import { assertAcyclicAccounts } from './assertAcyclicAccounts';
 import { evaluateJournalBalance } from '@/src/domain/accounting/journalBalanceEvaluator';
 import { getCurrencyPrecision, normalizeCurrencyCode } from '@/src/domain/money/currencyPrecision';
 import { splitRecordKey } from '@/src/domain/sync/keys';
@@ -34,7 +35,10 @@ function assertUniqueIds(label: string, ids: Iterable<string>): void {
   }
 }
 
-function validateAccounts(accounts: readonly SyncAccountPayload[], accountIds: ReadonlySet<string>): void {
+function validateAccounts(
+  accounts: readonly SyncAccountPayload[],
+  accountIds: ReadonlySet<string>,
+): void {
   const byId = new Map(accounts.map(account => [account.id, account]));
   const metadataIds: string[] = [];
 
@@ -62,19 +66,7 @@ function validateAccounts(accounts: readonly SyncAccountPayload[], accountIds: R
   }
   assertUniqueIds('account metadata', metadataIds);
 
-  for (const account of accounts) {
-    const visited = new Set<string>();
-    let current: SyncAccountPayload | undefined = account;
-    while (current?.parentAccountId) {
-      if (visited.has(current.id)) {
-        throw new Error(
-          `Sync snapshot validation failed: account hierarchy contains a cycle involving "${current.id}"`,
-        );
-      }
-      visited.add(current.id);
-      current = byId.get(current.parentAccountId);
-    }
-  }
+  assertAcyclicAccounts(byId, 'Sync snapshot');
 }
 
 function validateMatchers(

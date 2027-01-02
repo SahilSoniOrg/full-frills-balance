@@ -9,6 +9,7 @@ import { useObservable } from '@/src/hooks/useObservable';
 import { useCalendarDay } from '@/src/hooks/useCalendarDay';
 import {
   observeAccountChartTransactions,
+  observeAccountGroupChart,
   observeAccountOpeningBalance,
   observeAccountPeriodMetrics,
 } from '@/src/services/accounts/accountDerivedReads';
@@ -220,21 +221,8 @@ export function useAccountDetailsMetrics(options: UseAccountDetailsMetricsOption
         conversionByAccount.set(id, 1 / rate);
       }
 
-      const perAccountTransactions = combineLatest(
-        targetIds.map(id => observeAccountChartTransactions(workplaceId, id, start, end)),
-      );
-      const perAccountOpening = combineLatest(
-        targetIds.map(id =>
-          observeAccountOpeningBalance(
-            workplaceId,
-            id,
-            rebaseChart && dateRange ? dateRange.startDate : start,
-          ),
-        ),
-      );
-
-      return combineLatest([perAccountTransactions, perAccountOpening]).pipe(
-        map(([groups, openingBalances]) => {
+      return observeAccountGroupChart(workplaceId, targetIds, start, end).pipe(
+        map(({ transactions, openingBalances }) => {
           const runningByAccount = new Map<AccountId, number>();
           targetIds.forEach((id, index) => {
             runningByAccount.set(
@@ -242,8 +230,7 @@ export function useAccountDetailsMetrics(options: UseAccountDetailsMetricsOption
               (openingBalances[index] ?? 0) * (conversionByAccount.get(id) ?? 1),
             );
           });
-          const merged = groups
-            .flat()
+          const merged = transactions
             .sort(
               (a, b) =>
                 a.transactionDate - b.transactionDate ||

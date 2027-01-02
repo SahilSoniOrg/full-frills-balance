@@ -1,7 +1,8 @@
 import { database } from '@/src/data/database/Database';
 import Person from '@/src/data/models/Person';
 import PersonAccount from '@/src/data/models/PersonAccount';
-import BalanceSnapshot from '@/src/data/models/BalanceSnapshot';
+import type BaseScopedModel from '@/src/data/models/BaseScopedModel';
+import { filter, map, merge } from 'rxjs';
 import OpenItem from '@/src/data/models/OpenItem';
 import SettlementAllocation from '@/src/data/models/SettlementAllocation';
 import type { PersonId, WorkplaceId } from '@/src/types/ids';
@@ -72,11 +73,25 @@ export class PersonObserveQueries {
         'updated_at',
       ]);
   }
-  observeBalanceSnapshots(workplaceId: WorkplaceId) {
-    return database.collections
-      .get<BalanceSnapshot>('balance_snapshots')
-      .query(Q.where('workplace_id', workplaceId))
-      .observe();
+  /** The views load their own initial data. Only committed writes need another read. */
+  observeProjectionChanges(workplaceId: WorkplaceId) {
+    const tables = [
+      'people',
+      'person_accounts',
+      'open_items',
+      'settlement_allocations',
+      'accounts',
+      'journals',
+      'transactions',
+    ];
+    return merge(
+      ...tables.map(table =>
+        database.collections.get<BaseScopedModel>(table).changes.pipe(
+          filter(changes => changes.some(({ record }) => record.workplaceId === workplaceId)),
+          map(() => null),
+        ),
+      ),
+    );
   }
 }
 export const personObserveQueries = new PersonObserveQueries();

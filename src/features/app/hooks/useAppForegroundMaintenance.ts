@@ -6,6 +6,7 @@ import { widgetProjectionService } from '@/src/services/widgets/WidgetProjection
 import { automaticSmsImportService } from '@/src/services/sms/AutomaticSmsImportService';
 import { shortcutSmsIntakeService } from '@/src/services/sms/ShortcutSmsIntakeService';
 import { analytics } from '@/src/services/analytics';
+import { runAfterInteractions } from '@/src/utils/scheduler';
 import { useEffect, useRef } from 'react';
 import { AppState, AppStateStatus, Platform } from 'react-native';
 
@@ -13,15 +14,18 @@ const RESUME_FLUSH_DEBOUNCE_MS = 500;
 
 export function useAppForegroundMaintenance() {
   const appStateRef = useRef(AppState.currentState);
+  const wentToBackgroundRef = useRef(AppState.currentState === 'background');
   const flushTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const stopRebuildWorker = rebuildQueueService.start();
     const stopSyncWorker = workplaceSyncWorker.start();
-    // App bootstrap mounts this hook after the database adapter is ready; drain
-    // durable rebuild requests once on cold launch as well as on later resumes.
-    rebuildQueueService.flush().catch(error => {
-      logger.warn('[ForegroundMaintenance] Startup rebuild queue flush failed', { error });
+    // Defer the cold-launch rebuild drain so first-screen SQLite (dashboard STS + accounts)
+    // is not contending with durable queue scans on the same adapter.
+    const cancelStartupFlush = runAfterInteractions(() => {
+      rebuildQueueService.flush().catch(error => {
+        logger.warn('[ForegroundMaintenance] Startup rebuild queue flush failed', { error });
+      });
     });
     const scheduleFlush = () => {
       if (flushTimeoutRef.current) {
@@ -57,8 +61,11 @@ export function useAppForegroundMaintenance() {
 
     const subscription = AppState.addEventListener('change', (nextState: AppStateStatus) => {
       const prev = appStateRef.current;
-      if (prev !== 'background' && nextState === 'background') analytics.onAppBackground();
-      if (prev.match(/inactive|background/) && nextState === 'active') {
+      if (prev !== 'background' && nextState === 'background') {
+        wentToBackgroundRef.current = true;
+        analytics.onAppBackground();
+      } else if (nextState === 'active' && wentToBackgroundRef.current) {
+        wentToBackgroundRef.current = false;
         analytics.onAppForeground();
         scheduleFlush();
       }
@@ -67,6 +74,7 @@ export function useAppForegroundMaintenance() {
 
     return () => {
       subscription.remove();
+      cancelStartupFlush();
       stopRebuildWorker();
       stopSyncWorker();
       if (flushTimeoutRef.current) {

@@ -89,20 +89,45 @@ export async function findCaptureMatchForOccurrence(
   );
   const legAccountIds = new Set([payment.fromAccountId, payment.toAccountId]);
 
+  // Preserve repository order when both legs belong to the plan.
+  const firstLeg = new Map<string, (typeof transactions)[number]>();
+  for (const tx of transactions) {
+    if (legAccountIds.has(tx.accountId) && !firstLeg.has(tx.journalId)) {
+      firstLeg.set(tx.journalId, tx);
+    }
+  }
+
+  // Only exact amounts compete for uniqueness. Still evaluate every observation
+  // against the plan so the matcher's soft amount window remains intact.
+  const byAmount = new Map<number, ExistingMovement[]>();
+  const movements: (ExistingMovement & { id: JournalId })[] = [];
+  for (const journal of nearby) {
+    const leg = firstLeg.get(journal.id);
+    if (!leg) continue;
+    const movement = {
+      id: journal.id,
+      date: journal.journalDate,
+      amount: journal.totalAmount,
+      currency: journal.currencyCode,
+      accountId: leg.accountId,
+      direction: leg.transactionType === TransactionType.CREDIT ? 'debit' : 'credit',
+      linked: false,
+      planLinked: false,
+      status: 'posted',
+    } satisfies ExistingMovement;
+    movements.push(movement);
+    const group = byAmount.get(movement.amount);
+    if (group) group.push(movement);
+    else byAmount.set(movement.amount, [movement]);
+  }
+
   let softOrAmbiguous: CaptureMatch | null = null;
   let strictId: JournalId | null = null;
   let strictMeta: { amount?: number; currencyCode?: string } = {};
   let strictCount = 0;
 
-  for (const journal of nearby) {
-    const legs = transactions.filter(
-      tx => tx.journalId === journal.id && legAccountIds.has(tx.accountId),
-    );
-    if (legs.length === 0) continue;
-    const leg = legs[0];
-    const direction: MovementObservation['direction'] =
-      leg.transactionType === TransactionType.CREDIT ? 'debit' : 'credit';
-    const visibleAccountId = leg.accountId;
+  for (const movement of movements) {
+    const { accountId: visibleAccountId } = movement;
     const planLegs = resolvePlanOccurrenceLegs(payment, accountsById, visibleAccountId);
     const occurrence: MovementOccurrence = {
       id: `${payment.id}:${dayStart}`,
@@ -117,40 +142,13 @@ export async function findCaptureMatchForOccurrence(
       direction: planLegs.direction,
     };
     const observation: MovementObservation = {
-      id: journal.id,
+      ...movement,
       channel: 'sms',
-      amount: journal.totalAmount,
-      currency: journal.currencyCode,
-      accountId: visibleAccountId,
       visibleAccountId,
-      direction,
-      date: journal.journalDate,
     };
-    const captureJournals: ExistingMovement[] = nearby
-      .filter(other => other.id !== journal.id)
-      .flatMap(other => {
-        const otherLegs = transactions.filter(
-          tx => tx.journalId === other.id && legAccountIds.has(tx.accountId),
-        );
-        if (!otherLegs.length) return [];
-        const otherLeg = otherLegs[0];
-        return [
-          {
-            id: other.id,
-            date: other.journalDate,
-            amount: other.totalAmount,
-            currency: other.currencyCode,
-            accountId: otherLeg.accountId,
-            direction:
-              otherLeg.transactionType === TransactionType.CREDIT
-                ? ('debit' as const)
-                : ('credit' as const),
-            linked: false,
-            planLinked: false,
-            status: 'posted' as const,
-          },
-        ];
-      });
+    const captureJournals = byAmount
+      .get(movement.amount)!
+      .filter(other => other.id !== movement.id);
     const result = matchSharedMovement({
       observation,
       occurrences: [occurrence],
@@ -162,8 +160,8 @@ export async function findCaptureMatchForOccurrence(
     if (result.kind === 'strictUnique') {
       strictCount += 1;
       if (strictId === null) {
-        strictId = journal.id;
-        strictMeta = { amount: journal.totalAmount, currencyCode: journal.currencyCode };
+        strictId = movement.id;
+        strictMeta = { amount: movement.amount, currencyCode: movement.currency };
       }
     } else if (
       result.kind === 'soft' ||
@@ -172,9 +170,9 @@ export async function findCaptureMatchForOccurrence(
     ) {
       softOrAmbiguous = {
         kind: result.kind === 'conflict' ? 'ambiguous' : result.kind,
-        captureJournalId: journal.id,
-        amount: journal.totalAmount,
-        currencyCode: journal.currencyCode,
+        captureJournalId: movement.id,
+        amount: movement.amount,
+        currencyCode: movement.currency,
       };
     }
   }

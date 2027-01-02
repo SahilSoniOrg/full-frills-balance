@@ -55,8 +55,19 @@ jest.mock('@/src/data/storage/storage', () => {
 });
 jest.mock('@/src/hooks/use-theme', () => ({ useTheme: () => ({ theme: {} }) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
-jest.mock('@/src/hooks/useObservable', () => ({ useObservable: () => ({ data: [] }) }));
-jest.mock('@/src/services/WorkplaceService', () => ({ workplaceService: {} }));
+const mockObserveAllWorkplaces = jest.fn(() => {
+  const { of } = jest.requireActual<typeof import('rxjs')>('rxjs');
+  return of([]);
+});
+jest.mock('@/src/hooks/useObservable', () => ({
+  useObservable: (factory: () => unknown) => {
+    factory();
+    return { data: [] };
+  },
+}));
+jest.mock('@/src/services/WorkplaceService', () => ({
+  workplaceService: { observeAllWorkplaces: () => mockObserveAllWorkplaces() },
+}));
 jest.mock('@/src/services/preferences', () => ({
   preferences: {
     device: {},
@@ -252,6 +263,22 @@ describe('UpdateGate presentation', () => {
     expect(screen.getByTestId('update-export-backup')).toBeTruthy();
     fireEvent.press(screen.getByTestId('update-now'));
     expect(mockUpdate).toHaveBeenCalledTimes(2);
+  });
+
+  it('defers observing workplaces until the required update screen is active', () => {
+    mockSnapshot = { access: 'checking', phase: 'idle' };
+    render(
+      <UpdateGate>
+        <Text>Books</Text>
+      </UpdateGate>,
+    );
+    expect(mockObserveAllWorkplaces).not.toHaveBeenCalled();
+
+    publish({ access: 'allowed' });
+    expect(mockObserveAllWorkplaces).not.toHaveBeenCalled();
+
+    publish({ access: 'required', policy: notice });
+    expect(mockObserveAllWorkplaces).toHaveBeenCalledTimes(1);
   });
 
   it('retains required-update backup and retry actions while showing download status', () => {

@@ -16,17 +16,10 @@ import { accountQueryRepository } from '@/src/data/repositories/account';
 import { journalQueryRepository } from '@/src/data/repositories/journal/journalQueryRepository';
 import { personObserveQueries, personQueryRepository } from '@/src/data/repositories/people';
 import { transactionQueryRepository } from '@/src/data/repositories/transaction';
-import { balanceReadService } from '@/src/services/balance/balanceReadService';
-import {
-  observeWorkplaceAccounts,
-  observeWorkplaceActiveTransactionCount,
-  observeWorkplaceJournalMeta,
-} from '@/src/services/reactive/reactiveWorkplaceObserves';
+import { transactionRawMetricsQueries } from '@/src/data/repositories/raw/TransactionRawMetricsQueries';
 import { AccountSubtype, AccountType, JournalStatus, TransactionType } from '@/src/types/enums';
 import type { AccountId, JournalId, PersonId, WorkplaceId } from '@/src/types/ids';
-import { Animation } from '@/src/constants/design-tokens';
-import { firstFastDebounce } from '@/src/utils/rxjs-operators';
-import { auditTime, combineLatest, from, map, merge, startWith, switchMap } from 'rxjs';
+import { auditTime, combineLatest, from, map, merge, skip, switchMap } from 'rxjs';
 import { currencyReadService } from '@/src/services/currency-read-service';
 import { getCurrencyPrecision } from '@/src/domain/money/currencyPrecision';
 import { fromMinorUnits, toMinorUnits } from '@/src/domain/money/money';
@@ -100,15 +93,8 @@ async function loadPersonProjection(
   const accountIds = [...new Set(links.map(link => link.accountId))];
   const [accounts, balances, origins] = await Promise.all([
     accountIds.length ? accountQueryRepository.findAllByIds(workplaceId, accountIds) : [],
-    accountIds.length
-      ? balanceReadService.getAccountBalances(
-          workplaceId,
-          undefined,
-          workplaceCurrency,
-          undefined,
-          accountIds,
-        )
-      : [],
+    // People uses direct native balances, including when the linked account has children.
+    transactionRawMetricsQueries.getLatestBalancesRaw(workplaceId, accountIds),
     personId
       ? journalQueryRepository.findByIds(workplaceId, [
           ...new Set(items.map(item => item.originatingJournalId)),
@@ -142,7 +128,7 @@ async function loadPersonProjection(
     allocations,
     precisionByCurrency,
     quotes,
-    balances: new Map(balances.map(row => [row.accountId, row.directBalance])),
+    balances: new Map(accountIds.map(id => [id, balances.get(id) ?? 0])),
   };
 }
 
@@ -357,23 +343,13 @@ export class PeopleReadService {
   }
 
   observePeopleTick(workplaceId: WorkplaceId) {
-    // Person balances come from live ledger reads, so journal/transaction/account
-    // changes must tick the people screens the same way account details do.
     return merge(
-      personObserveQueries.observePeople(workplaceId, { includeArchived: true }),
-      personObserveQueries.observePersonAccounts(workplaceId),
-      personObserveQueries.observeOpenItems(workplaceId),
-      personObserveQueries.observeSettlementAllocations(workplaceId),
-      personObserveQueries.observeBalanceSnapshots(workplaceId),
-      observeWorkplaceJournalMeta(workplaceId),
-      observeWorkplaceActiveTransactionCount(workplaceId),
-      observeWorkplaceAccounts(workplaceId),
-      exchangeRateRepository.observeRevision(),
-    ).pipe(
-      map(() => null),
-      startWith(null),
-      firstFastDebounce(Animation.dataRefreshDebounce),
-    );
+      personObserveQueries.observeProjectionChanges(workplaceId),
+      exchangeRateRepository.observeRevision().pipe(
+        skip(1),
+        map(() => null),
+      ),
+    ).pipe(auditTime(0));
   }
 
   async listSelectableAccounts(workplaceId: WorkplaceId) {
