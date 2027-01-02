@@ -1,11 +1,12 @@
 import { captureRecoveryLink } from '@/src/services/sync/recoveryLink';
+import { getSharedInitialURL } from '../initialUrl';
 import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
 import { useEffect } from 'react';
 
 export function useCloudRecoveryLinks(): void {
   useEffect(() => {
-    void Linking.getInitialURL()
+    void getSharedInitialURL()
       .then(captureRecoveryLink)
       .catch(() => {});
     const subscription = Linking.addEventListener('url', ({ url }) => {

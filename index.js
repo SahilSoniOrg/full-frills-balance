@@ -8,6 +8,13 @@ import '@/src/features/app/preventSplashAutoHide';
 
 import { analytics } from '@/src/services/analytics';
 import { logger } from './src/services/observability/logger';
+import {
+  formatStartupPerformanceLog,
+  getStartupElapsed,
+  markStartupJsEntry,
+} from './src/services/observability/startupTiming';
+
+markStartupJsEntry();
 
 if (process.env.EXPO_OS !== 'web') {
   AppRegistry.registerHeadlessTask('AutomaticSmsImport', () => async data => {
@@ -43,7 +50,7 @@ analytics.earlyInitializeSentry();
 // route/bootstrap evaluation are captured by the early error boundary.
 require('expo-router/entry');
 
-if (typeof global !== 'undefined') {
-  global.__BOOT_START_TIME__ = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  global.__HAS_MOUNTED_BEFORE__ = false;
+const routerElapsed = getStartupElapsed();
+if (routerElapsed) {
+  logger.info(formatStartupPerformanceLog('Startup.RouterReady', routerElapsed.ms, true));
 }

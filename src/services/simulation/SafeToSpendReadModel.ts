@@ -15,7 +15,7 @@ import { workplaceService } from '@/src/services/WorkplaceService';
 import { WorkplaceId } from '@/src/types/ids';
 import { logger } from '@/src/services/observability/logger';
 import { Platform } from 'react-native';
-import { firstValueFrom, Observable, of, Subject } from 'rxjs';
+import { firstValueFrom, defer, Observable, of, Subject } from 'rxjs';
 import { catchError, filter, map, startWith, switchMap, take, tap } from 'rxjs/operators';
 import type { SafeToSpendDashboard } from '@/src/services/simulation/safeToSpendDashboardProjection';
 import { observeForecastDateBasis } from '@/src/services/simulation/forecastDateBasis';
@@ -165,102 +165,119 @@ export class SafeToSpendReadModel {
             projectionError: unavailableError,
           };
 
-    return observeSafeToSpendInputSnapshot(
-      workplaceId,
-      defaultCurrencyCode,
-      invalidateImmediately ? observeForecastDateBasis() : undefined,
-      reuse,
-    ).pipe(
-      switchMap(outcome => {
-        if (outcome.kind === 'unchanged') {
-          return of(lastSuccessful ?? failureSnapshot('Input refresh failed', 'Input unavailable'));
-        }
-        if (outcome.kind === 'refreshing') {
-          return of(
-            lastSuccessful
-              ? {
-                  ...lastSuccessful,
-                  quality: 'stale' as const,
-                  staleReason: 'saved' as const,
-                  projectionError: undefined,
-                }
-              : {
-                  ...createEmptySafeToSpendDashboard(defaultCurrencyCode, {
-                    workplaceId: outcome.workplaceId,
-                    asOf: outcome.asOf,
-                    horizonDays: outcome.horizonDays,
-                    quality: 'unavailable',
-                  }),
-                  projectionError: 'Refreshing forecast',
-                },
-          );
-        }
-        if (outcome.kind === 'empty') {
-          lastSuccessful = undefined;
-          clearReuse();
-          return of({
-            ...createEmptySafeToSpendDashboard(outcome.defaultCurrencyCode, {
-              workplaceId: outcome.workplaceId,
-              asOf: outcome.asOf,
-              horizonDays: outcome.horizonDays,
-              quality: 'ready',
-              latestActiveJournalAt: outcome.latestActiveJournalAt,
-            }),
-          });
-        }
-        if (outcome.kind === 'failed') {
-          clearReuse();
-          return of(failureSnapshot('Input refresh failed', 'Input unavailable'));
-        }
+    return defer(() => {
+      const subscribeStart = performance.now();
+      let hasRecordedFirstReady = false;
+      const recordFirstReady = () => {
+        if (hasRecordedFirstReady) return;
+        hasRecordedFirstReady = true;
+        logger.metric(
+          'SafeToSpend.FirstReady',
+          Math.max(0, Math.round(performance.now() - subscribeStart)),
+        );
+      };
 
-        // RxJS unsubscription must cancel queued CPU work as well as ignore its result.
-        const projection$ = new Observable<SafeToSpendDashboard>(subscriber => {
-          const controller = new AbortController();
-          void projectSafeToSpendDashboardFromSnapshot(outcome.snapshot, controller.signal).then(
-            result => {
-              if (controller.signal.aborted) return;
-              subscriber.next(result);
-              subscriber.complete();
-            },
-            error => {
-              if (!controller.signal.aborted) subscriber.error(error);
-            },
-          );
-          return () => controller.abort();
-        });
-        return projection$.pipe(
-          tap(result => {
-            const ready = { ...result, quality: 'ready' as const };
-            lastSuccessful = ready;
-            if (outcome.snapshot.reuseKey) {
-              reuse.key = outcome.snapshot.reuseKey;
-              reuse.startOfToday = outcome.snapshot.startOfToday.valueOf();
-              reuse.horizonDays = outcome.snapshot.safeToSpendDays;
-            } else {
-              clearReuse();
-            }
-            persistSafeToSpendSnapshot(workplaceId, ready);
-          }),
-          map(result => ({ ...result, quality: 'ready' as const })),
-          catchError(err => {
-            clearReuse();
-            logger.error(
-              `[SafeToSpendReadModel] Projection failed (Workplace: ${workplaceId}):`,
-              err,
+      return observeSafeToSpendInputSnapshot(
+        workplaceId,
+        defaultCurrencyCode,
+        invalidateImmediately ? observeForecastDateBasis() : undefined,
+        reuse,
+      ).pipe(
+        switchMap(outcome => {
+          if (outcome.kind === 'unchanged') {
+            return of(
+              lastSuccessful ?? failureSnapshot('Input refresh failed', 'Input unavailable'),
             );
-            return of(failureSnapshot('Projection refresh failed', 'Projection failed'));
-          }),
-        );
-      }),
-      catchError(err => {
-        clearReuse();
-        logger.error(
-          `[SafeToSpendReadModel] Error in simulation pipeline (Workplace: ${workplaceId}):`,
-          err,
-        );
-        return of(failureSnapshot('Input refresh failed', 'Input unavailable'));
-      }),
-    );
+          }
+          if (outcome.kind === 'refreshing') {
+            return of(
+              lastSuccessful
+                ? {
+                    ...lastSuccessful,
+                    quality: 'stale' as const,
+                    staleReason: 'saved' as const,
+                    projectionError: undefined,
+                  }
+                : {
+                    ...createEmptySafeToSpendDashboard(defaultCurrencyCode, {
+                      workplaceId: outcome.workplaceId,
+                      asOf: outcome.asOf,
+                      horizonDays: outcome.horizonDays,
+                      quality: 'unavailable',
+                    }),
+                    projectionError: 'Refreshing forecast',
+                  },
+            );
+          }
+          if (outcome.kind === 'empty') {
+            lastSuccessful = undefined;
+            clearReuse();
+            recordFirstReady();
+            return of({
+              ...createEmptySafeToSpendDashboard(outcome.defaultCurrencyCode, {
+                workplaceId: outcome.workplaceId,
+                asOf: outcome.asOf,
+                horizonDays: outcome.horizonDays,
+                quality: 'ready',
+                latestActiveJournalAt: outcome.latestActiveJournalAt,
+              }),
+            });
+          }
+          if (outcome.kind === 'failed') {
+            clearReuse();
+            return of(failureSnapshot('Input refresh failed', 'Input unavailable'));
+          }
+
+          // RxJS unsubscription must cancel queued CPU work as well as ignore its result.
+          const projection$ = new Observable<SafeToSpendDashboard>(subscriber => {
+            const controller = new AbortController();
+            void projectSafeToSpendDashboardFromSnapshot(outcome.snapshot, controller.signal).then(
+              result => {
+                if (controller.signal.aborted) return;
+                subscriber.next(result);
+                subscriber.complete();
+              },
+              error => {
+                if (!controller.signal.aborted) subscriber.error(error);
+              },
+            );
+            return () => controller.abort();
+          });
+          return projection$.pipe(
+            tap(result => {
+              const ready = { ...result, quality: 'ready' as const };
+              lastSuccessful = ready;
+              if (outcome.snapshot.reuseKey) {
+                reuse.key = outcome.snapshot.reuseKey;
+                reuse.startOfToday = outcome.snapshot.startOfToday.valueOf();
+                reuse.horizonDays = outcome.snapshot.safeToSpendDays;
+              } else {
+                clearReuse();
+              }
+              recordFirstReady();
+              persistSafeToSpendSnapshot(workplaceId, ready);
+            }),
+            map(result => ({ ...result, quality: 'ready' as const })),
+            catchError(err => {
+              clearReuse();
+              logger.error(
+                `[SafeToSpendReadModel] Projection failed (Workplace: ${workplaceId}):`,
+                err,
+              );
+              return of(failureSnapshot('Projection refresh failed', 'Projection failed'));
+            }),
+          );
+        }),
+        catchError(err => {
+          clearReuse();
+          logger.error(
+            `[SafeToSpendReadModel] Error in simulation pipeline (Workplace: ${workplaceId}):`,
+            err,
+          );
+          return of(failureSnapshot('Input refresh failed', 'Input unavailable'));
+        }),
+      );
+    });
   }
 }
 

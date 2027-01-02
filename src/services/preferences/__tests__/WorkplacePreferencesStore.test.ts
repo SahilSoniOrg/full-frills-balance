@@ -55,4 +55,46 @@ describe('WorkplacePreferencesStore', () => {
     expect(store.getSnapshot(workplaceId).dismissedPatternIds).toEqual([]);
     expect(store.getSnapshot(workplaceId).safeToSpendDays).toBeGreaterThan(0);
   });
+
+  it('skips identical writes and notifications while preserving device-local fields', () => {
+    const store = new WorkplacePreferencesStore();
+    const workplaceId = 'wp-1' as WorkplaceId;
+    const listener = jest.fn();
+
+    store.update(workplaceId, {
+      safeToSpendDays: 60,
+      lastSelectedAccountId: 'acc-1' as never,
+      captureDescriptionDefaults: { shop: 'Coffee' },
+    });
+    const sub = store.observe(workplaceId, 'safeToSpendDays').subscribe(listener);
+    listener.mockClear();
+    (storage.set as jest.Mock).mockClear();
+
+    store.projectSyncedSettings(workplaceId, {
+      safeToSpendDays: 60,
+      captureDescriptionDefaults: { shop: 'Coffee' },
+      dismissedPatternIds: [],
+    });
+
+    expect(storage.set).not.toHaveBeenCalled();
+    expect(listener).not.toHaveBeenCalled();
+    expect(store.getSnapshot(workplaceId).lastSelectedAccountId).toBe('acc-1');
+    sub.unsubscribe();
+  });
+
+  it('repairs stale or missing storage even when memory cache already matches', () => {
+    const store = new WorkplacePreferencesStore();
+    const workplaceId = 'wp-1' as WorkplaceId;
+
+    store.update(workplaceId, { safeToSpendDays: 60 });
+    mockMemory.clear();
+    (storage.set as jest.Mock).mockClear();
+
+    store.projectSyncedSettings(workplaceId, { safeToSpendDays: 60, dismissedPatternIds: [] });
+
+    expect(storage.set).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(mockMemory.get('full_frills_balance_workplace_prefs:wp-1')!)).toMatchObject({
+      safeToSpendDays: 60,
+    });
+  });
 });

@@ -1,6 +1,7 @@
 import { FontId, FontIds } from '@/src/constants/design-tokens';
 import { AppReadyContext, type AppReadyValue } from '@/src/contexts/app-shell/appReady';
 import { logger } from '@/src/services/observability/logger';
+import { formatStartupPerformanceLog } from '@/src/services/observability/startupTiming';
 import { workplaceSettingsRepository } from '@/src/data/repositories/WorkplaceSettingsRepository';
 import { preferences } from '@/src/services/preferences';
 import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
@@ -48,12 +49,14 @@ export function AppReadyProvider({ children }: { children: React.ReactNode }) {
           }
         }
         setReady(prev => ({ ...prev, isLoading: false, isInitialized: true }));
-        logger.info(`[Startup] Preferences ready in ${Math.round(performance.now() - start)}ms`);
+        logger.info(
+          formatStartupPerformanceLog('Startup.PreferencesReady', performance.now() - start, true),
+        );
       } catch (error) {
         logger.warn('[UIProvider] Failed to load preferences', { error });
         setReady(prev => ({ ...prev, isLoading: false, isInitialized: true }));
         logger.info(
-          `[Startup] Preferences fallback ready in ${Math.round(performance.now() - start)}ms`,
+          formatStartupPerformanceLog('Startup.PreferencesReady', performance.now() - start, true),
         );
       }
     };

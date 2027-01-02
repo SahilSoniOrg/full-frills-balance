@@ -17,6 +17,7 @@ import {
 
 export class WorkplacePreferencesStore {
   private cache = new Map<string, WorkplacePreferences>();
+  private cachedRaw = new Map<string, string>();
   private subjects = new Map<string, BehaviorSubject<WorkplacePreferences>>();
 
   getSnapshot(workplaceId: WorkplaceId): WorkplacePreferences {
@@ -79,6 +80,7 @@ export class WorkplacePreferencesStore {
   clear(workplaceId?: WorkplaceId): void {
     if (workplaceId) {
       this.cache.delete(workplaceId);
+      this.cachedRaw.delete(workplaceId);
       this.subjects.get(workplaceId)?.next({ ...DEFAULT_WORKPLACE_PREFERENCES });
       this.subjects.delete(workplaceId);
       try {
@@ -102,6 +104,7 @@ export class WorkplacePreferencesStore {
       logger.warn('Failed to clear all workplace preferences from MMKV', { error });
     }
     this.cache.clear();
+    this.cachedRaw.clear();
     for (const subject of this.subjects.values()) {
       subject.next({ ...DEFAULT_WORKPLACE_PREFERENCES });
     }
@@ -124,6 +127,7 @@ export class WorkplacePreferencesStore {
       if (typeof parsed !== 'object' || parsed === null) {
         return { ...DEFAULT_WORKPLACE_PREFERENCES };
       }
+      this.cachedRaw.set(workplaceId, stored);
       return { ...DEFAULT_WORKPLACE_PREFERENCES, ...this.sanitize(parsed) };
     } catch (error) {
       logger.error('Failed to reload workplace preferences from MMKV', { error });
@@ -132,13 +136,35 @@ export class WorkplacePreferencesStore {
   }
 
   private persist(workplaceId: WorkplaceId, next: WorkplacePreferences): void {
+    const key = workplacePreferencesStorageKey(workplaceId);
+    const serialized = JSON.stringify(next);
+    let stored: string | undefined;
     try {
-      storage.set(workplacePreferencesStorageKey(workplaceId), JSON.stringify(next));
+      stored = storage.getString(key);
+    } catch {
+      stored = undefined;
+    }
+
+    if (stored === serialized) {
+      if (this.cache.has(workplaceId) && this.cachedRaw.get(workplaceId) === serialized) {
+        return;
+      }
+      this.cache.set(workplaceId, next);
+      this.cachedRaw.set(workplaceId, serialized);
+      const subject = this.subjects.get(workplaceId);
+      if (subject) subject.next(next);
+      else this.subjects.set(workplaceId, new BehaviorSubject(next));
+      return;
+    }
+
+    try {
+      storage.set(key, serialized);
     } catch (error) {
       logger.error('Failed to save workplace preferences to MMKV', { error });
       throw error;
     }
     this.cache.set(workplaceId, next);
+    this.cachedRaw.set(workplaceId, serialized);
     const subject = this.subjects.get(workplaceId);
     if (subject) subject.next(next);
     else this.subjects.set(workplaceId, new BehaviorSubject(next));

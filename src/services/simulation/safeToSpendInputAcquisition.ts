@@ -336,6 +336,7 @@ export function observeSafeToSpendInputSnapshot(
       if (emission.reuseThis && reuseKey !== null && reuse.key === reuseKey) {
         return of({ kind: 'unchanged' as const });
       }
+      const acquisitionStart = performance.now();
 
       const history$ = from(
         transactionQueryRepository.findByAccountsAndDateRange(
@@ -545,6 +546,10 @@ export function observeSafeToSpendInputSnapshot(
             reuseKey,
           };
 
+          logger.metric(
+            'SafeToSpend.InputAcquisition',
+            Math.max(0, Math.round(performance.now() - acquisitionStart)),
+          );
           return { kind: 'ready' as const, snapshot };
         }),
         catchError(error =>

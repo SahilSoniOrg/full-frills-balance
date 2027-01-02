@@ -4,6 +4,10 @@ import {
   resetAppOpenTrackingForTests,
   useAppBootstrap,
 } from '@/src/features/app/hooks/useAppBootstrap';
+import {
+  markDashboardFirstUsable,
+  resetStartupTimingForTests,
+} from '@/src/services/observability/startupTiming';
 import { currencyInitService } from '@/src/services/currency-init-service';
 import { exchangeRateService } from '@/src/services/exchange-rate-service';
 import { insightService } from '@/src/services/insight/InsightService';
@@ -121,6 +125,7 @@ describe('useAppBootstrap generation safety', () => {
     jest.clearAllMocks();
     jest.useFakeTimers();
     resetAppOpenTrackingForTests();
+    resetStartupTimingForTests();
     devicePrefs.anonymizedId = 'anonymous-test-id';
     devicePrefs.hasTrackedInstall = false;
     (useAppReady as jest.Mock).mockReturnValue({ isAppReady: true, setDataHydrated });
@@ -130,7 +135,7 @@ describe('useAppBootstrap generation safety', () => {
     jest.useRealTimers();
   });
 
-  it('cancels idle-scheduled early FX when the workplace scope tears down', async () => {
+  it('waits for Dashboard first usable before scheduling early FX and cancels on teardown', async () => {
     const runMock = runAfterInteractions as jest.Mock;
     const prior = runMock.getMockImplementation();
     let earlyFxTask: (() => void) | undefined;
@@ -143,6 +148,12 @@ describe('useAppBootstrap generation safety', () => {
       });
 
       const { unmount } = renderHook(() => useAppBootstrap('workplace-a' as WorkplaceId, 'USD'));
+      // Not scheduled yet until Dashboard signals first usable (or fallback timeout fires).
+      expect(accountQueries.findAll).not.toHaveBeenCalled();
+
+      act(() => {
+        markDashboardFirstUsable();
+      });
       expect(earlyFxTask).toBeDefined();
       unmount();
       expect(cancelEarlyFx).toHaveBeenCalled();

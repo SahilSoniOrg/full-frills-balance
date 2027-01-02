@@ -10,7 +10,7 @@ import {
   sanitizeSentryTransactionEvent,
 } from '@/src/services/observability/privacy';
 import * as Sentry from '@sentry/react-native';
-import PostHog from 'posthog-react-native';
+import type PostHog from 'posthog-react-native';
 import { AppState } from 'react-native';
 import {
   getFeatureFlagProperties,
@@ -128,7 +128,18 @@ export class AnalyticsService {
 
     if (isPosthogEnabled) {
       try {
-        this._posthog = new PostHog(RESOLVED_POSTHOG_API_KEY, {
+        // Defer evaluating posthog-react-native until enabled init so index.js
+        // does not pay its module graph cost before expo-router loads.
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const posthogModule = require('posthog-react-native') as {
+          default?: typeof PostHog;
+          PostHog?: typeof PostHog;
+        };
+        const PostHogClient = posthogModule.default ?? posthogModule.PostHog;
+        if (!PostHogClient) {
+          throw new Error('PostHog client constructor unavailable');
+        }
+        this._posthog = new PostHogClient(RESOLVED_POSTHOG_API_KEY, {
           host: POSTHOG_HOST,
           disabled: !isPosthogEnabled,
           errorTracking: { autocapture: false, exceptionSteps: { enabled: false } },

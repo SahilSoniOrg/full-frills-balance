@@ -1,5 +1,6 @@
 import { analytics } from '@/src/services/analytics';
 import { logger } from '@/src/services/observability/logger';
+import { getSharedInitialURL } from '../initialUrl';
 import * as Linking from 'expo-linking';
 import { useEffect } from 'react';
 
@@ -17,7 +18,7 @@ export function trackWidgetLaunch(url: string | null): void {
 /** Records app opens from a home-screen widget, on cold start and while running. */
 export function useWidgetLaunchTracking(): void {
   useEffect(() => {
-    Linking.getInitialURL()
+    getSharedInitialURL()
       .then(trackWidgetLaunch)
       .catch(error => logger.warn('[useWidgetLaunchTracking] Initial URL unavailable', { error }));
     const subscription = Linking.addEventListener('url', ({ url }) => trackWidgetLaunch(url));

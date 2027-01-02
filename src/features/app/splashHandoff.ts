@@ -90,6 +90,16 @@ export function resolveSafeAreaInitialMetrics(metrics: Metrics | null | undefine
   return metrics;
 }
 
+export function resolveSplashLaunchState(
+  kind: 'loading' | 'error' | 'open' | 'picker' | 'setup',
+): 'loading' | 'open' | 'gate' {
+  if (kind === 'open') return 'open';
+  if (kind === 'loading') return 'loading';
+  // Error renders a visible Retry screen, not a spinner; keeping it mapped to
+  // 'loading' would trap the user behind the native splash indefinitely.
+  return 'gate';
+}
+
 export function shouldHideNativeSplash({
   isAppReady,
   isDataHydrated,

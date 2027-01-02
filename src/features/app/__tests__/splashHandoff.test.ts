@@ -7,6 +7,7 @@ import {
   isRootIndexPending,
   resolveLaunchBackground,
   resolveSafeAreaInitialMetrics,
+  resolveSplashLaunchState,
   shouldHideNativeSplash,
   subscribeRootIndexPending,
 } from '@/src/features/app/splashHandoff';
@@ -97,6 +98,29 @@ describe('shouldHideNativeSplash', () => {
 
   it('hides only when layout insets and app readiness agree', () => {
     expect(shouldHideNativeSplash(ready)).toBe(true);
+  });
+
+  it('maps discovery errors to a gate so the splash cannot cover Retry forever', () => {
+    expect(resolveSplashLaunchState('loading')).toBe('loading');
+    expect(resolveSplashLaunchState('error')).toBe('gate');
+    expect(resolveSplashLaunchState('picker')).toBe('gate');
+    expect(resolveSplashLaunchState('setup')).toBe('gate');
+    expect(resolveSplashLaunchState('open')).toBe('open');
+
+    expect(
+      shouldHideNativeSplash({
+        ...ready,
+        isDataHydrated: false,
+        launchState: resolveSplashLaunchState('error'),
+      }),
+    ).toBe(true);
+    expect(
+      shouldHideNativeSplash({
+        ...ready,
+        isDataHydrated: false,
+        launchState: resolveSplashLaunchState('loading'),
+      }),
+    ).toBe(false);
   });
 });
 

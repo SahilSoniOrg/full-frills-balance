@@ -13,9 +13,10 @@ import { PRIMARY_PAGES, primaryPageIndex } from '@/src/navigation/primaryPages';
 import { preferences } from '@/src/services/preferences';
 import { Icon } from '@/src/types/domainIcons';
 import { act, fireEvent, render, screen } from '@/src/testing/render';
-import { BackHandler, StyleSheet, Text, View } from 'react-native';
+import { AppState, BackHandler, StyleSheet, Text, View } from 'react-native';
 
 const mockReportSelectionMode = jest.fn();
+const mockAccountsGroupActive = jest.fn();
 
 jest.mock('expo-router', () => ({
   unstable_useReconcileTabHistory: () => {},
@@ -32,7 +33,10 @@ jest.mock('@/src/contexts/WorkplaceContext', () => ({
 }));
 
 jest.mock('@/src/features/accounts', () => ({
-  AccountsGroupProvider: ({ children }: { children: React.ReactNode }) => children,
+  AccountsGroupProvider: ({ active, children }: { active: boolean; children: React.ReactNode }) => {
+    mockAccountsGroupActive(active);
+    return children;
+  },
 }));
 
 jest.mock('@/src/navigation/PrimaryNavigationHeader', () => ({
@@ -306,5 +310,41 @@ describe('PrimaryPagerNavigator per-page privacy scopes', () => {
 
     rerender(renderPrivacyPager('people'));
     expect(screen.getByTestId('privacy-state-people').props.children).toBe('hidden');
+  });
+
+  it('defers AccountsGroupProvider activation when cold-starting on Dashboard until interactions settle', () => {
+    const scheduler =
+      jest.requireActual<typeof import('@/src/utils/scheduler')>('@/src/utils/scheduler');
+    const previousState = AppState.currentState;
+    Object.defineProperty(AppState, 'currentState', {
+      configurable: true,
+      get: () => 'active',
+    });
+    const flushQueue: (() => void)[] = [];
+    const spy = jest.spyOn(scheduler, 'runAfterInteractions').mockImplementation(callback => {
+      flushQueue.push(callback);
+      return () => {};
+    });
+
+    try {
+      mockAccountsGroupActive.mockClear();
+      render(renderPager(false, { index: 0 }));
+
+      expect(mockAccountsGroupActive).toHaveBeenCalledWith(false);
+      expect(mockAccountsGroupActive.mock.calls.some(([active]) => active === true)).toBe(false);
+      expect(flushQueue.length).toBeGreaterThan(0);
+
+      act(() => {
+        while (flushQueue.length > 0) flushQueue.shift()?.();
+      });
+
+      expect(mockAccountsGroupActive).toHaveBeenLastCalledWith(true);
+    } finally {
+      spy.mockRestore();
+      Object.defineProperty(AppState, 'currentState', {
+        configurable: true,
+        value: previousState,
+      });
+    }
   });
 });

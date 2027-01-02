@@ -2,6 +2,7 @@ import { renderWithEvidence as render } from '@/src/testing/behavior/renderWithE
 import { act, waitFor } from '@testing-library/react-native';
 import * as Linking from 'expo-linking';
 import { RootIndexScreen } from '../RootIndexScreen';
+import { resetInitialUrlCacheForTests } from '../initialUrl';
 import { isRootIndexPending } from '../splashHandoff';
 
 let mockIsFocused = true;
@@ -45,6 +46,7 @@ describe('RootIndexScreen splash hold', () => {
     mockIsFocused = true;
     mockIsAppReady = true;
     mockLaunch = { kind: 'setup' };
+    resetInitialUrlCacheForTests();
     jest.mocked(Linking.getInitialURL).mockReset().mockResolvedValue(null);
   });
 
@@ -92,5 +94,24 @@ describe('RootIndexScreen splash hold', () => {
 
     render(<RootIndexScreen />);
     await waitFor(() => expect(isRootIndexPending()).toBe(false));
+  });
+
+  it('bounds a stalled initial URL promise so an open launch still redirects', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.mocked(Linking.getInitialURL).mockReturnValueOnce(new Promise(() => {}));
+      mockLaunch = { kind: 'open', workplaceId: 'wp-1' };
+
+      const view = render(<RootIndexScreen />);
+      expect(isRootIndexPending()).toBe(true);
+
+      await act(async () => {
+        jest.advanceTimersByTime(150);
+      });
+
+      expect(view.getByTestId('mock-redirect').props.children).toBe('/(tabs)');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

@@ -189,7 +189,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-status-bar',
     'expo-web-browser',
     '@lovesworking/watermelondb-expo-plugin-sdk-52-plus',
-    'expo-router',
+    ['expo-router', { asyncRoutes: false }],
     [
       'expo-splash-screen',
       {

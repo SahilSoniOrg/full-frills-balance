@@ -2,6 +2,7 @@ import { useAppReady } from '@/src/contexts/app-shell/AppReadyProvider';
 import { useTheme } from '@/src/hooks/use-theme';
 import { useLaunchCoordinator } from './LaunchCoordinator';
 import { acquireRootIndexSplashHold } from './splashHandoff';
+import { getBoundedInitialURL } from './initialUrl';
 import * as Linking from 'expo-linking';
 import { isRecoveryLinkConsumed } from '@/src/services/sync/recoveryLink';
 import { Redirect, useIsFocused } from 'expo-router';
@@ -27,7 +28,7 @@ export function RootIndexScreen() {
 
   useEffect(() => {
     let active = true;
-    Linking.getInitialURL()
+    getBoundedInitialURL()
       .then(url => {
         if (active) setInitialUrl(url ?? null);
       })

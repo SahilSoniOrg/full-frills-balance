@@ -261,6 +261,18 @@ export function createPrimaryPagerContent(
       onAddAction,
     };
 
+    const accountsGroupActive =
+      isFocused &&
+      isAppActive &&
+      !isAppCurrentlyLocked &&
+      !workplace.isSwitchingWorkplace &&
+      (preparedRoutes.has('accounts') ||
+        preparedRoutes.has('categories') ||
+        preparedRoutes.has('people')) &&
+      (mountedIndices.has(primaryPageIndex('accounts')) ||
+        mountedIndices.has(primaryPageIndex('categories')) ||
+        mountedIndices.has(primaryPageIndex('people')));
+
     return (
       <PrimaryPageNavigationProvider
         liveRouteName={settledReadRoute}
@@ -275,13 +287,7 @@ export function createPrimaryPagerContent(
         }}
       >
         <RemountOnWorkplace>
-          <AccountsGroupProvider
-            active={
-              preparedRoutes.has('accounts') ||
-              preparedRoutes.has('categories') ||
-              preparedRoutes.has('people')
-            }
-          >
+          <AccountsGroupProvider active={accountsGroupActive}>
             <PrimaryPrivacyScopeStoreProvider>
               <PersistentTabChromeProvider>
                 <PrimaryPagerFrame tabBarProps={tabBarProps} isFocused={isFocused}>

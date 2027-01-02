@@ -69,6 +69,24 @@ describe('AnalyticsService', () => {
     );
   });
 
+  it('loads posthog-react-native lazily only when delayed initialization is enabled', () => {
+    const PostHogMock = jest.requireMock('posthog-react-native').default as jest.Mock;
+    const isConfigured = jest
+      .spyOn(analytics as unknown as { isPostHogConfigured: () => boolean }, 'isPostHogConfigured')
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+
+    try {
+      analytics.delayedInitializePostHog();
+      expect(PostHogMock).not.toHaveBeenCalled();
+
+      analytics.delayedInitializePostHog();
+      expect(PostHogMock).toHaveBeenCalledTimes(1);
+    } finally {
+      isConfigured.mockRestore();
+    }
+  });
+
   it('sends real safe domain enums while stripping private markers from allowed slots', () => {
     const capture = jest.fn();
     const client = {

@@ -24,6 +24,11 @@ import {
 } from '@/src/services/simulation/safeToSpendSnapshotWriter';
 import type { DashboardData } from '@/src/services/ReactiveDataService';
 import { logger as appLogger } from '@/src/services/observability/logger';
+import {
+  formatStartupPerformanceLog,
+  getStartupElapsed,
+  markDashboardFirstUsable,
+} from '@/src/services/observability/startupTiming';
 import { snapshotService } from '@/src/data/cache/SnapshotService';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePrimaryPageActive } from '@/src/navigation/primaryPageNavigation';
@@ -77,9 +82,11 @@ export function useDashboardViewModel(): DashboardViewModel {
   const { hasCompletedOnboarding } = useOnboardingSession();
   const { showSafeToSpendChart } = useDashboardPreferences();
 
-  const mountTimeRef = useRef<number>(0);
+  const mountTimeRef = useRef<number | null>(null);
+  const usableTrackedWorkplaceRef = useRef<string | null>(null);
+  const liveReadyTrackedWorkplaceRef = useRef<string | null>(null);
   useEffect(() => {
-    mountTimeRef.current = performance.now();
+    if (mountTimeRef.current === null) mountTimeRef.current = performance.now();
   }, []);
 
   const { data: safeToSpendData } = useObservable<
@@ -225,12 +232,44 @@ export function useDashboardViewModel(): DashboardViewModel {
   });
 
   const hasJournalItems = recentJournalEntries.items.length > 0;
+  const journalSettled = !recentJournalEntries.isLoading && !recentJournalEntries.error;
+  const hasUsableJournalState = hasJournalItems || journalSettled;
   useEffect(() => {
-    if (isInitialized && hasSafeToSpendData && hasJournalItems) {
-      const duration = Math.round(performance.now() - (mountTimeRef.current || 0));
-      appLogger.metric('Dashboard.FullyReady', duration);
+    if (!isInitialized || !hasSafeToSpendData || !hasUsableJournalState) return;
+    if (usableTrackedWorkplaceRef.current !== workplaceId) {
+      usableTrackedWorkplaceRef.current = workplaceId;
+      const mountDuration =
+        mountTimeRef.current === null
+          ? 0
+          : Math.max(0, Math.round(performance.now() - mountTimeRef.current));
+      appLogger.metric('Dashboard.FullyReady', mountDuration);
+      const startupElapsed = getStartupElapsed();
+      if (startupElapsed) {
+        appLogger.info(
+          formatStartupPerformanceLog('Dashboard.FirstUsable', startupElapsed.ms, true),
+        );
+      }
+      markDashboardFirstUsable();
     }
-  }, [isInitialized, hasSafeToSpendData, hasJournalItems]);
+    if (
+      safeToSpendDetailsReady &&
+      journalSettled &&
+      liveReadyTrackedWorkplaceRef.current !== workplaceId
+    ) {
+      liveReadyTrackedWorkplaceRef.current = workplaceId;
+      const startupElapsed = getStartupElapsed();
+      if (startupElapsed) {
+        appLogger.info(formatStartupPerformanceLog('Dashboard.LiveReady', startupElapsed.ms, true));
+      }
+    }
+  }, [
+    isInitialized,
+    hasSafeToSpendData,
+    hasUsableJournalState,
+    safeToSpendDetailsReady,
+    journalSettled,
+    workplaceId,
+  ]);
 
   const sectionTitle = strings.dashboard.recentJournalEntries;
 

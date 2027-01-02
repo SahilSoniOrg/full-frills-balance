@@ -7,6 +7,7 @@ import { logger } from '@/src/services/observability/logger';
 import type { WorkplaceId } from '@/src/types/ids';
 import type { LaunchCoordinatorState } from '../LaunchCoordinator.types';
 import type { WorkplaceTransition } from './useWorkplaceTransitions';
+import { getSharedInitialURL } from '../initialUrl';
 import { useGlobalSearchParams, usePathname, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import * as Linking from 'expo-linking';
@@ -41,7 +42,7 @@ export function useWidgetWorkplaceIntent(
       }
     };
 
-    void Linking.getInitialURL()
+    void getSharedInitialURL()
       .then(url => captureWidgetLaunch(url, true))
       .catch(error =>
         logger.warn('[LaunchCoordinator] Could not read initial widget link', { error }),

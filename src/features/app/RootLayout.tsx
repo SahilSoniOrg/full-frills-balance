@@ -22,6 +22,10 @@ import { smsReviewNotificationService } from '@/src/services/sms/SmsReviewNotifi
 import { shortcutSmsIntakeService } from '@/src/services/sms/ShortcutSmsIntakeService';
 import { analytics, navigationIntegration } from '@/src/services/analytics';
 import { logger } from '@/src/services/observability/logger';
+import {
+  formatStartupPerformanceLog,
+  getStartupElapsed,
+} from '@/src/services/observability/startupTiming';
 import { DatabaseProvider } from '@nozbe/watermelondb/react';
 import * as Sentry from '@sentry/react-native';
 import { useNavigationContainerRef } from 'expo-router';
@@ -66,6 +70,7 @@ import {
   hasMeasuredSafeAreaInsets,
   isRootIndexPending,
   resolveSafeAreaInitialMetrics,
+  resolveSplashLaunchState,
   shouldHideNativeSplash,
   subscribeRootIndexPending,
 } from './splashHandoff';
@@ -209,12 +214,7 @@ function SplashOrchestrator() {
   );
   const hasTrackedColdStartRef = React.useRef(false);
 
-  const launchState =
-    launch.kind === 'open'
-      ? 'open'
-      : launch.kind === 'loading' || launch.kind === 'error'
-        ? 'loading'
-        : 'gate';
+  const launchState = resolveSplashLaunchState(launch.kind);
   const canHideSplash =
     (launchState !== 'open' || !rootIndexPending) &&
     shouldHideNativeSplash({
@@ -237,8 +237,9 @@ function SplashOrchestrator() {
 
     let cancelled = false;
     const hideStart = performance.now();
+    const startElapsed = getStartupElapsed(hideStart);
     logger.info(
-      `[Splash] Hiding splash screen at ${Math.round(hideStart)}ms (isAppReady: ${isAppReady}, isDataHydrated: ${isDataHydrated})`,
+      `[Splash] Hiding splash screen at ${startElapsed?.ms ?? 0}ms (origin: ${startElapsed?.origin ?? 'unknown'}, isAppReady: ${isAppReady}, isDataHydrated: ${isDataHydrated})`,
     );
 
     const hideAfterLayout = requestAnimationFrame(() => {
@@ -247,13 +248,17 @@ function SplashOrchestrator() {
       }
       SplashScreen.hideAsync()
         .then(() => {
-          const splashHiddenMs = Math.round(performance.now());
+          const now = performance.now();
+          const hideDurationMs = Math.max(0, Math.round(now - hideStart));
+          const elapsed = getStartupElapsed(now);
+          const splashHiddenMs = elapsed?.ms ?? hideDurationMs;
           logger.info(
-            `[Splash] Splash screen hidden in ${Math.round(performance.now() - hideStart)}ms (since start: ${splashHiddenMs}ms)`,
+            `[Splash] Splash screen hidden in ${hideDurationMs}ms (elapsed: ${splashHiddenMs}ms, origin: ${elapsed?.origin ?? 'unknown'})`,
           );
 
           if (!hasTrackedColdStartRef.current) {
             hasTrackedColdStartRef.current = true;
+            logger.info(formatStartupPerformanceLog('Startup.SplashHidden', splashHiddenMs, true));
             analytics.track('app_cold_start', {
               splash_hidden_ms: splashHiddenMs,
               splash_hidden_sec: Math.round(splashHiddenMs / 1000),

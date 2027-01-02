@@ -17,28 +17,26 @@ import {
   usePrimaryPageNavigation,
 } from '@/src/navigation/primaryPageNavigation';
 import { analytics } from '@/src/services/analytics';
+import { logger } from '@/src/services/observability/logger';
+import {
+  consumeFirstDashboardPaint,
+  formatStartupPerformanceLog,
+} from '@/src/services/observability/startupTiming';
 import { AppNavigation } from '@/src/navigation/AppNavigation';
 import { useScrollToTop, useIsFocused } from 'expo-router';
 import { useEffect, useMemo, useRef } from 'react';
 import { Platform } from 'react-native';
 
-interface GlobalBootState {
-  __BOOT_START_TIME__?: number;
-  __HAS_MOUNTED_BEFORE__?: boolean;
-}
-
 function trackDashboardFirstPaint() {
-  const globalState = globalThis as unknown as GlobalBootState;
-  const startTime = globalState.__BOOT_START_TIME__;
-  if (!startTime) return;
-  const duration = performance.now() - startTime;
-  const isColdBoot = !globalState.__HAS_MOUNTED_BEFORE__;
-  globalState.__HAS_MOUNTED_BEFORE__ = true;
+  const paint = consumeFirstDashboardPaint();
+  if (!paint) return;
+  logger.info(
+    formatStartupPerformanceLog('Dashboard.FirstPaint', paint.durationMs, paint.isColdBoot),
+  );
   analytics.track('first_paint', {
-    duration_ms: Math.round(duration),
-    is_cold_boot: isColdBoot,
+    duration_ms: paint.durationMs,
+    is_cold_boot: paint.isColdBoot,
   });
-  globalState.__BOOT_START_TIME__ = undefined;
 }
 
 function DashboardScreen() {

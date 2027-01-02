@@ -6,6 +6,7 @@ import { ensureAnonymizedId } from '@/src/services/analytics/anonymizedIdentity'
 import { currencyInitService } from '@/src/services/currency-init-service';
 import { currencyReadService } from '@/src/services/currency-read-service';
 import { logger } from '@/src/services/observability/logger';
+import { onDashboardFirstUsable } from '@/src/services/observability/startupTiming';
 import { preferences } from '@/src/services/preferences';
 import { runAfterInteractions } from '@/src/utils/scheduler';
 import { useEffect } from 'react';
@@ -59,29 +60,35 @@ export function useAppBootstrap(workplaceId: WorkplaceId, defaultCurrencyCode: s
     // Detox-tracked and contended with first-paint SQLite.
     setDataHydrated(true);
 
-    // Kick FX after first interactions so account list / STS balance SQL is not
-    // contending with a second accounts table read on cold launch.
+    // Kick FX after Dashboard reaches first usable state (plus idle) so cold
+    // launch network/DB work never competes with initial screen rendering.
     const earlyFx = new AbortController();
-    const cancelEarlyFx = runAfterInteractions(() => {
-      void (async () => {
-        try {
-          const accountCurrencyBases = await accountQueries
-            .findAll(workplaceId)
-            .then(accounts => accounts.map(account => account.currencyCode));
-          if (earlyFx.signal.aborted) return;
-          await exchangeRateService.refreshSpotBasesInBackground([
-            defaultCurrencyCode,
-            ...accountCurrencyBases,
-          ]);
-        } catch (error) {
-          logger.warn('[Bootstrap] Early FX refresh failed', { error });
-        }
-      })();
+    let cancelEarlyFxIdle = () => {};
+    const cancelEarlyFxGate = onDashboardFirstUsable(() => {
+      if (earlyFx.signal.aborted) return;
+      cancelEarlyFxIdle = runAfterInteractions(() => {
+        if (earlyFx.signal.aborted) return;
+        void (async () => {
+          try {
+            const accountCurrencyBases = await accountQueries
+              .findAll(workplaceId)
+              .then(accounts => accounts.map(account => account.currencyCode));
+            if (earlyFx.signal.aborted) return;
+            await exchangeRateService.refreshSpotBasesInBackground([
+              defaultCurrencyCode,
+              ...accountCurrencyBases,
+            ]);
+          } catch (error) {
+            logger.warn('[Bootstrap] Early FX refresh failed', { error });
+          }
+        })();
+      });
     });
 
     return () => {
       earlyFx.abort();
-      cancelEarlyFx();
+      cancelEarlyFxGate();
+      cancelEarlyFxIdle();
     };
   }, [workplaceId, defaultCurrencyCode, setDataHydrated]);
 
