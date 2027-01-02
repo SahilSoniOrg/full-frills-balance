@@ -8,6 +8,7 @@ import {
 } from '@/src/services/fonts/loadFontSet';
 
 jest.mock('@/src/services/fonts/fontAssets', () => ({
+  bundledFontSetsAvailable: false,
   loadFontAssets: jest.fn(),
 }));
 

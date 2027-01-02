@@ -1,12 +1,22 @@
 import { FontIds, type FontId } from '@/src/constants/design-tokens';
 import { logger } from '@/src/services/observability/logger';
-import { loadFontAssets } from '@/src/services/fonts/fontAssets';
+import { bundledFontSetsAvailable, loadFontAssets } from '@/src/services/fonts/fontAssets';
 
 const FONT_IDS = new Set<string>(Object.values(FontIds));
 
 const loadedFontSets = new Set<string>();
 const inFlight = new Map<string, Promise<void>>();
 let commitGeneration = 0;
+
+/** Native builds register every face before React Native starts, so the first layout can use them. */
+function markBundledFontSetsLoaded() {
+  if (!bundledFontSetsAvailable) return;
+  for (const fontId of FONT_IDS) {
+    loadedFontSets.add(fontId);
+  }
+}
+
+markBundledFontSetsLoaded();
 
 export function isFontSetLoaded(fontId: string): boolean {
   return loadedFontSets.has(fontId);

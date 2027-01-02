@@ -16,6 +16,8 @@ import { Raleway_700Bold } from '@expo-google-fonts/raleway/700Bold';
 import * as Font from 'expo-font';
 
 // Metro resolves fontAssets.native.ts on iOS and Android; only web bundles these runtime assets.
+export const bundledFontSetsAvailable = false;
+
 type FontMap = Parameters<typeof Font.loadAsync>[0];
 
 const FONT_MAP: Record<FontId, FontMap> = {

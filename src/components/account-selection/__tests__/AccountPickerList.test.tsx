@@ -58,6 +58,14 @@ it('keeps a single-select pill footprint unchanged when its checkmark appears', 
   expect(view.getByTestId(`account-picker-option-${item.id}`).children).toHaveLength(originalSlots);
 });
 
+it('renders a multiword account name in full and allows it to wrap', () => {
+  const item = { ...accounts[0], name: 'Crowdcube Investments' };
+  render(<AccountPickerPill item={item} isSelected={false} />);
+  const label = screen.getByText('Crowdcube Investments');
+  expect(label).toBeTruthy();
+  expect(label.props.numberOfLines).toBe(2);
+});
+
 it('renders and invokes the new person action in the People section', () => {
   const onCreatePersonRequest = jest.fn();
   const peopleAccounts = [accounts[0]];
